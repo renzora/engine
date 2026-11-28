@@ -19,6 +19,7 @@ bevy = { workspace = true }
 # define it, so a plugin can play a sound without linking here.
 renzora_audio_api = { path = "../api/renzora_audio_api" }
 renzora_scripting_api = { path = "../api/renzora_scripting_api" }
+renzora_asset_api = { path = "../api/renzora_asset_api" }
 serde = { version = "1", features = ["derive"] }
 # The audio boundary. `host` for the resource the plugin loader fills in when a
 # backend registers; `audio` for the request/reply vocabulary both sides compile.

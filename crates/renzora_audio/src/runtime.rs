@@ -97,6 +97,19 @@ impl SoundCache {
         self.by_path.get(path).map(|l| l.duration)
     }
 
+    /// Whether `path` is already decoded.
+    pub fn contains(&self, path: &str) -> bool {
+        self.by_path.contains_key(path)
+    }
+
+    /// Drop one sound, so the backend frees its samples. A load group that
+    /// preloaded it calls this when it is unloaded.
+    pub fn unload(&mut self, link: &mut AudioLink, path: &str) {
+        if let Some(loaded) = self.by_path.remove(path) {
+            link.unload_clip(loaded.sound);
+        }
+    }
+
     /// Forget everything. For a project switch: the handles belong to a backend
     /// that is about to be told to drop them, and paths are project-relative so
     /// they mean something different now.

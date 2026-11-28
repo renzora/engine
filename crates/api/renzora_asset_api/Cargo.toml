@@ -1,0 +1,11 @@
+[package]
+name = "renzora_asset_api"
+version = "0.1.0"
+edition = "2021"
+description = "Asset loading contract: named load groups a game starts, pauses, stops, extends and unloads, their progress, and scene loads that switch when their assets are in; plugins and scripts see it at `renzora::assets`"
+
+[dependencies]
+bevy = { workspace = true }
+
+[lints]
+workspace = true

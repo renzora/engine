@@ -55,6 +55,7 @@ cfg_if::cfg_if! {
         pub mod commands;
         pub mod components;
         pub mod mixer;
+        mod preload;
         pub mod preview;
         pub mod runtime;
         pub mod script_actions;
@@ -214,6 +215,9 @@ impl Plugin for AudioPlugin {
                     renzora_scripting_api::script_extension::ScriptExtensions::default,
                 )
                 .register(script_actions::AudioScriptExtension);
+
+            // Load groups decode sounds up front instead of on first play.
+            crate::preload::register(_app);
         }
     }
 }

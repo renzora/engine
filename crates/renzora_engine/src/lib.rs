@@ -4,6 +4,7 @@
 //! When the editor is present, it renders to an offscreen image.
 //! When standalone, it renders directly to the window.
 
+pub mod asset_loading;
 pub mod asset_progress;
 pub mod asset_reader;
 pub mod autoload;
@@ -845,6 +846,7 @@ impl Plugin for RuntimePlugin {
         // Before Bevy measures camera targets; see the module for the crash.
         camera_target_size::plugin(app);
         app.init_resource::<renzora_project_api::PendingSceneLoad>();
+        asset_loading::plugin(app);
         app.init_resource::<scene_stream::SceneStreams>();
         // The stream driver runs right after the request drain so a swap's
         // parse task is polled the same frame it was queued; the instance

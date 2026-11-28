@@ -6,6 +6,7 @@ edition = "2021"
 
 [dependencies]
 renzora_editor_api = { path = "../api/renzora_editor_api" }
+renzora_asset_api = { path = "../api/renzora_asset_api" }
 renzora_shell_api = { path = "../api/renzora_shell_api" }
 renzora_viewport_api = { path = "../api/renzora_viewport_api" }
 renzora_scene_api = { path = "../api/renzora_scene_api" }

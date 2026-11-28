@@ -34,6 +34,7 @@ mod hot_reload;
 mod missing_assets;
 mod world_partition;
 mod mesh_source;
+mod load_zone;
 use diagnostics::SceneDiagnostics;
 
 // Runtime warning capture now lives in the shared `renzora` dylib so the
@@ -494,20 +495,6 @@ fn detect_file_keybindings(
 
 fn save_scene_system(world: &mut World) {
     if world.remove_resource::<SaveSceneRequested>().is_none() {
-        return;
-    }
-
-    // The scene is mirroring a running game right now; saving would write the
-    // game's state into the level. Run once the game stops and the editor has
-    // put its changes back. See `renzora_project_api::LivePlaySession`.
-    if let Some(mut live) = world.get_resource_mut::<renzora_project_api::LivePlaySession>() {
-        if !live.pending_save {
-            live.pending_save = true;
-            renzora_log_api::console_info(
-                "Scene",
-                "The game is running: the scene will save when you press Stop",
-            );
-        }
         return;
     }
 
@@ -2606,6 +2593,7 @@ impl Plugin for ScenePlugin {
         app.register_inspector(scene_instance_entry());
         world_partition::register(app);
         mesh_source::register(app);
+        load_zone::register(app);
         let pending_pipelines = PendingPipelines::default();
         if let Some(render_app) = app.get_sub_app_mut(bevy::render::RenderApp) {
             render_app
