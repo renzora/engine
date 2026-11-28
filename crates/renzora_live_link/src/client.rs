@@ -1,10 +1,11 @@
-//! The game end: connect to the editor, apply what it sends, report back.
+//! The game end: connect to the editor, take the input and screenshot
+//! requests it sends, answer them.
 //!
 //! Installed only when the process was launched with `--live-link <port>`,
 //! which only Play does. A shipped game is never given the flag, so it opens
-//! no connection and adds no systems.
+//! no connection and adds no systems. Connected, it does nothing a frame
+//! unless the editor has sent something.
 
-use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpStream;
 use std::sync::mpsc::{channel, Receiver};
@@ -23,13 +24,7 @@ use bevy::prelude::*;
 use bevy::window::{Ime, RawCursorMoved, WindowEvent};
 use bevy::render::view::screenshot::{Screenshot, ScreenshotCaptured};
 
-use crate::apply::{apply, Quiet};
-use crate::tracker::Tracker;
 use crate::{GameInput, LinkMessage};
-
-/// How often the game reports what changed. Matches the editor's rate, so a
-/// moving player reads as moving rather than teleporting.
-const SCAN_INTERVAL: f32 = 1.0 / 20.0;
 
 /// Screenshots are scaled down to fit this width before sending: enough to
 /// read a HUD, small enough to send over a line of JSON in a few milliseconds.
@@ -47,18 +42,10 @@ struct Link {
     /// `Sync` and a `Receiver` is not.
     rx: Mutex<Receiver<Incoming>>,
     writer: Option<TcpStream>,
-    tracker: Option<Tracker>,
-    unknown: HashSet<String>,
-    since_scan: f32,
     /// Replies produced outside the systems below (a screenshot finishes in an
     /// observer, frames later), waiting to be written.
     outbox: Arc<Mutex<Vec<LinkMessage>>>,
     pad: VirtualPad,
-    /// Whether entities are mirrored with the editor: off until the editor
-    /// says the game's scene is the one it has open ([`LinkMessage::Mirror`]).
-    mirror: bool,
-    /// The scene last reported to the editor ([`LinkMessage::Scene`]).
-    reported_scene: Option<String>,
 }
 
 /// A gamepad the editor plays through, for input sent over the link. It is a
@@ -123,19 +110,13 @@ pub(crate) fn install(app: &mut App) {
     app.insert_resource(Link {
         rx: Mutex::new(rx),
         writer: None,
-        tracker: None,
-        unknown: HashSet::new(),
-        since_scan: 0.0,
         outbox: Arc::new(Mutex::new(Vec::new())),
         pad: VirtualPad::default(),
-        mirror: false,
-        reported_scene: None,
     })
     // After input processing, so an injected key press survives to `Update`
     // rather than being cleared as last frame's.
     .add_systems(PreUpdate, receive.after(InputSystems))
-    // After the frame's gameplay, so what is reported is where things ended up.
-    .add_systems(PostUpdate, report);
+    .add_systems(PostUpdate, reply);
 }
 
 /// `--live-link <port> --live-link-token <token>`, both or neither.
@@ -158,115 +139,40 @@ fn receive(world: &mut World) {
         let Ok(rx) = link.rx.lock() else { return };
         rx.try_iter().collect()
     };
-    let mut messages = Vec::new();
     for item in incoming {
         match item {
             Incoming::Connected(writer) => {
-                let tracker = Tracker::baseline(world);
-                let mut link = world.resource_mut::<Link>();
-                link.writer = Some(writer);
-                link.tracker = Some(tracker);
-                link.mirror = false;
-                link.reported_scene = None;
-                info!("[live-link] connected to the editor; the two stay in step while the game runs");
+                world.resource_mut::<Link>().writer = Some(writer);
+                info!("[live-link] connected to the editor");
             }
-            Incoming::Message(message) => messages.push(message),
+            Incoming::Message(LinkMessage::Input(input)) => handle_input(world, input),
+            Incoming::Message(LinkMessage::ScreenshotRequest { req }) => capture(world, req),
+            Incoming::Message(_) => {}
             Incoming::Closed => {
-                let mut link = world.resource_mut::<Link>();
-                link.writer = None;
-                link.tracker = None;
+                world.resource_mut::<Link>().writer = None;
                 info!("[live-link] the editor closed the link");
             }
         }
     }
-
-    // Mirroring switched by the editor. On: start again from this world,
-    // taken as what the editor has. Off: the entity edits that came with it
-    // are for a scene this game is not showing.
-    let mut mirror = world.resource::<Link>().mirror;
-    for message in &messages {
-        if let LinkMessage::Mirror { on } = message {
-            if *on && !mirror {
-                let tracker = Tracker::baseline(world);
-                world.resource_mut::<Link>().tracker = Some(tracker);
-            }
-            mirror = *on;
-        }
-    }
-    world.resource_mut::<Link>().mirror = mirror;
-    if !mirror {
-        messages.retain(|m| !m.is_entity_edit());
-    }
-
-    let (mut tracker, mut unknown) = {
-        let mut link = world.resource_mut::<Link>();
-        (link.tracker.take(), std::mem::take(&mut link.unknown))
-    };
-    if let Some(tracker) = tracker.as_mut() {
-        for message in apply(world, messages, tracker, &mut Quiet, &mut unknown) {
-            match message {
-                LinkMessage::Input(input) => handle_input(world, input),
-                LinkMessage::ScreenshotRequest { req } => capture(world, req),
-                _ => {}
-            }
-        }
-    }
-    {
-        let mut link = world.resource_mut::<Link>();
-        if link.writer.is_some() {
-            link.tracker = tracker;
-        }
-        link.unknown = unknown;
-    }
     flush_pad(world);
 }
 
-fn report(world: &mut World) {
-    let dt = world.resource::<Time>().delta_secs();
-    let (mut tracker, due) = {
-        let mut link = world.resource_mut::<Link>();
-        if link.writer.is_none() {
-            return;
-        }
-        link.since_scan += dt;
-        let due = link.since_scan >= SCAN_INTERVAL;
-        if due {
-            link.since_scan = 0.0;
-        }
-        (link.tracker.take(), due)
-    };
-    // The scene, whenever it is a different one: the editor mirrors only
-    // while it matches the tab it has open.
-    let scene = world
-        .get_resource::<renzora_engine::scene_io::SceneLoadState>()
-        .and_then(|s| s.current_path.clone());
-    let mut messages = Vec::new();
-    {
-        let mut link = world.resource_mut::<Link>();
-        if scene.is_some() && scene != link.reported_scene {
-            link.reported_scene = scene.clone();
-            messages.push(LinkMessage::Scene { path: scene.unwrap_or_default() });
-        }
-    }
-    let mirror = world.resource::<Link>().mirror;
-    messages.extend(match (&mut tracker, due && mirror) {
-        (Some(t), true) => t.scan(world),
-        _ => Vec::new(),
-    });
+/// Write the replies that are ready: screenshots, which finish in an observer
+/// frames after they were asked for. Nothing else is ever sent.
+fn reply(world: &mut World) {
     let mut link = world.resource_mut::<Link>();
-    link.tracker = tracker;
-    if let Ok(mut outbox) = link.outbox.lock() {
-        messages.append(&mut outbox);
-    }
-    if messages.is_empty() {
+    if link.writer.is_none() {
         return;
     }
+    let messages: Vec<LinkMessage> = match link.outbox.lock() {
+        Ok(mut outbox) => std::mem::take(&mut *outbox),
+        Err(_) => return,
+    };
     let Some(writer) = link.writer.as_mut() else { return };
     for message in &messages {
         let Ok(line) = serde_json::to_string(message) else { continue };
         if writeln!(writer, "{line}").is_err() {
             link.writer = None;
-            link.tracker = None;
             return;
         }
     }

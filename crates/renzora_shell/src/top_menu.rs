@@ -266,8 +266,11 @@ pub(crate) fn build_update_chip(commands: &mut Commands, font: &bevy::text::Font
             Name::new("update-chip"),
         ))
         .id();
+    // Also away while a game in the Game panel has the window (`play_focus`),
+    // which leaves Play and Stop alone in the bar.
     renzora_ember::reactive::tracked::bind_display(commands, chip, |w| {
         w.get_resource::<renzora_project_api::UpdateAvailable>().is_some()
+            && !w.get_resource::<crate::play_focus::PlayFocus>().is_some_and(|f| f.active())
     });
     renzora_ember::reactive::tracked::bind_bg(commands, chip, move |w| {
         match w.get::<UiInteraction>(chip) {

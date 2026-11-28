@@ -7529,6 +7529,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "renzora_asset_api"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+]
+
+[[package]]
 name = "renzora_asset_browser"
 version = "0.1.0"
 dependencies = [
@@ -7587,6 +7594,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "cfg-if",
+ "renzora_asset_api",
  "renzora_audio_api",
  "renzora_crash_api",
  "renzora_project_api",
@@ -8123,6 +8131,7 @@ dependencies = [
  "renzora",
  "renzora_animation",
  "renzora_animation_api",
+ "renzora_asset_api",
  "renzora_audio",
  "renzora_bsn",
  "renzora_crash_api",
@@ -8548,10 +8557,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "image",
- "renzora_engine",
  "renzora_project_api",
- "renzora_scene_api",
- "ron 0.8.1",
  "serde",
  "serde_json",
 ]
@@ -8561,12 +8567,10 @@ name = "renzora_live_link_editor"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "renzora_engine",
  "renzora_live_link",
  "renzora_log_api",
  "renzora_project_api",
  "renzora_scene_api",
- "ron 0.8.1",
  "serde_json",
 ]
 
@@ -9233,6 +9237,7 @@ dependencies = [
  "bevy",
  "image",
  "meshopt",
+ "renzora_asset_api",
  "renzora_bsn",
  "renzora_camera",
  "renzora_diagnostics_api",
@@ -9316,6 +9321,7 @@ version = "0.1.0"
 dependencies = [
  "renzora",
  "renzora_animation_api",
+ "renzora_asset_api",
  "renzora_audio_api",
  "renzora_bus_api",
  "renzora_diagnostics_api",

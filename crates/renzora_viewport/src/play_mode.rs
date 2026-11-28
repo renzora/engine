@@ -7,12 +7,12 @@
 //! the game lives in the child process `external_runtime` manages. The request
 //! flags on `PlayModeState` remain the way the Play button and shortcuts ask.
 //!
-//! The game opens in a window of its own, exactly as an exported game runs. It
-//! used to be placed inside the editor in a Game panel, and that made the game
-//! something other than what ships: window size and mode were withheld there,
-//! the editor's and the game's UI fought over focus and input, and the editor's
-//! copy of the game's widgets fed back into the game. The editor still follows
-//! and steers the running game over the live link (`renzora_live_link`).
+//! Where the game's window goes is the Embed Game in Editor setting: on, the
+//! game's real window is placed inside the editor's Game panel (`game_panel`);
+//! off, it opens in a window of its own, exactly as an exported game runs.
+//! Either way it is its own process with its own world. Nothing of it is
+//! copied into the editor's: the live link (`renzora_live_link`) only carries
+//! tool input and screenshots.
 
 use bevy::prelude::*;
 use renzora_project_api::PlayModeState;
@@ -20,6 +20,11 @@ use renzora_project_api::PlayModeState;
 use crate::external_runtime::{
     self, find_runtime_binary, replace_child, spawn_runtime, ExternalRuntime,
 };
+
+/// Present while a Play press is waiting for scripts to compile, so the wait
+/// is announced once rather than every frame.
+#[derive(Resource)]
+struct WaitingForScripts;
 
 /// Run condition for [`handle_play_mode_transitions`]: any request flag is set.
 /// The system clears all four, so all four are here, not only the two it acts
@@ -47,6 +52,10 @@ pub fn handle_play_mode_transitions(world: &mut World) {
     if !requested_play && !requested_stop {
         return;
     }
+    if requested_stop && world.remove_resource::<WaitingForScripts>().is_some() {
+        console_info("PlayMode", "Play cancelled");
+        return;
+    }
 
     let alive = world
         .get_resource::<ExternalRuntime>()
@@ -60,8 +69,28 @@ pub fn handle_play_mode_transitions(world: &mut World) {
         return;
     }
     if !requested_play {
+        // A Stop while Play was waiting for scripts cancels the wait.
+        world.remove_resource::<WaitingForScripts>();
         return;
     }
+
+    // Never start the game ahead of its scripts. The request is put back, so
+    // this runs again next frame and the game starts the frame the last build
+    // lands; Stop (any request while waiting is not Play) cancels it.
+    if world
+        .get_resource::<renzora_project_api::ScriptBuilds>()
+        .is_some_and(|b| b.pending)
+    {
+        if !world.contains_resource::<WaitingForScripts>() {
+            world.insert_resource(WaitingForScripts);
+            console_info("PlayMode", "Waiting for scripts to finish compiling before starting the game");
+        }
+        if let Some(mut play_mode) = world.get_resource_mut::<PlayModeState>() {
+            play_mode.request_play = true;
+        }
+        return;
+    }
+    world.remove_resource::<WaitingForScripts>();
 
     let Some(binary) = find_runtime_binary() else {
         console_error("PlayMode", "Play failed: no game executable was found");
@@ -101,7 +130,7 @@ pub fn handle_play_mode_transitions(world: &mut World) {
     // A dedicated server first, so it is listening by the time the game asks.
     let server = session.server.as_ref().and_then(|args| {
         console_info("PlayMode", "Starting a dedicated server for the session");
-        spawn_runtime(&binary, &project_path, None, None, args, "Server")
+        spawn_runtime(&binary, &project_path, None, None, None, args, "Server")
             .map_err(|e| console_error("PlayMode", format!("Failed to start the server: {e}")))
             .ok()
     });
@@ -109,10 +138,14 @@ pub fn handle_play_mode_transitions(world: &mut World) {
         return;
     }
 
-    // The game the editor follows: the only one on the live link.
+    // The game the editor follows: the only one on the live link, and the one
+    // the Game panel shows. Extra multiplayer clients keep windows of their
+    // own, since one panel can only show one game.
+    let embed_parent = crate::game_panel::embed_parent(world);
     match spawn_runtime(
         &binary,
         &project_path,
+        embed_parent,
         live_link.as_ref(),
         profiling_key.as_deref(),
         &session.game,
@@ -123,6 +156,9 @@ pub fn handle_play_mode_transitions(world: &mut World) {
                 replace_child(&mut runtime, child);
                 runtime.begin_preparing();
                 runtime.add_companions(server);
+            }
+            if embed_parent.is_some() {
+                show_game_panel(world);
             }
         }
         Err(e) => {
@@ -135,7 +171,7 @@ pub fn handle_play_mode_transitions(world: &mut World) {
     }
 
     for (i, args) in session.clients.iter().enumerate() {
-        match spawn_runtime(&binary, &project_path, None, None, args, "Client") {
+        match spawn_runtime(&binary, &project_path, None, None, None, args, "Client") {
             Ok(child) => {
                 if let Some(mut runtime) = world.get_resource_mut::<ExternalRuntime>() {
                     runtime.add_companion(child);
@@ -143,6 +179,40 @@ pub fn handle_play_mode_transitions(world: &mut World) {
             }
             Err(e) => console_error("PlayMode", format!("Failed to start test client {}: {e}", i + 1)),
         }
+    }
+}
+
+/// Bring the Game panel to the front, adding it beside the viewport when the
+/// layout doesn't have one, so the game is on screen when it starts.
+///
+/// Adding the tab must also arm [`DockDirty`](renzora_ember::dock::DockDirty).
+/// Without it the tree said the Game tab was the active one while the UI was
+/// never rebuilt: the viewport, no longer its leaf's active tab, dropped to the
+/// small stub target a hidden viewport renders at and showed as a blurry
+/// square, and the Game panel the game's window is placed over never existed.
+fn show_game_panel(world: &mut World) {
+    use crate::game_panel::GAME_PANEL_ID;
+    use renzora_ember::dock::{Dock, DockDirty, FixedDock, FocusPanelRequest};
+
+    let present = world
+        .get_resource::<Dock>()
+        .is_some_and(|d| d.tree.contains_panel(GAME_PANEL_ID))
+        || world
+            .get_resource::<FixedDock>()
+            .is_some_and(|f| f.tree.contains_panel(GAME_PANEL_ID));
+    if present {
+        if let Some(mut focus) = world.get_resource_mut::<FocusPanelRequest>() {
+            focus.0 = Some(GAME_PANEL_ID.to_string());
+        }
+        return;
+    }
+    if let Some(mut dock) = world.get_resource_mut::<Dock>() {
+        if !dock.tree.add_tab("viewport", GAME_PANEL_ID.to_string()) {
+            dock.tree.focus_or_add_panel(GAME_PANEL_ID);
+        }
+    }
+    if let Some(mut dirty) = world.get_resource_mut::<DockDirty>() {
+        dirty.0 = true;
     }
 }
 

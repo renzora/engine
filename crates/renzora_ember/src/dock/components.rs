@@ -191,6 +191,12 @@ pub(crate) struct TabClose;
 #[derive(Component)]
 pub struct FixedAreaHeader;
 
+/// A dock leaf's tab bar. Public so a host can put the bars away, as the
+/// editor does while a game played in its Game panel has the workspace: the
+/// bars are rebuilt with the dock, so it hides whichever carry this.
+#[derive(Component)]
+pub struct DockTabBar;
+
 #[derive(Component)]
 pub(crate) struct DropOverlay;
 

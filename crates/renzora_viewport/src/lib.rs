@@ -21,6 +21,7 @@ pub mod redraw;
 mod axis_gizmo;
 mod camera_preview_panel;
 mod drop_target;
+pub mod game_panel;
 mod game_view;
 mod height_ruler;
 mod lit_accent;
@@ -32,6 +33,7 @@ pub mod overlay;
 mod shading;
 mod overlay_2d;
 mod panel;
+mod script_status;
 mod pivot_label;
 mod stats_overlay;
 pub mod toolbar;
@@ -334,11 +336,13 @@ impl Plugin for ViewportPlugin {
 
         panel::register(app);
         game_view::register(app);
+        game_panel::register(app);
         camera_preview_panel::register(app);
         modal_hud::register(app);
         pivot_label::register(app);
         load_overlay::register(app);
         overlay_2d::register(app);
+        script_status::register(app);
         stats_overlay::register(app);
     }
 }

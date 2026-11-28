@@ -1,5 +1,35 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-28 16:11
+- fix(play): the game never starts before its scripts have finished compiling and loading
+- feat(editor): scripts and plugins compiling show in place of "Ready" at the far left of the status bar
+
+## 2026-11-28 15:53
+- feat(assets): scripts can load assets in named load groups they start, pause, stop, extend and unload, with progress
+- feat(assets): a scene can be preloaded with progress and switched to when ready or on request
+- feat(assets): a Load Zone component loads its assets when the player comes near and unloads them once they leave
+
+## 2026-11-28 15:24
+- feat(play): a game in the Game panel gets a play bar with Restart, Stop and the companion button in place of the editor's top bar
+- feat(play): the editor window fits itself to the game's shape during Play, so the game shows no black strips
+- fix(play): the Game panel no longer flashes a white rectangle before the game's first frame
+
+## 2026-11-28 15:07
+- feat(play): a game played in the Game panel gets the whole workspace, and the layout comes back when it stops
+- fix(play): a game in the Game panel that resizes its own window is kept fitted to the panel
+
+## 2026-11-28 14:33
+- fix(play): a game played from the editor runs as smoothly as an export, with nothing of it mirrored into the editor
+- feat(play): the Game panel is back, showing the running game's own window inside the editor (Embed Game in Editor)
+- refactor(play): the Keep changes button is removed, and the scene can be saved while the game runs
+
+## 2026-11-28 13:55
+- fix(2d): y-sorted sprites take their new draw order in the same frame they move
+
+## 2026-11-28 13:29
+- fix(physics): moving a 2D physics body by setting its position from a script teleports it again instead of being ignored
+- fix(editor): Sprite Image, sprite size and atlas region components can be added from Add Component and over MCP
+
 ## 2026-11-28 11:43
 - fix(export): a game whose UI is built in a Rust script keeps the UI layer in a lean export
 - fix(export): a lean export without blend shapes no longer fails to compile the animation crate

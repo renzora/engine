@@ -103,6 +103,11 @@ impl ShellStatusSegment {
 pub enum ShellStatusAlign {
     Left,
     Right,
+    /// In place of the "Ready" label at the far left, while the item has
+    /// anything to show: work the editor is busy with, such as scripts or a
+    /// plugin compiling, which is exactly when "Ready" would be untrue. An
+    /// item here returns no segments when idle, and "Ready" comes back.
+    Ready,
 }
 
 /// A bevy_ui status-bar item contributed by a plugin (the native counterpart of

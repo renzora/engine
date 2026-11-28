@@ -164,7 +164,7 @@ pub struct PickBounds2d {
 /// scene load (or whenever the path changes via the inspector / a
 /// drag-drop).
 #[derive(Component, Reflect, Default, Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[reflect(Component, Serialize, Deserialize)]
+#[reflect(Component, Default, Serialize, Deserialize)]
 #[type_path = "renzora::core::components"]
 pub struct SpriteImagePath(pub String);
 
@@ -178,7 +178,7 @@ pub struct SpriteImagePath(pub String);
 /// custom size is set), and the load path applies it back so a resized
 /// sprite reopens at the size it was saved with.
 #[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[reflect(Component, Serialize, Deserialize)]
+#[reflect(Component, Default, Serialize, Deserialize)]
 #[type_path = "renzora::core::components"]
 pub struct SpriteCustomSize(pub Vec2);
 
@@ -276,7 +276,7 @@ pub struct PaintedTile;
 /// derive systems key off their own component, so they never fight over
 /// `Sprite.rect`.
 #[derive(Component, Reflect, Default, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
-#[reflect(Component, Serialize, Deserialize)]
+#[reflect(Component, Default, Serialize, Deserialize)]
 #[type_path = "renzora::core::components"]
 pub struct SpriteAtlasRegion {
     /// Top-left atlas cell column of the block.
@@ -424,19 +424,6 @@ pub enum RenderPhase {
 #[reflect(Component)]
 #[type_path = "renzora::core::components"]
 pub struct Persistent;
-
-/// The editor's "Spawned during Play" group: what a game running from the
-/// editor spawned at the top level, mirrored by the live link, is shown under
-/// it. The group itself is the editor's own, so it is never saved and never
-/// sent to the game.
-///
-/// Deliberately not [`Persistent`]. That marker spreads to every child
-/// (`renzora_engine::autoload::propagate_persistent_to_children`), and the live
-/// link ignores persistent entities, so a group marked with it made everything
-/// in it look deleted: the editor told the game to despawn them, and a game
-/// lost its own camera the moment it was grouped.
-#[derive(Component, Default, Clone, Copy, Debug)]
-pub struct PlaySpawnGroup;
 
 /// A scene entity's identity across processes and across loads.
 ///

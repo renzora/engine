@@ -870,6 +870,7 @@ fn populate_leaf(
                 ),
                 crate::UiCursor::default(),
                 TabBarOf(leaf),
+                crate::dock::components::DockTabBar,
                 DockPart::TabBar,
                 crate::widgets::ThemeShaderSurface {
                     surface: crate::widgets::ThemeSurface::PanelHeader,

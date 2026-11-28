@@ -2,7 +2,7 @@
 name = "renzora_live_link"
 version = "0.1.0"
 edition = "2021"
-description = "Live link between the editor and the game Play is running: edits reach the game, the game's state shows in the editor, and tools can play it."
+description = "Live link between the editor and the game Play is running: tools can send it input and take screenshots of it."
 
 # In-workspace plugin: an `rlib` whose plugin is declared in this manifest, which the build
 # generator wires into the committed plugin list and the linker pulls straight
@@ -11,19 +11,8 @@ description = "Live link between the editor and the game Play is running: edits 
 crate-type = ["rlib"]
 
 [dependencies]
-renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 bevy = { workspace = true }
-# `extract_authored`, `saveable_entities`, `assign_scene_entity_ids`: what a
-# save writes is what travels, so the two can never disagree.
-#
-# No default features, like every other engine crate: this crate is in every
-# runtime, so the engine's defaults here switched audio, animation, terrain,
-# physics and the rest back on in every lean export, whatever the exporter had
-# turned off. With animation on and Bevy's animation feature off, the lean build
-# did not compile at all.
-renzora_engine = { path = "../renzora_engine", default-features = false }
-ron = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Screenshots, PNG only. The engine already links this version through Bevy.

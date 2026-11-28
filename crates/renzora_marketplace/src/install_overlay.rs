@@ -181,32 +181,61 @@ pub(crate) fn register(app: &mut App) {
         order: -50,
         render: install_status_segments,
     });
+    // A plugin compiling takes the place of "Ready", as a script compiling
+    // does: the editor is busy, and that is where it says so.
+    app.register_shell_status_item(renzora_shell_api::ShellStatusItem {
+        id: "marketplace.install.compile",
+        align: renzora_shell_api::ShellStatusAlign::Ready,
+        order: 10,
+        render: compile_status_segments,
+    });
 }
 
-/// One status-bar segment per running install.
+/// One status-bar segment per install that is fetching or writing. One that
+/// is compiling shows in place of "Ready" instead ([`compile_status_segments`]).
 fn install_status_segments(world: &World) -> Vec<renzora_shell_api::ShellStatusSegment> {
     let Some(jobs) = world.get_resource::<InstallJobs>() else {
         return Vec::new();
     };
     jobs.0
         .iter()
-        .map(|job| {
+        .filter_map(|job| {
             let phase = Phase::from_u8(job.shared.phase.load(Ordering::Relaxed));
             let text = match phase {
                 Phase::Resolving => format!("Installing {}…", job.name),
                 Phase::Downloading => format!(
-                    "Installing {} — {}",
+                    "Installing {}: {}",
                     job.name,
                     human_bytes(job.shared.bytes.load(Ordering::Relaxed))
                 ),
-                Phase::Writing => format!("Installing {} — writing files", job.name),
-                Phase::Building => format!("Installing {}: building", job.name),
+                Phase::Writing => format!("Installing {}: writing files", job.name),
+                Phase::Building => return None,
             };
-            renzora_shell_api::ShellStatusSegment::new("download-simple", text, accent_rgb())
+            Some(
+                renzora_shell_api::ShellStatusSegment::new("download-simple", text, accent_rgb())
+                    .bar(renzora_shell_api::ShellStatusBar::Busy),
+            )
+        })
+        .collect()
+}
+
+/// "Compiling <plugin>" for each install in its build step, in place of "Ready".
+fn compile_status_segments(world: &World) -> Vec<renzora_shell_api::ShellStatusSegment> {
+    let Some(jobs) = world.get_resource::<InstallJobs>() else {
+        return Vec::new();
+    };
+    jobs.0
+        .iter()
+        .filter(|job| Phase::from_u8(job.shared.phase.load(Ordering::Relaxed)) == Phase::Building)
+        .map(|job| {
+            renzora_shell_api::ShellStatusSegment::new("code", format!("Compiling {}", job.name), COMPILE_RGB)
                 .bar(renzora_shell_api::ShellStatusBar::Busy)
         })
         .collect()
 }
+
+/// The same amber as a script compiling, so the two read as one kind of work.
+const COMPILE_RGB: [u8; 3] = [230, 170, 60];
 
 /// Bytes as a short human string. One decimal above a megabyte and none below:
 /// this sits in an 11px status bar, and "4.2 MB" changing to "4.3 MB" is legible

@@ -206,10 +206,6 @@ pub fn saveable_entities(world: &mut World) -> Vec<Entity> {
         // open, so the next load spawns two of each: two music players, two
         // HUD roots.
         Without<renzora_scene_api::Persistent>,
-        // The editor's "Spawned during Play" group, which only shows what a
-        // running game made. The entities in it are still listed (they are
-        // the game's, and the live link tracks them); the group is not.
-        Without<renzora_scene_api::PlaySpawnGroup>,
     )>();
     let mut entities: Vec<Entity> = query.iter(world).collect();
 
@@ -356,12 +352,6 @@ pub fn serialize_scene_to_string(world: &mut World) -> Result<String, Box<dyn st
 
 /// Save the current project's main scene.
 pub fn save_current_scene(world: &mut World) {
-    // See `renzora_project_api::LivePlaySession`: while the editor mirrors a running game,
-    // its world is not the level.
-    if let Some(mut live) = world.get_resource_mut::<renzora_project_api::LivePlaySession>() {
-        live.pending_save = true;
-        return;
-    }
     let Some(project) = world.get_resource::<CurrentProject>() else {
         warn!("No project open — cannot save scene");
         return;

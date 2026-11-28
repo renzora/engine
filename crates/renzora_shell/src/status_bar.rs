@@ -466,7 +466,15 @@ fn rows_snapshot(
 
 /// The Ready label at the head of the left side. A plugin can swap the
 /// "Ready" text via [`renzora_shell_api::ShellReadyStatus`] (e.g. the auto-save countdown).
+/// Busy work (items aligned [`ShellStatusAlign::Ready`]) replaces it outright
+/// while there is any.
+///
+/// [`ShellStatusAlign::Ready`]: renzora_shell_api::ShellStatusAlign::Ready
 fn status_snapshot_ready(world: &Rx) -> renzora_ember::reactive::KeyedSnapshot {
+    let busy = status_rows(world, renzora_shell_api::ShellStatusAlign::Ready);
+    if !busy.is_empty() {
+        return rows_snapshot(busy, Some(renzora_shell_api::ShellStatusAlign::Ready));
+    }
     let (label, color) = world
         .get_resource::<renzora_shell_api::ShellReadyStatus>()
         .and_then(|r| r.label.clone().map(|t| (t, r.color)))

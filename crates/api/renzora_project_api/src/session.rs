@@ -38,24 +38,11 @@ pub struct HostServer;
 /// on the command line (`--live-link <port> --live-link-token <token>`). Here
 /// rather than in the live-link crate so Play can hand them over without
 /// linking it. The token is what stops anything else on the machine from
-/// connecting to a port that accepts edits to the running game.
+/// connecting to a port that drives the running game's input.
 #[derive(Resource, Clone, Debug)]
 pub struct LiveLinkEndpoint {
     pub port: u16,
     pub token: String,
-}
-
-/// Present while the editor's world is mirroring a running game.
-///
-/// While it exists, the editor's scene holds the game's state (where the
-/// player has walked to, what the game spawned) as well as the user's edits,
-/// so writing it to the scene file would bake a moment of gameplay into the
-/// level. Saves are deferred instead: [`Self::pending_save`] is set, and when
-/// the game stops and the editor has put the game's changes back, the save
-/// runs then. Inserted and removed by the editor half of `renzora_live_link`.
-#[derive(Resource, Default, Debug)]
-pub struct LivePlaySession {
-    pub pending_save: bool,
 }
 
 /// Whether the editor renders model and material thumbnails, itself or in its
@@ -71,12 +58,6 @@ impl Default for ThumbnailRendering {
         Self(true)
     }
 }
-
-/// Ask the live link to keep what the running game changed, rather than undo
-/// it when the game stops: the crates it knocked over stay where they fell,
-/// the props it spawned stay in the scene. Inserted by the Keep button.
-#[derive(Resource, Default)]
-pub struct KeepLiveChangesRequested;
 
 /// Something an agent, or any editor tool, wants the running game to do.
 /// Queued on [`GameLink`] and carried to the game by the live link.
@@ -109,8 +90,8 @@ pub enum GameInput {
     ImeCommit { value: String, consumed: bool },
 }
 
-/// The editor's line to the game Play is running, for tools that want more
-/// than component edits: input, screenshots. A tool pushes onto `requests`;
+/// The editor's line to the game Play is running, for tools: input and
+/// screenshots. A tool pushes onto `requests`;
 /// the live link sends them, and files screenshot replies under the id the
 /// tool was given by [`Self::request_screenshot`]. Inserted by the live link's
 /// editor half, so a tool finding it absent knows there is no link at all.
@@ -153,6 +134,31 @@ impl EditorSession {
     pub fn is_editor(&self) -> bool {
         self.0
     }
+}
+
+/// Resource: whether this process still has scripts to compile or load.
+///
+/// Written by the Rust script watcher; absent when scripts are compiled in.
+/// Two readers, one rule (a game never runs ahead of its scripts):
+/// the editor's Play waits for it to clear before starting the game, and a
+/// game process stays covered and paused until its own startup builds have
+/// landed. Without either, a game started a second after a save ran its first
+/// frames with no script at all (no splash, no menu, the level just sitting
+/// there), then the script appeared mid-game.
+#[derive(Resource, Clone, Default, Debug, PartialEq, Eq)]
+pub struct ScriptBuilds {
+    pub pending: bool,
+    /// Whether the open project's scripts have been looked for at all. Until
+    /// then "nothing pending" only means "not looked yet", which is not a
+    /// reason to start a game.
+    pub scanned: bool,
+    /// The scripts being built or loaded right now, by file name, for the
+    /// status bar.
+    pub building: Vec<String>,
+    /// Builds finished since the current batch started, and the batch's size,
+    /// so the status bar can say "2 / 5". Reset when nothing is pending.
+    pub done: u32,
+    pub total: u32,
 }
 
 /// Resource: request a scene load from scripts.

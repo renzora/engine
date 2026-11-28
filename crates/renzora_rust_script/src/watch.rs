@@ -332,6 +332,58 @@ pub fn collect_remote(mut answers: MessageReader<renzora_platform_api::Companion
     }
 }
 
+/// Keep [`renzora_project_api::ScriptBuilds`] true while anything here is
+/// unfinished: the opening walk (or, with a project open, the walk not yet
+/// started), a build local or in the companion, one waiting to load, a
+/// locked-file retry, or a save queued behind a build.
+///
+/// Scripts held for the toolchain count only when the compiler is known to be
+/// there. In the editor they wait on the user's answer to the install prompt,
+/// and Play must not wait on that forever; with no compiler, Play runs
+/// without them, as it always has. A failed build is finished, not pending.
+pub fn publish_builds(
+    watcher: Res<ScriptWatcher>,
+    project: Option<Res<CurrentProject>>,
+    toolchain: Res<RustToolchain>,
+    mut builds: ResMut<renzora_project_api::ScriptBuilds>,
+) {
+    let unscanned = project.is_some_and(|p| watcher.scanned_root.as_deref() != Some(p.path.as_path()));
+    let held = watcher.has_held() && matches!(*toolchain, RustToolchain::Ready | RustToolchain::Installed { .. });
+    let pending = unscanned
+        || watcher.scan.is_some()
+        || !watcher.building.is_empty()
+        || !watcher.remote.is_empty()
+        || !watcher.remote_done.is_empty()
+        || !watcher.retries.is_empty()
+        || !watcher.saved_while_building.is_empty()
+        || held;
+
+    // The scripts in flight by file name, and a count for this batch: one that
+    // was in flight last frame and is not now has finished, built or failed.
+    let name = |p: &PathBuf| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut building: Vec<String> = watcher
+        .building
+        .keys()
+        .chain(watcher.remote.values())
+        .chain(watcher.retries.keys())
+        .map(name)
+        .collect();
+    building.sort();
+    building.dedup();
+    let finished = builds.building.iter().filter(|n| !building.contains(n)).count() as u32;
+    let (done, total) = if pending {
+        let done = builds.done + finished;
+        (done, done + building.len() as u32)
+    } else {
+        (0, 0)
+    };
+    let scanned = !unscanned && watcher.scan.is_none();
+    let next = renzora_project_api::ScriptBuilds { pending, scanned, building, done, total };
+    if *builds != next {
+        *builds = next;
+    }
+}
+
 /// Run condition for [`finish`]: a build is in flight or a remote one landed.
 /// `finish` is exclusive, so without this it was a sync point for the whole
 /// schedule on every frame, and it took the watcher mutably on each of them.

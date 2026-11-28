@@ -44,6 +44,7 @@ mod documents;
 mod panel_sets;
 mod panels;
 mod play_controls;
+mod play_focus;
 mod plugin_install;
 mod ribbon;
 mod save_prompts;
@@ -78,7 +79,7 @@ use panel_sets::{
 };
 use panels::{apply_panel_meta, content_dispatch, seed_panel_meta};
 use play_controls::{
-    keep_btn, play_btn_click, track_global_scene_cameras, update_play_button, GlobalSceneHasCamera,
+    play_btn_click, track_global_scene_cameras, update_play_button, GlobalSceneHasCamera,
 };
 use ribbon::{
     ribbon_context_menu, ribbon_focus_rename, ribbon_interact, ribbon_rename_commit,
@@ -257,6 +258,22 @@ impl Plugin for ShellPlugin {
         app.init_resource::<DocTabMru>();
         app.init_resource::<GlobalSceneHasCamera>();
         app.add_systems(Update, track_global_scene_cameras);
+        // The Game panel alone while an embedded game runs. Exclusive (it
+        // swaps whole resources), and cheap: it returns at once unless the
+        // game has just started or stopped.
+        app.init_resource::<play_focus::PlayFocus>();
+        app.init_resource::<play_focus::RestartPending>();
+        app.add_systems(
+            Update,
+            (
+                play_focus::play_session_clicks,
+                play_focus::finish_restart,
+                play_focus::play_focus,
+                play_focus::hide_chrome,
+                play_focus::fit_window_to_game,
+            )
+                .chain(),
+        );
         app.add_observer(doc_tabs_follow_asset_path);
         // The hamburger owns its own resource + systems; none of the four needs
         // ordering against anything here.
@@ -278,7 +295,7 @@ impl Plugin for ShellPlugin {
                 ribbon_focus_rename,
                 ribbon_rename_commit,
                 content_dispatch,
-                (play_btn_click, update_play_button, keep_btn, scene_switcher::scene_switcher_open, scene_switcher::switcher_interact),
+                (play_btn_click, update_play_button, scene_switcher::scene_switcher_open, scene_switcher::switcher_interact),
                 plugin_install::install_buttons,
                 top_menu::reset_defaults_buttons,
                 palette_btn_click,
@@ -952,6 +969,7 @@ fn persist_dock_layout(
     mut moved: MessageReader<bevy::window::WindowMoved>,
     mut resized: MessageReader<bevy::window::WindowResized>,
     mouse: Res<ButtonInput<MouseButton>>,
+    focus: Res<play_focus::PlayFocus>,
     mut pending: Local<bool>,
     mut last_saved: Local<Option<String>>,
 ) {
@@ -973,7 +991,10 @@ fn persist_dock_layout(
     {
         *pending = true;
     }
-    if !*pending || mouse.pressed(MouseButton::Left) {
+    // Not while the game has the workspace to itself: the live tree is then
+    // the game-only one, and writing it would lose the user's layout. The
+    // change stays pending and is written once play focus restores it.
+    if !*pending || mouse.pressed(MouseButton::Left) || focus.active() {
         return;
     }
     *pending = false;

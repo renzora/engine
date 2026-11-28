@@ -333,7 +333,10 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
 
     commands.entity(right).add_children(&[play, actions, update_chip, window]);
 
-    commands.entity(bar).add_children(&[left, center, right]);
+    // What replaces the bar's contents while a game has the workspace; see
+    // `play_focus`. Hidden until then.
+    let session = crate::play_focus::build_play_session(commands, font);
+    commands.entity(bar).add_children(&[left, center, right, session]);
     bar
 }
 
@@ -373,7 +376,7 @@ fn settings_button(commands: &mut Commands) -> Entity {
 /// With `tools`, the registry's tools instead: the icon-only row beside the
 /// gear, drawn in the gear's quiet style whatever the item asks for, so a tool
 /// reads as one more of the editor's own controls.
-fn build_shell_actions(commands: &mut Commands, tools: bool) -> Entity {
+pub(crate) fn build_shell_actions(commands: &mut Commands, tools: bool) -> Entity {
     let row = commands
         .spawn((
             Node {

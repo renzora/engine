@@ -876,6 +876,7 @@ pub(crate) fn sync_collapsed_bottom_bar(
     mut nodes: Query<&mut Node>,
     mut commands: Commands,
     mut built: Local<Option<(Entity, Vec<String>, String, String)>>,
+    focus: Res<crate::play_focus::PlayFocus>,
 ) {
     let (Some(fonts), Ok(bar)) = (fonts, bars.single()) else {
         return;
@@ -885,8 +886,10 @@ pub(crate) fn sync_collapsed_bottom_bar(
     };
     let mut ids = Vec::new();
     fixed.tree.collect_panels(&mut ids);
-    // Nothing to collapse *to* only when the panel is already open.
-    if bottom.open {
+    // Nothing to collapse *to* only when the panel is already open, and the
+    // strip is put away entirely while a game in the Game panel has the
+    // workspace (see `play_focus`).
+    if bottom.open || focus.active() {
         if node.display != Display::None {
             node.display = Display::None;
         }

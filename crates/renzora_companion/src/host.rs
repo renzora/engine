@@ -500,16 +500,16 @@ fn bridge_jobs(
 }
 
 /// Tell the companion when Play starts and stops, so its GPU jobs wait while a
-/// game is running. `LivePlaySession` exists exactly while one is.
+/// game is running: the live link reports one connected exactly while it runs.
 /// With it goes the Render thumbnails setting, so turning that off stops the
 /// companion's render worker.
 fn report_play(
-    session: Option<Res<renzora_project_api::LivePlaySession>>,
+    link: Option<Res<renzora_project_api::GameLink>>,
     thumbnails: Option<Res<renzora_project_api::ThumbnailRendering>>,
     mut companion: ResMut<Companion>,
     mut was: Local<Option<(bool, bool)>>,
 ) {
-    let playing = session.is_some();
+    let playing = link.is_some_and(|l| l.connected);
     let thumbnails = thumbnails.is_none_or(|t| t.0);
     // Sent again after a reconnect, which clears `was`.
     if !companion.is_connected() {

@@ -270,9 +270,11 @@ impl Plugin for RustScriptPlugin {
                     watch::scan_on_project_open
                         .run_if(in_state(SplashState::Editor).or_else(not_editor_session)),
                     (watch::watch, toolchain::drive).chain(),
-                    (watch::collect_remote, watch::finish.run_if(watch::builds_pending)).chain(),
+                    (watch::collect_remote, watch::finish.run_if(watch::builds_pending), watch::publish_builds)
+                        .chain(),
                 ),
             )
+            .init_resource::<renzora_project_api::ScriptBuilds>()
             // Claims `.rs` with the engine. Not done in `build` because the
             // engine is a resource another plugin creates, and plugin build
             // order is not something to depend on.
