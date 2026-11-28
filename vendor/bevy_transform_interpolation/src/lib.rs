@@ -226,9 +226,18 @@ impl Plugin for TransformEasingPlugin {
                 .in_set(TransformEasingSystems::Reset),
         );
 
+        // Before the fixed loop, not merely before `Ease`. The first thing a
+        // fixed step does is `complete_*_easing`, which writes the previous
+        // `end` back into the `Transform`; a teleport made in `Update` has to
+        // have cleared the easing by then, or it is overwritten with the old
+        // position and then looks like no change at all. Ordered only against
+        // `Ease`, the executor was free to run this after the fixed loop, and
+        // on any frame with a fixed step a teleport was silently lost
+        // (Renzora: a respawn left the player where they died).
         app.add_systems(
             RunFixedMainLoop,
-            reset_easing_states_on_transform_change.before(TransformEasingSystems::Ease),
+            reset_easing_states_on_transform_change
+                .in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop),
         );
 
         // Perform easing.
