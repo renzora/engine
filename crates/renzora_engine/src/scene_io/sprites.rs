@@ -248,10 +248,18 @@ pub fn apply_sprite_atlas_region(
 /// [`renzora_scene_api::YSort`] entity, so 2D entities lower on screen draw in
 /// front (Bevy's 2D transparent pass sorts by Z — no render work needed).
 ///
-/// The world Y comes from `GlobalTransform`, i.e. last frame's propagated
-/// value — one frame of sort lag on a moving parent, which is invisible at
-/// game speeds and avoids re-propagating transforms twice a frame. The scale
-/// maps ±50k world units onto the ±0.5 band around `z_base`, so neighbouring
+/// The world Y is worked out from the entity's own `Transform` (through its
+/// parent's `GlobalTransform` when it has one), not from its own
+/// `GlobalTransform`. That one is last frame's, and Z derived from it lagged
+/// a frame behind Y. Worse, the live link mirrors a playing game into the
+/// editor by comparing values, and the editor ran this system on what it
+/// received: from a one-frame-old Y it got a different Z, so the Transform
+/// no longer matched what the game sent and went back to the game, carrying
+/// a position several frames stale. A moving y-sorted character was dragged
+/// back over and over, in Play only. From the same Transform both sides now
+/// compute the same Z, so there is nothing to send back.
+///
+/// The scale maps ±50k world units onto the ±0.5 band around `z_base`, so neighbouring
 /// integer bands never interleave; the clamp pins runaway positions to the
 /// band edge instead of letting them cross into another layer. Compare-first
 /// write so parked entities don't trip `Changed<Transform>` (and a re-save of
@@ -264,16 +272,27 @@ pub fn apply_sprite_atlas_region(
 /// the body back to where it was last drawn, a step behind, so a y-sorted
 /// character felt dragged backwards whenever it moved. The change is already
 /// marked, so the new Z still propagates the same frame.
+/// The Z a y-sorted entity at world height `world_y` draws at.
 #[cfg(feature = "render_2d")]
-pub fn apply_y_sort(
-    mut q: Query<(&renzora_scene_api::YSort, &mut Transform, &GlobalTransform)>,
-) {
+pub fn y_sort_z(ysort: &renzora_scene_api::YSort, world_y: f32) -> f32 {
     /// One world unit of Y = this much Z. f32 around a small `z_base` resolves
     /// steps of ~1e-7, so 1e-5 still separates sub-pixel Y differences.
     const Y_SORT_SCALE: f32 = 1e-5;
-    for (ysort, mut transform, global) in &mut q {
-        let sort = ((global.translation().y + ysort.offset) * Y_SORT_SCALE).clamp(-0.5, 0.5);
-        let z = ysort.z_base - sort;
+    let sort = ((world_y + ysort.offset) * Y_SORT_SCALE).clamp(-0.5, 0.5);
+    ysort.z_base - sort
+}
+
+#[cfg(feature = "render_2d")]
+pub fn apply_y_sort(
+    mut q: Query<(&renzora_scene_api::YSort, &mut Transform, Option<&ChildOf>)>,
+    parents: Query<&GlobalTransform>,
+) {
+    for (ysort, mut transform, parent) in &mut q {
+        let world_y = match parent.and_then(|p| parents.get(p.parent()).ok()) {
+            Some(pg) => pg.transform_point(transform.translation).y,
+            None => transform.translation.y,
+        };
+        let z = y_sort_z(ysort, world_y);
         if transform.translation.z != z {
             if transform.is_changed() {
                 transform.bypass_change_detection().translation.z = z;
@@ -430,4 +449,59 @@ fn spawn_sprite_for_path(
         entity, path, filter
     );
     commands.entity(entity).insert(sprite);
+}
+
+#[cfg(all(test, feature = "render_2d"))]
+mod y_sort_tests {
+    use super::*;
+    use renzora_scene_api::YSort;
+
+    fn run(world: &mut World) {
+        let mut schedule = Schedule::default();
+        schedule.add_systems(apply_y_sort);
+        schedule.run(world);
+    }
+
+    /// Z follows a move in the same frame, before any transform propagation
+    /// has run: the sort no longer trails the position by a frame.
+    #[test]
+    fn z_follows_a_move_without_waiting_for_propagation() {
+        let mut world = World::new();
+        let ysort = YSort { z_base: 1.0, offset: -10.0 };
+        let e = world.spawn((ysort.clone(), Transform::from_xyz(0.0, 0.0, 0.0), GlobalTransform::default())).id();
+        run(&mut world);
+        world.get_mut::<Transform>(e).unwrap().translation.y = 200.0;
+        run(&mut world);
+        assert_eq!(world.get::<Transform>(e).unwrap().translation.z, y_sort_z(&ysort, 200.0));
+    }
+
+    /// A Transform whose Z is already right is not written. This is what keeps
+    /// the live link from bouncing a moving body's Transform back to the game:
+    /// the side that receives it computes the very Z it was sent.
+    #[test]
+    fn a_transform_already_sorted_is_left_alone() {
+        let mut world = World::new();
+        let ysort = YSort { z_base: 1.0, offset: -12.0 };
+        let z = y_sort_z(&ysort, -256.5);
+        let e = world.spawn((ysort, Transform::from_xyz(384.0, -256.5, z), GlobalTransform::default())).id();
+        world.clear_trackers();
+        let before = world.change_tick();
+        run(&mut world);
+        let t = world.entity(e).get_ref::<Transform>().unwrap();
+        assert_eq!(t.translation.z, z);
+        assert!(!t.last_changed().is_newer_than(before, world.change_tick()), "an already-sorted Transform was rewritten");
+    }
+
+    /// A child sorts by where its parent puts it in the world.
+    #[test]
+    fn a_child_sorts_by_its_world_height() {
+        let mut world = World::new();
+        let parent = world.spawn((Transform::from_xyz(0.0, 100.0, 0.0), GlobalTransform::from_xyz(0.0, 100.0, 0.0))).id();
+        let ysort = YSort { z_base: 1.0, offset: 0.0 };
+        let child = world
+            .spawn((ysort.clone(), Transform::from_xyz(0.0, 20.0, 0.0), GlobalTransform::default(), ChildOf(parent)))
+            .id();
+        run(&mut world);
+        assert_eq!(world.get::<Transform>(child).unwrap().translation.z, y_sort_z(&ysort, 120.0));
+    }
 }
