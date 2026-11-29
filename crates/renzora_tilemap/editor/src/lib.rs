@@ -659,27 +659,47 @@ fn tile_set_key(entities: &[Entity]) -> u64 {
 /// Runs as a deferred `&mut World` tool activator. Wraps the scatter in an undo
 /// snapshot of the active layer so the whole reshuffle is one Ctrl+Z step.
 fn randomize_selection(world: &mut World) {
-    let layer = world.get_resource::<ActiveTilemap>().and_then(|a| a.0);
-    let before = layer.map(|l| capture_layer_tiles(world, l));
+    // Snapshot every layer the selected tiles live in. It used to be the active
+    // tilemap's root only, but painted tiles sit under its paint layers, so the
+    // root's before and after matched and nothing was ever recorded.
+    let mut layers: Vec<Entity> = world
+        .get_resource::<EditorSelection>()
+        .map(|s| s.get_all())
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|&e| world.get::<TilemapTile>(e).is_some())
+        .filter_map(|e| world.get::<ChildOf>(e).map(|c| c.parent()))
+        .collect();
+    layers.sort();
+    layers.dedup();
+    let before: Vec<TilemapLayerSnapshot> =
+        layers.iter().map(|&layer| TilemapLayerSnapshot { layer, tiles: capture_layer_tiles(world, layer) }).collect();
     randomize_selection_inner(world);
-    if let (Some(layer), Some(before)) = (layer, before) {
-        let after = capture_layer_tiles(world, layer);
-        if before != after {
-            let ctx = renzora_undo::active_context(world);
-            renzora_undo::record(
-                world,
-                ctx.clone(),
-                Box::new(renzora_undo::SnapshotCmd {
-                    label: "Randomise tiles".to_string(),
-                    before: TilemapLayerSnapshot { layer, tiles: before },
-                    after: TilemapLayerSnapshot { layer, tiles: after },
-                    restore: restore_tilemap,
-                    merge_key: None,
-                }),
-            );
-            renzora_undo::seal(world, &ctx);
+    let after: Vec<TilemapLayerSnapshot> =
+        layers.iter().map(|&layer| TilemapLayerSnapshot { layer, tiles: capture_layer_tiles(world, layer) }).collect();
+    if before.iter().zip(&after).all(|(b, a)| b.tiles == a.tiles) {
+        return;
+    }
+    // `&Vec`, not a slice: it is `SnapshotCmd`'s `fn(&mut World, &S)` with `S = Vec<_>`.
+    #[allow(clippy::ptr_arg)]
+    fn restore_layers(world: &mut World, snaps: &Vec<TilemapLayerSnapshot>) {
+        for snap in snaps {
+            restore_tilemap(world, snap);
         }
     }
+    let ctx = renzora_undo::active_context(world);
+    renzora_undo::record(
+        world,
+        ctx.clone(),
+        Box::new(renzora_undo::SnapshotCmd {
+            label: "Randomise tiles".to_string(),
+            before,
+            after,
+            restore: restore_layers,
+            merge_key: None,
+        }),
+    );
+    renzora_undo::seal(world, &ctx);
 }
 
 fn randomize_selection_inner(world: &mut World) {
