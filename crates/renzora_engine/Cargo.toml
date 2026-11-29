@@ -85,7 +85,6 @@ renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }
 renzora_lang_api = { path = "../api/renzora_lang_api" }
 bevy = { workspace = true }
-renzora = { path = "../shared/renzora", default-features = false }
 renzora_platform_api = { path = "../api/renzora_platform_api" }
 renzora_scripting_api = { path = "../api/renzora_scripting_api" }
 renzora_asset_api = { path = "../api/renzora_asset_api" }

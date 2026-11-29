@@ -8154,7 +8154,6 @@ dependencies = [
  "bevy",
  "dirs",
  "futures-lite",
- "renzora",
  "renzora_animation",
  "renzora_animation_api",
  "renzora_asset_api",
@@ -9222,7 +9221,6 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "libloading 0.8.9",
- "renzora",
  "renzora_crash_api",
  "renzora_diagnostics_api",
  "renzora_log_api",
