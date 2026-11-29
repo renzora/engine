@@ -184,7 +184,7 @@ fn tool_row_highlight(
     for (which, children) in &buttons {
         let on = match *which {
             ToolRowBtn::Tool(t) => *tool == t,
-            ToolRowBtn::Rotate => xform.quarter_turns % 4 != 0,
+            ToolRowBtn::Rotate => !xform.quarter_turns.is_multiple_of(4),
             ToolRowBtn::FlipX => xform.flip_x,
             ToolRowBtn::FlipY => xform.flip_y,
         };

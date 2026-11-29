@@ -976,7 +976,7 @@ pub fn drag_move_2d_system(
                         let half = sprites
                             .get(e)
                             .ok()
-                            .and_then(|s| sprite_size_from_query(&s, &images))
+                            .and_then(|s| sprite_size_from_query(s, &images))
                             .zip(transforms.get(e).ok().map(|t| t.scale.truncate().abs()))
                             .map_or(Vec2::ZERO, |(size, scale)| size * scale * 0.5);
                         let corner = grab_world + offset + delta - half;
@@ -992,7 +992,7 @@ pub fn drag_move_2d_system(
             let pixel_snap = settings.as_deref().is_some_and(|s| s.pixel_snap_2d);
             for (e, offset) in drag.move_set.clone() {
                 let size = pixel_snap
-                    .then(|| sprites.get(e).ok().and_then(|s| sprite_size_from_query(&s, &images)))
+                    .then(|| sprites.get(e).ok().and_then(|s| sprite_size_from_query(s, &images)))
                     .flatten();
                 let Ok(mut tr) = transforms.get_mut(e) else {
                     continue;
