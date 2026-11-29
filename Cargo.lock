@@ -8922,6 +8922,7 @@ dependencies = [
  "renzora_physics_api",
  "renzora_project_api",
  "renzora_scene_api",
+ "renzora_undo",
 ]
 
 [[package]]

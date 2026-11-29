@@ -6,6 +6,8 @@
 - feat(2d): guides dragged out of the rulers, saved with the project
 - feat(2d): smart snap lines moved sprites up with guides and with other objects' edges and centres
 - feat(physics): a Polygon collision shape, solid and concave-capable, edited point by point in the 2D view
+- fix(physics): every edit in the Collision Shape card can be undone, the shape switch included
+- fix(physics): switching a collision shape away from Polygon drops its outline instead of saving it
 
 ## 2026-11-28 17:40
 - fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor

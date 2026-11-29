@@ -573,6 +573,40 @@ fn edit_active(w: &Rx) -> bool {
     w.get_resource::<ColliderEditMode>().map(|c| c.active).unwrap_or(false)
 }
 
+/// Every edit the Collision Shape card makes goes through here, so it is one
+/// undo step. Before this none of the card's fields reached the undo stack,
+/// the shape dropdown included. A scrub of one number sends a write per frame;
+/// they share a merge key, so the scrub is one step, and the gesture seal
+/// between separate scrubs keeps those apart.
+fn edit_shape(w: &mut World, entity: Entity, edit: impl FnOnce(&mut CollisionShapeData)) {
+    let Some(before) = w.get::<CollisionShapeData>(entity).cloned() else { return };
+    let mut after = before.clone();
+    edit(&mut after);
+    if after == before {
+        return;
+    }
+    if let Some(mut s) = w.get_mut::<CollisionShapeData>(entity) {
+        *s = after.clone();
+    }
+    fn restore(w: &mut World, snap: &(Entity, CollisionShapeData)) {
+        if let Some(mut s) = w.get_mut::<CollisionShapeData>(snap.0) {
+            *s = snap.1.clone();
+        }
+    }
+    let ctx = renzora_undo::active_context(w);
+    renzora_undo::record(
+        w,
+        ctx,
+        Box::new(renzora_undo::SnapshotCmd {
+            label: "Collision Shape".to_string(),
+            before: (entity, before),
+            after: (entity, after),
+            restore,
+            merge_key: Some(format!("collision-shape-{entity}")),
+        }),
+    );
+}
+
 fn shape_of(w: &Rx, e: Entity) -> Option<CollisionShapeType> {
     w.get::<CollisionShapeData>(e).map(|s| s.shape_type)
 }
@@ -617,11 +651,7 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
                 commands,
                 dv,
                 move |w| w.get::<CollisionShapeData>(entity).map(get).unwrap_or(0.0),
-                move |w, v: &f32| {
-                    if let Some(mut s) = w.get_mut::<CollisionShapeData>(entity) {
-                        set(&mut s, *v);
-                    }
-                },
+                move |w, v: &f32| edit_shape(w, entity, |s| set(s, *v)),
             );
             inspector_row(commands, &fonts.ui, label, dv)
         };
@@ -637,11 +667,11 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
                     dv,
                     move |w| w.get::<CollisionShapeData>(entity).map(|s| get(s)[i]).unwrap_or(0.0),
                     move |w, v: &f32| {
-                        if let Some(mut s) = w.get_mut::<CollisionShapeData>(entity) {
-                            let mut cur = get(&s);
+                        edit_shape(w, entity, |s| {
+                            let mut cur = get(s);
                             cur[i] = *v;
-                            set(&mut s, cur);
-                        }
+                            set(s, cur);
+                        })
                     },
                 );
                 kids.push(dv);
@@ -703,7 +733,8 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
                 _ => 0,
             },
             move |w, v: &usize| {
-                if let Some(mut s) = w.get_mut::<CollisionShapeData>(entity) {
+                let v = *v;
+                edit_shape(w, entity, |s| {
                     s.shape_type = match v {
                         1 => CollisionShapeType::Sphere,
                         2 => CollisionShapeType::Capsule,
@@ -712,12 +743,22 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
                         5 => CollisionShapeType::Polygon,
                         _ => CollisionShapeType::Box,
                     };
-                    // A fresh polygon starts as the box the shape already had,
-                    // so it keeps its size and has points to drag.
-                    if s.shape_type == CollisionShapeType::Polygon && s.points.len() < 3 {
-                        s.points = s.box_outline();
+                    if s.shape_type == CollisionShapeType::Polygon {
+                        // A fresh polygon starts as the box the shape already
+                        // had, so it keeps its size and has points to drag.
+                        if s.points.len() < 3 {
+                            s.points = s.box_outline();
+                        }
+                    } else {
+                        // Any other shape ignores the outline; dropping it
+                        // keeps it out of the saved scene. Undo brings it back.
+                        s.points.clear();
                     }
-                }
+                });
+                // A shape switch is a step of its own, not merged into the
+                // next number scrub.
+                let ctx = renzora_undo::active_context(w);
+                renzora_undo::seal(w, &ctx);
             },
         );
         let r_shape = inspector_row(commands, &fonts.ui, "Shape", dd);
@@ -772,9 +813,10 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
             sensor,
             move |w| w.get::<CollisionShapeData>(entity).map(|s| s.is_sensor).unwrap_or(false),
             move |w, v: &bool| {
-                if let Some(mut s) = w.get_mut::<CollisionShapeData>(entity) {
-                    s.is_sensor = *v;
-                }
+                let v = *v;
+                edit_shape(w, entity, |s| s.is_sensor = v);
+                let ctx = renzora_undo::active_context(w);
+                renzora_undo::seal(w, &ctx);
             },
         );
         let r_sensor = inspector_row(commands, &fonts.ui, "Is Sensor", sensor);
@@ -829,10 +871,13 @@ fn layer_row(
             cb,
             move |w| w.get::<CollisionShapeData>(entity).is_some_and(|s| get(s) & (1 << bit) != 0),
             move |w, v: &bool| {
-                if let Some(mut s) = w.get_mut::<CollisionShapeData>(entity) {
-                    let mask = get(&s);
-                    set(&mut s, if *v { mask | (1 << bit) } else { mask & !(1 << bit) });
-                }
+                let v = *v;
+                edit_shape(w, entity, |s| {
+                    let mask = get(s);
+                    set(s, if v { mask | (1 << bit) } else { mask & !(1 << bit) });
+                });
+                let ctx = renzora_undo::active_context(w);
+                renzora_undo::seal(w, &ctx);
             },
         );
         let txt = commands
