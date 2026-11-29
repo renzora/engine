@@ -135,8 +135,12 @@ pub(crate) fn build_section(commands: &mut Commands, fonts: &EmberFonts) -> Enti
             Node {
                 width: Val::Percent(100.0),
                 flex_direction: FlexDirection::Row,
+                // Wraps in a narrow panel: on one line the name field pushed
+                // the mode and the three buttons off the edge, out of reach.
+                flex_wrap: FlexWrap::Wrap,
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(4.0),
+                row_gap: Val::Px(4.0),
                 display: Display::None,
                 ..default()
             },

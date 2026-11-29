@@ -20,7 +20,7 @@ use renzora_editor_api::{
 use renzora_editor_framework::{EditorCommands, EditorSelection};
 use renzora_ember::font::{icon_text, EmberFonts};
 use renzora_ember::theme::rgb;
-use renzora_ember::widgets::HoverTooltip;
+use renzora_ember::widgets::{HoverTooltip, TooltipAnchorAbove};
 use renzora_ember::UiInteraction;
 
 use super::rename::HierRename;
@@ -139,6 +139,9 @@ pub(crate) fn build_footer(commands: &mut Commands, fonts: &EmberFonts) -> Entit
                         },
                         UiInteraction::default(),
                         HoverTooltip::new(entry.tooltip),
+                        // The footer sits at the bottom of the panel, so the
+                        // tip opens upward instead of over what is below it.
+                        TooltipAnchorAbove,
                         HierFooterAction(entry.activate.clone()),
                         Name::new(format!("hierarchy-footer-{}", entry.id)),
                     ))

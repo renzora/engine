@@ -43,9 +43,14 @@ pub(crate) fn build_rename_field(commands: &mut Commands, fonts: &EmberFonts, en
 
 /// Auto-focus the rename field the frame it appears — `text_input` only focuses
 /// on a click otherwise, and the rename is triggered by a double-click/menu.
+/// The name starts selected, so typing replaces it: a footer button opens the
+/// rename on what it just made, and typing a name there appended it to the
+/// default ("layer_1" + "Overhead").
 pub(crate) fn focus_rename_field(mut q: Query<&mut EmberTextInput, Added<HierRenameInput>>) {
     for mut inp in &mut q {
         inp.focused = true;
+        inp.select_all = true;
+        inp.caret_index = inp.value.chars().count();
     }
 }
 

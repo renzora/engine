@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 11:41
+- fix(editor): renaming in the Hierarchy starts with the name selected, so typing replaces it
+
 ## 2026-11-29 11:32
 - fix(editor): a duplicate goes directly above its original, so it draws in front and is what a click grabs
 - fix(editor): selecting a Hierarchy row with hundreds of children no longer opens it
