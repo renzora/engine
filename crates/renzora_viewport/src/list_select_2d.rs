@@ -95,8 +95,13 @@ fn show_list(world: &mut World, cursor: Vec2, vp_rect: Rect, win_h: f32) {
     queue.apply(world);
 }
 
-/// The named, unlocked 2D entities under `point`, highest Z first.
-fn entities_at(world: &mut World, point: Vec2) -> Vec<Entity> {
+/// The named, unlocked 2D entities under `point`, frontmost first: by the
+/// hierarchy draw order (`DrawOrder2d`) the renderer uses, Z for anything
+/// without one.
+pub(crate) fn entities_at(world: &mut World, point: Vec2) -> Vec<Entity> {
+    let front = |world: &World, e: Entity, z: f32| {
+        world.get::<renzora_scene_api::DrawOrder2d>(e).map_or(z, |d| d.0)
+    };
     let is_locked = |world: &World, entity: Entity| {
         std::iter::successors(Some(entity), |&e| world.get::<ChildOf>(e).map(|c| c.parent()))
             .any(|e| world.get::<EditorLocked>(e).is_some())
@@ -110,6 +115,9 @@ fn entities_at(world: &mut World, point: Vec2) -> Vec<Entity> {
                 found.push((e, gt.translation().z));
             }
         }
+    }
+    for (e, z) in found.iter_mut() {
+        *z = front(world, *e, *z);
     }
     let mut nodes = world.query_filtered::<(Entity, &GlobalTransform), (
         With<Node2d>,

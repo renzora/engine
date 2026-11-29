@@ -198,68 +198,11 @@ pub(crate) fn register_delete_tool(app: &mut App) {
 /// - `HideInHierarchy` descendants: runtime parts such as a particle effect's
 ///   renderer children, which the copy's own components rebuild. Cloned, they
 ///   became visible, named rows drawing a second, frozen copy of the effect.
+///
+/// The work is `renzora_undo::duplicate_entities_with_undo`, shared with the
+/// Hierarchy's and the viewport's menus so all three copy the same way.
 fn duplicate_entities(world: &mut World, sources: &[Entity]) {
-    let skip: Vec<bevy::ecs::component::ComponentId> = match world
-        .get_resource::<renzora_physics_api::physics::PhysicsBackends>()
-    {
-        Some(backends) => {
-            let registry = world.resource::<AppTypeRegistry>().read();
-            registry
-                .iter()
-                .filter(|r| backends.is_runtime_type(r.type_info().type_path()))
-                .filter_map(|r| world.components().get_id(r.type_id()))
-                .collect()
-        }
-        None => Vec::new(),
-    };
-    let mut new_ids: Vec<Entity> = Vec::with_capacity(sources.len());
-    for src in sources {
-        let Ok(mut src_mut) = world.get_entity_mut(*src) else {
-            continue;
-        };
-        let skip = skip.clone();
-        let new = src_mut.clone_and_spawn_with_opt_out(move |builder| {
-            builder.linked_cloning(true).deny_by_ids(skip);
-        });
-        prune_hidden_descendants(world, new);
-        // Append " (Copy)" to the cloned entity's Name.
-        if let Some(original) = world.get::<Name>(new).map(|n| n.as_str().to_string()) {
-            if let Ok(mut ent) = world.get_entity_mut(new) {
-                ent.insert(Name::new(format!("{} (Copy)", original)));
-            }
-        }
-        new_ids.push(new);
-    }
-    if let Some(sel) = world.get_resource::<EditorSelection>() {
-        sel.clear();
-        for e in &new_ids {
-            sel.toggle(*e);
-        }
-    }
-    // One undo step removes every copy; it was not undoable at all before.
-    renzora_undo::record_spawned(world, &new_ids, "Duplicate");
-}
-
-/// Despawn every `HideInHierarchy` entity under `root` (see
-/// [`duplicate_entities`]).
-fn prune_hidden_descendants(world: &mut World, root: Entity) {
-    let mut stack = vec![root];
-    let mut doomed = Vec::new();
-    while let Some(e) = stack.pop() {
-        let Some(children) = world.get::<Children>(e) else { continue };
-        for child in children.iter() {
-            if world.get::<renzora_scene_api::HideInHierarchy>(child).is_some() {
-                doomed.push(child);
-            } else {
-                stack.push(child);
-            }
-        }
-    }
-    for e in doomed {
-        if let Ok(ent) = world.get_entity_mut(e) {
-            ent.despawn();
-        }
-    }
+    renzora_undo::duplicate_entities_with_undo(world, sources);
 }
 
 /// Handle file & edit keyboard shortcuts (save, open, settings, etc.).
