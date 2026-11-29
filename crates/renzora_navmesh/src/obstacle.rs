@@ -114,9 +114,10 @@ fn tessellate(collider: &ResolvedCollider) -> Option<(Vec<Vec3>, Vec<[u32; 3]>, 
             let place = |v: &Vec3| collider.offset + collider.rotation * *v;
             return Some((mesh.vertices.iter().map(place).collect(), mesh.indices, false));
         }
-        ResolvedShape::Rectangle { .. } | ResolvedShape::Circle { .. } | ResolvedShape::Capsule2d { .. } => {
-            return None
-        }
+        ResolvedShape::Rectangle { .. }
+        | ResolvedShape::Circle { .. }
+        | ResolvedShape::Capsule2d { .. }
+        | ResolvedShape::Polygon2d(_) => return None,
     };
     let positions = match mesh.attribute(Mesh::ATTRIBUTE_POSITION)? {
         VertexAttributeValues::Float32x3(p) => p,
