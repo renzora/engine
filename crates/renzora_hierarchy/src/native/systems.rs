@@ -51,6 +51,35 @@ fn find_tree_path(nodes: &[EntityNode], target: Entity, path: &mut Vec<Entity>) 
     false
 }
 
+/// A collapsed row with more children than this is not opened to reveal a
+/// selection inside it; the reveal stops at that row instead. A painted tile
+/// layer holds hundreds of tiles, and clicking one tile in the viewport would
+/// otherwise pour every one of them into the panel. Opening the row by hand
+/// still works, and once it is open a selection inside it is revealed as usual.
+const REVEAL_MAX_CHILDREN: usize = 64;
+
+/// Expand the ancestors along `path` (root first, the selection last) so the
+/// selection's row exists, stopping at a collapsed ancestor too big to open
+/// (see [`REVEAL_MAX_CHILDREN`]). Returns the row to scroll to: the selection,
+/// or the ancestor the reveal stopped at.
+fn expand_toward(nodes: &[EntityNode], path: &[Entity], expanded: &mut HashSet<Entity>) -> Entity {
+    let Some(&target) = path.last() else {
+        return Entity::PLACEHOLDER;
+    };
+    let mut level = nodes;
+    for &ancestor in &path[..path.len() - 1] {
+        let Some(node) = level.iter().find(|n| n.entity == ancestor) else {
+            break;
+        };
+        if node.children.len() > REVEAL_MAX_CHILDREN && !expanded.contains(&ancestor) {
+            return ancestor;
+        }
+        expanded.insert(ancestor);
+        level = &node.children;
+    }
+    target
+}
+
 /// Reveal the primary selection in the tree. When selection changes (typically
 /// from a viewport click) the selected entity may live under a collapsed model
 /// root, so no row exists to carry the selection-highlight binding — the user
@@ -138,9 +167,7 @@ pub(crate) fn hierarchy_scroll_to_selection(
         pending.frames += 1;
         return;
     }
-    for ancestor in path.iter().rev().skip(1) {
-        expanded.0.insert(*ancestor);
-    }
+    let target = expand_toward(&cache.nodes, &path, &mut expanded.0);
 
     // Index in the (now-expanded) visible order → its pixel band. `order.len()`
     // is the row count, so content height is exact even before rows lay out.
@@ -629,5 +656,67 @@ pub(crate) fn hierarchy_lock_toggle(
                 Box::new(LockToggleCmd { entity, was_locked }),
             );
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn node(entity: Entity, children: Vec<EntityNode>) -> EntityNode {
+        EntityNode {
+            entity,
+            name: String::new(),
+            icon: "circle",
+            icon_color: [0; 3],
+            children,
+            label_color: None,
+            label_color_own: false,
+            is_visible: true,
+            is_locked: false,
+            is_default_camera: false,
+            has_script: false,
+            is_emitting: false,
+            has_material: false,
+            type_name: None,
+        }
+    }
+
+    fn ids(n: u32) -> Vec<Entity> {
+        (0..n).map(|i| Entity::from_raw_u32(i).unwrap()).collect()
+    }
+
+    #[test]
+    fn a_selection_under_small_parents_opens_them_all() {
+        let e = ids(3);
+        let tree = vec![node(e[0], vec![node(e[1], vec![node(e[2], vec![])])])];
+        let mut expanded = HashSet::default();
+        let row = expand_toward(&tree, &[e[0], e[1], e[2]], &mut expanded);
+        assert_eq!(row, e[2]);
+        assert!(expanded.contains(&e[0]) && expanded.contains(&e[1]));
+    }
+
+    #[test]
+    fn a_selected_tile_does_not_open_a_layer_of_hundreds() {
+        let e = ids(2 + REVEAL_MAX_CHILDREN as u32 + 1);
+        let tiles: Vec<EntityNode> = e[2..].iter().map(|&t| node(t, vec![])).collect();
+        let tree = vec![node(e[0], vec![node(e[1], tiles)])];
+        let tile = *e.last().unwrap();
+        let mut expanded = HashSet::default();
+        let row = expand_toward(&tree, &[e[0], e[1], tile], &mut expanded);
+        assert_eq!(row, e[1], "the reveal stops at the layer row");
+        assert!(expanded.contains(&e[0]));
+        assert!(!expanded.contains(&e[1]));
+    }
+
+    #[test]
+    fn a_big_parent_the_user_opened_still_reveals_inside_it() {
+        let e = ids(2 + REVEAL_MAX_CHILDREN as u32 + 1);
+        let tiles: Vec<EntityNode> = e[2..].iter().map(|&t| node(t, vec![])).collect();
+        let tree = vec![node(e[0], vec![node(e[1], tiles)])];
+        let tile = *e.last().unwrap();
+        let mut expanded = HashSet::default();
+        expanded.insert(e[1]);
+        assert_eq!(expand_toward(&tree, &[e[0], e[1], tile], &mut expanded), tile);
     }
 }

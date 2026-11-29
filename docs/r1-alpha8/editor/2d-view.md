@@ -39,7 +39,11 @@ A click picks the sprite drawn on top under the cursor, skipping its transparent
 
 Locked entities (the lock icon in the Hierarchy) and everything inside a locked parent can't be clicked, boxed, lassoed or dropped onto in the 2D view; the click or drop reaches whatever is behind them. Locking a tilemap layer is how you work on the objects standing on a floor without grabbing floor tiles.
 
-Dragging any sprite in a multi-selection moves the whole group rigidly, and arrow-key nudges move all of them.
+Dragging any sprite in a multi-selection moves the whole group rigidly, and arrow-key nudges move all of them. A multi-selection shows one frame round all of it, with each member outlined faintly inside; resize and rotate handles show for a single selection only.
+
+With translate snap on, a drag puts the dragged sprite's bottom-left corner on the snap grid and moves the rest of the selection by the same amount. A sprite that started off the grid lands on it, and a tile already on its cell stays on its cell.
+
+**Right-click** the view for a menu acting on the selection: **Rename** (one entity), **Duplicate**, **Group** and **Delete**, the same as in the Hierarchy. Right-clicking a sprite that is not selected selects it first. Group keeps the new group where its members were in the Hierarchy, so the [draw order](#draw-order) does not change. A right-drag still pans, and in Paint mode a right-click still puts the brush down.
 
 **Pixel snap** (the dotted-grid button in the toolbar) lands a moved sprite's edges on whole pixels, so pixel art stays crisp. It snaps the corner rather than the centre, because a sprite with an odd width has its centre on a half pixel.
 
@@ -116,22 +120,34 @@ Flip, tint and draw mode are saved with the scene.
 
 A sprite can wear a material graph: make one with **Add ▸ Sprite Material** in the Assets panel, then drag the file onto the sprite in the Hierarchy. An empty one draws the sprite unchanged, so the graph only has to describe the change, such as a scrolling distortion, a dissolve, a flash or a palette swap. The sprite's tint, flip and sheet frame still apply. See [Sprite materials](/docs/r1-alpha8/api/material#sprite-materials).
 
+## Draw order
+
+What draws in front of what follows the **Hierarchy**, as layers do in an image editor:
+
+- **Higher in the Hierarchy draws in front.** Drag an entity up to bring it forward.
+- **An entity's children draw together, over it.** An empty entity is a group: put the sky and the far hills in a "Background" group, the props and the player in an "Objects" group, and the whole group sits at its place in the list.
+- **A tilemap is a group too.** Its paint layers are its children, and the Tilemap panel's layer list shows them in the same order. You can drag a sprite in between two of a tilemap's layers, for a roof that draws over the player while the floor stays under them.
+- **New entities arrive at the top**, so what you just added is in front.
+
+`Transform` Z does nothing to 2D draw order. Clicking in the view picks the frontmost thing under the cursor by the same order.
+
+Scenes saved before this keep their look as long as their Hierarchy order agrees with the Z they had; a tilemap's paint layers are put in their old order automatically the first time the scene opens.
+
 ## Y-sorting
 
 For top-down scenes where a character should walk behind a tree when above it and in front when below it, switch on **Y Sort** on the Sprite Image component.
 
-It derives draw order from world Y every frame: lower on screen means drawn in front. **Y Sort** is a group in the Sprite Image card: its switch is in the group's row, and these settings are inside it once it is on.
+Inside a group, entities with Y Sort are ordered by height on screen instead of by their place in the Hierarchy: lower on screen draws in front, recomputed every frame. Together they take the place of the topmost of them in the group, so a character stays above the floor and the background whichever way they walk. Put the player and the trees in the same group (the tilemap layer the trees are stamped on, or one group holding both) for them to sort against each other.
+
+**Y Sort** is a group in the Sprite Image card: its switch is in the group's row, and this setting is inside it once it is on.
 
 | Field | What it does |
 |---|---|
 | Sort Offset | Moves the sort point away from the sprite's centre. A tall tree wants it at the trunk base, roughly minus half the sprite height. |
-| Z Base | The layer the entity sorts within. Entities only sort against others with the same Z Base. |
 
 Give your character the same offset treatment, sorting at the feet, and the crossover lands exactly where their footprints pass each other.
 
 While a y-sorted entity is selected, a cyan line with a diamond marks its sort height. Two entities swap order exactly when their cyan lines cross, so you can tune Sort Offset against it live.
-
-Y Sort owns the entity's Z from then on, recomputed every frame, so hand-set Z values will not stick.
 
 Objects stamped from the [tilemap palette](/docs/r1-alpha8/editor/tilemap) come with Y Sort already on.
 

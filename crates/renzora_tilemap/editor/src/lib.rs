@@ -28,6 +28,7 @@
 //! Registered via `renzora::add!(TilemapEditorPlugin, Editor)` and linked only by
 //! the editor bundle.
 
+mod hierarchy_footer;
 mod panel;
 mod preview;
 mod select;
@@ -317,6 +318,7 @@ impl Plugin for TilemapEditorPlugin {
         terrain::register(app);
         terrain_panel::register(app);
         tile_collision_panel::register(app);
+        hierarchy_footer::register(app);
 
         // A viewport-toolbar button (2D only, shown once tiles are selected):
         // one click scatters the selection within its own bounds — see
@@ -901,12 +903,34 @@ fn randomize_selection_inner(world: &mut World) {
 fn sync_active_tilemap(
     selection: Res<EditorSelection>,
     layers: Query<Entity, With<TilemapLayer>>,
+    paint_layers: Query<(), With<TilemapPaintLayer>>,
+    tiles: Query<(), With<TilemapTile>>,
+    parents: Query<&ChildOf>,
     mut active: ResMut<ActiveTilemap>,
+    mut active_layer: ResMut<ActivePaintLayer>,
 ) {
     if selection.is_changed() {
         if let Some(e) = selection.get() {
-            if layers.contains(e) && active.0 != Some(e) {
-                active.0 = Some(e);
+            // Selecting in the Hierarchy picks what you paint on, as clicking a
+            // layer does in an image editor: a tilemap paints its base, a paint
+            // layer itself, and a painted tile the layer it sits on.
+            let owner = if tiles.contains(e) { parents.get(e).ok().map(|c| c.parent()) } else { Some(e) };
+            let target = owner.and_then(|o| {
+                if layers.contains(o) {
+                    Some((o, None))
+                } else if paint_layers.contains(o) {
+                    parents.get(o).ok().map(|c| c.parent()).filter(|r| layers.contains(*r)).map(|r| (r, Some(o)))
+                } else {
+                    None
+                }
+            });
+            if let Some((tilemap, layer)) = target {
+                if active.0 != Some(tilemap) {
+                    active.0 = Some(tilemap);
+                }
+                if active_layer.0 != layer {
+                    active_layer.0 = layer;
+                }
             }
         }
     }

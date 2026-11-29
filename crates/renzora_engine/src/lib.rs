@@ -36,6 +36,8 @@ pub mod scene_io;
 pub mod scene_stream;
 #[cfg(feature = "render_3d")]
 mod shapes;
+#[cfg(feature = "render_2d")]
+mod sprite_order;
 #[cfg(feature = "render_3d")]
 pub use shapes::builtin_shapes;
 #[cfg(feature = "render_3d")]
@@ -429,6 +431,9 @@ impl Plugin for RuntimePlugin {
             // there — common with reflection scene loads).
             app.add_observer(scene_io::on_sprite_image_path_inserted);
             app.add_observer(scene_io::on_sprite_inserted_apply_image_path);
+            // Sprites at the same z draw in a fixed order instead of
+            // swapping from frame to frame.
+            sprite_order::register(app);
             // Load-order safety net: a scene serializes `SpriteImagePath`
             // before `SpriteCustomSize`, so the Sprite is spawned/bound before
             // the saved size lands. This observer applies the size once it's

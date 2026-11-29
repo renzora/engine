@@ -1,5 +1,6 @@
 //! Extension trait for `App` to simplify editor registrations.
 
+use super::hierarchy_footer::{HierarchyFooterButton, HierarchyFooterRegistry};
 use super::inspector_registry::{InspectorEntry, InspectorRegistry};
 use super::shortcut_registry::{ShortcutEntry, ShortcutRegistry};
 use super::spawn_registry::{EntityPreset, SceneStarter, SceneStarterRegistry, SpawnRegistry};
@@ -45,6 +46,10 @@ pub trait AppEditorExt {
 
     /// Register a button on the viewport toolbar. See [`ToolEntry`].
     fn register_tool(&mut self, entry: ToolEntry) -> &mut Self;
+
+    /// Register a button in the Hierarchy panel's footer. See
+    /// [`HierarchyFooterButton`].
+    fn register_hierarchy_footer_button(&mut self, entry: HierarchyFooterButton) -> &mut Self;
 
     /// Register a native (bevy_ui) inspector drawer for a component `type_id`,
     /// for inspectors that need more than declarative `fields` (conditional rows,
@@ -126,6 +131,14 @@ impl AppEditorExt for App {
         self.init_resource::<ToolbarRegistry>();
         self.world_mut()
             .resource_mut::<ToolbarRegistry>()
+            .register(entry);
+        self
+    }
+
+    fn register_hierarchy_footer_button(&mut self, entry: HierarchyFooterButton) -> &mut Self {
+        self.init_resource::<HierarchyFooterRegistry>();
+        self.world_mut()
+            .resource_mut::<HierarchyFooterRegistry>()
             .register(entry);
         self
     }

@@ -481,25 +481,12 @@ fn add_child(world: &mut World, target: Entity) {
     renzora_undo::record_spawned(world, &[child], "Add child");
 }
 
-/// Deep-clones `target` through Bevy's `clone_and_spawn`, the same path the
-/// Ctrl+D shortcut uses (`renzora_gizmo::shortcuts::duplicate_entities`), so
-/// the menu and keyboard produce the same object. This used to spawn only a
-/// `Name` and a default `Transform`: the "copy" had no mesh, collider or
-/// gameplay components and sat at the origin.
+/// Deep-clones `target` and its children, the same copy the footer's Duplicate
+/// button makes. This used to spawn only a `Name` and a default `Transform`:
+/// the "copy" had no mesh, collider or gameplay components and sat at the
+/// origin.
 fn duplicate(world: &mut World, target: Entity) {
-    let Ok(mut src) = world.get_entity_mut(target) else {
-        return;
-    };
-    let new_entity = src.clone_and_spawn();
-    let name = world
-        .get::<Name>(new_entity)
-        .map(|n| format!("{} (Copy)", n.as_str()))
-        .unwrap_or_else(|| "Entity (Copy)".to_string());
-    world.entity_mut(new_entity).insert(Name::new(name));
-    if let Some(sel) = world.get_resource::<EditorSelection>() {
-        sel.set(Some(new_entity));
-    }
-    renzora_undo::record_spawned(world, &[new_entity], "Duplicate");
+    renzora_undo::duplicate_entities_with_undo(world, &[target]);
 }
 
 fn group_selection(world: &mut World) {

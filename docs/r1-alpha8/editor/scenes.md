@@ -14,6 +14,17 @@ Along the top: **+ Add Entity**, a search box that filters by name, and a filter
 
 On the right of each row are an **eye** to hide the object and a **lock** to stop accidental edits. Both are undoable.
 
+Along the bottom is a row of buttons that stays in place however far the tree scrolls:
+
+| Button | What it does |
+|---|---|
+| **New Group** (folder with a plus) | Adds an empty object to group things under, named `group`. In the 2D view it is a 2D node. Hidden in the UI workspace. |
+| **New Tile Layer** (stack with a plus, 2D view only) | With a tilemap, one of its layers or a tile selected, adds a paint layer to that tilemap and makes it the layer you paint on. With nothing tilemap-related selected, starts a new empty tilemap; drop a tileset on the Tilemap panel to fill it. See [Tilemaps](/docs/r1-alpha8/editor/tilemap). |
+| **Duplicate** | Copies the selection, children included, the same as `Ctrl+D`. |
+| **Delete** | Deletes the selection, the same as the `Delete` key. |
+
+What New Group and New Tile Layer create goes **directly above the selected row, in the same parent**, or at the top of the scene when nothing is selected. It is selected and opens straight into rename: type a name and press `Enter`, or click away to keep the one it has. Each press is one undo step. Plugins can add their own buttons to this row.
+
 The eye hides an object, and everything under it, while you edit. It does not hide it in the game unless you turn on **Settings > Project > Hidden Objects Stay Hidden in Game**. Hiding is saved with the scene, so a hidden object stays hidden after an undo, a save or reopening the project. `H` (Hide Selected) works the same way. A scene saved before this behaviour shows its old hidden objects with a closed eye; click it to show them again.
 
 ## Adding objects
@@ -53,6 +64,8 @@ Added the wrong thing? `Ctrl+Z`.
 
 The arrow keys work once you have clicked into the Hierarchy, and they walk what you can actually see. A collapsed group is stepped past, not through.
 
+Selecting an object in the viewport opens the rows above it so it shows in the tree, except a row with more than 64 children, such as a tile layer: clicking one tile does not pour hundreds of tiles into the panel. The tree stops at that row instead; open it with its arrow if you want the tiles listed.
+
 Selecting a row also expands it, and clicking it again to deselect folds it back. Turn that off under **Settings > Interface > Hierarchy > Toggle on Click** if you are clicking through a deep model and do not want every row unfolding.
 
 ## Parenting and reordering
@@ -67,7 +80,7 @@ Drag a row to move it. Where you drop decides what happens:
 
 Children move with their parent. You cannot drop an object into one of its own children, and the whole move is one undo step.
 
-The order of the top-level objects is saved with the scene, so a scene reopens in the order you left it. A new top-level object goes to the bottom of the list.
+The order of the top-level objects is saved with the scene, so a scene reopens in the order you left it. A new top-level object goes to the **top** of the list, the way a new layer does in an image editor: in the 2D view the top of the Hierarchy draws in front (see [Draw order](/docs/r1-alpha8/editor/2d-view#draw-order)), so what you just added is not hidden behind everything else. Several arriving together, such as a scene you drop in, keep their own order.
 
 Right-click a row for its menu. Each group opens to the side when you hover it:
 

@@ -678,10 +678,16 @@ fn mirror_paint_layer_list(
     active: Res<ActiveTilemap>,
     mut active_layer: ResMut<ActivePaintLayer>,
     layers: Query<(Entity, &TilemapPaintLayer, &ChildOf, Option<&Name>, &Visibility)>,
+    kids: Query<&Children>,
     mut list: ResMut<PaintLayerList>,
 ) {
     let mut rows: Vec<PaintLayerRowData> = Vec::new();
     if let Some(root) = active.0 {
+        // The list is the Hierarchy's order, which is the draw order: the
+        // first child is the top row and draws in front.
+        let position = |e: Entity| {
+            kids.get(root).ok().and_then(|c| c.iter().position(|k| k == e)).unwrap_or(usize::MAX)
+        };
         for (e, pl, child_of, name, vis) in &layers {
             if child_of.parent() != root {
                 continue;
@@ -696,7 +702,7 @@ fn mirror_paint_layer_list(
                 locked: pl.locked,
             });
         }
-        rows.sort_by_key(|r| std::cmp::Reverse(r.order));
+        rows.sort_by_key(|r| r.entity.map_or(usize::MAX, position));
         rows.push(PaintLayerRowData {
             entity: None,
             name: "Base".to_string(),
@@ -905,13 +911,8 @@ fn paint_layer_clicks(
     }
     for (i, re) in &reorders {
         if *i == UiInteraction::Pressed {
-            // Draw order is plain integer nudging — collisions between two
-            // layers at the same order are harmless (stable z tie) and the
-            // next nudge separates them again. Simpler than swap logic.
-            let (layer, step) = (re.layer, if re.up { 1 } else { -1 });
-            commands.queue(move |w: &mut World| {
-                edit_undoable::<TilemapPaintLayer>(w, layer, "Reorder layer", |l| l.order += step);
-            });
+            let (layer, up) = (re.layer, re.up);
+            commands.queue(move |w: &mut World| move_layer(w, layer, up));
             consumed = true;
         }
     }
@@ -923,6 +924,53 @@ fn paint_layer_clicks(
             active_layer.0 = row.0;
         }
     }
+}
+
+/// Swap a paint layer with the next layer above (`up`) or below it among its
+/// tilemap's children, which is the Hierarchy and so the draw order. Tiles and
+/// other children keep their places. One undo step, restoring the order.
+fn move_layer(world: &mut World, layer: Entity, up: bool) {
+    let Some(root) = world.get::<ChildOf>(layer).map(|c| c.parent()) else { return };
+    let Some(before) = world.get::<Children>(root).map(|c| c.iter().collect::<Vec<_>>()) else { return };
+    let is_layer = |e: Entity| world.get::<TilemapPaintLayer>(e).is_some();
+    let Some(at) = before.iter().position(|&e| e == layer) else { return };
+    // The neighbouring layer in that direction; up is towards the first child.
+    let other = if up {
+        before[..at].iter().rposition(|&e| is_layer(e))
+    } else {
+        before[at + 1..].iter().position(|&e| is_layer(e)).map(|i| at + 1 + i)
+    };
+    let Some(other) = other else { return };
+    let mut after = before.clone();
+    after.swap(at, other);
+    world.entity_mut(root).replace_children(&after);
+    record_child_order(world, root, before, after, "Reorder layer");
+}
+
+/// Record a change of `parent`'s child order as one undo step.
+pub(crate) fn record_child_order(world: &mut World, parent: Entity, before: Vec<Entity>, after: Vec<Entity>, label: &str) {
+    #[allow(clippy::ptr_arg)]
+    fn restore(world: &mut World, snap: &(Entity, Vec<Entity>)) {
+        let (parent, order) = snap;
+        // Only the children still there: one may have been deleted since.
+        let live: Vec<Entity> = order.iter().copied().filter(|e| world.get_entity(*e).is_ok()).collect();
+        if let Ok(mut p) = world.get_entity_mut(*parent) {
+            p.replace_children(&live);
+        }
+    }
+    let ctx = renzora_undo::active_context(world);
+    renzora_undo::record(
+        world,
+        ctx.clone(),
+        Box::new(renzora_undo::SnapshotCmd {
+            label: label.to_string(),
+            before: (parent, before),
+            after: (parent, after),
+            restore,
+            merge_key: None,
+        }),
+    );
+    renzora_undo::seal(world, &ctx);
 }
 
 /// "+ add layer": spawn a `TilemapPaintLayer` child of the active tilemap, on
@@ -953,11 +1001,16 @@ fn add_paint_layer_click(
             },
             Transform::from_xyz(0.0, 0.0, order as f32 * PAINT_LAYER_Z_STEP),
             Visibility::default(),
-            ChildOf(root),
         ))
         .id();
     active_layer.0 = Some(layer);
-    commands.queue(move |w: &mut World| renzora_undo::record_spawned(w, &[layer], "Add paint layer"));
+    commands.queue(move |w: &mut World| {
+        // On top of the stack: the first child, which draws in front.
+        let mut kids: Vec<Entity> = w.get::<Children>(root).map(|c| c.iter().collect()).unwrap_or_default();
+        kids.insert(0, layer);
+        w.entity_mut(root).replace_children(&kids);
+        renzora_undo::record_spawned(w, &[layer], "Add paint layer");
+    });
 }
 
 /// Single-item snapshot: the active tilemap's atlas image + its selection

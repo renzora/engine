@@ -238,20 +238,27 @@ pub enum SpriteDrawMode {
     Tile,
 }
 
-/// Y-sort: derive this 2D entity's Z from its world Y every frame, so sprites
-/// lower on screen draw in front — the classic top-down "walk behind the tree"
-/// ordering.
-///
-/// Bevy's 2D transparent pass already sorts by Z, so no render-pipeline work is
-/// involved: a runtime system just overwrites `Transform.translation.z` with
-/// `z_base - (world_y + offset) * scale`. Z becomes a *derived* value for these
-/// entities — whatever gets saved in the scene is harmlessly recomputed on load.
+/// Where a scene entity draws in 2D, from back (low) to front (high). Worked
+/// out every frame from the hierarchy: the top of the Hierarchy panel draws in
+/// front, a group's contents draw together at the group's place, and within a
+/// group the entities with [`YSort`] are ordered by height on screen. The 2D
+/// renderer sorts by this instead of `Transform` Z, and the 2D picker picks the
+/// frontmost by it. Derived, so never saved; editor chrome has none and keeps
+/// sorting by its Z.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, PartialOrd)]
+pub struct DrawOrder2d(pub f32);
+
+/// Y-sort: order this 2D entity among its siblings by height on screen, so
+/// sprites lower on screen draw in front, the top-down "walk behind the tree"
+/// ordering. Applied by the hierarchy draw order (see [`DrawOrder2d`]): the
+/// y-sorted children of one parent draw as a block, sorted by height, at the
+/// place of the topmost of them.
 ///
 /// `offset` moves the sort point away from the sprite's center: sprites pivot
 /// at their middle, but a tall tree should sort by its trunk base, so a tree
-/// sprite uses a negative offset of roughly half its height. `z_base` is the
-/// layer band the entity sorts within (±0.5 around it), letting y-sorted props
-/// sit above a ground tilemap at z 0 and below UI/overlay content.
+/// sprite uses a negative offset of roughly half its height. `z_base` is kept
+/// so older scenes load; 2D draw order no longer reads Z, so it decides
+/// nothing now (a system still writes a Z from it, which nothing draws by).
 #[derive(Component, Reflect, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[reflect(Component, Default, Serialize, Deserialize)]
 #[type_path = "renzora::core::components"]

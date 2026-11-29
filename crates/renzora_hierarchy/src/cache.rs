@@ -215,13 +215,25 @@ pub fn update_hierarchy_cache(world: &mut World, mut last_build: Local<f32>) {
     world.resource_mut::<HierarchyDirty>().0 = false;
 }
 
-/// Give every scene root that has no [`HierarchyOrder`] the next one after
-/// those that do, in the order the tree shows them, so that order is what the
-/// scene saves and what it reopens in. See [`HierarchyOrder`] for why the
-/// fallback order could not be trusted across a load.
+/// Give every scene root that has no [`HierarchyOrder`] one, at the TOP of the
+/// list where the tree already shows it (see the root sort in
+/// `build_entity_tree`), and move the rest down to make room, so the order on
+/// screen is what the scene saves and what it reopens in. See
+/// [`HierarchyOrder`] for why the fallback order could not be trusted across a
+/// load.
+///
+/// Also run when two roots share an order, which a copy does (it clones its
+/// source's): a tie is broken by first-seen order, which a reload does not
+/// keep, and in 2D the Hierarchy order is the draw order.
+///
+/// One pass per batch: everything is renumbered `0..n` at once, so a scene
+/// arriving in one frame costs one renumber, not one per root. A scene whose
+/// roots all carry distinct orders is left exactly as saved, gaps included.
 ///
 /// Only true roots: an entity shown at the top because its real parent is
-/// hidden keeps whatever its parent's order gives it.
+/// hidden keeps whatever its parent's order gives it. Roots the tree does not
+/// show (a workspace filter hides them) are renumbered with the rest, keeping
+/// their place, so a filtered tree never hands out an order one of them holds.
 fn stamp_root_order(world: &mut World, nodes: &[EntityNode]) {
     let is_root = |world: &World, e: Entity| world.get::<ChildOf>(e).is_none();
     let missing: Vec<Entity> = nodes
@@ -229,17 +241,89 @@ fn stamp_root_order(world: &mut World, nodes: &[EntityNode]) {
         .map(|n| n.entity)
         .filter(|&e| is_root(world, e) && world.get::<HierarchyOrder>(e).is_none())
         .collect();
-    if missing.is_empty() {
+
+    // Where the tree shows each root. Equal orders are drawn in this order, so
+    // it is the tiebreak that keeps a renumber from visibly moving anything.
+    let shown_at: HashMap<Entity, usize> = nodes.iter().enumerate().map(|(i, n)| (n.entity, i)).collect();
+    let mut ordered: Vec<(u32, usize, u32, Entity)> = {
+        let mut q = world.query_filtered::<(Entity, &HierarchyOrder), Without<ChildOf>>();
+        q.iter(world)
+            .map(|(e, o)| (o.0, shown_at.get(&e).copied().unwrap_or(usize::MAX), e.index_u32(), e))
+            .collect()
+    };
+    ordered.sort_unstable_by_key(|&(o, at, index, _)| (o, at, index));
+    let tied = ordered.windows(2).any(|w| w[0].0 == w[1].0);
+    if missing.is_empty() && !tied {
         return;
     }
-    let mut next = nodes
-        .iter()
-        .filter_map(|n| world.get::<HierarchyOrder>(n.entity))
-        .map(|h| h.0.saturating_add(1))
-        .max()
-        .unwrap_or(0);
-    for e in missing {
-        world.entity_mut(e).insert(HierarchyOrder(next));
-        next = next.saturating_add(1);
+
+    let sequence = missing.iter().copied().chain(ordered.iter().map(|&(.., e)| e));
+    for (i, e) in sequence.enumerate() {
+        let want = HierarchyOrder(i as u32);
+        if world.get::<HierarchyOrder>(e) != Some(&want) {
+            world.entity_mut(e).insert(want);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Build the tree the way the cache does and stamp it.
+    fn rebuild(world: &mut World, seq: &mut HierarchySpawnSeq) {
+        let nodes = build_entity_tree(world, seq);
+        stamp_root_order(world, &nodes);
+    }
+
+    fn order(world: &World, e: Entity) -> Option<u32> {
+        world.get::<HierarchyOrder>(e).map(|o| o.0)
+    }
+
+    #[test]
+    fn a_scene_whose_roots_all_have_orders_loads_unchanged() {
+        let mut world = World::new();
+        let mut seq = HierarchySpawnSeq::default();
+        let a = world.spawn((Name::new("a"), HierarchyOrder(5))).id();
+        let b = world.spawn((Name::new("b"), HierarchyOrder(0))).id();
+        let c = world.spawn((Name::new("c"), HierarchyOrder(9))).id();
+        rebuild(&mut world, &mut seq);
+        assert_eq!([a, b, c].map(|e| order(&world, e)), [Some(5), Some(0), Some(9)]);
+    }
+
+    #[test]
+    fn a_new_root_arrives_at_the_top() {
+        let mut world = World::new();
+        let mut seq = HierarchySpawnSeq::default();
+        let a = world.spawn((Name::new("a"), HierarchyOrder(0))).id();
+        let b = world.spawn((Name::new("b"), HierarchyOrder(1))).id();
+        rebuild(&mut world, &mut seq);
+        let new = world.spawn(Name::new("new")).id();
+        rebuild(&mut world, &mut seq);
+        assert_eq!([new, a, b].map(|e| order(&world, e)), [Some(0), Some(1), Some(2)]);
+    }
+
+    #[test]
+    fn roots_arriving_together_keep_their_spawn_order() {
+        let mut world = World::new();
+        let mut seq = HierarchySpawnSeq::default();
+        let first = world.spawn(Name::new("first")).id();
+        let second = world.spawn(Name::new("second")).id();
+        let third = world.spawn(Name::new("third")).id();
+        rebuild(&mut world, &mut seq);
+        assert_eq!([first, second, third].map(|e| order(&world, e)), [Some(0), Some(1), Some(2)]);
+    }
+
+    #[test]
+    fn two_roots_sharing_an_order_are_separated_without_moving() {
+        let mut world = World::new();
+        let mut seq = HierarchySpawnSeq::default();
+        let a = world.spawn((Name::new("a"), HierarchyOrder(0))).id();
+        let b = world.spawn((Name::new("b"), HierarchyOrder(1))).id();
+        rebuild(&mut world, &mut seq);
+        // What a copy of `a` looks like: it carries `a`'s order.
+        let copy = world.spawn((Name::new("copy"), HierarchyOrder(0))).id();
+        rebuild(&mut world, &mut seq);
+        assert_eq!([a, copy, b].map(|e| order(&world, e)), [Some(0), Some(1), Some(2)]);
     }
 }

@@ -1033,28 +1033,8 @@ fn sprite_image_entry() -> InspectorEntry {
                     }
                 },
             },
-            // The Z band the entity sorts within (±0.5 around it). Keeps
-            // y-sorted props above a ground tilemap at z 0.
-            FieldDef {
-                name: "Z Base",
-                field_type: FieldType::Float {
-                    speed: 0.1,
-                    min: -10_000.0,
-                    max: 10_000.0,
-                },
-                get_fn: |world, entity| {
-                    world
-                        .get::<renzora_scene_api::YSort>(entity)
-                        .map(|y| FieldValue::Float(y.z_base))
-                },
-                set_fn: |world, entity, val| {
-                    if let FieldValue::Float(v) = val {
-                        if let Some(mut y) = world.get_mut::<renzora_scene_api::YSort>(entity) {
-                            y.z_base = v;
-                        }
-                    }
-                },
-            },
+            // No "Z Base": 2D draws in Hierarchy order and Y Sort sorts within
+            // the entity's group, so a Z band no longer decides anything.
             ]),
         ],
     }

@@ -1,5 +1,15 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 10:51
+- feat(2d): draw order follows the Hierarchy, top in front, with groups as layers and Y Sort within a group; Transform Z no longer layers 2D
+- feat(editor): the Hierarchy has a footer with New Group, New Tile Layer, Duplicate and Delete, and new entities go above the selection
+- feat(tilemap): selecting a layer or a tile in the Hierarchy picks the paint layer, and the status bar shows where strokes go
+- feat(viewport): right-click the view to rename, duplicate, group or delete the selection
+- fix(2d): a multi-selection shows one frame round all of it, with no handles that resize just one member
+- fix(2d): snapped drags put the sprite on the grid even when it started off it
+- fix(viewport): the 2D rulers follow the view when a window resize wraps the toolbar
+- fix(editor): leaving a rename unchanged no longer rewrites the name
+
 ## 2026-11-29 09:59
 - feat(tilemap): solid tiles can be a half or a slope, and one-way for platforms you jump up through
 - feat(physics): a 2D collider can be one-way, stood on from above and passed through from below

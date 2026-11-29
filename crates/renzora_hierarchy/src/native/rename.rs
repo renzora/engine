@@ -116,6 +116,13 @@ pub(crate) fn rename_commit(
     }
     commands.queue(move |world: &mut World| {
         let old = world.get::<Name>(entity).map(|n| n.as_str().to_string()).unwrap_or_default();
+        // Left as it was: not a rename. Without this, opening the field on a
+        // name the id rule would rewrite ("Layer 2") and clicking away renamed
+        // it ("layer_2"), which matters for the rename a footer button opens
+        // on everything it creates.
+        if new == old {
+            return;
+        }
         // Enforce the id rule at the input: sanitize (spaces/punctuation → `_`,
         // lowercased) and de-duplicate, so a hierarchy rename can never introduce
         // a spaced or colliding id.

@@ -14,6 +14,8 @@ renzora_editor_framework = { path = "../renzora_editor_framework" }
 renzora_ui = { path = "../renzora_ui" }
 renzora_ember = { path = "../renzora_ember" }
 renzora_engine = { path = "../renzora_engine" }
+# `PhysicsBackends`, so a duplicate leaves out the backend's own components.
+renzora_physics_api = { path = "../api/renzora_physics_api" }
 log = "0.4"
 
 [lints]

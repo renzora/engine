@@ -14,6 +14,8 @@ renzora_log_api = { path = "../renzora_log_api" }
 renzora_shell_api = { path = "../renzora_shell_api" }
 # Shortcuts stand down while a text field has focus (`InputFocusState`).
 renzora_project_api = { path = "../renzora_project_api" }
+# `HierarchyOrder`, which the hierarchy placement helpers renumber.
+renzora_scene_api = { path = "../renzora_scene_api" }
 renzora_editor_api_macros = { path = "macros" }
 
 [lints]

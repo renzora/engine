@@ -32,11 +32,15 @@ Per-tilemap settings live on the **Tilemap Layer** component: **Tile Size**, **A
 
 Under the tab strip is the layer list, with the top row drawing on top. Every tilemap starts with just **Base**. Click **Add Layer** to stack more.
 
-- **Click a row** to make it the paint target. Strokes only touch the selected layer, so decoration on an upper layer never eats the ground under it.
-- The **eye** toggles visibility, and the **lock** protects a layer from painting and erasing.
-- The **carets** nudge a layer's draw order. An overhead layer above the base draws over everything, including y-sorted props, which sort only within their own layer.
+The Hierarchy's **New Tile Layer** button (at the bottom of the panel, in the 2D view) does the same from the tree: with a tilemap selected the layer goes on top of its stack, with one of its layers selected it goes directly above that layer, and with nothing tilemap-related selected it starts a new, empty tilemap instead. The new layer becomes the paint target and opens straight into rename.
 
-Layers are ordinary child entities of the tilemap. They share its tileset and settings, and each keeps its own tiles.
+- **Click a row** to make it the paint target. Strokes only touch the selected layer, so decoration on an upper layer never eats the ground under it.
+- **Or select it in the Hierarchy.** Selecting a paint layer there makes it the target, selecting the tilemap targets its Base, and selecting a painted tile targets the layer that tile is on.
+- While painting, the status bar shows where strokes go, such as **Painting: Level / Base**.
+- The **eye** toggles visibility, and the **lock** protects a layer from painting and erasing.
+- The **carets** move a layer up or down the stack. Each move is one undo step.
+
+Layers are ordinary child entities of the tilemap, listed under it in the Hierarchy in the same order as here, and that order is the [draw order](/docs/r1-alpha8/editor/2d-view#draw-order): dragging a layer in the Hierarchy reorders it here too. They share the tilemap's tileset and settings, and each keeps its own tiles. Y-sorted props sort among themselves within their own layer, so an overhead layer above them always draws over them.
 
 ## Picking a brush
 

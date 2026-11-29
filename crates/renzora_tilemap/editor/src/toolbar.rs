@@ -129,6 +129,34 @@ pub(crate) fn register(app: &mut App) {
         |x| x.flip_y = !x.flip_y,
     ));
     app.add_systems(Update, tool_shortcuts);
+    // Which layer strokes go to, while painting. The panel's highlighted row
+    // says it too, but the panel is often not where you are looking.
+    use renzora_shell_api::RenzoraShellExt;
+    app.register_shell_status_item(renzora_shell_api::ShellStatusItem {
+        id: "tilemap-paint-layer",
+        align: renzora_shell_api::ShellStatusAlign::Left,
+        order: -18,
+        render: paint_layer_status,
+    });
+}
+
+/// "Painting: Level / Base" while a paint tool is live, nothing otherwise.
+fn paint_layer_status(world: &World) -> Vec<renzora_shell_api::ShellStatusSegment> {
+    if !world.get_resource::<crate::TilemapPaintMode>().is_some_and(|p| p.active) {
+        return Vec::new();
+    }
+    let Some(tilemap) = world.get_resource::<ActiveTilemap>().and_then(|a| a.0) else { return Vec::new() };
+    let name = |e: Entity| world.get::<Name>(e).map(|n| n.as_str().to_string());
+    let layer = world
+        .get_resource::<crate::ActivePaintLayer>()
+        .and_then(|a| a.0)
+        .and_then(name)
+        .unwrap_or_else(|| "Base".to_string());
+    let text = match name(tilemap) {
+        Some(map) => format!("Painting: {map} / {layer}"),
+        None => format!("Painting: {layer}"),
+    };
+    vec![renzora_shell_api::ShellStatusSegment::new("stack", text, [150, 150, 164])]
 }
 
 /// B for the brush, I for the picker and M for select while painting, the

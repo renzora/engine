@@ -41,8 +41,9 @@ pub struct EntityNode {
     pub type_name: Option<&'static str>,
 }
 
-/// The order in which entities first showed up in the tree — the fallback sort
-/// for root entities that carry no explicit [`HierarchyOrder`].
+/// The order in which entities first showed up in the tree: the sort among
+/// root entities that carry no [`HierarchyOrder`] yet, and the tiebreak between
+/// two that carry the same one.
 ///
 /// Roots used to tiebreak on `Entity` itself, which reads like "spawn order" and
 /// isn't. `Entity`'s `Ord` compares `to_bits()`, and `to_bits()` puts the
@@ -55,8 +56,8 @@ pub struct EntityNode {
 /// scene, and the list visibly reshuffled as unrelated entities came and went.
 ///
 /// A first-seen counter is the honest version of what the `Entity` tiebreak was
-/// reaching for. It only ever grows, so a new root always lands at the bottom,
-/// which is where you look for the thing you just added.
+/// reaching for. It only ever grows, so roots that arrive together keep the
+/// order they were spawned in.
 #[derive(Resource, Default)]
 pub struct HierarchySpawnSeq {
     seq: HashMap<Entity, u64>,
@@ -90,7 +91,7 @@ impl HierarchySpawnSeq {
     }
 
     /// This entity's first-seen number. `u64::MAX` for anything not numbered
-    /// yet, which sorts it last — the same place a brand-new root belongs.
+    /// yet, which sorts it after everything that was.
     fn of(&self, entity: Entity) -> u64 {
         self.seq.get(&entity).copied().unwrap_or(u64::MAX)
     }
@@ -416,17 +417,17 @@ pub fn build_entity_tree(world: &mut World, spawn_seq: &mut HierarchySpawnSeq) -
         }
     }
 
-    // Sort root entities by an explicit `HierarchyOrder` (written by a
-    // drag-reorder) and fall back to the order they entered the tree, so a
-    // freshly spawned root lands at the bottom. The fallback used to be `Entity`
-    // itself, which sorts generation-first — see [`HierarchySpawnSeq`].
+    // Sort root entities by their `HierarchyOrder`. A root without one has just
+    // arrived and goes ABOVE every ordered root: in 2D the top of the Hierarchy
+    // draws in front, so a new sprite listed at the bottom would be drawn
+    // behind everything already there. Several arrivals keep the order they
+    // entered the tree in, so a scene spawned in one batch stays in load order.
+    // `stamp_root_order` then numbers them where they sit. The tiebreak used to
+    // be `Entity` itself, which sorts generation-first; see [`HierarchySpawnSeq`].
     root_indices.sort_by_key(|&idx| {
         let entity = entries[idx].entity;
-        let order = world
-            .get::<HierarchyOrder>(entity)
-            .map(|h| h.0)
-            .unwrap_or(u32::MAX);
-        (order, spawn_seq.of(entity))
+        let order = world.get::<HierarchyOrder>(entity).map(|h| h.0);
+        (order.is_some(), order.unwrap_or(0), spawn_seq.of(entity))
     });
 
     // Sort children by a key that's deterministic even when entries were

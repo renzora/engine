@@ -313,6 +313,40 @@ ToolEntry::new("my_plugin.snap", "magnet", "Snap", ToolSection::Shelf("myplugin.
 
 This is the *contract-crate* way to add a toolbar button. The [ember toolbar functions](panels.md#viewport-toolbar-and-strips) are the other way, and they differ: `ToolEntry` gives you a standard icon button with the editor's own predicates and arrangement; `register_viewport_tool_group` gives you a blank slate to build any widget into. Use `ToolEntry` unless you need a control the button shape cannot express.
 
+## Hierarchy footer buttons
+
+The row of icon buttons at the bottom of the Hierarchy panel takes plugin buttons the same way:
+
+```rust
+use renzora::{place_above_selection, EditorSelection, HierarchyFooterButton, HierarchyRenameRequest};
+
+app.register_hierarchy_footer_button(
+    HierarchyFooterButton::new("my_plugin.new_marker", "map-pin", "New Marker")
+        .order(20)
+        .visible_if(|world| world.get_resource::<MyMode>().is_some())
+        .on_activate(|world| {
+            let e = world.spawn((Name::new("marker"), Transform::default(), Visibility::default())).id();
+            place_above_selection(world, e);
+            if let Some(sel) = world.get_resource::<EditorSelection>() {
+                sel.set(Some(e));
+            }
+            HierarchyRenameRequest::request(world, e);
+        }),
+);
+```
+
+Buttons sit left to right by `order`. The built-ins use 0 (New Group), 100 (Duplicate) and 1000 (Delete), so a button that creates something belongs between 0 and 100. `visible_if` is asked every frame; a hidden button is collapsed, not removed. `on_activate` runs as a deferred editor command, and one press should be one undo step: record what it spawned on the undo stack (in-workspace crates use `renzora_undo::record_spawned`).
+
+Something created from the footer goes where the user is looking, which in 2D is also where it draws: directly above the selection, in the selection's parent, or at the top of the scene with nothing selected. Three helpers do the placing, for an entity that was just spawned at its parent's origin:
+
+| Function | Puts `new` |
+|---|---|
+| `place_above_selection(world, new)` | directly above the primary selection, in its parent; at the top of the scene with nothing selected |
+| `place_above(world, new, Some(anchor))` | directly above `anchor`, in its parent (`None`: the top of the scene) |
+| `place_first_in(world, new, Some(parent))` | first among `parent`'s children, the top of that group (`None`: the top of the scene) |
+
+For a scene root they renumber `HierarchyOrder` so the order holds when the scene is saved; for a child they insert it into the parent's `Children`. `HierarchyRenameRequest::request(world, entity)` opens the Hierarchy's inline rename on it, the way a double-click does.
+
 ## Console output
 
 The Console panel reads a process-global buffer, so a plugin logs into it with a plain function call — no resource, no system param:

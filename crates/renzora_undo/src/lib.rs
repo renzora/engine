@@ -34,6 +34,10 @@ pub use renzora_shell_api::undo::{
 pub mod prefab;
 pub use prefab::{apply_prefab, create_prefab_with_undo, revert_prefab_with_undo};
 
+/// Duplicate the selection, the Ctrl+D way.
+pub mod duplicate;
+pub use duplicate::duplicate_entities_with_undo;
+
 /// Flip the active document tab's `is_modified` flag so the Save button
 /// enables. The save handlers in `renzora_scene` clear it back to false.
 fn mark_active_scene_tab_modified(world: &mut World) {

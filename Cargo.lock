@@ -8049,6 +8049,7 @@ dependencies = [
  "renzora_editor_api_macros",
  "renzora_log_api",
  "renzora_project_api",
+ "renzora_scene_api",
  "renzora_shell_api",
  "serde",
 ]
@@ -9887,6 +9888,7 @@ dependencies = [
  "renzora_editor_framework",
  "renzora_ember",
  "renzora_engine",
+ "renzora_physics_api",
  "renzora_project_api",
  "renzora_render_api",
  "renzora_scene_api",
@@ -9923,6 +9925,7 @@ dependencies = [
  "renzora",
  "renzora_animation",
  "renzora_diagnostics_api",
+ "renzora_editor_api",
  "renzora_editor_framework",
  "renzora_ember",
  "renzora_ember_editor",

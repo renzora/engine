@@ -1,9 +1,9 @@
 //! The editor contract: the thin editor types every editor crate and editor
 //! plugin agrees on. Selection (`EditorSelection`), the inspector registry and
 //! field definitions (`FieldDef`, the `*_field!` macros, the `Inspectable`
-//! derive), the toolbar, spawn, shortcut and GPU-pass registries, gizmo
-//! targets, the timeline bridge, and `AppEditorExt`, which registers into all
-//! of them.
+//! derive), the toolbar, hierarchy footer, spawn, shortcut and GPU-pass
+//! registries, gizmo targets, the timeline bridge, and `AppEditorExt`, which
+//! registers into all of them.
 //!
 //! A layer of the contract hierarchy, moved out of `renzora`'s `editor_contract`.
 //! Editor-only by linking rather than by a feature: a crate that ships in a game
@@ -18,6 +18,7 @@
 mod ext;
 mod gizmo_target;
 mod gpu_pass_registry;
+mod hierarchy_footer;
 mod inspector_registry;
 mod selection;
 mod shortcut_registry;
@@ -30,6 +31,7 @@ mod types;
 pub use ext::*;
 pub use gizmo_target::*;
 pub use gpu_pass_registry::*;
+pub use hierarchy_footer::*;
 pub use inspector_registry::*;
 pub use selection::*;
 pub use shortcut_registry::*;

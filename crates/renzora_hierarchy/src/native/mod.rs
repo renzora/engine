@@ -7,7 +7,8 @@
 //! menu (`context_menu`), its Attach-an-asset submenu + overlay
 //! (`create_asset`), Add Entity (`add_entity`), search + type filter
 //! (`filter`), inline rename (`rename`), the empty-scene starter picker
-//! (`scene_starter`), and the visibility/lock suffix toggles (`row`/`systems`).
+//! (`scene_starter`), the visibility/lock suffix toggles (`row`/`systems`),
+//! and the fixed button row under the tree (`footer`).
 
 mod add_entity;
 mod asset_drop;
@@ -16,6 +17,7 @@ mod context_menu;
 mod create_asset;
 mod drag;
 mod filter;
+mod footer;
 mod marquee;
 mod pin;
 mod rename;
@@ -183,8 +185,10 @@ pub fn register_native_hierarchy(app: &mut App) {
         renzora_ember::reactive::tracked::bind_display(commands, scroll, |w| !scene_starter::scene_is_empty(w));
         let picker = scene_starter::build_picker(commands, fonts);
         renzora_ember::reactive::tracked::bind_display(commands, picker, scene_starter::scene_is_empty);
+        // Pinned under the tree, outside the scroll, so it never scrolls away.
+        let footer = footer::build_footer(commands, fonts);
 
-        commands.entity(root).add_children(&[header, scroll, picker]);
+        commands.entity(root).add_children(&[header, scroll, picker, footer]);
         root
     });
     app.add_systems(
@@ -224,8 +228,12 @@ pub fn register_native_hierarchy(app: &mut App) {
             filter::hier_filter_clear,
             filter::hier_search_sync,
             filter::hier_search_placeholder,
-            rename::focus_rename_field,
-            rename::rename_commit,
+            (
+                footer::hier_footer_click,
+                footer::take_rename_request,
+                rename::focus_rename_field,
+                rename::rename_commit,
+            ),
         )
             .run_if(in_state(SplashState::Editor))
             .run_if(renzora_ember::dock::panel_active(PANEL_ID)),
@@ -241,6 +249,7 @@ pub fn register_native_hierarchy(app: &mut App) {
     );
     scene_starter::register(app);
     create_asset::register(app);
+    footer::register(app);
 }
 
 /// Watch the panel width and flip [`HierCompact`] at the point where the header's

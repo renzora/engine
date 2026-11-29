@@ -76,6 +76,14 @@ pub struct TilemapLayer {
     #[serde(default)]
     #[reflect(default)]
     pub tile_collisions: Vec<TileCollision>,
+    /// Whether this tilemap's paint layers are stacked by their place among
+    /// its children (the Hierarchy) rather than by `TilemapPaintLayer::order`.
+    /// Scenes saved before 2D draw order followed the hierarchy load with this
+    /// false, and [`stack_layers_by_hierarchy`] arranges their layers once from
+    /// the old numbers; a new tilemap starts true.
+    #[serde(default)]
+    #[reflect(default)]
+    pub layers_by_hierarchy: bool,
 }
 
 impl Default for TilemapLayer {
@@ -89,6 +97,7 @@ impl Default for TilemapLayer {
             object_colliders: Vec::new(),
             terrains: Vec::new(),
             tile_collisions: Vec::new(),
+            layers_by_hierarchy: true,
         }
     }
 }
@@ -259,6 +268,43 @@ fn apply_paint_layer_visuals(
                     }
                 }
             }
+        }
+    }
+}
+
+/// Arrange an older scene's paint layers in the hierarchy by their old order
+/// numbers, once per tilemap.
+///
+/// 2D draws in Hierarchy order now (the first child is the top), but layers
+/// used to be stacked by `TilemapPaintLayer::order`, and they sit among the
+/// tilemap's children in the order they were made, which is the reverse: the
+/// newest, frontmost layer is last. Left alone, every older scene would load
+/// with its layers upside down. So: layers above the base (order above 0)
+/// first, highest first; then the base's own tiles and anything else, as they
+/// were; then layers that were below the base. After that the Hierarchy is the
+/// only thing that decides, and the flag is saved with the scene.
+fn stack_layers_by_hierarchy(
+    mut commands: Commands,
+    mut tilemaps: Query<(Entity, &mut TilemapLayer, Option<&Children>)>,
+    layers: Query<&TilemapPaintLayer>,
+) {
+    for (entity, mut tilemap, children) in &mut tilemaps {
+        // Wait for the children: a scene load can insert the component before
+        // the entities under it are attached.
+        let Some(children) = children else { continue };
+        if tilemap.layers_by_hierarchy {
+            continue;
+        }
+        tilemap.layers_by_hierarchy = true;
+        let order = |e: &Entity| layers.get(*e).ok().map(|l| l.order);
+        let mut above: Vec<Entity> = children.iter().filter(|e| order(e).is_some_and(|o| o > 0)).collect();
+        let mut below: Vec<Entity> = children.iter().filter(|e| order(e).is_some_and(|o| o <= 0)).collect();
+        above.sort_by_key(|e| std::cmp::Reverse(order(e)));
+        below.sort_by_key(|e| std::cmp::Reverse(order(e)));
+        let rest = children.iter().filter(|e| order(e).is_none());
+        let stacked: Vec<Entity> = above.into_iter().chain(rest).chain(below).collect();
+        if stacked.iter().copied().ne(children.iter()) {
+            commands.entity(entity).replace_children(&stacked);
         }
     }
 }
@@ -447,8 +493,10 @@ impl Plugin for TilemapPlugin {
         app.add_systems(Update, build_tile_object_sprites);
         // Merged static colliders for solid-marked tiles (editor + shipped game).
         app.add_systems(Update, rebuild_tile_colliders);
-        // Paint-layer draw order (Z) + opacity → tiles (editor + shipped game).
+        // Paint-layer opacity → tiles (editor + shipped game).
         app.add_systems(Update, apply_paint_layer_visuals);
+        // Older scenes: stack their layers by the old order numbers, once.
+        app.add_systems(Update, stack_layers_by_hierarchy);
     }
 }
 
@@ -1095,6 +1143,37 @@ mod tests {
         };
         assert_eq!(layer.collision_of(4), (TileShape::TopHalf, true));
         assert_eq!(layer.collision_of(5), (TileShape::Full, false));
+    }
+
+    #[test]
+    fn an_older_scenes_layers_are_stacked_by_their_old_order_once() {
+        let mut app = minimal_app();
+        app.add_systems(Update, stack_layers_by_hierarchy);
+        let layer = |app: &mut App, order: i32| app.world_mut().spawn(TilemapPaintLayer { order, ..default() }).id();
+        let first = layer(&mut app, 1);
+        let tile = app.world_mut().spawn(TilemapTile { x: 0, y: 0 }).id();
+        let second = layer(&mut app, 2);
+        let under = layer(&mut app, -1);
+        let tilemap = app
+            .world_mut()
+            .spawn(TilemapLayer { layers_by_hierarchy: false, ..default() })
+            .add_children(&[first, tile, second, under])
+            .id();
+        pump(&mut app, 2);
+        let children: Vec<Entity> = app.world().get::<Children>(tilemap).unwrap().iter().collect();
+        assert_eq!(children, vec![second, first, tile, under], "highest order on top, below-base layers last");
+        assert!(app.world().get::<TilemapLayer>(tilemap).unwrap().layers_by_hierarchy);
+
+        // From now on the hierarchy decides: a later reorder is left alone.
+        app.world_mut().entity_mut(tilemap).replace_children(&[first, second, tile, under]);
+        pump(&mut app, 2);
+        let after: Vec<Entity> = app.world().get::<Children>(tilemap).unwrap().iter().collect();
+        assert_eq!(after, vec![first, second, tile, under]);
+    }
+
+    #[test]
+    fn a_new_tilemap_needs_no_restacking() {
+        assert!(TilemapLayer::default().layers_by_hierarchy);
     }
 
     #[test]
