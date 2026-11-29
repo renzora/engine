@@ -33,6 +33,8 @@ Selecting a sprite shows a frame with eight resize handles that follow the sprit
 - `Shift+Click` adds to the selection, `Ctrl+Click` toggles, and dragging from empty space rubber-bands. On a selected sprite's handles `Shift` still grabs the handle, so a Shift drag resizes or rotates rather than selecting.
 - The **lasso** button in the toolbar switches to the lasso tool: drag anywhere, over sprites and tiles too, and draw round what you want. It selects everything whose centre is inside the outline, which is how you pick an irregular patch of a painted floor, where there is no empty space to start a box. A click without dragging still selects what is under it, the selection's handles still resize and rotate, and `Shift` and `Ctrl` add and toggle. Moving needs the lasso off: click the button again to go back to the box.
 
+`Alt` and right-click lists everything under the cursor, topmost first, and picking a row selects it. It reaches what a click cannot: a prop's floor tile, a light inside a brazier, the lower of two stacked sprites.
+
 A click picks the sprite drawn on top under the cursor, skipping its transparent pixels, and a material, shader or image dropped onto the view lands on the same sprite a click there would select.
 
 Locked entities (the lock icon in the Hierarchy) and everything inside a locked parent can't be clicked, boxed, lassoed or dropped onto in the 2D view; the click or drop reaches whatever is behind them. Locking a tilemap layer is how you work on the objects standing on a floor without grabbing floor tiles.

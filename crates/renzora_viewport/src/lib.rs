@@ -47,6 +47,7 @@ pub mod settings;
 pub mod shape_drop;
 pub mod sprite_drop;
 mod tool_buttons;
+mod list_select_2d;
 mod world_ui_pointer;
 mod zoom_2d;
 
@@ -344,6 +345,7 @@ impl Plugin for ViewportPlugin {
         load_overlay::register(app);
         overlay_2d::register(app);
         zoom_2d::register(app);
+        list_select_2d::register(app);
         script_status::register(app);
         stats_overlay::register(app);
     }

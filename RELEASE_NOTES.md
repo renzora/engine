@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 04:45
+- feat(2d): Alt+right-click lists everything under the cursor to select from
+
 ## 2026-11-28 17:40
 - fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor
 - feat(inspector): a .wesl or .wgsl shader can be dropped on the Material slot, and its Edit button opens the Shader Editor
