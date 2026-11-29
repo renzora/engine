@@ -118,11 +118,16 @@ pub(crate) fn particle_system_ui(world: &mut World, entity: Entity) -> Entity {
             speed,
             move |w| w.get::<ParticlePlayback>(entity).map(|p| p.time_scale).unwrap_or(1.0),
             move |w, v: &f32| {
-                if let Some(mut p) = w.get_mut::<ParticlePlayback>(entity) {
-                    if p.time_scale != *v {
-                        p.time_scale = v.max(0.0);
-                    }
+                let Some(before) = w.get::<ParticlePlayback>(entity).cloned() else { return };
+                let want = v.max(0.0);
+                if before.time_scale == want {
+                    return;
                 }
+                if let Some(mut p) = w.get_mut::<ParticlePlayback>(entity) {
+                    p.time_scale = want;
+                }
+                // Written every frame of a drag; the scrub folds them into one step.
+                renzora_undo::record_component_scrub(w, entity, Some(before), "Edit Particle Speed");
             },
         );
         let speed_row = inspector_row(commands, &fonts.ui, "Speed", speed);
@@ -143,11 +148,14 @@ pub(crate) fn particle_system_ui(world: &mut World, entity: Entity) -> Entity {
                     2 => OneShot::Despawn,
                     _ => OneShot::Keep,
                 };
-                if let Some(mut p) = w.get_mut::<ParticlePlayback>(entity) {
-                    if p.one_shot != want {
-                        p.one_shot = want;
-                    }
+                let Some(before) = w.get::<ParticlePlayback>(entity).cloned() else { return };
+                if before.one_shot == want {
+                    return;
                 }
+                if let Some(mut p) = w.get_mut::<ParticlePlayback>(entity) {
+                    p.one_shot = want;
+                }
+                renzora_undo::record_component_change(w, entity, Some(before), "Change When Finished", None);
             },
         );
         commands.entity(finished).insert(HoverTooltip::new("What a non-looping effect does once it is over"));

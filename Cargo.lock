@@ -8117,6 +8117,7 @@ dependencies = [
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_shell_api",
+ "renzora_undo",
  "renzora_viewport_api",
 ]
 
@@ -8660,6 +8661,7 @@ dependencies = [
  "renzora_inspector",
  "renzora_lang_api",
  "renzora_project_api",
+ "renzora_undo",
 ]
 
 [[package]]

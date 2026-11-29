@@ -162,6 +162,32 @@ fn s_looping(d: &mut ApComp, v: bool) { d.looping = v; }
 fn g_spatial(d: &ApComp) -> bool { d.spatial }
 fn s_spatial(d: &mut ApComp, v: bool) { d.spatial = v; }
 
+/// Writes one float field as an undo scrub: a slider, knob or drag value calls
+/// its setter every frame of a drag, and the scrub merges those into one step.
+/// An unchanged value records nothing, so a click that does not move the
+/// handle leaves the history alone.
+fn scrub_float(w: &mut World, e: Entity, getf: fn(&ApComp) -> f32, setf: fn(&mut ApComp, f32), v: f32, label: &str) {
+    let Some(before) = w.get::<ApComp>(e).cloned() else { return };
+    if getf(&before) == v {
+        return;
+    }
+    if let Some(mut d) = w.get_mut::<ApComp>(e) {
+        setf(&mut d, v);
+    }
+    renzora_undo::record_component_scrub(w, e, Some(before), label);
+}
+
+/// A discrete `AudioPlayer` edit (toggle, dropdown, button) as one sealed undo
+/// step. `edit` returns whether it changed anything, so a no-op records nothing.
+fn change_player(w: &mut World, e: Entity, label: &str, edit: impl FnOnce(&mut ApComp) -> bool) {
+    let Some(before) = w.get::<ApComp>(e).cloned() else { return };
+    let changed = w.get_mut::<ApComp>(e).is_some_and(|mut d| edit(&mut d));
+    if !changed {
+        return;
+    }
+    renzora_undo::record_component_change(w, e, Some(before), label, None);
+}
+
 fn audio_clip_get(w: &World, e: Entity) -> Option<FieldValue> {
     w.get::<ApComp>(e).map(|d| FieldValue::Asset(if d.clip.is_empty() { None } else { Some(d.clip.clone()) }))
 }
@@ -268,9 +294,12 @@ fn audio_reset_click(
         }
         let (entity, set, default) = (reset.entity, reset.set, reset.default);
         commands.queue(move |world: &mut World| {
-            if let Some(mut data) = world.get_mut::<ApComp>(entity) {
-                set(&mut data, default);
-            }
+            // The arrow is only shown while the field differs from its
+            // default, so a press always changes something.
+            change_player(world, entity, "Reset Audio Field", |d| {
+                set(d, default);
+                true
+            });
         });
     }
 }
@@ -409,6 +438,7 @@ fn audio_slider_row(
     reset_to: f32,
 ) -> Entity {
     let s = slider(commands, 0.0);
+    let undo_label = format!("Edit Audio {label}");
     bind_2way(
         commands,
         s,
@@ -416,11 +446,7 @@ fn audio_slider_row(
             let v = w.get::<ApComp>(entity).map(getf).unwrap_or(min);
             ((v - min) / (max - min)).clamp(0.0, 1.0)
         },
-        move |w, t: &f32| {
-            if let Some(mut d) = w.get_mut::<ApComp>(entity) {
-                setf(&mut d, min + *t * (max - min));
-            }
-        },
+        move |w, t: &f32| scrub_float(w, entity, getf, setf, min + *t * (max - min), &undo_label),
     );
     let control = with_readout(commands, fonts, entity, s, getf, setf, reset_to, fmt_plain);
     inspector_row(commands, &fonts.ui, label, control)
@@ -446,16 +472,13 @@ fn audio_pan_row(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) ->
             let v = w.get::<ApComp>(entity).map(g_panning).unwrap_or(0.0);
             ((v + 1.0) / 2.0).clamp(0.0, 1.0)
         },
-        move |w, t: &f32| {
-            if let Some(mut d) = w.get_mut::<ApComp>(entity) {
-                s_panning(&mut d, *t * 2.0 - 1.0);
-            }
-        },
+        move |w, t: &f32| scrub_float(w, entity, g_panning, s_panning, *t * 2.0 - 1.0, "Edit Audio Panning"),
     );
     let control = with_readout(commands, fonts, entity, k, g_panning, s_panning, 0.0, fmt_pan);
     inspector_row(commands, &fonts.ui, "Panning", control)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn audio_drag_row(
     commands: &mut Commands,
     fonts: &EmberFonts,
@@ -469,15 +492,12 @@ fn audio_drag_row(
 ) -> Entity {
     let dv = drag_value(commands, &fonts.ui, "", (210, 210, 220), min, step);
     commands.entity(dv).insert(DragRange { min, max });
+    let undo_label = format!("Edit Audio {label}");
     bind_2way(
         commands,
         dv,
         move |w| w.get::<ApComp>(entity).map(getf).unwrap_or(min),
-        move |w, v: &f32| {
-            if let Some(mut d) = w.get_mut::<ApComp>(entity) {
-                setf(&mut d, *v);
-            }
-        },
+        move |w, v: &f32| scrub_float(w, entity, getf, setf, *v, &undo_label),
     );
     inspector_row(commands, &fonts.ui, label, dv)
 }
@@ -491,14 +511,18 @@ fn audio_toggle_row(
     setf: fn(&mut ApComp, bool),
 ) -> Entity {
     let t = ember_toggle(commands, false);
+    let undo_label = format!("Toggle Audio {label}");
     bind_2way(
         commands,
         t,
         move |w| w.get::<ApComp>(entity).map(getf).unwrap_or(false),
         move |w, v: &bool| {
-            if let Some(mut d) = w.get_mut::<ApComp>(entity) {
-                setf(&mut d, *v);
-            }
+            let v = *v;
+            change_player(w, entity, &undo_label, |d| {
+                let changed = getf(d) != v;
+                setf(d, v);
+                changed
+            });
         },
     );
     inspector_row(commands, &fonts.ui, label, t)
@@ -583,9 +607,11 @@ fn build_audio_body(commands: &mut Commands, fonts: &EmberFonts, root: Entity, e
         },
         move |w, i: &usize| {
             if let Some(name) = buses_b.get(*i).cloned() {
-                if let Some(mut d) = w.get_mut::<ApComp>(entity) {
+                change_player(w, entity, "Change Audio Bus", |d| {
+                    let changed = d.bus != name;
                     d.bus = name;
-                }
+                    changed
+                });
             }
         },
     );
@@ -609,9 +635,12 @@ fn build_audio_body(commands: &mut Commands, fonts: &EmberFonts, root: Entity, e
         roll,
         move |w| w.get::<ApComp>(entity).map(|d| rolloff_to_index(&d.spatial_rolloff)).unwrap_or(0),
         move |w, i: &usize| {
-            if let Some(mut d) = w.get_mut::<ApComp>(entity) {
-                d.spatial_rolloff = rolloff_from_index(*i);
-            }
+            let want = rolloff_from_index(*i);
+            change_player(w, entity, "Change Audio Rolloff", |d| {
+                let changed = d.spatial_rolloff != want;
+                d.spatial_rolloff = want;
+                changed
+            });
         },
     );
     let r_roll = inspector_row(commands, &fonts.ui, "Rolloff", roll);
@@ -635,11 +664,14 @@ fn audio_remove_clip_click(q: Query<(&UiInteraction, &AudioRemoveClip), Changed<
         }
         let (e, i) = (b.entity, b.index);
         commands.queue(move |w: &mut World| {
-            if let Some(mut d) = w.get_mut::<ApComp>(e) {
+            change_player(w, e, "Remove Audio Clip", |d| {
                 if i < d.clips.len() {
                     d.clips.remove(i);
+                    true
+                } else {
+                    false
                 }
-            }
+            });
         });
     }
 }
