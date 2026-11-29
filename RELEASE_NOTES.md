@@ -22,6 +22,8 @@
 - fix(viewport): the toolbar reads in order: Select first, then the paint and 2D tools, with Delete beside Undo and Redo
 - fix(viewport): the tools open the viewport toolbar again, and the bar lines up with the panel tabs above
 - fix(2d): ruler labels no longer spill past the view onto the panels beside it
+- fix(dock): dragging a tab to the front of a tab list inserts it there instead of docking it to the side
+- fix(dock): the blue insert line shows at the start and end of a tab list while dragging a tab
 - fix(inspector): edits in the Animator, Audio Player, Particle System, text, camera preset and game UI cards can be undone
 
 ## 2026-11-28 17:40

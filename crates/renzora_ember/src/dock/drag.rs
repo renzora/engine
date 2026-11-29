@@ -583,7 +583,8 @@ pub(crate) fn tab_drag(
     // (overlay entity, zone, is_root) — root hits use the area-wide overlay
     // with `set_root_zone_rect`, leaf hits the leaf overlay with `set_zone_rect`.
     let mut new_overlay: Option<(Entity, DropZone, bool)> = None;
-    let mut new_marker: Option<(Entity, bool)> = None;
+    // (marker, on the tab's right side, at an end of the strip)
+    let mut new_marker: Option<(Entity, bool, bool)> = None;
 
     if cursor.is_some() {
         // ── In-window drop resolution (`UiCursor` machinery).
@@ -627,13 +628,13 @@ pub(crate) fn tab_drag(
         {
             if let Some((_, ld, ..)) = leaves.iter().find(|(e, ..)| *e == leaf_ent) {
                 let mut before: Option<String> = None;
-                let mut marker: Option<(Entity, bool)> = None;
-                for id in ld.tabs.iter() {
+                let mut marker: Option<(Entity, bool, bool)> = None;
+                for (i, id) in ld.tabs.iter().enumerate() {
                     if let Some((_, _, tab, rcp)) = tabs.iter().find(|(_, _, t, _)| &t.id == id) {
                         let nx = rcp.normalized.map_or(f32::INFINITY, |n| n.x);
                         if nx < 0.0 {
                             before = Some(id.clone());
-                            marker = Some((tab.marker, false));
+                            marker = Some((tab.marker, false, i == 0));
                             break;
                         }
                     }
@@ -643,7 +644,7 @@ pub(crate) fn tab_drag(
                         marker = tabs
                             .iter()
                             .find(|(_, _, t, _)| &t.id == last)
-                            .map(|(_, _, t, _)| (t.marker, true));
+                            .map(|(_, _, t, _)| (t.marker, true, true));
                     }
                     before = None;
                 }
@@ -762,7 +763,7 @@ pub(crate) fn tab_drag(
         }
     }
 
-    let new_marker_e = new_marker.map(|(e, _)| e);
+    let new_marker_e = new_marker.map(|(e, ..)| e);
     if state.shown_marker != new_marker_e {
         if let Some(old) = state.shown_marker {
             if let Ok(mut n) = nodes.get_mut(old) {
@@ -771,14 +772,19 @@ pub(crate) fn tab_drag(
         }
         state.shown_marker = new_marker_e;
     }
-    if let Some((e, right)) = new_marker {
+    if let Some((e, right, edge)) = new_marker {
         if let Ok(mut n) = nodes.get_mut(e) {
             n.display = Display::Flex;
+            // Between two tabs the line sits in the 2px gap, just outside the
+            // tab. Before the first or after the last there is no gap, and the
+            // tab strip clips what lies outside it, which hid the line; there it
+            // goes just inside the tab instead.
+            let at = Val::Px(if edge { 0.0 } else { -2.0 });
             if right {
                 n.left = Val::Auto;
-                n.right = Val::Px(-2.0);
+                n.right = at;
             } else {
-                n.left = Val::Px(-2.0);
+                n.left = at;
                 n.right = Val::Auto;
             }
         }
@@ -835,10 +841,10 @@ fn spawn_ghost(
     ghost
 }
 
-/// Corner squares this big (logical px) at the dock's four corners always
-/// root-dock — even over a tab bar, so the gesture stays reachable along the
-/// top edge. Inside a corner, the nearer edge wins: closer to the side →
-/// full-height column, closer to the top/bottom → full-width row.
+/// Corner squares this big (logical px) at the dock's four corners root-dock.
+/// Over a tab bar only their outer side strip does (see [`pick_root_zone`]).
+/// Inside a corner, the nearer edge wins: closer to the side → full-height
+/// column, closer to the top/bottom → full-width row.
 const ROOT_CORNER_PX: f32 = 48.0;
 /// Thin bands along the dock's left/right edges that also root-dock (lower
 /// priority than tab bars). No top band: the topmost tab bars line that edge
@@ -853,7 +859,14 @@ const ROOT_BOTTOM_BAND_PX: f32 = 48.0;
 
 /// Root edge/corner hit-test over the whole dock area. `(x, y)` is the cursor
 /// in dock-local logical px, `size` the dock's logical size. Returns the root
-/// zone and whether it was a corner hit (corners outrank tab bars).
+/// zone and whether it outranks a tab bar under the cursor.
+///
+/// Only the outer side strip of a corner outranks a bar. The whole 48px corner
+/// did, and a leaf in the top-left of an area (the bottom panel, the left
+/// column) has the front of its tab list inside that square, so dragging a tab
+/// to the front of its list docked it to the side instead. The strip covers the
+/// leaf's grip, not its tabs, and still reaches the top corners; away from a
+/// bar the full corner applies as before.
 pub(crate) fn pick_root_zone(x: f32, y: f32, size: Vec2) -> Option<(DropZone, bool)> {
     if x < 0.0 || y < 0.0 || x > size.x || y > size.y {
         return None;
@@ -866,7 +879,7 @@ pub(crate) fn pick_root_zone(x: f32, y: f32, size: Vec2) -> Option<(DropZone, bo
     let zone_y = if dt <= db { DropZone::Top } else { DropZone::Bottom };
     if dx <= ROOT_CORNER_PX && dy <= ROOT_CORNER_PX {
         // Corner: the diagonal decides between the column and the row.
-        return Some((if dx <= dy { zone_x } else { zone_y }, true));
+        return Some((if dx <= dy { zone_x } else { zone_y }, dx <= ROOT_EDGE_BAND_PX));
     }
     if dx <= ROOT_EDGE_BAND_PX {
         return Some((zone_x, false));
@@ -986,5 +999,25 @@ fn insert_leaf_action(tree: &mut DockTree, leaf_tree: DockTree, action: &DropAct
                 adopt_all(tree, &leaf_tree);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The front of a tab list sits inside the area's top-left corner square.
+    /// Only the outer strip there may outrank the bar, or dragging a tab to the
+    /// front of its list docks it to the side instead of inserting it.
+    #[test]
+    fn a_corner_outranks_a_tab_bar_only_at_the_very_edge() {
+        let size = Vec2::new(800.0, 300.0);
+        // Over the first tab (past the 14px leaf grip): a corner, but not one
+        // that beats the bar.
+        assert_eq!(pick_root_zone(30.0, 10.0, size), Some((DropZone::Top, false)));
+        // On the grip, flush with the side: still a root dock over the bar.
+        assert_eq!(pick_root_zone(6.0, 10.0, size), Some((DropZone::Left, true)));
+        // Same for the top-right corner.
+        assert_eq!(pick_root_zone(794.0, 10.0, size), Some((DropZone::Right, true)));
     }
 }
