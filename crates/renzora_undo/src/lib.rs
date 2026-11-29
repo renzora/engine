@@ -975,6 +975,41 @@ pub fn record_component_change<C: Component + Clone>(
     seal(world, &ctx);
 }
 
+/// [`record_component_change`] for a value that is dragged or swept, where the
+/// editor writes every frame: consecutive writes to the same component of the
+/// same entity merge into one step (the first `before`, the last state), and the
+/// inspector's gesture seal splits one drag from the next. Not sealed here, so
+/// call it on every write of the gesture.
+pub fn record_component_scrub<C: Component + Clone>(world: &mut World, entity: Entity, before: Option<C>, label: &str) {
+    fn restore<C: Component + Clone>(w: &mut World, snap: &(Entity, Option<C>)) {
+        let Ok(mut e) = w.get_entity_mut(snap.0) else { return };
+        match &snap.1 {
+            Some(v) => {
+                e.insert(v.clone());
+            }
+            None => {
+                e.remove::<C>();
+            }
+        }
+    }
+    let after = world.get::<C>(entity).cloned();
+    if before.is_none() && after.is_none() {
+        return;
+    }
+    let ctx = active_context(world);
+    record(
+        world,
+        ctx,
+        Box::new(SnapshotCmd {
+            label: label.to_string(),
+            before: (entity, before),
+            after: (entity, after),
+            restore: restore::<C>,
+            merge_key: Some(format!("{}-{entity}", std::any::type_name::<C>())),
+        }),
+    );
+}
+
 /// Undo command for [`record_component_change`].
 pub struct ComponentChangeCmd<C: Component + Clone> {
     pub entity: Entity,
