@@ -310,6 +310,11 @@ fn open_add_component(world: &mut World) {
     // their page and live on the world environment, not on a camera.
     let is_camera = world.get::<Camera3d>(entity).is_some();
     let camera_only = |page: InspectorPage, type_id: &str| page == InspectorPage::Camera || type_id == "post_effects";
+    // A few Camera-page components are for a 2D camera instead, and are offered
+    // only on one. Before this, a Camera 2D was offered nothing from the page,
+    // which hid Camera Follow 2D from the only entity it works on.
+    const CAMERA_2D_ENTRIES: &[&str] = &["camera_follow_2d"];
+    let is_camera_2d = world.get::<Camera2d>(entity).is_some();
 
     // The `"ui"` set (~31 entries: layout, text, images, the widget behaviours)
     // is `bevy_ui` state, and `bevy_ui` only lays out a node that is inside a UI
@@ -338,7 +343,11 @@ fn open_add_component(world: &mut World) {
         if has_fn(world, entity) {
             continue; // already present
         }
-        if camera_only(page, type_id) && !is_camera {
+        if CAMERA_2D_ENTRIES.contains(&type_id) {
+            if !is_camera_2d {
+                continue; // a 2D camera's component on anything else
+            }
+        } else if camera_only(page, type_id) && !is_camera {
             continue; // per-camera effect on a non-camera entity
         }
         if page == InspectorPage::Ui && !in_ui_canvas {
