@@ -120,6 +120,15 @@ pub fn draw_collider_gizmos(
                     draw_box_diagonals(&mut gizmos, aabb_center, entity_rot, half, color);
                 }
             }
+            // The outline itself, closed, in the shape's plane.
+            CollisionShapeType::Polygon => {
+                let n = shape.points.len();
+                for i in 0..n {
+                    let a = center + rot * (scale * shape.points[i].extend(0.0));
+                    let b = center + rot * (scale * shape.points[(i + 1) % n].extend(0.0));
+                    gizmos.line(a, b, color);
+                }
+            }
         }
     }
 }

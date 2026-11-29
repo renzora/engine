@@ -124,6 +124,11 @@ pub enum CollisionShapeType {
     Cylinder,
     /// Trimesh generated from the entity's `Mesh3d`. No size fields apply.
     Mesh,
+    /// A 2D outline of any shape, concave included, from
+    /// [`CollisionShapeData::points`]. Solid: the inside collides, not just the
+    /// edge. Drawn and edited point by point in the 2D view. In 3D it is the
+    /// box around the outline, since a flat outline has no depth to collide with.
+    Polygon,
 }
 
 /// Serializable collision shape data, independent of any backend.
@@ -157,6 +162,11 @@ pub struct CollisionShapeData {
     #[serde(default = "default_collides_with")]
     #[reflect(default = "default_collides_with")]
     pub collides_with: u32,
+    /// The outline of a [`CollisionShapeType::Polygon`], in order, relative to
+    /// `offset` and turned by `rotation`. Unused by the other shapes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[reflect(default)]
+    pub points: Vec<Vec2>,
 }
 
 fn default_collision_layers() -> u32 {
@@ -181,11 +191,19 @@ impl Default for CollisionShapeData {
             rotation: Quat::IDENTITY,
             collision_layers: default_collision_layers(),
             collides_with: default_collides_with(),
+            points: Vec::new(),
         }
     }
 }
 
 impl CollisionShapeData {
+    /// The rectangle of `half_extents` as a polygon outline, counter-clockwise.
+    /// What a shape switched to Polygon starts from, so it keeps its size.
+    pub fn box_outline(&self) -> Vec<Vec2> {
+        let h = self.half_extents.truncate();
+        vec![Vec2::new(-h.x, -h.y), Vec2::new(h.x, -h.y), Vec2::new(h.x, h.y), Vec2::new(-h.x, h.y)]
+    }
+
     pub fn sphere(radius: f32) -> Self {
         Self {
             shape_type: CollisionShapeType::Sphere,
@@ -334,6 +352,8 @@ pub enum ResolvedShape {
     Rectangle { half_extents: Vec2 },
     Circle { radius: f32 },
     Capsule2d { radius: f32, half_height: f32 },
+    /// A solid 2D outline, in order. At least three points.
+    Polygon2d(Arc<Vec<Vec2>>),
 }
 
 /// Triangle soup for [`ResolvedShape::TriMesh`].
@@ -453,6 +473,18 @@ impl ResolvedCollider {
                 }
                 if mesh.vertices.is_empty() {
                     return (self.offset, self.offset);
+                }
+                return (self.offset + min, self.offset + max);
+            }
+            ResolvedShape::Polygon2d(points) => {
+                if points.is_empty() {
+                    return (self.offset, self.offset);
+                }
+                let (mut min, mut max) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+                for p in points.iter() {
+                    let p = self.rotation * p.extend(0.0);
+                    min = min.min(p);
+                    max = max.max(p);
                 }
                 return (self.offset + min, self.offset + max);
             }

@@ -41,7 +41,90 @@ pub fn collider_half(shape: &CollisionShapeData) -> Vec2 {
         CollisionShapeType::Capsule => {
             Vec2::new(shape.radius, shape.half_height + shape.radius)
         }
+        // The box around the outline, for the body hit-test before any point.
+        CollisionShapeType::Polygon => shape
+            .points
+            .iter()
+            .fold(Vec2::ZERO, |h, p| h.max(p.abs()))
+            .max(Vec2::splat(0.5)),
     }
+}
+
+/// The shape's own turn about z, which a polygon's points are turned by.
+fn shape_turn(shape: &CollisionShapeData) -> Rot2 {
+    Rot2::radians(shape.rotation.to_euler(EulerRot::XYZ).2)
+}
+
+/// A polygon's points in the ENTITY's local frame: offset and turned.
+pub fn polygon_local_points(shape: &CollisionShapeData) -> Vec<Vec2> {
+    let turn = shape_turn(shape);
+    let center = shape.offset.truncate();
+    shape.points.iter().map(|p| center + turn * *p).collect()
+}
+
+/// Whether `p` is inside the closed outline (even-odd).
+fn inside_polygon(p: Vec2, outline: &[Vec2]) -> bool {
+    let mut inside = false;
+    let mut j = outline.len().wrapping_sub(1);
+    for i in 0..outline.len() {
+        let (a, b) = (outline[i], outline[j]);
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// The closest point to `p` on segment `a`-`b`, and how far along it (0..1).
+fn closest_on_segment(p: Vec2, a: Vec2, b: Vec2) -> (Vec2, f32) {
+    let ab = b - a;
+    let t = if ab.length_squared() > 0.0 { ((p - a).dot(ab) / ab.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
+    (a + ab * t, t)
+}
+
+/// Polygon editing: a press on a point drags it, Alt+press removes it (down
+/// to three), a press on an edge inserts a point there and drags it, a press
+/// inside moves the whole outline. Returns the gesture to start, if any, and
+/// whether the shape changed right away (a removal), which is its own step.
+fn polygon_press(
+    shape: &mut CollisionShapeData,
+    entity_pos: Vec2,
+    rot: Rot2,
+    cursor_local: Vec2,
+    cursor_panel: Vec2,
+    alt: bool,
+    to_panel: &dyn Fn(Vec2) -> Option<Vec2>,
+) -> (Option<ColliderDragMode>, bool) {
+    let pts = polygon_local_points(shape);
+    let panel_of = |local: Vec2| to_panel(entity_pos + rot * local);
+    let near_point = pts
+        .iter()
+        .position(|p| panel_of(*p).is_some_and(|pp| (pp - cursor_panel).length() <= HANDLE_HIT_RADIUS));
+    if let Some(index) = near_point {
+        if alt {
+            if shape.points.len() > 3 {
+                shape.points.remove(index);
+                return (None, true);
+            }
+            return (None, false);
+        }
+        return (Some(ColliderDragMode::Vertex { index }), false);
+    }
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+        let (on, _) = closest_on_segment(cursor_local, a, b);
+        if panel_of(on).is_some_and(|pp| (pp - cursor_panel).length() <= HANDLE_HIT_RADIUS) && !alt {
+            let turn = shape_turn(shape);
+            let at = turn.inverse() * (on - shape.offset.truncate());
+            shape.points.insert(i + 1, at);
+            return (Some(ColliderDragMode::Vertex { index: i + 1 }), false);
+        }
+    }
+    if inside_polygon(cursor_local, &pts) {
+        return (Some(ColliderDragMode::Move { grab_local: cursor_local - shape.offset.truncate() }), false);
+    }
+    (None, false)
 }
 
 enum ColliderDragMode {
@@ -55,6 +138,8 @@ enum ColliderDragMode {
         init_min: Vec2,
         init_max: Vec2,
     },
+    /// Grabbed one point of a polygon.
+    Vertex { index: usize },
 }
 
 struct ColliderDrag {
@@ -128,6 +213,7 @@ pub fn collider_edit_2d_system(
     viewport: Option<Res<ViewportState>>,
     play_mode: Option<Res<PlayModeState>>,
     mouse: Res<ButtonInput<MouseButton>>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut drag: ResMut<ColliderDrag2d>,
     mut request: ResMut<ViewportCursorRequest>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -198,6 +284,61 @@ pub fn collider_edit_2d_system(
         let cursor_local = cursor_world.map(|w| rot.inverse() * (w - entity_pos));
         let cursor_panel = cursor - vs.screen_position;
 
+        // A polygon is edited point by point, not by the eight box handles.
+        if shape.shape_type == CollisionShapeType::Polygon {
+            let z = gt.translation().z;
+            let to_panel = |w: Vec2| world_to_panel(w.extend(z), vs, camera, cam_gt);
+            if let (true, true, Some(local)) = (mouse.just_pressed(MouseButton::Left), vs.hovered, cursor_local) {
+                let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
+                let start = shape.clone();
+                let (mode, changed) = polygon_press(&mut shape, entity_pos, rot, local, cursor_panel, alt, &to_panel);
+                if changed {
+                    // A removal is a whole gesture on its own.
+                    record_collider_drag(ColliderDrag { entity, mode: ColliderDragMode::Vertex { index: 0 }, start }, &shapes, &mut commands);
+                } else if let Some(mode) = mode {
+                    drag.0 = Some(ColliderDrag { entity, mode, start });
+                }
+                break 'resolve;
+            }
+            if let (Some(d), Some(local), true) = (drag.0.as_ref(), cursor_local, mouse.pressed(MouseButton::Left)) {
+                if d.entity == entity {
+                    match d.mode {
+                        ColliderDragMode::Vertex { index } => {
+                            let at = shape_turn(&shape).inverse() * (local - shape.offset.truncate());
+                            if shape.points.get(index).is_some_and(|p| *p != at) {
+                                shape.points[index] = at;
+                            }
+                            cursor_icon = Some(SystemCursorIcon::Grabbing);
+                        }
+                        ColliderDragMode::Move { grab_local } => {
+                            let new_center = local - grab_local;
+                            if shape.offset.truncate() != new_center {
+                                shape.offset.x = new_center.x;
+                                shape.offset.y = new_center.y;
+                            }
+                            cursor_icon = Some(SystemCursorIcon::Move);
+                        }
+                        ColliderDragMode::Resize { .. } => {}
+                    }
+                    break 'resolve;
+                }
+            }
+            if vs.hovered {
+                let pts = polygon_local_points(&shape);
+                let on_point = pts.iter().any(|p| {
+                    to_panel(entity_pos + rot * *p).is_some_and(|pp| (pp - cursor_panel).length() <= HANDLE_HIT_RADIUS)
+                });
+                cursor_icon = if on_point {
+                    Some(SystemCursorIcon::Grab)
+                } else if cursor_local.is_some_and(|l| inside_polygon(l, &pts)) {
+                    Some(SystemCursorIcon::Move)
+                } else {
+                    None
+                };
+            }
+            break 'resolve;
+        }
+
         // Hover: nearest handle within the grab radius, else the body.
         let mut hovered: Option<ResizeHandle> = None;
         if drag.0.is_none() {
@@ -266,10 +407,12 @@ pub fn collider_edit_2d_system(
                     } => {
                         apply_resize(&mut shape, &d.start, *handle, local, *init_min, *init_max);
                     }
+                    ColliderDragMode::Vertex { .. } => {}
                 }
                 cursor_icon = Some(match &d.mode {
                     ColliderDragMode::Move { .. } => SystemCursorIcon::Move,
                     ColliderDragMode::Resize { handle, .. } => handle.cursor(angle),
+                    ColliderDragMode::Vertex { .. } => SystemCursorIcon::Grabbing,
                 });
                 break 'resolve;
             }
@@ -338,5 +481,7 @@ fn apply_resize(
             }
             _ => shape.radius = d.length().max(0.5),
         },
+        // Edited point by point (`polygon_press`), never by these handles.
+        CollisionShapeType::Polygon => {}
     }
 }

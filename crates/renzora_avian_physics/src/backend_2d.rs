@@ -217,6 +217,13 @@ fn collider_for(shape: &ResolvedShape) -> Option<Collider> {
         }
         ResolvedShape::Circle { radius } => Collider::circle(*radius),
         ResolvedShape::Capsule2d { radius, half_height } => Collider::capsule(*radius, half_height * 2.0),
+        // Split into convex pieces, so a concave outline (an L, a cave mouth)
+        // is solid inside and not just its edge.
+        ResolvedShape::Polygon2d(points) => {
+            let n = points.len() as u32;
+            let edges: Vec<[u32; 2]> = (0..n).map(|i| [i, (i + 1) % n]).collect();
+            Collider::convex_decomposition(points, &edges)
+        }
         ResolvedShape::Cuboid { .. }
         | ResolvedShape::Sphere { .. }
         | ResolvedShape::Capsule { .. }

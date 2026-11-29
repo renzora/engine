@@ -56,6 +56,7 @@ An entity can have either or both. A `RuntimePhysics` marker is added once it is
 | **Capsule** | `radius` + `half_height`. Characters. |
 | **Cylinder** | `radius` + `half_height`. Columns, barrels. |
 | **Mesh** | Trimesh built from the entity's `Mesh3d` once the mesh asset loads. On an entity with no mesh of its own, such as an imported model's root, every mesh under it is merged into one trimesh, so a whole level is made solid by one component that saves with the scene. Size fields don't apply. |
+| **Polygon** | A 2D outline of any shape, concave ones included, from `points` (a list of `Vec2`, relative to `offset`). Solid inside, not just its edge. Switching a shape to Polygon starts it as its box. Edited in the 2D view (see [The 2D View](/docs/r1-alpha8/editor/2d-view#colliders)). In a 3D world it collides as the thin box around the outline. Fewer than three points collide as the box. |
 
 | Field | Default | Meaning |
 |---|---|---|

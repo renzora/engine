@@ -596,6 +596,7 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
         CollisionShapeType::Capsule => 2,
         CollisionShapeType::Cylinder => 3,
         CollisionShapeType::Mesh => 4,
+        CollisionShapeType::Polygon => 5,
     };
 
     inspector_body(world, move |commands, fonts| {
@@ -689,7 +690,7 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
         let r_apply = inspector_row(commands, &fonts.ui, "Apply to children", apply_group);
 
         // Shape dropdown.
-        let dd = dropdown(commands, fonts, &["Box", "Sphere", "Capsule", "Cylinder", "Mesh"], shape_idx);
+        let dd = dropdown(commands, fonts, &["Box", "Sphere", "Capsule", "Cylinder", "Mesh", "Polygon"], shape_idx);
         bind_2way(
             commands,
             dd,
@@ -698,6 +699,7 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
                 Some(CollisionShapeType::Capsule) => 2,
                 Some(CollisionShapeType::Cylinder) => 3,
                 Some(CollisionShapeType::Mesh) => 4,
+                Some(CollisionShapeType::Polygon) => 5,
                 _ => 0,
             },
             move |w, v: &usize| {
@@ -707,8 +709,14 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
                         2 => CollisionShapeType::Capsule,
                         3 => CollisionShapeType::Cylinder,
                         4 => CollisionShapeType::Mesh,
+                        5 => CollisionShapeType::Polygon,
                         _ => CollisionShapeType::Box,
                     };
+                    // A fresh polygon starts as the box the shape already had,
+                    // so it keeps its size and has points to drag.
+                    if s.shape_type == CollisionShapeType::Polygon && s.points.len() < 3 {
+                        s.points = s.box_outline();
+                    }
                 }
             },
         );
@@ -726,6 +734,15 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
             .id();
         let r_mesh = inspector_row(commands, &fonts.ui, "", mesh_note);
         bind_display(commands, r_mesh, move |w| matches!(shape_of(w, entity), Some(CollisionShapeType::Mesh)));
+        let poly_note = commands
+            .spawn((
+                Text::new("Edit the outline in the 2D view: drag a point, click an edge to add one, Alt+click a point to remove it."),
+                ui_font(&fonts.ui, 10.0),
+                TextColor(rgb(text_muted())),
+            ))
+            .id();
+        let r_poly = inspector_row(commands, &fonts.ui, "", poly_note);
+        bind_display(commands, r_poly, move |w| matches!(shape_of(w, entity), Some(CollisionShapeType::Polygon)));
 
         // Offset / rotation / friction / restitution / sensor / layers.
         let r_offset = vec3_row(commands, fonts, "Offset", 0.01, |s| s.offset, |s, v| s.offset = v);
@@ -765,7 +782,7 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
         let r_layers = layer_row(commands, fonts, entity, "Layers", |s| s.collision_layers, |s, v| s.collision_layers = v);
         let r_collides = layer_row(commands, fonts, entity, "Collides With", |s| s.collides_with, |s, v| s.collides_with = v);
 
-        let rows = [r_edit, r_apply, r_shape, r_half_extents, r_radius, r_half_height, r_mesh, r_offset, r_rotation, r_friction, r_restitution, r_sensor, r_layers, r_collides];
+        let rows = [r_edit, r_apply, r_shape, r_half_extents, r_radius, r_half_height, r_mesh, r_poly, r_offset, r_rotation, r_friction, r_restitution, r_sensor, r_layers, r_collides];
         commands.entity(col).add_children(&rows);
         col
     })

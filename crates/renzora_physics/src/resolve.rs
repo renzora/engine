@@ -23,6 +23,20 @@ use crate::data::{CollisionShapeData, CollisionShapeType};
 #[derive(Component)]
 pub struct PendingMeshCollider;
 
+/// Half the size of the box around a polygon outline, centred on the shape's
+/// offset (the outline is relative to it), with a thin depth.
+fn polygon_half_extents(shape: &CollisionShapeData) -> Vec3 {
+    let half = shape
+        .points
+        .iter()
+        .fold(Vec2::ZERO, |h, p| h.max(p.abs()));
+    if half == Vec2::ZERO {
+        shape.half_extents
+    } else {
+        half.extend(0.05)
+    }
+}
+
 /// The collider for `shape` in `dim`, or `None` for a 3D mesh collider, whose
 /// geometry has to wait for its asset (see [`resolve_mesh_colliders`]).
 pub fn resolve(shape: &CollisionShapeData, dim: PhysicsDim) -> Option<ResolvedCollider> {
@@ -39,6 +53,8 @@ pub fn resolve(shape: &CollisionShapeData, dim: PhysicsDim) -> Option<ResolvedCo
                 half_height: shape.half_height,
             },
             CollisionShapeType::Mesh => return None,
+            // A flat outline has no depth; in 3D it is a thin box around it.
+            CollisionShapeType::Polygon => ResolvedShape::Cuboid { half_extents: polygon_half_extents(shape) },
         },
         PhysicsDim::D2 => match shape.shape_type {
             CollisionShapeType::Box => ResolvedShape::Rectangle {
@@ -53,6 +69,14 @@ pub fn resolve(shape: &CollisionShapeData, dim: PhysicsDim) -> Option<ResolvedCo
             CollisionShapeType::Cylinder => ResolvedShape::Circle { radius: shape.radius },
             // Trimesh-from-Mesh3d has no 2D source geometry; use the fitted box.
             CollisionShapeType::Mesh => ResolvedShape::Rectangle {
+                half_extents: shape.half_extents.truncate(),
+            },
+            // Fewer than three points outline nothing: fall back to the box
+            // the shape had, rather than a collider that cannot exist.
+            CollisionShapeType::Polygon if shape.points.len() >= 3 => {
+                ResolvedShape::Polygon2d(std::sync::Arc::new(shape.points.clone()))
+            }
+            CollisionShapeType::Polygon => ResolvedShape::Rectangle {
                 half_extents: shape.half_extents.truncate(),
             },
         },
@@ -339,4 +363,39 @@ pub fn trimesh_from_mesh(mesh: &Mesh) -> Option<TriMeshData> {
         return None;
     }
     Some(TriMeshData { vertices, indices })
+}
+
+#[cfg(test)]
+mod polygon_tests {
+    use super::*;
+
+    fn polygon(points: Vec<Vec2>) -> CollisionShapeData {
+        CollisionShapeData { shape_type: CollisionShapeType::Polygon, points, ..Default::default() }
+    }
+
+    #[test]
+    fn a_polygon_resolves_to_its_outline_in_2d() {
+        let l = vec![Vec2::ZERO, Vec2::new(4.0, 0.0), Vec2::new(4.0, 1.0), Vec2::new(1.0, 1.0), Vec2::new(1.0, 3.0), Vec2::new(0.0, 3.0)];
+        let resolved = resolve(&polygon(l.clone()), PhysicsDim::D2).unwrap();
+        assert_eq!(resolved.shape, ResolvedShape::Polygon2d(Arc::new(l)));
+    }
+
+    /// Two points outline nothing; the collider keeps the box it had.
+    #[test]
+    fn too_few_points_fall_back_to_the_box() {
+        let resolved = resolve(&polygon(vec![Vec2::ZERO, Vec2::X]), PhysicsDim::D2).unwrap();
+        assert!(matches!(resolved.shape, ResolvedShape::Rectangle { .. }));
+    }
+
+    #[test]
+    fn in_3d_a_polygon_is_the_box_around_it() {
+        let resolved = resolve(&polygon(vec![Vec2::new(-2.0, -1.0), Vec2::new(2.0, -1.0), Vec2::new(0.0, 3.0)]), PhysicsDim::D3).unwrap();
+        assert_eq!(resolved.shape, ResolvedShape::Cuboid { half_extents: Vec3::new(2.0, 3.0, 0.05) });
+    }
+
+    #[test]
+    fn switching_to_polygon_starts_from_the_box() {
+        let shape = CollisionShapeData { half_extents: Vec3::new(2.0, 1.0, 0.5), ..Default::default() };
+        assert_eq!(shape.box_outline(), vec![Vec2::new(-2.0, -1.0), Vec2::new(2.0, -1.0), Vec2::new(2.0, 1.0), Vec2::new(-2.0, 1.0)]);
+    }
 }

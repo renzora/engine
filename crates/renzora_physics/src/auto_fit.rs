@@ -49,8 +49,9 @@ pub fn auto_fit_collision_shapes(
     children: Query<&Children>,
 ) {
     for (entity, shape, entity_gt) in &pending {
-        if shape.shape_type == CollisionShapeType::Mesh {
-            // Mesh colliders don't have sizable fields — nothing to auto-fit.
+        if matches!(shape.shape_type, CollisionShapeType::Mesh | CollisionShapeType::Polygon) {
+            // Mesh colliders don't have sizable fields, and a polygon is drawn
+            // by hand: nothing to auto-fit.
             commands.entity(entity).remove::<PendingAutoFit>();
             continue;
         }
@@ -85,7 +86,7 @@ pub fn auto_fit_collision_shapes(
                 new_shape.radius = half.x.max(half.z).max(0.01);
                 new_shape.half_height = half.y.max(0.01);
             }
-            CollisionShapeType::Mesh => unreachable!(),
+            CollisionShapeType::Mesh | CollisionShapeType::Polygon => unreachable!(),
         }
 
         // A default-valued shape on a unit mesh already fits; rewriting it only

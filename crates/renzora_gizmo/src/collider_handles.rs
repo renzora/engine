@@ -174,6 +174,7 @@ fn max_extent(shape: &CollisionShapeData) -> f32 {
             shape.radius.max(shape.half_height + shape.radius)
         }
         CollisionShapeType::Mesh => 0.5,
+        CollisionShapeType::Polygon => shape.points.iter().fold(0.5_f32, |m, p| m.max(p.length())),
     }
 }
 
@@ -199,7 +200,8 @@ fn handles_for(shape_type: CollisionShapeType) -> Vec<HandleKind> {
             HandleKind::Resize(ResizeAxis::Height(Sign::Pos)),
             HandleKind::Resize(ResizeAxis::Height(Sign::Neg)),
         ]),
-        CollisionShapeType::Mesh => {}
+        // A polygon's points are edited in the 2D view; in 3D it only moves.
+        CollisionShapeType::Mesh | CollisionShapeType::Polygon => {}
     }
     out
 }

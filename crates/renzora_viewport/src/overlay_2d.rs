@@ -815,6 +815,77 @@ fn draw_y_sort_line_2d(
     ));
 }
 
+/// A polygon collider's edit chrome: each edge as a thin line and each point
+/// as a handle, at the positions `collider_edit_2d` hit-tests (offset, then
+/// the shape's own turn, then the entity's).
+#[allow(clippy::too_many_arguments)]
+fn draw_polygon_chrome_2d(
+    commands: &mut Commands,
+    chrome_root: Entity,
+    camera: &Camera,
+    cam_gt: &GlobalTransform,
+    panel: &Panel2d,
+    origin: Vec2,
+    entity_center: Vec2,
+    angle: f32,
+    shape: &renzora_physics::CollisionShapeData,
+) {
+    let rot = Rot2::radians(angle);
+    let turn = Rot2::radians(shape.rotation.to_euler(EulerRot::XYZ).2);
+    let offset = shape.offset.truncate();
+    let points: Vec<Vec2> = shape
+        .points
+        .iter()
+        .filter_map(|p| world_to_window(camera, cam_gt, panel, entity_center + rot * (offset + turn * *p)))
+        .map(|w| w - origin)
+        .collect();
+    if points.len() < 2 || points.len() != shape.points.len() {
+        return;
+    }
+    for i in 0..points.len() {
+        let (a, b) = (points[i], points[(i + 1) % points.len()]);
+        let d = b - a;
+        let len = d.length();
+        if len < 0.5 {
+            continue;
+        }
+        let mid = (a + b) * 0.5;
+        commands.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(mid.x - len * 0.5),
+                top: Val::Px(mid.y - 0.75),
+                width: Val::Px(len),
+                height: Val::Px(1.5),
+                ..default()
+            },
+            bevy::ui::UiTransform::from_rotation(Rot2::radians(d.to_angle())),
+            BackgroundColor(COLLIDER),
+            bevy::picking::Pickable::IGNORE,
+            ChildOf(chrome_root),
+            Name::new("collider-polygon-edge-2d"),
+        ));
+    }
+    for p in points {
+        commands.spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(p.x - HANDLE_PX * 0.5),
+                top: Val::Px(p.y - HANDLE_PX * 0.5),
+                width: Val::Px(HANDLE_PX),
+                height: Val::Px(HANDLE_PX),
+                border: UiRect::all(Val::Px(1.0)),
+                ..default()
+            },
+            BackgroundColor(Color::WHITE),
+            BorderColor::all(COLLIDER),
+            bevy::picking::Pickable::IGNORE,
+            ChildOf(chrome_root),
+            Name::new("collider-polygon-point-2d"),
+        ));
+    }
+}
+
 /// Draw the collider-edit chrome for the primary selection: the shape's
 /// outline (a border node — rounded fully for circles/capsules, square for
 /// boxes) plus the eight resize handles. Geometry mirrors
@@ -834,6 +905,10 @@ fn draw_collider_chrome_2d(
     shape: &renzora_physics::CollisionShapeData,
 ) {
     use renzora_physics::CollisionShapeType;
+    if shape.shape_type == CollisionShapeType::Polygon {
+        draw_polygon_chrome_2d(commands, chrome_root, camera, cam_gt, panel, origin, entity_center, angle, shape);
+        return;
+    }
     // Twin of `collider_edit_2d::collider_half`.
     let half = match shape.shape_type {
         CollisionShapeType::Box | CollisionShapeType::Mesh => shape.half_extents.truncate(),
@@ -841,6 +916,7 @@ fn draw_collider_chrome_2d(
         CollisionShapeType::Capsule => {
             Vec2::new(shape.radius, shape.half_height + shape.radius)
         }
+        CollisionShapeType::Polygon => unreachable!(),
     };
     if half.x <= 0.0 || half.y <= 0.0 {
         return;

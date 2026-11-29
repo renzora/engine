@@ -5,6 +5,7 @@
 - feat(2d): a measure tool reads out the length, spans, angle and cells of a drag
 - feat(2d): guides dragged out of the rulers, saved with the project
 - feat(2d): smart snap lines moved sprites up with guides and with other objects' edges and centres
+- feat(physics): a Polygon collision shape, solid and concave-capable, edited point by point in the 2D view
 
 ## 2026-11-28 17:40
 - fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor

@@ -215,9 +215,10 @@ fn collider_for(shape: &ResolvedShape) -> Option<Collider> {
         }
         ResolvedShape::TriMesh(mesh) => Collider::trimesh(mesh.vertices.clone(), mesh.indices.clone()),
         ResolvedShape::Heightfield(field) => heightfield_collider(field)?,
-        ResolvedShape::Rectangle { .. } | ResolvedShape::Circle { .. } | ResolvedShape::Capsule2d { .. } => {
-            return None
-        }
+        ResolvedShape::Rectangle { .. }
+        | ResolvedShape::Circle { .. }
+        | ResolvedShape::Capsule2d { .. }
+        | ResolvedShape::Polygon2d(_) => return None,
     })
 }
 

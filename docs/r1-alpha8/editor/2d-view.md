@@ -106,6 +106,17 @@ Select an entity with a **Collision Shape** and press the **Edit** toggle on its
 
 Drag a handle to resize it, or drag inside the shape to move its offset, which is how you trim a tree's collider down to its trunk. While the toggle is on, viewport clicks edit the collider instead of selecting sprites. Each drag is one undo step.
 
+For an outline a box cannot follow, a slope, an L-shaped ledge or a rock, pick **Polygon** as the shape. It starts as the box it was, with a handle on each point:
+
+| Action | What it does |
+|---|---|
+| Drag a point | Move it |
+| Click an edge | Add a point there, and drag it |
+| `Alt` and click a point | Remove it (down to three) |
+| Drag inside | Move the whole outline |
+
+The polygon is solid inside, concave outlines included.
+
 ## 2D lights
 
 2D lights always draw a small sun glyph in their own colour with a faint range ring, so an unselected light is findable without the Hierarchy. They respect the **Scene Icons** display toggle.
