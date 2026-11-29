@@ -230,6 +230,7 @@ pub fn register_native_hierarchy(app: &mut App) {
             filter::hier_search_placeholder,
             (
                 footer::hier_footer_click,
+                footer::hier_footer_hover,
                 footer::take_rename_request,
                 rename::focus_rename_field,
                 rename::rename_commit,

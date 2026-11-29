@@ -1,5 +1,10 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 11:32
+- fix(editor): a duplicate goes directly above its original, so it draws in front and is what a click grabs
+- fix(editor): selecting a Hierarchy row with hundreds of children no longer opens it
+- style(editor): the Hierarchy footer shows plain icons, a little larger, without button frames
+
 ## 2026-11-29 11:18
 - fix(2d): with the lasso on, dragging something already selected moves it
 - fix(editor): duplicating, pasting or grouping leaves measure, eyedropper, tile painting and collider editing so the result can be dragged

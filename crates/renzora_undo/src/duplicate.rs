@@ -47,6 +47,12 @@ pub fn duplicate_entities_with_undo(world: &mut World, sources: &[Entity]) -> Ve
             builder.linked_cloning(true).deny_by_ids(skip);
         });
         prune_hidden_descendants(world, new);
+        // Directly above the source in the Hierarchy, as an image editor puts a
+        // duplicated layer. The clone took the source's root order (a tie), or
+        // went to the end of the parent's children, both below the source; and
+        // since 2D draws the top of the Hierarchy in front, the copy sat behind
+        // the original, so a click where they overlap grabbed the original.
+        renzora_editor_api::place_above(world, new, Some(*src));
         if let Some(original) = world.get::<Name>(new).map(|n| n.as_str().to_string()) {
             if let Ok(mut ent) = world.get_entity_mut(new) {
                 ent.insert(Name::new(format!("{original} (Copy)")));

@@ -6,6 +6,8 @@ edition = "2021"
 [dependencies]
 renzora_shell_api = { path = "../api/renzora_shell_api" }
 renzora_scene_api = { path = "../api/renzora_scene_api" }
+# A duplicate goes directly above its source in the Hierarchy (`place_above`).
+renzora_editor_api = { path = "../api/renzora_editor_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 bevy = { workspace = true }
 # The undo core this crate drives and re-exports.

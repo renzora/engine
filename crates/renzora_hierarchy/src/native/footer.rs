@@ -18,9 +18,9 @@ use renzora_editor_api::{
     HierarchyRenameRequest,
 };
 use renzora_editor_framework::{EditorCommands, EditorSelection};
-use renzora_ember::font::EmberFonts;
+use renzora_ember::font::{icon_text, EmberFonts};
 use renzora_ember::theme::rgb;
-use renzora_ember::widgets::{icon_button, HoverTooltip};
+use renzora_ember::widgets::HoverTooltip;
 use renzora_ember::UiInteraction;
 
 use super::rename::HierRename;
@@ -124,12 +124,34 @@ pub(crate) fn build_footer(commands: &mut Commands, fonts: &EmberFonts) -> Entit
             let mut commands = Commands::new(&mut queue, world);
             let mut buttons = Vec::with_capacity(entries.len());
             for entry in entries {
-                let button = icon_button(&mut commands, &fonts, entry.icon);
-                commands.entity(button).insert((
-                    HoverTooltip::new(entry.tooltip),
-                    HierFooterAction(entry.activate.clone()),
-                    Name::new(format!("hierarchy-footer-{}", entry.id)),
-                ));
+                // A bare glyph, no button box, as an image editor's layers
+                // footer has it: a row of framed buttons read as a toolbar
+                // crammed under the tree. The glyph lights on hover instead
+                // (`hier_footer_hover`).
+                let button = commands
+                    .spawn((
+                        Node {
+                            width: Val::Px(FOOTER_HIT_PX),
+                            height: Val::Px(FOOTER_HIT_PX),
+                            align_items: AlignItems::Center,
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                        UiInteraction::default(),
+                        HoverTooltip::new(entry.tooltip),
+                        HierFooterAction(entry.activate.clone()),
+                        Name::new(format!("hierarchy-footer-{}", entry.id)),
+                    ))
+                    .id();
+                let glyph = icon_text(
+                    &mut commands,
+                    &fonts.phosphor,
+                    entry.icon,
+                    renzora_ember::theme::text_muted(),
+                    FOOTER_ICON_PX,
+                );
+                commands.entity(glyph).insert(bevy::picking::Pickable::IGNORE);
+                commands.entity(button).add_child(glyph);
                 // Untracked on purpose: the predicate takes a plain `&World`,
                 // so its reads cannot be recorded. It runs every frame and only
                 // writes `Node.display` when the answer changes.
@@ -144,6 +166,32 @@ pub(crate) fn build_footer(commands: &mut Commands, fonts: &EmberFonts) -> Entit
         queue.apply(world);
     });
     footer
+}
+
+/// Size of a footer glyph, and of the square that takes its clicks.
+const FOOTER_ICON_PX: f32 = 18.0;
+const FOOTER_HIT_PX: f32 = 28.0;
+
+/// Light a footer glyph while the pointer is on it.
+pub(crate) fn hier_footer_hover(
+    buttons: Query<(&UiInteraction, &Children), (With<HierFooterAction>, Changed<UiInteraction>)>,
+    mut glyphs: Query<&mut TextColor>,
+) {
+    for (interaction, children) in &buttons {
+        let lit = matches!(interaction, UiInteraction::Hovered | UiInteraction::Pressed);
+        let want = TextColor(rgb(if lit {
+            renzora_ember::theme::text_primary()
+        } else {
+            renzora_ember::theme::text_muted()
+        }));
+        for child in children.iter() {
+            if let Ok(mut color) = glyphs.get_mut(child) {
+                if *color != want {
+                    *color = want;
+                }
+            }
+        }
+    }
 }
 
 /// A footer button was pressed: run its action as an editor command.

@@ -9883,6 +9883,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "log",
+ "renzora_editor_api",
  "renzora_editor_framework",
  "renzora_ember",
  "renzora_engine",

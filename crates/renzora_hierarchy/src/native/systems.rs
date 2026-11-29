@@ -324,7 +324,12 @@ pub(crate) fn hierarchy_row_click(
             // picked reveals its children (the mirror of the deselect-collapse
             // above).
             selection.set(Some(row.entity));
-            if settings.hierarchy_toggle_on_click {
+            // Not a row too big to open unasked (a tile layer with hundreds of
+            // tiles), by the same limit the selection reveal keeps; its caret
+            // still opens it.
+            let small = find_tree_node(&cache.nodes, row.entity)
+                .is_none_or(|n| n.children.len() <= REVEAL_MAX_CHILDREN);
+            if settings.hierarchy_toggle_on_click && small {
                 expanded.0.insert(row.entity);
             }
         }
