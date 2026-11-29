@@ -192,6 +192,7 @@ pub(crate) fn build_section(commands: &mut Commands, fonts: &EmberFonts) -> Enti
             ui_font(&fonts.ui, 11.0),
             TextColor(rgb(text_muted())),
             Node { display: Display::None, ..default() },
+            Visibility::Hidden,
             TerrainEditHint,
             bevy::picking::Pickable::IGNORE,
         ))
@@ -392,12 +393,13 @@ fn assign_from_block(world: &mut World) {
 
 /// Show the controls while a terrain is picked, the hint while editing, and
 /// light the edit button while it is on.
+#[allow(clippy::type_complexity)]
 fn sync_controls(
     world_picked: Res<ActiveTerrain>,
     tilemap: Res<ActiveTilemap>,
     editing: Res<TerrainEditing>,
     mut rows: Query<&mut Node, (With<TerrainControls>, Without<TerrainEditHint>)>,
-    mut hints: Query<&mut Node, (With<TerrainEditHint>, Without<TerrainControls>)>,
+    mut hints: Query<(&mut Node, &mut Visibility), (With<TerrainEditHint>, Without<TerrainControls>)>,
     buttons: Query<(&TerrainAction, &Children)>,
     mut icons: Query<&mut TextColor>,
 ) {
@@ -408,9 +410,17 @@ fn sync_controls(
             node.display = display(shown);
         }
     }
-    for mut node in &mut hints {
-        if node.display != display(shown && editing.0) {
-            node.display = display(shown && editing.0);
+    // The hint keeps its line whenever a terrain is picked and only its text
+    // comes and goes: laying it out only while editing pushed the palette down
+    // under the pointer the moment editing was turned on, so the next click
+    // landed a third of a tile off.
+    for (mut node, mut vis) in &mut hints {
+        if node.display != display(shown) {
+            node.display = display(shown);
+        }
+        let want = if editing.0 { Visibility::Inherited } else { Visibility::Hidden };
+        if *vis != want {
+            *vis = want;
         }
     }
     for (action, children) in &buttons {
