@@ -22,6 +22,7 @@
 //! | [`snap`] | The inline snap pills and the camera-speed widget |
 //! | [`rows`] | The row builders every dropdown is assembled from |
 //! | [`tools`] | Filling the tool strip from `ToolbarRegistry` |
+//! | [`tools_2d`] | The 2D view's Lasso, Measure and colour picker tools |
 //! | [`shapes`] | The add-shape dropdown, filled from `ShapeRegistry` |
 
 use bevy::prelude::*;
@@ -38,6 +39,7 @@ pub(crate) mod rows;
 pub(crate) mod shapes;
 pub(crate) mod snap;
 pub(crate) mod tools;
+pub(crate) mod tools_2d;
 pub(crate) mod view;
 
 use actions::{action_btn, HeaderAction, MaximizeSlot};
@@ -168,16 +170,12 @@ pub(crate) fn header_groups(
     // switch inside the Overlays dropdown.
     let grid_2d = snap::grid_2d_pill(commands, fonts);
     commands.entity(grid_2d).insert(TwoDOnly);
-    let lasso_2d = snap::lasso_2d_toggle(commands, fonts);
-    commands.entity(lasso_2d).insert(TwoDOnly);
+    // Lasso, Measure and the colour picker are on the tool strip (`tools_2d`):
+    // they change what a click does, so they belong with Select, not here.
     let pixel_snap_2d = snap::pixel_snap_2d_toggle(commands, fonts);
     commands.entity(pixel_snap_2d).insert(TwoDOnly);
     let smart_snap_2d = snap::smart_snap_2d_toggle(commands, fonts);
     commands.entity(smart_snap_2d).insert(TwoDOnly);
-    let measure_2d = snap::measure_2d_toggle(commands, fonts);
-    commands.entity(measure_2d).insert(TwoDOnly);
-    let eyedropper_2d = snap::eyedropper_2d_toggle(commands, fonts);
-    commands.entity(eyedropper_2d).insert(TwoDOnly);
     let zoom_2d = camera::build_zoom_2d_menu(commands, fonts);
     commands.entity(zoom_2d).insert(TwoDOnly);
 
@@ -235,7 +233,7 @@ pub(crate) fn header_groups(
         // with the 4px spacers they used to carry between each pill: move,
         // rotate and scale snap are one setting read three ways, so they should
         // sit as tight together as `3D` and `Select` do.
-        (group(commands, "hdr-snaps", 2.0, &[translate, rotate, scale, pixel_snap_2d, smart_snap_2d, grid_2d, lasso_2d, measure_2d, eyedropper_2d]), "snaps"),
+        (group(commands, "hdr-snaps", 2.0, &[translate, rotate, scale, pixel_snap_2d, smart_snap_2d, grid_2d]), "snaps"),
         (group(commands, "hdr-display", 2.0, &[options_dd]), "display"),
         (group(commands, "hdr-overlay-2d", 2.0, &[overlay_2d_dd, zoom_2d]), "overlay_2d"),
     ]
@@ -522,6 +520,7 @@ pub(crate) fn register(app: &mut App) {
     use renzora_editor_framework::SplashState;
 
     app.init_resource::<display::ColliderGizmoMemory>();
+    tools_2d::register(app);
 
     // The viewport toolbar no longer registers with the shared toolbar host: its
     // controls are built straight into the primary viewport's own tool bar by

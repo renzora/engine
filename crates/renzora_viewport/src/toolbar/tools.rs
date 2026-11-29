@@ -37,6 +37,10 @@ pub(super) fn tools_unpopulated(q: Query<(), (With<ToolContainer>, Without<Tools
     !q.is_empty()
 }
 
+/// The custom section of edit actions, laid out after undo and redo rather
+/// than among the tools. `renzora_gizmo`'s Delete button registers into it.
+pub(crate) const EDIT_SECTION: &str = "edit";
+
 /// Fill an empty `ToolContainer` from the registry: Transform, Terrain and the
 /// custom sections, then (primary strip only) every shelf group and undo / redo,
 /// each group divided from the next by a rule. Exclusive because the
@@ -71,18 +75,24 @@ pub(super) fn populate_tools(world: &mut World) {
         by_section(ToolSection::Transform),
         by_section(ToolSection::Terrain),
     ];
-    for id in registry.custom_sections() {
-        sections.push(by_section(ToolSection::Custom(id)));
-    }
-    // Shelf groups in their alphabetical group order, which is the order a
-    // multi-group feature (terrain) pins by prefixing its ids. Read left to
-    // right they come out as the shelf read top to bottom.
+    // Shelf groups (Select and the gizmos) lead, in their alphabetical group
+    // order, which is the order a multi-group feature (terrain) pins by
+    // prefixing its ids. They came after the custom sections, which put the
+    // tilemap's brushes and a Delete button ahead of Select.
     if primary {
         for id in registry.shelf_groups() {
             sections.push(by_section(ToolSection::Shelf(id)));
         }
     }
+    for id in registry.custom_sections() {
+        if id != EDIT_SECTION {
+            sections.push(by_section(ToolSection::Custom(id)));
+        }
+    }
     sections.retain(|v| !v.is_empty());
+    // Edit actions (Delete) sit with undo and redo, the other things you do to
+    // what you've made rather than ways of pointing at it.
+    let edit_actions = by_section(ToolSection::Custom(EDIT_SECTION));
 
     let mut queue = CommandQueue::default();
     {
@@ -125,6 +135,9 @@ pub(super) fn populate_tools(world: &mut World) {
             });
             children.push(sep);
             children.extend(super::build_history_actions(&mut commands, &fonts));
+            for entry in &edit_actions {
+                children.push(tool_button(&mut commands, &fonts, entry));
+            }
         }
         commands.entity(container).add_children(&children);
         commands.entity(container).insert(ToolsPopulated);

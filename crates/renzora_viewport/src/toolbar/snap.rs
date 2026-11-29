@@ -25,17 +25,10 @@ pub(super) enum SnapToggle {
     /// shares the snap pills' look and wiring so the grid is one click, where
     /// it used to be a switch inside the Overlays dropdown.
     Grid2d,
-    /// Not a snap either: whether a drag on empty 2D space draws a lasso
-    /// instead of a box. A plain icon button, lit while the lasso is on.
-    Lasso2d,
     /// Whether moving a 2D sprite lands its edges on whole pixels.
     PixelSnap2d,
-    /// The 2D measure tool: a left-drag measures instead of selecting.
-    Measure2d,
     /// Moved 2D sprites snap to other objects' edges and centres.
     SmartSnap2d,
-    /// The 2D colour eyedropper: the next click samples a colour.
-    Eyedropper2d,
 }
 
 /// The snap-pair pill, tagged with which snap it represents so its *whole*
@@ -141,20 +134,6 @@ pub(super) fn grid_2d_pill(commands: &mut Commands, fonts: &EmberFonts) -> Entit
     pill.root
 }
 
-/// The 2D lasso toggle: lit while a drag on empty space draws a freehand
-/// lasso, unlit for the usual box. Rides the snap toggles' click and
-/// highlight systems through [`SnapToggle::Lasso2d`].
-pub(super) fn lasso_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    toggle_button_2d(
-        commands,
-        fonts,
-        "lasso",
-        SnapToggle::Lasso2d,
-        renzora_lang_api::t_or("viewport.lasso_select", "Lasso select (drag around what to select)"),
-        "vp-lasso-2d",
-    )
-}
-
 /// The 2D pixel-snap toggle: lit while moves land sprites on whole pixels.
 pub(super) fn pixel_snap_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     toggle_button_2d(
@@ -176,33 +155,6 @@ pub(super) fn smart_snap_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) 
         SnapToggle::SmartSnap2d,
         renzora_lang_api::t_or("viewport.smart_snap", "Smart snap (line up with other objects)"),
         "vp-smart-snap-2d",
-    )
-}
-
-/// The 2D measure toggle: lit while a left-drag measures.
-pub(super) fn measure_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    toggle_button_2d(
-        commands,
-        fonts,
-        "ruler",
-        SnapToggle::Measure2d,
-        renzora_lang_api::t_or("viewport.measure", "Measure (drag to measure; Shift snaps to cells)"),
-        "vp-measure-2d",
-    )
-}
-
-/// The 2D colour eyedropper toggle: lit until the next click samples a colour.
-pub(super) fn eyedropper_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    toggle_button_2d(
-        commands,
-        fonts,
-        "drop",
-        SnapToggle::Eyedropper2d,
-        renzora_lang_api::t_or(
-            "viewport.eyedropper",
-            "Colour picker: click the view to give the selection that colour (its Tint or Color)",
-        ),
-        "vp-eyedropper-2d",
     )
 }
 
@@ -305,11 +257,8 @@ pub(super) fn snap_toggle_click(
                     SnapToggle::Rotate => &mut s.snap.rotate_enabled,
                     SnapToggle::Scale => &mut s.snap.scale_enabled,
                     SnapToggle::Grid2d => &mut s.show_grid_2d,
-                    SnapToggle::Lasso2d => &mut s.lasso_select_2d,
                     SnapToggle::PixelSnap2d => &mut s.pixel_snap_2d,
-                    SnapToggle::Measure2d => &mut s.measure_2d,
                     SnapToggle::SmartSnap2d => &mut s.smart_snap_2d,
-                    SnapToggle::Eyedropper2d => &mut s.eyedropper_2d,
                 };
                 *flag = !*flag;
             }
@@ -335,11 +284,8 @@ pub(super) fn update_snap_toggles(
             SnapToggle::Rotate => settings.snap.rotate_enabled,
             SnapToggle::Scale => settings.snap.scale_enabled,
             SnapToggle::Grid2d => settings.show_grid_2d,
-            SnapToggle::Lasso2d => settings.lasso_select_2d,
             SnapToggle::PixelSnap2d => settings.pixel_snap_2d,
-            SnapToggle::Measure2d => settings.measure_2d,
             SnapToggle::SmartSnap2d => settings.smart_snap_2d,
-            SnapToggle::Eyedropper2d => settings.eyedropper_2d,
         };
         // The whole pill fills accent when the snap is on, so the widget reads as
         // one cohesive filled background (not a bright box beside the number).

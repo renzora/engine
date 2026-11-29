@@ -59,7 +59,7 @@ The snap steps sit inline: click the icon to toggle that snap, then drag or type
 
 ## The tools
 
-The tools lead the toolbar on the left: **Select**, **Move**, **Rotate** and **Scale**, then the terrain modes when the scene has a terrain, then whatever the current mode opens. Each group appears only when it applies, divided from the next by a rule, and **Undo** and **Redo** close the group. While something is selected a **Delete** button (the bin) appears too; it does what the `Delete` key does, and undoes the same way. Ctrl+Z and Ctrl+Y, and the Edit menu, undo and redo from any workspace.
+The tools lead the toolbar on the left: **Select**, **Move**, **Rotate** and **Scale**, then the terrain modes when the scene has a terrain, then whatever the current mode opens. Each group appears only when it applies, divided from the next by a rule, and **Undo** and **Redo** close the group. While something is selected a **Delete** button (the bin) appears beside them; it does what the `Delete` key does, and undoes the same way. In the 2D view the tilemap's paint tools follow Select, then the **Lasso**, **Measure** and **colour picker** tools. Ctrl+Z and Ctrl+Y, and the Edit menu, undo and redo from any workspace.
 
 | Group | Shows when | Holds |
 |---|---|---|
