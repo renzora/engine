@@ -53,6 +53,22 @@ A sprite being moved snaps to a guide when one of its edges or its centre comes 
 
 The **ruler** button in the toolbar turns on the measure tool. Drag in the view and a line reads out its length, its x and y spans, its angle and its length in grid cells. Hold `Shift` to snap both ends to grid-cell corners. The measurement stays up while you work, until the next drag replaces it, `Esc` clears it, or you turn the tool off. While it is on, left-drags measure instead of selecting.
 
+## Camera follow
+
+Add **Camera Follow 2D** to a Camera 2D and pick a **Target** from the list of named entities in the scene (painted tiles are left out). While the game runs, the camera keeps the target in view:
+
+| Field | What it does |
+|---|---|
+| Follow Speed | How quickly the camera catches up, per second. Higher is snappier; 0 sticks to the target exactly. It feels the same at any frame rate. |
+| Pixel Snap | Draws the camera at whole pixels, so pixel art never shimmers. The follow itself stays smooth. |
+| Dead Zone | Half the width and height of a box around the view's centre that the target can move in before the camera moves. |
+| Offset | Shifts the view relative to the target, such as more room above a platformer's hero. |
+| Limits | Keeps the view inside a box, so it never shows past the edge of the level. A level smaller than the view sits centred in it. |
+
+Limits start at the game area, and **Fit to Game Area** puts them back there. With the camera selected in the 2D view, the limits show as a blue rectangle: drag any edge to move it, holding `Shift` to land it on the grid. Each drag is one undo step.
+
+The camera only moves while the game runs, so editing never changes where the camera is saved. On the first frame it starts on the target rather than sweeping in.
+
 ## Picking a colour
 
 The **drop** button in the toolbar is a colour picker. Turn it on and click anywhere in the view: the colour on screen there, lighting included, goes to everything selected that has a **Tint** or **Color** field, such as a sprite's tint or a 2D light's colour. A tint keeps its own alpha. It is one undo step, the picked colour is written to the Console as a hex code, and the tool turns itself off after the click. `Esc` puts it away without picking. Matching a light to the torch it sits in is the classic use.

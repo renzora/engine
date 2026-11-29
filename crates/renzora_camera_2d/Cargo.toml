@@ -1,0 +1,19 @@
+[package]
+name = "renzora_camera_2d"
+version = "0.1.0"
+edition = "2021"
+description = "2D game camera follow: a Camera 2D that follows a named entity with smoothing, a dead zone and an offset, kept inside optional level limits. Runtime half; the inspector and the in-view limits editor are in the nested renzora_camera_2d_editor crate."
+
+[dependencies]
+renzora_project_api = { path = "../api/renzora_project_api" }
+bevy = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true
+
+# The plugins this crate declares. Read by `cargo renzora sync`, which
+# links the crate into the engine and installs each one from the generated
+# plugin lists; nothing in the crate's own code is involved.
+[[package.metadata.renzora.plugin]]
+type = "Camera2dFollowPlugin"

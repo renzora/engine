@@ -122,6 +122,14 @@ pub struct Guides2d {
 #[derive(Resource, Default)]
 pub struct GuideHover2d(pub bool);
 
+/// Whether a 2D overlay other than the guides has the pointer: a handle a
+/// press there would drag, such as a camera's limits edge. The 2D picker leaves
+/// such a press alone, as it does for a guide. Separate from [`GuideHover2d`]
+/// because each owner writes its flag every frame and they would overwrite
+/// each other.
+#[derive(Resource, Default)]
+pub struct OverlayHover2d(pub bool);
+
 /// The systems that pan and zoom the 2D editor cameras. Chrome drawn through
 /// those cameras (the 2D overlay) runs after it, so it never draws with the
 /// previous frame's view and trails a pan.

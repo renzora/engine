@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 07:06
+- feat(2d): Camera Follow 2D makes a camera follow an entity, with smoothing, a dead zone, an offset and level limits you drag in the view
+
 ## 2026-11-29 04:45
 - feat(2d): Alt+right-click lists everything under the cursor to select from
 - feat(2d): a measure tool reads out the length, spans, angle and cells of a drag

@@ -578,7 +578,12 @@ pub fn pick_2d_system(
     resizing: Option<Res<ResizeBusy>>,
     // Tupled: the system is at the 16-parameter cap. A press on a ruler or a
     // guide belongs to the guides (`renzora_viewport`'s `guides_2d`).
-    (settings, guide_hover): (Option<Res<ViewportSettings>>, Option<Res<renzora_viewport_api::GuideHover2d>>),
+    // An overlay handle (a camera's limits edge) likewise belongs to its owner.
+    (settings, guide_hover, overlay_hover): (
+        Option<Res<ViewportSettings>>,
+        Option<Res<renzora_viewport_api::GuideHover2d>>,
+        Option<Res<renzora_viewport_api::OverlayHover2d>>,
+    ),
     // What is locked, by the same rule as 3D: an entity or anything above it.
     resolver: crate::picking::PickResolver,
 ) {
@@ -603,7 +608,10 @@ pub fn pick_2d_system(
     // The measure tool and the eyedropper own the left button while they are up
     // (see the viewport's `measure_2d` and `eyedropper_2d`); their click must
     // not also select or move.
-    if settings.as_ref().is_some_and(|s| s.measure_2d || s.eyedropper_2d) || guide_hover.is_some_and(|g| g.0) {
+    if settings.as_ref().is_some_and(|s| s.measure_2d || s.eyedropper_2d)
+        || guide_hover.is_some_and(|g| g.0)
+        || overlay_hover.is_some_and(|g| g.0)
+    {
         return;
     }
     let Some(viewport) = viewport else { return };

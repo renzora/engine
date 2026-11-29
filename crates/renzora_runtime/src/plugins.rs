@@ -37,6 +37,8 @@ pub(crate) fn add_runtime_plugins(app: &mut App) {
     app.add_plugins(renzora_avian_physics::AvianPhysicsPlugin::default());
     #[cfg(feature = "bloom")]
     app.add_plugins(renzora_bloom_effect::BloomEffectPlugin::default());
+    #[cfg(feature = "render_2d")]
+    app.add_plugins(renzora_camera_2d::Camera2dFollowPlugin::default());
     #[cfg(feature = "cloth")]
     app.add_plugins(renzora_cloth::ClothPlugin::default());
     #[cfg(feature = "clouds")]

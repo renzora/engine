@@ -7715,6 +7715,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "renzora_camera_2d"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "renzora_project_api",
+ "serde",
+]
+
+[[package]]
+name = "renzora_camera_2d_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "renzora_camera_2d",
+ "renzora_editor_api",
+ "renzora_project_api",
+ "renzora_scene_api",
+ "renzora_undo",
+ "renzora_viewport_api",
+]
+
+[[package]]
 name = "renzora_cloth"
 version = "0.1.0"
 dependencies = [
@@ -9132,6 +9154,7 @@ dependencies = [
  "renzora_auto_exposure",
  "renzora_avian_physics",
  "renzora_bloom_effect",
+ "renzora_camera_2d",
  "renzora_cloth",
  "renzora_clouds",
  "renzora_diagnostics_api",
