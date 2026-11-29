@@ -38,7 +38,9 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use renzora_viewport_api::{ViewportSettings, ViewportState, ViewportView};
-use renzora_scene_api::{EditorCamera2d, Node2d, SpriteAtlasRegion, SpriteCustomSize, SpriteImagePath, SpriteSheet};
+use renzora_scene_api::{
+    EditorCamera2d, Node2d, SpriteAtlasRegion, SpriteCustomSize, SpriteImagePath, SpriteLook, SpriteSheet,
+};
 use renzora_project_api::{CurrentProject, PlayModeState, ViewportBrushActive};
 use renzora_editor_api::{AppEditorExt, EditorSelection, ToolEntry, ToolSection};
 use renzora_project_api::SplashState;
@@ -226,6 +228,56 @@ pub struct TilemapPaintMode {
 #[derive(Resource, Default)]
 pub struct PaintRectDrag(pub Option<(IVec2, IVec2, bool)>);
 
+/// What a left-drag does in Paint mode, picked from the Tilemap panel's tool
+/// row. Shift still makes any stroke a rectangle and Alt still erases, so the
+/// old gestures keep working whatever tool is up.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TilemapTool {
+    /// Paint where the cursor goes.
+    #[default]
+    Brush,
+    /// Drag from one cell to another and release to paint the straight line
+    /// between them.
+    Line,
+    /// Drag a rectangle and release to fill it (what Shift+drag does).
+    Rect,
+    /// Click to fill the connected area of the same tile (or of empty cells,
+    /// within the painted area) with the brush.
+    Fill,
+    /// Click a painted tile to make it the brush, then go back to Brush.
+    Pick,
+}
+
+/// Rotation and mirroring applied to every tile the brush stamps, from the
+/// panel's rotate / flip buttons and the Z key. Kept across strokes until
+/// changed, so a run of wall corners can be laid without re-flipping each one.
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub struct BrushTransform {
+    /// Clockwise quarter turns, 0 to 3.
+    pub quarter_turns: u8,
+    pub flip_x: bool,
+    pub flip_y: bool,
+}
+
+impl BrushTransform {
+    pub fn rotation(&self) -> Quat {
+        Quat::from_rotation_z(-f32::from(self.quarter_turns % 4) * std::f32::consts::FRAC_PI_2)
+    }
+
+    /// `look` with this brush's flips written in, keeping its tint and draw
+    /// mode. Repainting a tile replaces its flips but not its colour.
+    pub fn apply_to(&self, look: Option<SpriteLook>) -> SpriteLook {
+        let mut look = look.unwrap_or_default();
+        look.flip_x = self.flip_x;
+        look.flip_y = self.flip_y;
+        look
+    }
+
+    fn flips(&self) -> bool {
+        self.flip_x || self.flip_y
+    }
+}
+
 /// Hard cap on cells a rectangle fill may touch in one commit. A Shift+drag
 /// across a zoomed-out view can span millions of cells; spawning that many
 /// entities would hang the editor.
@@ -245,7 +297,9 @@ impl Plugin for TilemapEditorPlugin {
             .init_resource::<PaintRectDrag>()
             .init_resource::<ViewportBrushActive>()
             .init_resource::<RandomizeState>()
-            .init_resource::<TileStrokeSnapshot>();
+            .init_resource::<TileStrokeSnapshot>()
+            .init_resource::<TilemapTool>()
+            .init_resource::<BrushTransform>();
 
         panel::register(app);
 
@@ -281,6 +335,11 @@ impl Plugin for TilemapEditorPlugin {
                 // the whole schedule even on the frames it returns at once.
                 // Each opens on the left button's edge, which is the condition.
                 tilemap_stroke_begin.run_if(
+                    bevy::input::common_conditions::input_just_pressed(MouseButton::Left),
+                ),
+                rotate_brush_shortcut,
+                // Between the stroke ends, so a fill is one undo step.
+                fill_and_pick_tiles.run_if(
                     bevy::input::common_conditions::input_just_pressed(MouseButton::Left),
                 ),
                 paint_tiles,
@@ -319,6 +378,8 @@ struct TileSnap {
     sheet: Option<SpriteSheet>,
     atlas_region: Option<SpriteAtlasRegion>,
     object: Option<TileObject>,
+    /// Flip (and tint), so undoing a flipped stroke brings the flip back.
+    look: Option<SpriteLook>,
 }
 
 /// A snapshot of one tilemap layer's painted children, keyed by the (stable)
@@ -349,8 +410,9 @@ fn capture_layer_tiles(world: &mut World, layer: Entity) -> Vec<TileSnap> {
         Option<&SpriteSheet>,
         Option<&SpriteAtlasRegion>,
         Option<&TileObject>,
+        Option<&SpriteLook>,
     )>();
-    for (parent, tile, tf, name, img, size, sheet, region, obj) in q.iter(world) {
+    for (parent, tile, tf, name, img, size, sheet, region, obj, look) in q.iter(world) {
         if parent.parent() != layer {
             continue;
         }
@@ -363,6 +425,7 @@ fn capture_layer_tiles(world: &mut World, layer: Entity) -> Vec<TileSnap> {
             sheet: sheet.cloned(),
             atlas_region: region.cloned(),
             object: obj.cloned(),
+            look: look.copied(),
         });
     }
     out
@@ -414,6 +477,9 @@ fn restore_tilemap(world: &mut World, snap: &TilemapLayerSnapshot) {
         if let Some(v) = &t.object {
             e.insert(v.clone());
         }
+        if let Some(v) = &t.look {
+            e.insert(*v);
+        }
     }
 }
 
@@ -432,12 +498,20 @@ fn tilemap_stroke_begin(world: &mut World) {
     let hovered = world
         .get_resource::<ViewportState>()
         .is_some_and(|v| v.hovered);
-    let Some(layer) = world.get_resource::<ActiveTilemap>().and_then(|a| a.0) else {
+    let Some(tilemap) = world.get_resource::<ActiveTilemap>().and_then(|a| a.0) else {
         return;
     };
     if !painting || !hovered {
         return;
     }
+    // The tiles live under the active paint layer when there is one, not under
+    // the tilemap itself. Snapshotting the tilemap saw none of them change, so
+    // a stroke on a paint layer never reached the undo stack.
+    let layer = world
+        .get_resource::<ActivePaintLayer>()
+        .and_then(|a| a.0)
+        .filter(|&e| world.get::<ChildOf>(e).is_some_and(|c| c.parent() == tilemap))
+        .unwrap_or(tilemap);
     let before = capture_layer_tiles(world, layer);
     let mut snap = world.resource_mut::<TileStrokeSnapshot>();
     snap.before = Some(before);
@@ -975,10 +1049,12 @@ fn paint_tiles(
     play: Option<Res<PlayModeState>>,
     // Tupled (the system rides the 16-param cap): the active tilemap, which
     // paint layer strokes write into, and the query to validate/lock-check it.
-    (active, active_layer, paint_layers): (
+    (active, active_layer, paint_layers, tool, xform): (
         Res<ActiveTilemap>,
         Res<ActivePaintLayer>,
         Query<(&TilemapPaintLayer, &ChildOf)>,
+        Res<TilemapTool>,
+        Res<BrushTransform>,
     ),
     images: Res<Assets<Image>>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -986,7 +1062,7 @@ fn paint_tiles(
     layers: Query<(&TilemapLayer, &TilesetHandle, &GlobalTransform)>,
     // Tupled with the tile query (the 16-param cap): each tile's current image
     // path, so a repaint can put the tileset back on a tile showing another.
-    (tiles, image_paths): (TileQuery, Query<&SpriteImagePath>),
+    (tiles, image_paths, looks): (TileQuery, Query<&SpriteImagePath>, Query<&SpriteLook>),
     mut sheets: Query<&mut SpriteSheet>,
     mut rect_drag: ResMut<PaintRectDrag>,
     mut commands: Commands,
@@ -1015,6 +1091,14 @@ fn paint_tiles(
         *last_object = None;
         return;
     }
+    // Fill and Pick are clicks, handled by `fill_and_pick_tiles`.
+    if matches!(*tool, TilemapTool::Fill | TilemapTool::Pick) {
+        rect_drag.0 = None;
+        *last_cell = None;
+        *last_object = None;
+        return;
+    }
+    let xf = *xform;
     let Some(layer_entity) = active.0 else {
         rect_drag.0 = None;
         return;
@@ -1073,9 +1157,16 @@ fn paint_tiles(
         path: &str,
         tiles: &TileQuery,
         image_paths: &Query<&SpriteImagePath>,
+        looks: &Query<&SpriteLook>,
+        xf: BrushTransform,
         sheets: &mut Query<&mut SpriteSheet>,
         commands: &mut Commands,
     ) {
+        // Sprites are centre-anchored; the cell's min corner is at
+        // cell * tile_size in the layer's local space. Square, so a quarter
+        // turn about the centre stays in the cell.
+        let transform = Transform::from_xyz(tc.x as f32 * ts + ts * 0.5, tc.y as f32 * ts + ts * 0.5, 0.0)
+            .with_rotation(xf.rotation());
         // Only a *single* tile (no composite object) at this cell is the replace
         // target — an object here is left for the object paths.
         let existing = tiles
@@ -1108,18 +1199,25 @@ fn paint_tiles(
                 if current_path.as_deref() != Some(path) {
                     commands.entity(existing).try_insert(SpriteImagePath(path.to_string()));
                 }
+                // The brush's turn and flips replace the tile's. A tile that
+                // has a look keeps getting one (set back to unflipped rather
+                // than removed, since `Sprite` would otherwise keep its flip).
+                let had = looks.get(existing).ok().copied();
+                let look = xf.apply_to(had);
+                commands.entity(existing).try_insert(transform);
+                if had.is_some() || look != SpriteLook::default() {
+                    commands.entity(existing).try_insert(look);
+                }
                 return;
             }
             // No SpriteSheet (shouldn't happen for painted tiles) — rebuild.
             commands.entity(existing).try_despawn();
         }
-        commands.spawn((
+        let spawned = commands.spawn((
             Name::new(format!("Tile ({}, {})", tc.x, tc.y)),
             Node2d,
             TilemapTile { x: tc.x, y: tc.y },
-            // Sprites are centre-anchored; the cell's min corner is at
-            // cell * tile_size in the layer's local space.
-            Transform::from_xyz(tc.x as f32 * ts + ts * 0.5, tc.y as f32 * ts + ts * 0.5, 0.0),
+            transform,
             Visibility::default(),
             Sprite {
                 image: image.clone(),
@@ -1134,7 +1232,11 @@ fn paint_tiles(
                 frame: idx,
             },
             ChildOf(layer_entity),
-        ));
+        ))
+        .id();
+        if xf.flips() {
+            commands.entity(spawned).insert(xf.apply_to(None));
+        }
     }
     fn erase_cell(tc: IVec2, layer_entity: Entity, tiles: &TileQuery, commands: &mut Commands) {
         // Erase the single tile at this exact cell, plus any composite object
@@ -1194,6 +1296,7 @@ fn paint_tiles(
         image: &Handle<Image>,
         path: &str,
         collider: Option<TileObjectCollider>,
+        xf: BrushTransform,
         tiles: &TileQuery,
         commands: &mut Commands,
     ) {
@@ -1254,6 +1357,11 @@ fn paint_tiles(
         if let Some(col) = collider {
             commands.entity(spawned).insert(col.shape_data(ts));
         }
+        // An object mirrors as a whole. It does not turn: a non-square block
+        // would leave its footprint, and its y-sort pivot with it.
+        if xf.flips() {
+            commands.entity(spawned).insert(xf.apply_to(None));
+        }
     }
     /// Spawn one composite object for a **non-rectangular** pick (scattered
     /// cells, e.g. a canopy over a narrow trunk), anchored at top-left cell `c`.
@@ -1269,6 +1377,7 @@ fn paint_tiles(
         layer_entity: Entity,
         path: &str,
         collider: Option<TileObjectCollider>,
+        xf: BrushTransform,
         tiles: &TileQuery,
         commands: &mut Commands,
     ) {
@@ -1316,6 +1425,9 @@ fn paint_tiles(
         if let Some(col) = collider {
             commands.entity(spawned).insert(col.shape_data(ts));
         }
+        if xf.flips() {
+            commands.entity(spawned).insert(xf.apply_to(None));
+        }
     }
     /// Stamp one object at top-left cell `c`, picking the cheap atlas-crop path
     /// for a solid-rectangle pick and the baked-texture path otherwise.
@@ -1329,16 +1441,17 @@ fn paint_tiles(
         image: &Handle<Image>,
         path: &str,
         collider: Option<TileObjectCollider>,
+        xf: BrushTransform,
         tiles: &TileQuery,
         commands: &mut Commands,
     ) {
         if brush.is_solid_rect() {
             stamp_object(
-                c, brush, tile_px, ts, layer_entity, image, path, collider, tiles, commands,
+                c, brush, tile_px, ts, layer_entity, image, path, collider, xf, tiles, commands,
             );
         } else {
             stamp_tile_object(
-                c, brush, tile_px, ts, layer_entity, path, collider, tiles, commands,
+                c, brush, tile_px, ts, layer_entity, path, collider, xf, tiles, commands,
             );
         }
     }
@@ -1363,6 +1476,33 @@ fn paint_tiles(
             let bw = brush.w.max(1) as i32;
             let bh = brush.h.max(1) as i32;
             let bcols = brush.atlas_cols.max(1);
+            if *tool == TilemapTool::Line {
+                // The straight line from where the drag began to where it
+                // ended, painted like a stroke along it.
+                let mut last_anchor: Option<IVec2> = None;
+                for c in line_cells(a, b) {
+                    if erase {
+                        erase_cell(c, paint_root, &tiles, &mut commands);
+                    } else if object_brush {
+                        if last_anchor.is_none_or(|p| !object_covers(p, brush.w, brush.h, c)) {
+                            stamp_auto(
+                                c, &brush, tile_px, ts, paint_root, &tileset.image,
+                                &layer.tileset_path, obj_collider, xf, &tiles, &mut commands,
+                            );
+                            last_anchor = Some(c);
+                        }
+                    } else {
+                        for (dx, dy, idx) in brush.cells() {
+                            stamp_cell(
+                                IVec2::new(c.x + dx, c.y - dy), idx, cols, rows, ts, paint_root,
+                                &tileset.image, &layer.tileset_path, &tiles, &image_paths, &looks, xf,
+                                &mut sheets, &mut commands,
+                            );
+                        }
+                    }
+                }
+                return;
+            }
             if erase {
                 for y in min.y..=max.y {
                     for x in min.x..=max.x {
@@ -1379,7 +1519,7 @@ fn paint_tiles(
                     while x <= max.x {
                         stamp_auto(
                             IVec2::new(x, y), &brush, tile_px, ts, paint_root,
-                            &tileset.image, &layer.tileset_path, obj_collider, &tiles,
+                            &tileset.image, &layer.tileset_path, obj_collider, xf, &tiles,
                             &mut commands,
                         );
                         x += bw;
@@ -1396,7 +1536,8 @@ fn paint_tiles(
                         let idx = (brush.row + dy) * bcols + (brush.col + dx);
                         stamp_cell(
                             IVec2::new(x, y), idx, cols, rows, ts, paint_root, &tileset.image,
-                            &layer.tileset_path, &tiles, &image_paths, &mut sheets, &mut commands,
+                            &layer.tileset_path, &tiles, &image_paths, &looks, xf, &mut sheets,
+                            &mut commands,
                         );
                     }
                 }
@@ -1440,7 +1581,10 @@ fn paint_tiles(
     // Shift at press anchors a rectangle; the drag only sizes it (commit is
     // on release, above). Erase intent is captured at press so toggling Alt
     // mid-drag doesn't flip the region's meaning.
-    if rect_drag.0.is_some() || (mouse.just_pressed(MouseButton::Left) && shift) {
+    // The Line and Rectangle tools are the same press-drag-release gesture;
+    // the commit above decides which shape it becomes.
+    let drag_tool = matches!(*tool, TilemapTool::Line | TilemapTool::Rect);
+    if rect_drag.0.is_some() || (mouse.just_pressed(MouseButton::Left) && (shift || drag_tool)) {
         let (anchor, erase) = rect_drag.0.map(|(a, _, e)| (a, e)).unwrap_or((cell, erasing));
         rect_drag.0 = Some((anchor, cell, erase));
         *last_cell = Some(cell);
@@ -1469,7 +1613,7 @@ fn paint_tiles(
         if last_object.is_none_or(|a| !object_covers(a, brush.w, brush.h, cell)) {
             stamp_auto(
                 cell, &brush, tile_px, ts, paint_root, &tileset.image,
-                &layer.tileset_path, obj_collider, &tiles, &mut commands,
+                &layer.tileset_path, obj_collider, xf, &tiles, &mut commands,
             );
             *last_object = Some(cell);
         }
@@ -1483,10 +1627,224 @@ fn paint_tiles(
                 let tc = IVec2::new(c.x + dx, c.y - dy);
                 stamp_cell(
                     tc, idx, cols, rows, ts, paint_root, &tileset.image,
-                    &layer.tileset_path, &tiles, &image_paths, &mut sheets, &mut commands,
+                    &layer.tileset_path, &tiles, &image_paths, &looks, xf, &mut sheets,
+                    &mut commands,
                 );
             }
         }
+    }
+}
+
+/// The Fill and Pick tools, both a single click in Paint mode.
+///
+/// Exclusive and run between `tilemap_stroke_begin` and `tilemap_stroke_end`,
+/// so a fill is one undo step like any stroke. Fill floods the connected cells
+/// that hold the same tile as the one clicked (4-way), or the connected empty
+/// cells, which only makes sense inside what is already painted: an empty fill
+/// outside the painted area has no edge and is refused with a Console line.
+/// Either way it is capped like a rectangle fill.
+fn fill_and_pick_tiles(world: &mut World) {
+    use bevy::ecs::system::SystemState;
+    use std::collections::{HashMap, VecDeque};
+
+    let tool = *world.resource::<TilemapTool>();
+    if !matches!(tool, TilemapTool::Fill | TilemapTool::Pick)
+        || !world.resource::<ButtonInput<MouseButton>>().just_pressed(MouseButton::Left)
+        || !world.get_resource::<TilemapPaintMode>().is_some_and(|p| p.active)
+        || !world.get_resource::<ViewportState>().is_some_and(|v| v.hovered)
+    {
+        return;
+    }
+    let Some(layer_entity) = world.resource::<ActiveTilemap>().0 else { return };
+
+    // The clicked cell, the tileset and its grid, as `paint_tiles` works them out.
+    type Cursor<'w, 's> = (
+        Res<'w, ViewportState>,
+        Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+        Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<EditorCamera2d>>,
+    );
+    type Layers<'w, 's> = (
+        Query<'w, 's, (&'static TilemapLayer, &'static TilesetHandle, &'static GlobalTransform)>,
+        Res<'w, Assets<Image>>,
+        Res<'w, ActivePaintLayer>,
+        Query<'w, 's, (&'static TilemapPaintLayer, &'static ChildOf)>,
+    );
+    let mut state: SystemState<(Cursor, Layers)> = SystemState::new(world);
+    let found = {
+        let Ok(((vs, windows, cameras), (layers, images, active_layer, paint_layers))) = state.get(world) else {
+            return;
+        };
+        (|| {
+            let (layer, tileset, gt) = layers.get(layer_entity).ok()?;
+            let ts = layer.tile_size;
+            let cursor = windows.single().ok()?.cursor_position()?;
+            let (camera, cam_gt) = cameras.single().ok()?;
+            let world_pos = cursor_to_world(cursor, &vs, camera, cam_gt)?;
+            let local = world_pos - gt.translation().truncate();
+            let cell = IVec2::new((local.x / ts).floor() as i32, (local.y / ts).floor() as i32);
+            let img = images.get(&tileset.image)?.size_f32();
+            let atlas_px = layer.atlas_tile_px.max(1) as f32;
+            let cols = layer.effective_columns(img.x).max(1);
+            let rows = ((img.y / atlas_px).floor() as u32).max(1);
+            // Same layer rule as painting: a locked paint layer takes nothing.
+            let root = match active_layer.0.and_then(|e| paint_layers.get(e).ok().map(|p| (e, p))) {
+                Some((_, (pl, _))) if pl.locked => return None,
+                Some((e, (_, child_of))) if child_of.parent() == layer_entity => e,
+                _ => layer_entity,
+            };
+            Some((cell, ts, cols, rows, root, tileset.image.clone(), layer.tileset_path.clone()))
+        })()
+    };
+    let Some((cell, ts, cols, rows, root, image, path)) = found else { return };
+
+    // What is painted on this layer: single tiles by cell, and the cells the
+    // multi-tile objects cover, which a fill treats as walls.
+    let mut singles: HashMap<IVec2, (Entity, u32)> = HashMap::new();
+    let mut covered: Vec<(IVec2, u32, u32, Option<SpriteAtlasRegion>)> = Vec::new();
+    let mut q = world.query::<(
+        Entity,
+        &TilemapTile,
+        &ChildOf,
+        Option<&SpriteSheet>,
+        Option<&SpriteAtlasRegion>,
+        Option<&TileObject>,
+    )>();
+    for (e, t, parent, sheet, region, object) in q.iter(world) {
+        if parent.parent() != root {
+            continue;
+        }
+        let at = IVec2::new(t.x, t.y);
+        match entity_footprint(region, object) {
+            Some((w, h)) => covered.push((at, w, h, region.copied())),
+            None => {
+                singles.insert(at, (e, sheet.map_or(0, |s| s.frame)));
+            }
+        }
+    }
+    let is_covered = |c: IVec2| covered.iter().any(|(a, w, h, _)| object_covers(*a, *w, *h, c));
+
+    if tool == TilemapTool::Pick {
+        let mut brush = world.resource_mut::<TilemapBrush>();
+        if let Some((_, frame)) = singles.get(&cell) {
+            let (c, r) = (frame % cols, frame / cols);
+            brush.set_rect(c, r, c, r, cols);
+        } else if let Some((_, _, _, Some(region))) =
+            covered.iter().find(|(a, w, h, _)| object_covers(*a, *w, *h, cell))
+        {
+            brush.set_rect(region.col, region.row, region.col + region.w - 1, region.row + region.h - 1, cols);
+        } else {
+            return;
+        }
+        *world.resource_mut::<TilemapTool>() = TilemapTool::Brush;
+        return;
+    }
+
+    // Fill.
+    if is_covered(cell) {
+        return;
+    }
+    let target = singles.get(&cell).map(|(_, f)| *f);
+    let (min, max) = singles.keys().fold((cell, cell), |(lo, hi), c| (lo.min(*c), hi.max(*c)));
+    if target.is_none() && (singles.is_empty() || cell.cmplt(min).any() || cell.cmpgt(max).any()) {
+        renzora_log_api::console_warn(
+            "Tilemap",
+            "Fill on empty cells works inside the painted area; this one has no edge to stop at.",
+        );
+        return;
+    }
+    let mut region = Vec::new();
+    let mut seen = std::collections::HashSet::from([cell]);
+    let mut queue = VecDeque::from([cell]);
+    while let Some(c) = queue.pop_front() {
+        region.push(c);
+        if region.len() as i64 > RECT_FILL_MAX_CELLS {
+            renzora_log_api::console_warn(
+                "Tilemap",
+                format!("Fill skipped: the area is over {RECT_FILL_MAX_CELLS} cells."),
+            );
+            return;
+        }
+        for n in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y].map(|d| c + d) {
+            let in_bounds = n.cmpge(min).all() && n.cmple(max).all();
+            let same = singles.get(&n).map(|(_, f)| *f) == target;
+            if in_bounds && same && !is_covered(n) && seen.insert(n) {
+                queue.push_back(n);
+            }
+        }
+    }
+
+    // The brush pattern, anchored on the clicked cell, so a multi-tile brush
+    // fills as the tiling it would paint.
+    let brush = world.resource::<TilemapBrush>();
+    let pattern: HashMap<(i32, i32), u32> = brush.cells().into_iter().map(|(dx, dy, i)| ((dx, dy), i)).collect();
+    let (bw, bh) = (brush.w.max(1) as i32, brush.h.max(1) as i32);
+    let xf = *world.resource::<BrushTransform>();
+    for c in region {
+        let key = ((c.x - cell.x).rem_euclid(bw), (cell.y - c.y).rem_euclid(bh));
+        let Some(&idx) = pattern.get(&key) else { continue };
+        let transform = Transform::from_xyz(c.x as f32 * ts + ts * 0.5, c.y as f32 * ts + ts * 0.5, 0.0)
+            .with_rotation(xf.rotation());
+        let sheet = SpriteSheet { hframes: cols, vframes: rows, frame: idx };
+        match singles.get(&c) {
+            Some((e, _)) => {
+                let had = world.get::<SpriteLook>(*e).copied();
+                let look = xf.apply_to(had);
+                let mut entity = world.entity_mut(*e);
+                entity.insert((sheet, transform));
+                if had.is_some() || look != SpriteLook::default() {
+                    entity.insert(look);
+                }
+            }
+            None => {
+                let e = world
+                    .spawn((
+                        Name::new(format!("Tile ({}, {})", c.x, c.y)),
+                        Node2d,
+                        TilemapTile { x: c.x, y: c.y },
+                        transform,
+                        Visibility::default(),
+                        Sprite { image: image.clone(), custom_size: Some(Vec2::splat(ts)), ..default() },
+                        SpriteImagePath(path.clone()),
+                        SpriteCustomSize(Vec2::splat(ts)),
+                        sheet,
+                        ChildOf(root),
+                    ))
+                    .id();
+                if xf.flips() {
+                    world.entity_mut(e).insert(xf.apply_to(None));
+                }
+            }
+        }
+    }
+}
+
+/// Z turns the brush a quarter clockwise while painting, as the panel's
+/// rotate button does. Only with the cursor over the 2D view and no text field
+/// taking keys, and only plain Z: Ctrl+Z is undo.
+fn rotate_brush_shortcut(
+    keys: Res<ButtonInput<KeyCode>>,
+    paint: Res<TilemapPaintMode>,
+    viewport: Option<Res<ViewportState>>,
+    focus: Option<Res<renzora_project_api::InputFocusState>>,
+    mut xform: ResMut<BrushTransform>,
+) {
+    let modifier = [
+        KeyCode::ControlLeft,
+        KeyCode::ControlRight,
+        KeyCode::AltLeft,
+        KeyCode::AltRight,
+        KeyCode::ShiftLeft,
+        KeyCode::ShiftRight,
+    ]
+    .iter()
+    .any(|k| keys.pressed(*k));
+    if paint.active
+        && keys.just_pressed(KeyCode::KeyZ)
+        && !modifier
+        && viewport.is_some_and(|v| v.hovered)
+        && !focus.is_some_and(|f| f.ui_wants_keyboard)
+    {
+        xform.quarter_turns = (xform.quarter_turns + 1) % 4;
     }
 }
 

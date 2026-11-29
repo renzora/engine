@@ -151,6 +151,49 @@ pub fn on_sprite_custom_size_inserted(
     }
 }
 
+/// Copy [`renzora_scene_api::SpriteLook`] (flip, tint, nine-slice / tile) onto
+/// the live `Sprite`.
+///
+/// Every frame rather than on change, for the same reason as the sheet crop:
+/// a scene load rebuilds the `Sprite` after the look has landed, and the
+/// rebuilt one starts plain. Compare-first, so an idle sprite does not trip
+/// `Changed<Sprite>` and re-extract every frame.
+#[cfg(feature = "render_2d")]
+pub fn apply_sprite_look(
+    mut sprites: Query<(&renzora_scene_api::SpriteLook, &mut bevy::sprite::Sprite)>,
+) {
+    use bevy::sprite::{SpriteImageMode, TextureSlicer};
+    use renzora_scene_api::SpriteDrawMode;
+    for (look, mut sprite) in &mut sprites {
+        let [r, g, b, a] = look.tint;
+        let color = Color::srgba(r, g, b, a);
+        let mode = match look.mode {
+            SpriteDrawMode::Stretch => SpriteImageMode::Auto,
+            SpriteDrawMode::NineSlice => SpriteImageMode::Sliced(TextureSlicer {
+                border: look.slice_border.max(0.0).into(),
+                ..default()
+            }),
+            SpriteDrawMode::Tile => SpriteImageMode::Tiled {
+                tile_x: true,
+                tile_y: true,
+                stretch_value: look.tile_scale.max(0.01),
+            },
+        };
+        if sprite.flip_x != look.flip_x {
+            sprite.flip_x = look.flip_x;
+        }
+        if sprite.flip_y != look.flip_y {
+            sprite.flip_y = look.flip_y;
+        }
+        if sprite.color != color {
+            sprite.color = color;
+        }
+        if sprite.image_mode != mode {
+            sprite.image_mode = mode;
+        }
+    }
+}
+
 /// Derive `Sprite.rect` from a [`renzora_scene_api::SpriteSheet`] grid and the
 /// loaded image's pixel dimensions.
 ///

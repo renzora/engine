@@ -18,9 +18,7 @@ use renzora_ember::font::{icon_text, ui_font, EmberFonts};
 use renzora_ember::reactive::tracked::bind_2way;
 use renzora_ember::reactive::Rx;
 use renzora_ember::theme::{hover_bg, rgb, tab_active, text_primary, value_text};
-use renzora_ember::widgets::{
-    drag_value, icon_popup_trigger, popup_anchor, popup_panel, toggle_switch, DragRange, Popup,
-};
+use renzora_ember::widgets::{icon_popup_trigger, popup_anchor, popup_panel, toggle_switch, Popup};
 use renzora_ember::interaction::PASS_THROUGH;
 use renzora_ember::UiInteraction;
 use renzora_theme::ThemeManager;
@@ -228,16 +226,16 @@ impl Default for ColliderGizmoMemory {
 }
 
 /// The 2D **Overlays** dropdown — the 2D counterpart of the 3D Display
-/// dropdown. Three switches bound to the 2D `ViewportSettings` flags: the
-/// behind-sprites Grid, the ruler bars, and the editor Gizmos (the light
-/// markers + selected-light/occluder outlines). The icon trigger reuses
+/// dropdown. Switches bound to the 2D `ViewportSettings` flags: the ruler bars
+/// and the editor Gizmos (the light markers + selected-light/occluder
+/// outlines). The grid is not here: it has its own one-click toolbar pill
+/// (`snap::grid_2d_pill`). The icon trigger reuses
 /// `DisplayTrigger` so it themes identically to the other icon dropdowns and
 /// needs no extra visuals system; the caller adds `TwoDOnly` so it shows only
 /// in 2D view (the 3D Display dropdown is the mirror-image `ThreeDOnly`).
 pub(super) fn build_overlay_2d_dropdown(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let kids = vec![
         section_label(commands, fonts, &renzora_lang_api::t("viewport.display.overlays")),
-        grid_row(commands, fonts),
         toggle_row!(commands, fonts, &renzora_lang_api::t("viewport.rulers"), show_rulers_2d),
         toggle_row!(
             commands,
@@ -250,84 +248,6 @@ pub(super) fn build_overlay_2d_dropdown(commands: &mut Commands, fonts: &EmberFo
     let trigger = icon_popup_trigger(commands, fonts, "eye", panel);
     commands.entity(trigger).insert(DisplayTrigger);
     popup_anchor(commands, trigger, panel)
-}
-
-/// The Grid row of the 2D Overlays dropdown: label, the cell-size input, then
-/// the on/off switch. Unlike the other rows (plain `toggle_row!`), the grid
-/// carries its size setting inline — a boxed ember [`drag_value`] editing
-/// `ViewportSettings.grid_size_2d` in whole world units — sitting to the LEFT of
-/// the switch. Its own setting, deliberately NOT the translate-snap step (tying
-/// them together made the snap pill silently restyle the grid).
-fn grid_row(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    // On/off switch → `show_grid_2d`.
-    let sw = toggle_switch(commands, false);
-    bind_2way(
-        commands,
-        sw,
-        |w: &Rx| {
-            w.get_resource::<ViewportSettings>()
-                .map(|s| s.show_grid_2d)
-                .unwrap_or(false)
-        },
-        |w: &mut World, v: &bool| {
-            if let Some(mut s) = w.get_resource_mut::<ViewportSettings>() {
-                s.show_grid_2d = *v;
-            }
-        },
-    );
-
-    // Cell-size input — a boxed ember numeric field (click to type, drag to
-    // scrub). Whole world units: a fractional grid size is never what a tile
-    // artist wants, and int snapping keeps the readout stable.
-    let dv = drag_value(commands, &fonts.ui, "", value_text(), 16.0, 0.2);
-    commands.entity(dv).insert((
-        DragRange { min: 1.0, max: 1024.0 },
-        renzora_ember::widgets::DragSnap(1.0),
-    ));
-    bind_2way(
-        commands,
-        dv,
-        |w: &Rx| {
-            w.get_resource::<ViewportSettings>()
-                .map(|s| s.grid_size_2d)
-                .unwrap_or(16.0)
-        },
-        |w: &mut World, v: &f32| {
-            if let Some(mut s) = w.get_resource_mut::<ViewportSettings>() {
-                let want = v.round().max(1.0);
-                if s.grid_size_2d != want {
-                    s.grid_size_2d = want;
-                }
-            }
-        },
-    );
-
-    let lbl = commands
-        .spawn((
-            Text::new(renzora_lang_api::t("viewport.grid")),
-            ui_font(&fonts.ui, 12.0),
-            TextColor(rgb(value_text())),
-        ))
-        .id();
-    let spacer = commands
-        .spawn(Node {
-            flex_grow: 1.0,
-            ..default()
-        })
-        .id();
-    let row = commands
-        .spawn((
-            Node {
-                width: Val::Percent(100.0),
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(6.0),
-                ..default()
-            },
-            Name::new("vp-2d-grid-row"),
-        ))
-        .id();
-    commands.entity(row).add_children(&[lbl, spacer, dv, sw]);
-    row
 }
 
 /// The Display dropdown's **Grid** row: the on/off switch, plus `-` / `+` that

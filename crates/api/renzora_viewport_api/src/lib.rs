@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicI32};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+pub mod sprite_pick;
+
 const DEFAULT_WIDTH: u32 = 1280;
 const DEFAULT_HEIGHT: u32 = 720;
 
@@ -101,6 +103,27 @@ pub struct DropCursorRequest(pub Option<bevy::window::SystemCursorIcon>);
 /// overlay (viewport crate) must share it without depending on each other.
 #[derive(Resource, Default)]
 pub struct ViewportBoxSelect2d(pub Option<(Vec2, Vec2)>);
+
+/// The systems that pan and zoom the 2D editor cameras. Chrome drawn through
+/// those cameras (the 2D overlay) runs after it, so it never draws with the
+/// previous frame's view and trails a pan.
+#[derive(bevy::ecs::schedule::SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct Camera2dControlSystems;
+
+/// A one-shot zoom for the focused 2D view, consumed by the 2D camera
+/// controller (`renzora_engine`). In the contract because the asker (the
+/// viewport toolbar, the F key) and the camera are crates that do not link.
+#[derive(Resource, Default)]
+pub struct Zoom2dRequest(pub Option<Zoom2dAction>);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Zoom2dAction {
+    /// Zoom to this percentage (100 is one world unit per render pixel, what
+    /// the status bar reads), keeping the middle of the view where it is.
+    Percent(f32),
+    /// Fit this world-space rectangle in the view, with a margin.
+    Frame(Rect),
+}
 
 /// Number of editor viewport slots (the maximum number of camera views you can
 /// dock at once). Slot 0 is the primary viewport (full 3D/2D/UI + toolbar);
@@ -1020,9 +1043,17 @@ pub struct ViewportSettings {
     pub show_subgrid: bool,
     /// The 2D editor's own grid toggle — independent of the 3D `show_grid`
     /// so turning the 2D grid off doesn't also kill the 3D floor grid.
-    /// Off by default: 2D scenes are usually pixel-art where the grid is
-    /// noise until you're aligning tiles. Toolbar switch (2D view only).
+    /// On by default, and faint ([`DEFAULT_GRID_COLOR_2D`]) so it does not
+    /// compete with pixel art. The toolbar's grid pill toggles it in one
+    /// click (2D view only).
     pub show_grid_2d: bool,
+    /// The 2D view's drag-select shape on empty space: a box (`false`) or a
+    /// freehand lasso (`true`), which selects what its outline encloses.
+    /// Toolbar toggle (2D view only).
+    pub lasso_select_2d: bool,
+    /// Moving a 2D sprite lands its edges on whole pixels, so pixel art stays
+    /// crisp. Toolbar toggle (2D view only).
+    pub pixel_snap_2d: bool,
     /// Cell size of the 2D grid, in world units. Its own setting — NOT the
     /// snap step: the grid used to draw at `snap.translate_snap`, which made
     /// the snap pill silently restyle the grid and left the lines misaligned
@@ -1166,14 +1197,14 @@ impl Default for ViewportSettings {
             show_grid: true,
             grid_divisions: 2,
             show_subgrid: true,
-            show_grid_2d: false,
+            show_grid_2d: true,
+            lasso_select_2d: false,
+            pixel_snap_2d: false,
             // Matches the default tilemap tile size (16 units = 16 px art).
             grid_size_2d: 16.0,
             show_rulers_2d: true,
             show_cursor_coords_2d: true,
-            // Faint by design — the 2D grid sits behind the sprites, so it
-            // only needs to whisper. Major lines double this automatically.
-            grid_color_2d: [255, 255, 255, 20],
+            grid_color_2d: DEFAULT_GRID_COLOR_2D,
             show_gizmos_2d: true,
             show_axis_gizmo: true,
             show_stats: false,
@@ -1250,10 +1281,15 @@ pub struct PersistedViewportSettings {
     #[serde(default = "default_grid_divisions")]
     pub grid_divisions: u32,
     pub show_subgrid: bool,
-    /// 2D-view grid toggle. Defaults off (`#[serde(default)]` = false), so
-    /// projects saved before the switch existed open with the grid hidden.
-    #[serde(default)]
+    /// 2D-view grid toggle. Defaults on.
+    #[serde(default = "default_true")]
     pub show_grid_2d: bool,
+    /// 2D drag-select is a lasso rather than a box. Defaults off.
+    #[serde(default)]
+    pub lasso_select_2d: bool,
+    /// 2D moves land on whole pixels. Defaults off.
+    #[serde(default)]
+    pub pixel_snap_2d: bool,
     /// 2D grid cell size in world units. Defaults to 16 (the tilemap/pixel-art
     /// convention) for projects saved before the field existed.
     #[serde(default = "default_grid_size_2d")]
@@ -1271,6 +1307,11 @@ pub struct PersistedViewportSettings {
     /// drawer.
     #[serde(default = "default_grid_color_2d")]
     pub grid_color_2d: [u8; 4],
+    /// Written `true` by every save since the 2D grid became on by default and
+    /// softer. Absent (`false`) means the two fields above were saved under the
+    /// old defaults, so `apply` migrates them once.
+    #[serde(default)]
+    pub grid_2d_defaults_v2: bool,
     /// 2D-view gizmo-overlay toggle. Defaults on — the markers pre-date the
     /// switch, so older projects keep showing them.
     #[serde(default = "default_true")]
@@ -1370,10 +1411,13 @@ impl PersistedViewportSettings {
             grid_divisions: s.grid_divisions,
             show_subgrid: s.show_subgrid,
             show_grid_2d: s.show_grid_2d,
+            lasso_select_2d: s.lasso_select_2d,
+            pixel_snap_2d: s.pixel_snap_2d,
             grid_size_2d: s.grid_size_2d,
             show_rulers_2d: s.show_rulers_2d,
             show_cursor_coords_2d: s.show_cursor_coords_2d,
             grid_color_2d: s.grid_color_2d,
+            grid_2d_defaults_v2: true,
             show_gizmos_2d: s.show_gizmos_2d,
             show_axis_gizmo: s.show_axis_gizmo,
             show_stats: s.show_stats,
@@ -1453,11 +1497,26 @@ impl PersistedViewportSettings {
         s.show_grid = self.show_grid;
         s.grid_divisions = self.grid_divisions.clamp(1, 64);
         s.show_subgrid = self.show_subgrid;
-        s.show_grid_2d = self.show_grid_2d;
         s.grid_size_2d = self.grid_size_2d;
+        s.lasso_select_2d = self.lasso_select_2d;
+        s.pixel_snap_2d = self.pixel_snap_2d;
         s.show_rulers_2d = self.show_rulers_2d;
         s.show_cursor_coords_2d = self.show_cursor_coords_2d;
-        s.grid_color_2d = self.grid_color_2d;
+        if self.grid_2d_defaults_v2 {
+            s.show_grid_2d = self.show_grid_2d;
+            s.grid_color_2d = self.grid_color_2d;
+        } else {
+            // Saved before the 2D grid's defaults changed. Every save writes
+            // every field, so `false` and the old colour are what everybody
+            // has whether they chose them or not: the grid goes on, and the
+            // colour moves to the new softer default unless it was changed.
+            s.show_grid_2d = true;
+            s.grid_color_2d = if OLD_GRID_COLORS_2D.contains(&self.grid_color_2d) {
+                DEFAULT_GRID_COLOR_2D
+            } else {
+                self.grid_color_2d
+            };
+        }
         s.show_gizmos_2d = self.show_gizmos_2d;
         s.show_axis_gizmo = self.show_axis_gizmo;
         s.show_stats = self.show_stats;
@@ -1529,8 +1588,17 @@ fn default_grid_size_2d() -> f32 {
 }
 
 fn default_grid_color_2d() -> [u8; 4] {
-    [255, 255, 255, 18]
+    DEFAULT_GRID_COLOR_2D
 }
+
+/// The 2D grid's line colour: white at about 4% for the cell lines, which the
+/// drawer brightens by 1.6x for every eighth. The grid sits behind the art and
+/// only has to be findable; at the old 8% the lines competed with pixel art.
+pub const DEFAULT_GRID_COLOR_2D: [u8; 4] = [255, 255, 255, 10];
+
+/// Colours earlier builds used as the 2D grid default, so a saved one can be
+/// told apart from a colour somebody picked. See `grid_2d_defaults_v2`.
+const OLD_GRID_COLORS_2D: [[u8; 4]; 2] = [[255, 255, 255, 20], [255, 255, 255, 18]];
 
 fn default_label_size() -> f32 {
     1.0
@@ -1599,6 +1667,8 @@ mod tests {
             // Non-default (defaults are false / true / true) so the round-trip
             // exercises all three 2D toggles.
             show_grid_2d: true,
+            lasso_select_2d: true,
+            pixel_snap_2d: true,
             grid_size_2d: 32.0,
             show_rulers_2d: false,
             show_cursor_coords_2d: false,
@@ -1679,6 +1749,9 @@ mod tests {
         assert_eq!(original.toolbar_order, restored.toolbar_order);
         assert_eq!(original.show_subgrid, restored.show_subgrid);
         assert_eq!(original.show_grid_2d, restored.show_grid_2d);
+        assert_eq!(original.grid_color_2d, restored.grid_color_2d);
+        assert_eq!(original.lasso_select_2d, restored.lasso_select_2d);
+        assert_eq!(original.pixel_snap_2d, restored.pixel_snap_2d);
         assert_eq!(original.grid_size_2d, restored.grid_size_2d);
         assert_eq!(original.show_rulers_2d, restored.show_rulers_2d);
         assert_eq!(original.show_cursor_coords_2d, restored.show_cursor_coords_2d);
@@ -1717,6 +1790,30 @@ mod tests {
     /// A project saved while the editor had its own VSync and quality tier
     /// still carries both keys under `[editor.viewport]`. They must not stop
     /// the rest of the viewport prefs loading.
+    /// Settings saved before the 2D grid's defaults changed: the grid is on
+    /// afterwards and the old default colour becomes the new one, but a colour
+    /// somebody picked survives.
+    #[test]
+    fn pre_v2_grid_settings_migrate_once() {
+        let mut s = ViewportSettings::default();
+        let old: PersistedViewportSettings =
+            toml::from_str("show_grid_2d = false\ngrid_color_2d = [255, 255, 255, 20]\n").unwrap();
+        old.apply(&mut s);
+        assert!(s.show_grid_2d);
+        assert_eq!(s.grid_color_2d, DEFAULT_GRID_COLOR_2D);
+
+        let picked: PersistedViewportSettings =
+            toml::from_str("show_grid_2d = false\ngrid_color_2d = [0, 255, 0, 90]\n").unwrap();
+        picked.apply(&mut s);
+        assert_eq!(s.grid_color_2d, [0, 255, 0, 90]);
+
+        // Saved since: what it says is what was chosen, off included.
+        let mut off = ViewportSettings::default();
+        off.show_grid_2d = false;
+        PersistedViewportSettings::from_settings(&off).apply(&mut s);
+        assert!(!s.show_grid_2d);
+    }
+
     #[test]
     fn retired_vsync_and_quality_keys_still_load() {
         let parsed: PersistedViewportSettings = toml::from_str(

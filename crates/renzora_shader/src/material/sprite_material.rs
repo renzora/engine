@@ -173,6 +173,8 @@ fn resolve_sprite_material_refs(
     project: Option<Res<renzora_project_api::CurrentProject>>,
     file_reader: Option<Res<renzora_project_api::VirtualFileReader>>,
     asset_server: Res<AssetServer>,
+    registry: Option<Res<crate::registry::ShaderBackendRegistry>>,
+    mut code_gate: super::resolver::CodeShaderGate,
 ) {
     let default_reader = renzora_project_api::VirtualFileReader::default();
     let reader = file_reader.as_deref().unwrap_or(&default_reader);
@@ -181,6 +183,30 @@ fn resolve_sprite_material_refs(
         let path = &mat_ref.0;
         let handle = match cache.sprite_material(path) {
             Some(handle) => Some(handle),
+            None if is_code_shader_path(path) => {
+                let Some(registry) = registry.as_deref() else { continue };
+                match build_sprite_code_shader(
+                    path,
+                    project.as_deref(),
+                    reader,
+                    &fallback,
+                    &mut materials,
+                    &mut shaders,
+                    &mut problems,
+                    &asset_server,
+                    registry,
+                    &mut code_gate,
+                ) {
+                    // Libraries still arriving: no `MaterialResolved`, so it is
+                    // tried again next frame.
+                    SpriteShaderBuild::Wait => continue,
+                    SpriteShaderBuild::Failed => None,
+                    SpriteShaderBuild::Built(handle) => {
+                        cache.insert_sprite_material(path, handle.clone());
+                        Some(handle)
+                    }
+                }
+            }
             None => {
                 let built = build_sprite_material(
                     path,
@@ -211,6 +237,101 @@ fn resolve_sprite_material_refs(
         }
         e.try_insert(MaterialResolved { source_path: path.clone() });
     }
+}
+
+/// A hand-written shader rather than a `.material`.
+fn is_code_shader_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    [".wesl", ".wgsl", ".glsl", ".frag"].iter().any(|ext| lower.ends_with(ext))
+}
+
+/// What [`build_sprite_code_shader`] came to.
+enum SpriteShaderBuild {
+    Built(Handle<SpriteGraphExt>),
+    /// Reported in the Console and the Problems panel; the sprite draws plain.
+    Failed,
+    /// Not checkable yet; see [`super::resolver::CodeShaderVerdict::Wait`].
+    Wait,
+}
+
+/// A hand-written sprite shader as a [`SpriteGraphExt`]: the same material a
+/// Sprite graph gets, with the file's shader swapped in by uuid and every
+/// texture slot on the fallback, since a hand-written shader names no
+/// textures of its own. It reads the sprite through `sprite_fn`.
+///
+/// Checked before binding exactly as a mesh's code shader is, against the 2D
+/// pipeline: a mismatch there aborts wgpu just the same.
+#[allow(clippy::too_many_arguments)]
+fn build_sprite_code_shader(
+    path: &str,
+    project: Option<&renzora_project_api::CurrentProject>,
+    reader: &renzora_project_api::VirtualFileReader,
+    fallback: &Handle<Image>,
+    materials: &mut Assets<SpriteGraphExt>,
+    shaders: &mut Assets<Shader>,
+    problems: &mut renzora_diagnostics_api::content_problems::ContentProblems,
+    asset_server: &AssetServer,
+    registry: &crate::registry::ShaderBackendRegistry,
+    gate: &mut super::resolver::CodeShaderGate,
+) -> SpriteShaderBuild {
+    use super::resolver::CodeShaderVerdict;
+    let resolve = |rel: &str| match project {
+        Some(project) if !std::path::Path::new(rel).is_absolute() => {
+            project.resolve_path(rel).to_string_lossy().replace('\\', "/")
+        }
+        _ => rel.to_string(),
+    };
+    let report = |problems: &mut renzora_diagnostics_api::content_problems::ContentProblems, messages: Vec<String>| {
+        for message in &messages {
+            renzora_log_api::console_error("Material", format!("{path}: {message}"));
+        }
+        problems.set(
+            path.to_string(),
+            messages
+                .into_iter()
+                .map(|message| renzora_diagnostics_api::content_problems::ContentProblem {
+                    severity: renzora_diagnostics_api::content_problems::ProblemSeverity::Error,
+                    message,
+                    line: None,
+                    node_id: None,
+                })
+                .collect(),
+        );
+    };
+
+    let wgsl = match super::resolver::compile_raw_shader(&resolve(path), path, registry, reader) {
+        Ok(wgsl) => wgsl,
+        Err(message) => {
+            report(problems, vec![message]);
+            return SpriteShaderBuild::Failed;
+        }
+    };
+    let read_file = |rel: &str| reader.read_string(&resolve(rel));
+    match gate.verdict(&wgsl, path, renzora_material_api::MaterialTarget::Sprite, &read_file) {
+        CodeShaderVerdict::Wait => return SpriteShaderBuild::Wait,
+        CodeShaderVerdict::Reject(found) => {
+            report(problems, found);
+            return SpriteShaderBuild::Failed;
+        }
+        CodeShaderVerdict::Bind => {}
+    }
+    problems.clear_path(path);
+
+    // Registered under its own path, so its `super::` imports resolve beside
+    // it, and with those files as dependencies, so editing one reloads it.
+    let asset_path = path.replace('\\', "/");
+    let mut shader = renzora_shader_api::shader_source::shader(wgsl, asset_path);
+    for file in renzora_shader_api::shader_source::wesl_import_files(&shader) {
+        if reader.read_string(&resolve(&file)).is_some() {
+            shader.file_dependencies.push(asset_server.load::<Shader>(file));
+        }
+    }
+    let shader_uuid = Uuid::new_v4();
+    let _ = shaders.insert(&Handle::<Shader>::Uuid(shader_uuid, PhantomData), shader);
+
+    let mut material = SpriteGraphExt::with_fallback(fallback);
+    material.shader_uuid = Some(shader_uuid);
+    SpriteShaderBuild::Built(materials.add(material))
 }
 
 /// Compile (or load the compiled form of) a Sprite-domain `.material` into a

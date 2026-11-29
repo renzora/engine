@@ -158,13 +158,22 @@ pub(crate) fn header_groups(
     let view_dd = view::view_dropdown(commands, fonts);
     let mode_dd = view::mode_dropdown(commands, fonts);
 
-    // 2D-only Overlays dropdown — Grid (`show_grid_2d`, off by default; separate
-    // from the 3D Display dropdown's "Grid", which drives the 3D floor grid),
-    // Rulers (`show_rulers_2d`, on), and Gizmos (`show_gizmos_2d`, on: the light
-    // markers + selection outlines). The 2D counterpart of the 3D Display
+    // 2D-only Overlays dropdown: Rulers (`show_rulers_2d`, on) and Gizmos
+    // (`show_gizmos_2d`, on: the light markers + selection outlines). The grid
+    // has its own pill below. The 2D counterpart of the 3D Display
     // dropdown, which is itself 3D-only. Hidden in 3D/UI via `TwoDOnly`.
     let overlay_2d_dd = display::build_overlay_2d_dropdown(commands, fonts);
     commands.entity(overlay_2d_dd).insert(TwoDOnly);
+    // The 2D grid, one click: its own pill beside the snaps, where it was a
+    // switch inside the Overlays dropdown.
+    let grid_2d = snap::grid_2d_pill(commands, fonts);
+    commands.entity(grid_2d).insert(TwoDOnly);
+    let lasso_2d = snap::lasso_2d_toggle(commands, fonts);
+    commands.entity(lasso_2d).insert(TwoDOnly);
+    let pixel_snap_2d = snap::pixel_snap_2d_toggle(commands, fonts);
+    commands.entity(pixel_snap_2d).insert(TwoDOnly);
+    let zoom_2d = camera::build_zoom_2d_menu(commands, fonts);
+    commands.entity(zoom_2d).insert(TwoDOnly);
 
     let gap5 = gap(commands, 6.0);
     let cam_speed = snap::cam_speed_widget(commands, fonts);
@@ -220,9 +229,9 @@ pub(crate) fn header_groups(
         // with the 4px spacers they used to carry between each pill: move,
         // rotate and scale snap are one setting read three ways, so they should
         // sit as tight together as `3D` and `Select` do.
-        (group(commands, "hdr-snaps", 2.0, &[translate, rotate, scale]), "snaps"),
+        (group(commands, "hdr-snaps", 2.0, &[translate, rotate, scale, pixel_snap_2d, grid_2d, lasso_2d]), "snaps"),
         (group(commands, "hdr-display", 2.0, &[options_dd]), "display"),
-        (group(commands, "hdr-overlay-2d", 2.0, &[overlay_2d_dd]), "overlay_2d"),
+        (group(commands, "hdr-overlay-2d", 2.0, &[overlay_2d_dd, zoom_2d]), "overlay_2d"),
     ]
 }
 

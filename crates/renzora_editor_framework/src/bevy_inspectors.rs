@@ -261,6 +261,28 @@ pub fn register_bevy_presets(registry: &mut crate::SpawnRegistry) {
         },
     });
 
+    // World-space text: a label over a chest, a sign, a damage number, a
+    // title on a level. The Text Font and Rich Text inspectors already edit it.
+    registry.register(EntityPreset {
+        id: "text_2d",
+        display_name: "Text 2D",
+        icon: "text-t",
+        category: "nodes_2d",
+        spawn_fn: |world| {
+            world
+                .spawn((
+                    Name::new("Text 2D"),
+                    Transform::default(),
+                    Text2d::new("Text"),
+                    // World units in a 2D view, so 16 sits on one 16-unit tile.
+                    TextFont::from_font_size(FontSize::Px(16.0)),
+                    TextColor(Color::WHITE),
+                    renzora_scene_api::Node2d,
+                ))
+                .id()
+        },
+    });
+
     registry.register(EntityPreset {
         id: "node_2d",
         display_name: "Node 2D",
@@ -583,6 +605,21 @@ fn set_sprite_size(world: &mut World, entity: Entity, size: Vec2) {
         .insert(renzora_scene_api::SpriteCustomSize(size));
 }
 
+/// The sprite's saved look, or the plain default when it has none yet.
+fn sprite_look(world: &World, entity: Entity) -> renzora_scene_api::SpriteLook {
+    world.get::<renzora_scene_api::SpriteLook>(entity).copied().unwrap_or_default()
+}
+
+/// Change the sprite's saved look, adding it on the first edit. The engine's
+/// `apply_sprite_look` puts it on the `Sprite` the same frame.
+fn edit_sprite_look(world: &mut World, entity: Entity, edit: impl FnOnce(&mut renzora_scene_api::SpriteLook)) {
+    let mut look = sprite_look(world, entity);
+    edit(&mut look);
+    if world.get::<renzora_scene_api::SpriteLook>(entity) != Some(&look) {
+        world.entity_mut(entity).insert(look);
+    }
+}
+
 /// The pixel size of one cell of the sprite's sheet grid, or of the whole
 /// image without one. `None` until the image has loaded.
 fn frame_size(world: &World, entity: Entity) -> Option<Vec2> {
@@ -856,39 +893,94 @@ fn sprite_image_entry() -> InspectorEntry {
                     }
                 },
             },
-            // Mirror the sprite about its axes. These are Bevy's own
-            // `Sprite::flip_x` / `flip_y` — a pure render-side flip, so unlike a
-            // negative Transform scale they don't mirror children, colliders, or
-            // gizmos. Written in place: flipping toggles no lifecycle observers.
+            // Mirror the sprite about its axes: a pure render-side flip, so
+            // unlike a negative Transform scale it doesn't mirror children,
+            // colliders, or gizmos. Flip, tint and draw mode live in the saved
+            // `SpriteLook`, which the engine copies onto `Sprite`; writing
+            // `Sprite` directly, as these once did, was lost on save.
             FieldDef {
                 name: "Flip X",
                 field_type: FieldType::Bool,
-                get_fn: |world, entity| {
-                    world
-                        .get::<Sprite>(entity)
-                        .map(|s| FieldValue::Bool(s.flip_x))
-                },
+                get_fn: |world, entity| Some(FieldValue::Bool(sprite_look(world, entity).flip_x)),
                 set_fn: |world, entity, val| {
-                    if let (FieldValue::Bool(b), Some(mut s)) =
-                        (val, world.get_mut::<Sprite>(entity))
-                    {
-                        s.flip_x = b;
+                    if let FieldValue::Bool(b) = val {
+                        edit_sprite_look(world, entity, |l| l.flip_x = b);
                     }
                 },
             },
             FieldDef {
                 name: "Flip Y",
                 field_type: FieldType::Bool,
+                get_fn: |world, entity| Some(FieldValue::Bool(sprite_look(world, entity).flip_y)),
+                set_fn: |world, entity, val| {
+                    if let FieldValue::Bool(b) = val {
+                        edit_sprite_look(world, entity, |l| l.flip_y = b);
+                    }
+                },
+            },
+            // Multiplies the image, alpha included: fade a sprite out, tint a
+            // hit flash, darken a background layer.
+            FieldDef {
+                name: "Tint",
+                field_type: FieldType::ColorRgba,
+                get_fn: |world, entity| Some(FieldValue::ColorRgba(sprite_look(world, entity).tint)),
+                set_fn: |world, entity, val| {
+                    if let FieldValue::ColorRgba(c) = val {
+                        edit_sprite_look(world, entity, |l| l.tint = c);
+                    }
+                },
+            },
+            // How the image fills the sprite's Width/Height: stretched, as a
+            // nine-slice (corners keep their size; panels, frames, platforms),
+            // or repeated (floors, walls, backgrounds).
+            FieldDef {
+                name: "Draw Mode",
+                field_type: FieldType::Enum { options: &["Stretch", "9-Slice", "Tile"] },
                 get_fn: |world, entity| {
-                    world
-                        .get::<Sprite>(entity)
-                        .map(|s| FieldValue::Bool(s.flip_y))
+                    let label = match sprite_look(world, entity).mode {
+                        renzora_scene_api::SpriteDrawMode::Stretch => "Stretch",
+                        renzora_scene_api::SpriteDrawMode::NineSlice => "9-Slice",
+                        renzora_scene_api::SpriteDrawMode::Tile => "Tile",
+                    };
+                    Some(FieldValue::Enum(label.to_string()))
                 },
                 set_fn: |world, entity, val| {
-                    if let (FieldValue::Bool(b), Some(mut s)) =
-                        (val, world.get_mut::<Sprite>(entity))
-                    {
-                        s.flip_y = b;
+                    if let FieldValue::Enum(label) = val {
+                        let mode = match label.as_str() {
+                            "9-Slice" => renzora_scene_api::SpriteDrawMode::NineSlice,
+                            "Tile" => renzora_scene_api::SpriteDrawMode::Tile,
+                            _ => renzora_scene_api::SpriteDrawMode::Stretch,
+                        };
+                        edit_sprite_look(world, entity, |l| l.mode = mode);
+                    }
+                },
+            },
+            // Shown only in the mode that reads it.
+            FieldDef {
+                name: "Slice Border",
+                field_type: FieldType::Float { speed: 0.25, min: 0.0, max: 4096.0 },
+                get_fn: |world, entity| {
+                    let look = sprite_look(world, entity);
+                    (look.mode == renzora_scene_api::SpriteDrawMode::NineSlice)
+                        .then_some(FieldValue::Float(look.slice_border))
+                },
+                set_fn: |world, entity, val| {
+                    if let FieldValue::Float(v) = val {
+                        edit_sprite_look(world, entity, |l| l.slice_border = v.max(0.0));
+                    }
+                },
+            },
+            FieldDef {
+                name: "Tile Scale",
+                field_type: FieldType::Float { speed: 0.01, min: 0.01, max: 100.0 },
+                get_fn: |world, entity| {
+                    let look = sprite_look(world, entity);
+                    (look.mode == renzora_scene_api::SpriteDrawMode::Tile)
+                        .then_some(FieldValue::Float(look.tile_scale))
+                },
+                set_fn: |world, entity, val| {
+                    if let FieldValue::Float(v) = val {
+                        edit_sprite_look(world, entity, |l| l.tile_scale = v.max(0.01));
                     }
                 },
             },

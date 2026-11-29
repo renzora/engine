@@ -78,8 +78,10 @@ pub(super) fn rebuild_material(world: &mut World) {
             continue;
         }
         load_cache(world, entity, &path);
-        // Request the current material's thumbnail.
-        if let Some(abs) = material_abs(&Rx::new(&*world), &path) {
+        // Request the current material's thumbnail. Not for a hand-written
+        // shader: the thumbnailer renders a material graph, and handed a
+        // `.wesl` it reports a parse error and draws the fallback anyway.
+        if let Some(abs) = material_abs(&Rx::new(&*world), &path).filter(|_| !super::drop::is_shader_path(&path)) {
             if let Some(mut reg) = world.get_resource_mut::<MaterialThumbnailRegistry>() {
                 reg.request(abs);
             }
@@ -127,10 +129,12 @@ pub(super) struct SlotState {
 /// (Dropping images still works: the material *slot* routes a whole texture set
 /// by filename and mints a material to hold it, so the affordance those rows
 /// used to be is still there, one target up.) And a **derived instance**, whose
-/// graph belongs to the master and must not be edited from here.
+/// graph belongs to the master and must not be edited from here. And a
+/// **hand-written shader**, which has no graph and no texture channels: its
+/// rows offered drops the shader could never read.
 fn slot_states(world: &World) -> Vec<SlotState> {
     let Some(cache) = world.get_resource::<MatCache>() else { return Vec::new() };
-    if cache.instance.is_some() || cache.path.is_empty() {
+    if cache.instance.is_some() || cache.path.is_empty() || super::drop::is_shader_path(&cache.path) {
         return Vec::new();
     }
     let graph = cache.graph.as_ref();

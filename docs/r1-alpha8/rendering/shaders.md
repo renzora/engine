@@ -97,11 +97,52 @@ coord = in.uv;
 
 ## Applying a shader to a mesh
 
-Save the shader as a `.wesl` (or `.wgsl`) file anywhere in the project, then drag it from the asset browser onto a mesh in the viewport, or onto a row in the Hierarchy. It is assigned exactly like a `.material`: the mesh's material reference points at the file, it is saved with the scene, and Undo puts the previous material back.
+Save the shader as a `.wesl` (or `.wgsl`) file anywhere in the project, then drag it from the asset browser onto a mesh in the viewport, onto a row in the Hierarchy, or onto the **Material** slot in the inspector. The slot then names the shader, and its **Edit** button opens it in the Shader Editor. It is assigned exactly like a `.material`: the mesh's material reference points at the file, it is saved with the scene, and Undo puts the previous material back.
 
 A `.wesl` file can import its neighbours, so shared code (a noise library, say) lives in one file that several shaders `import super::noise::fbm;` from. The imported file needs no `fragment` of its own.
 
 A code shader is unlit: the colour your `fragment` returns is the colour on screen, and scene lights do not touch it. A shader that wants shading works it out itself, for example from `in.world_normal` and a light direction exposed as a `@param`. `discard;` cuts real holes in the mesh.
+
+## Applying a shader to a sprite
+
+A sprite is drawn by the 2D pipeline, which hands the fragment stage different inputs, so a sprite shader is written against it: import the 2D `VertexOutput`, read the sprite through `sprite_fn`, and take time from Bevy's globals. The `uniforms` block is for mesh shaders only.
+
+```wesl
+import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
+import bevy_sprite_render::sprite_mesh::functions as sprite_fn;
+import bevy_sprite_render::mesh2d::view_bindings::globals;
+
+// @param speed float 2.0 0.1 10.0 Pulse speed
+
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    // The sprite's own pixel, with its tint, flip and alpha cutoff applied.
+    let color = sprite_fn::sample_final_color(in.uv, in.instance_index);
+    let pulse = 0.6 + 0.4 * sin(globals.time * speed);
+    return vec4<f32>(color.rgb * pulse, color.a);
+}
+```
+
+Importing `bevy_sprite_render` is what makes a file a sprite shader. Drop it on a sprite in the 2D viewport, on its Hierarchy row or on its **Material** slot, the same as a Sprite-domain `.material`. A sprite shader dropped on a mesh, or a mesh shader on a sprite, is refused with a Console line saying which it is.
+
+`sprite_fn::sample_sprite_texture(in.uv, in.instance_index)` gives the raw texture colour without the tint, and `sprite_fn::get_final_color(color, in.instance_index)` applies the tint and alpha to a colour of your own. A sprite shader declares no bindings of its own.
+
+## When a shader is refused
+
+A shader that compiles can still disagree with the pipeline it is put in, and the GPU treats that as unrecoverable. So in the editor, every hand-written shader is checked against the mesh or sprite pipeline before it is bound, and one that would not fit is refused instead. The reason goes to the **Console** and the **Problems** panel, and the mesh or sprite keeps its previous look (after an edit, the last version that worked). Fix the file and save; it is checked and bound again.
+
+A shader is refused when it:
+
+- has no `@fragment fn fragment`;
+- does not compile in any pipeline configuration (one that needs UVs is fine: a mesh without them just skips it);
+- reads an input the vertex stage does not write, or reads it as another type. Take Bevy's `VertexOutput` rather than declaring your own input struct;
+- writes any colour output other than `@location(0)`;
+- declares a view or mesh binding by hand (`@group(0)`, `@group(1)` and so on). Import Bevy's instead, as shown above;
+- on a mesh, declares anything in the material group other than the `uniforms` block, or a larger block than the engine provides;
+- on a sprite, declares any binding, or uses `uniforms`;
+- is a post-process effect (`// @effect`), which belongs in a Post Process list.
+
+While a project is opening, a shader waits a few frames for Bevy's shader libraries to load before it is checked, so it can appear a moment after the rest of the scene. A shipped game does not check: its shaders are the ones the editor already accepted.
 
 ## Built-in uniforms
 
@@ -131,7 +172,7 @@ struct ShaderUniforms {
 
 Bevy's own `globals.time` (from `mesh_view_bindings`) works too and needs no injection.
 
-> If your shader declares its own material bindings (a full custom material with textures and samplers), the engine treats it as a self-managed material and does **not** inject `ShaderUniforms`. Such shaders compile but cannot use the editor's mesh preview (see below).
+> If your shader declares its own material bindings, the engine does **not** inject `ShaderUniforms`. A code shader's material holds nothing but this block, so a shader on a mesh may declare `@group(3) @binding(0)` (as `ShaderUniforms`) and nothing else in that group; one that declares textures or samplers there is refused (see [When a shader is refused](#when-a-shader-is-refused)). For textures, use a node-graph `.material`.
 
 ## Exposing parameters with `@param`
 

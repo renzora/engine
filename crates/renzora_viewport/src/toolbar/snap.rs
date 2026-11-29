@@ -15,12 +15,21 @@ use renzora_theme::ThemeManager;
 
 use super::{col, HeaderBg, WidgetBg, BTN_H};
 
-/// Which snap the icon toggle in a snap-pair enables/disables.
+/// Which setting the icon toggle in a toolbar pill enables/disables.
 #[derive(Component, Clone, Copy)]
 pub(super) enum SnapToggle {
     Translate,
     Rotate,
     Scale,
+    /// Not a snap: the 2D grid's own pill (show it, and its cell size). It
+    /// shares the snap pills' look and wiring so the grid is one click, where
+    /// it used to be a switch inside the Overlays dropdown.
+    Grid2d,
+    /// Not a snap either: whether a drag on empty 2D space draws a lasso
+    /// instead of a box. A plain icon button, lit while the lasso is on.
+    Lasso2d,
+    /// Whether moving a 2D sprite lands its edges on whole pixels.
+    PixelSnap2d,
 }
 
 /// The snap-pair pill, tagged with which snap it represents so its *whole*
@@ -98,6 +107,86 @@ pub(super) fn snap_pair(
     pill.root
 }
 
+/// The 2D grid pill: the grid icon shows or hides the grid in one click, and
+/// the number beside it is the cell size in whole world units (a fractional
+/// tile size is never what a tile artist wants). Its own setting, not the
+/// translate snap: tying the two made the snap pill silently restyle the grid.
+pub(super) fn grid_2d_pill(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    let pill = renzora_ember::widgets::toolbar_pill(commands, fonts, "grid-four", 1.0, 1024.0, 0.2);
+    commands.entity(pill.toggle).insert((
+        SnapToggle::Grid2d,
+        renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or("viewport.grid_toggle", "Grid (cell size)")),
+    ));
+    commands.entity(pill.root).insert((SnapPillOf(SnapToggle::Grid2d), Name::new("vp-grid-2d")));
+    commands.entity(pill.value).insert(renzora_ember::widgets::DragSnap(1.0));
+    bind_2way(
+        commands,
+        pill.value,
+        |w: &Rx| w.get_resource::<ViewportSettings>().map(|s| s.grid_size_2d).unwrap_or(16.0),
+        |w: &mut World, v: &f32| {
+            if let Some(mut s) = w.get_resource_mut::<ViewportSettings>() {
+                let want = v.round().max(1.0);
+                if s.grid_size_2d != want {
+                    s.grid_size_2d = want;
+                }
+            }
+        },
+    );
+    pill.root
+}
+
+/// The 2D lasso toggle: lit while a drag on empty space draws a freehand
+/// lasso, unlit for the usual box. Rides the snap toggles' click and
+/// highlight systems through [`SnapToggle::Lasso2d`].
+pub(super) fn lasso_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    toggle_button_2d(
+        commands,
+        fonts,
+        "lasso",
+        SnapToggle::Lasso2d,
+        renzora_lang_api::t_or("viewport.lasso_select", "Lasso select (drag around what to select)"),
+        "vp-lasso-2d",
+    )
+}
+
+/// The 2D pixel-snap toggle: lit while moves land sprites on whole pixels.
+pub(super) fn pixel_snap_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    toggle_button_2d(
+        commands,
+        fonts,
+        "dots-nine",
+        SnapToggle::PixelSnap2d,
+        renzora_lang_api::t_or("viewport.pixel_snap", "Pixel snap (moves land on whole pixels)"),
+        "vp-pixel-snap-2d",
+    )
+}
+
+/// An icon-only toolbar toggle bound to a [`SnapToggle`], which gives it the
+/// snap pills' click and lit-when-on handling.
+fn toggle_button_2d(
+    commands: &mut Commands,
+    fonts: &EmberFonts,
+    icon: &str,
+    which: SnapToggle,
+    tooltip: String,
+    name: &'static str,
+) -> Entity {
+    let (btn, _icon) = renzora_ember::widgets::toolbar_icon_button(commands, fonts, icon);
+    // The shared icon button is sized for the UI editor's taller toolbar;
+    // here it would stand a head above the pills beside it.
+    commands.entity(btn).entry::<Node>().and_modify(|mut node| {
+        node.width = Val::Px(BTN_H);
+        node.height = Val::Px(BTN_H);
+    });
+    commands.entity(btn).insert((
+        which,
+        SnapPillOf(which),
+        renzora_ember::widgets::HoverTooltip::new(tooltip),
+        Name::new(name),
+    ));
+    btn
+}
+
 /// A camera icon + scrubbable move-speed (3D fly-cam).
 pub(super) fn cam_speed_widget(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let glyph = icon_text(commands, &fonts.phosphor, "video-camera", text_primary(), 13.0);
@@ -170,6 +259,9 @@ pub(super) fn snap_toggle_click(
                     SnapToggle::Translate => &mut s.snap.translate_enabled,
                     SnapToggle::Rotate => &mut s.snap.rotate_enabled,
                     SnapToggle::Scale => &mut s.snap.scale_enabled,
+                    SnapToggle::Grid2d => &mut s.show_grid_2d,
+                    SnapToggle::Lasso2d => &mut s.lasso_select_2d,
+                    SnapToggle::PixelSnap2d => &mut s.pixel_snap_2d,
                 };
                 *flag = !*flag;
             }
@@ -194,6 +286,9 @@ pub(super) fn update_snap_toggles(
             SnapToggle::Translate => settings.snap.translate_enabled,
             SnapToggle::Rotate => settings.snap.rotate_enabled,
             SnapToggle::Scale => settings.snap.scale_enabled,
+            SnapToggle::Grid2d => settings.show_grid_2d,
+            SnapToggle::Lasso2d => settings.lasso_select_2d,
+            SnapToggle::PixelSnap2d => settings.pixel_snap_2d,
         };
         // The whole pill fills accent when the snap is on, so the widget reads as
         // one cohesive filled background (not a bright box beside the number).

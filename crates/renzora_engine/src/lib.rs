@@ -353,6 +353,8 @@ impl Plugin for RuntimePlugin {
             .register_type::<renzora_scene_api::YSort>()
             .register_type::<renzora_scene_api::SpriteImagePath>()
             .register_type::<renzora_scene_api::SpriteCustomSize>()
+            .register_type::<renzora_scene_api::SpriteLook>()
+            .register_type::<renzora_scene_api::SpriteDrawMode>()
             .register_type::<renzora_scene_api::SpriteSheet>()
             .register_type::<renzora_scene_api::SpriteAtlasRegion>()
             .register_type::<renzora_animation_api::SpriteImages>()
@@ -443,6 +445,9 @@ impl Plugin for RuntimePlugin {
             // runtime so a frame animated by the animation panel plays back
             // identically in the exported game.
             app.add_systems(Update, scene_io::apply_sprite_sheet_crop);
+            // Flip, tint and nine-slice / tile from the saved `SpriteLook`,
+            // editor and game alike, since `Sprite` itself is never saved.
+            app.add_systems(Update, scene_io::apply_sprite_look);
             app.add_observer(scene_io::on_sprite_sheet_removed);
             // Multi-tile "object" cropping: derive `Sprite.rect` from the
             // persisted `SpriteAtlasRegion` block so a tree/house stamped as a

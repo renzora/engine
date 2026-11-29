@@ -1,5 +1,28 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-28 17:40
+- fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor
+- feat(inspector): a .wesl or .wgsl shader can be dropped on the Material slot, and its Edit button opens the Shader Editor
+- fix(shader): a hand-written shader that does not fit the mesh it is put on is refused with the reason in Problems instead of crashing the editor
+- feat(2d): a hand-written .wesl shader that imports bevy_sprite_render can be put on a sprite
+- fix(inspector): a Material slot holding a shader no longer shows texture channels or asks for a material thumbnail
+- fix(2d): a material or shader dropped on a sprite sized by its image lands on that sprite, not the tile behind it
+- fix(inspector): clearing a sprite's material no longer gives it a 3D material, and clearing a mesh's shader removes it
+- feat(2d): the grid has its own toolbar button with its cell size beside it, and is on by default
+- feat(2d): the grid is fainter, with softer section lines
+- feat(2d): a lasso tool in the toolbar selects by drawing a freehand outline, starting anywhere, tiles included
+- fix(2d): locked entities and the children of a locked parent can no longer be clicked, box-selected or dropped onto in the 2D view
+- fix(2d): the selection box stays on the selection while the view pans instead of trailing a frame behind
+- fix(2d): a sprite's Flip X and Flip Y are saved with the scene
+- feat(2d): sprites have a Tint and a Draw Mode of stretch, nine-slice or tile
+- feat(2d): a Text 2D entity preset for world-space text
+- feat(2d): a Zoom menu frames the selection or game area or zooms to 25% to 800%, and F frames the selection
+- feat(2d): pixel snap lands moved sprites on whole pixels
+- feat(tilemap): Line, Rectangle, Fill and Picker tools in the Tilemap panel
+- feat(tilemap): the brush can be rotated (Z) and flipped before painting
+- fix(tilemap): painting on a paint layer can be undone
+- fix(inspector): Slice Border and Tile Scale appear as soon as the sprite's Draw Mode changes
+
 ## 2026-11-28 16:11
 - fix(play): the game never starts before its scripts have finished compiling and loading
 - feat(editor): scripts and plugins compiling show in place of "Ready" at the far left of the status bar

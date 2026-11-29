@@ -22,9 +22,10 @@ pub struct MaterialRef(pub String);
 pub enum MaterialTarget {
     /// A 3D mesh (`Mesh3d`): every `.material` domain but Sprite, and a
     /// hand-written `.wgsl` / `.wesl` code shader that is not a post-process
-    /// effect.
+    /// effect or a sprite shader.
     Mesh,
-    /// A 2D sprite: a Sprite-domain `.material`.
+    /// A 2D sprite: a Sprite-domain `.material`, or a hand-written shader that
+    /// imports `bevy_sprite_render` (see [`MaterialTarget::of_shader_source`]).
     Sprite,
 }
 
@@ -35,7 +36,7 @@ impl MaterialTarget {
     /// which must not link the shader crate to find out.
     ///
     /// Only the graph's `domain` field is looked at, so this stays the same if
-    /// the rest of the format grows.
+    /// the rest of the format grows. A shader file is read for its imports.
     pub fn of_file(path: &std::path::Path) -> Option<Self> {
         let ext = path.extension()?.to_str()?.to_ascii_lowercase();
         match ext.as_str() {
@@ -43,8 +44,13 @@ impl MaterialTarget {
             // surface it binds the screen texture where the mesh pipeline puts
             // the view uniform, and wgpu aborts the process. It is not a
             // material at all.
-            "wgsl" | "wesl" if renzora_render_api::post_effects::is_effect_file(path) => None,
-            "wgsl" | "wesl" => Some(Self::Mesh),
+            "wgsl" | "wesl" => {
+                let source = std::fs::read_to_string(path).ok()?;
+                if renzora_render_api::post_effects::is_effect_source(&source) {
+                    return None;
+                }
+                Some(Self::of_shader_source(&source))
+            }
             "material" => {
                 #[derive(serde::Deserialize)]
                 struct DomainOnly {
@@ -57,6 +63,19 @@ impl MaterialTarget {
             }
             _ => None,
         }
+    }
+
+    /// What a hand-written shader is written for, from its source. A sprite is
+    /// drawn by the 2D mesh pipeline, whose vertex output and bindings a
+    /// shader can only reach through `bevy_sprite_render`'s modules, so
+    /// importing one is what makes a shader a sprite shader. Anything else is
+    /// written for a 3D mesh.
+    pub fn of_shader_source(source: &str) -> Self {
+        let imports_sprite = source
+            .lines()
+            .map(|l| l.split("//").next().unwrap_or(""))
+            .any(|l| l.contains("bevy_sprite_render::"));
+        if imports_sprite { Self::Sprite } else { Self::Mesh }
     }
 
     /// Whether an entity with these components can wear a material of this
@@ -143,7 +162,13 @@ mod tests {
         assert_eq!(MaterialTarget::of_file(&sprite), Some(MaterialTarget::Sprite));
         assert_eq!(MaterialTarget::of_file(&surface), Some(MaterialTarget::Mesh));
         assert_eq!(MaterialTarget::of_file(&old), Some(MaterialTarget::Mesh));
-        assert_eq!(MaterialTarget::of_file(&dir.join("code.wesl")), Some(MaterialTarget::Mesh));
+        let code = dir.join("code.wesl");
+        std::fs::write(&code, "import bevy_pbr::render::forward_io::VertexOutput;\n").unwrap();
+        assert_eq!(MaterialTarget::of_file(&code), Some(MaterialTarget::Mesh));
+        // Importing the 2D pipeline's modules makes it a sprite shader.
+        let sprite_code = dir.join("sprite_code.wesl");
+        std::fs::write(&sprite_code, "import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;\n").unwrap();
+        assert_eq!(MaterialTarget::of_file(&sprite_code), Some(MaterialTarget::Sprite));
         // A post-process effect is not a material: compiled as one it crashes
         // wgpu, so nothing may offer to put it on a mesh.
         let effect = dir.join("crt.wesl");

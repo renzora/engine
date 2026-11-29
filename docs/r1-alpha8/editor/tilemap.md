@@ -76,6 +76,20 @@ Erasing is deliberately not on right-drag, which stays free for the 2D camera pa
 
 There is also a dedicated **Erase** mode in the Mode dropdown, where every left-drag erases and `Shift` and drag rectangle-erases without needing `Alt`.
 
+### Tools
+
+The row of buttons under the panel's header picks what a left-drag does. Picking one switches the viewport to Paint mode. `Shift` still makes any drag a rectangle and `Alt` still erases, whatever the tool.
+
+| Tool | What it does |
+|---|---|
+| Brush | Paint where you drag (the table above). |
+| Line | Drag from one cell to another; release paints the straight line between them. The ghost shows the line as you drag. With `Alt`, it erases along the line. |
+| Rectangle | Drag a box; release fills it, the same as `Shift` and drag. |
+| Fill | Click a tile to replace every connected tile of the same kind with the brush. Click an empty cell inside the painted area to fill the connected empty cells, such as the floor inside a room's walls. Objects act as walls. An empty cell outside the painted area has no edge to stop at, so that fill is refused with a Console line. Fills are capped like rectangles. |
+| Picker | Click a painted tile, or an object, to make it the brush. The tool then goes back to Brush. |
+
+The last three buttons turn and mirror the brush: **Rotate** turns it a quarter clockwise (also the `Z` key while painting), and **Flip X** and **Flip Y** mirror it. The ghost shows the result. They stay set until you change them, so a run of corners can be laid without re-flipping each one. Single tiles are turned and mirrored; a multi-tile object is mirrored as a whole but not turned, since its footprint and y-sort pivot would move. Each fill and each line is one undo step.
+
 While Paint mode is on, the 2D selection tools stand down, so painting never accidentally moves a sprite. Painting is edit-mode only.
 
 ## Multi-tile objects

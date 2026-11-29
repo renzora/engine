@@ -48,6 +48,7 @@ pub mod shape_drop;
 pub mod sprite_drop;
 mod tool_buttons;
 mod world_ui_pointer;
+mod zoom_2d;
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
@@ -342,6 +343,7 @@ impl Plugin for ViewportPlugin {
         pivot_label::register(app);
         load_overlay::register(app);
         overlay_2d::register(app);
+        zoom_2d::register(app);
         script_status::register(app);
         stats_overlay::register(app);
     }

@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use bevy::prelude::*;
+use renzora_material_api::MaterialTarget;
 use uuid::Uuid;
 
 use super::codegen::{self, FunctionRegistry, MaterialParam};
@@ -295,6 +296,13 @@ impl Plugin for MaterialResolverPlugin {
         #[cfg(feature = "editor")]
         app
             .init_resource::<MaterialValidationPending>()
+            .init_resource::<ValidatorSettle>()
+            .add_systems(
+                PreUpdate,
+                track_validator_settle
+                    .after(ensure_shader_validator)
+                    .run_if(in_editor_session),
+            )
             // `PreUpdate`: the validator arrives via `Commands`, and a material
             // resolved the same frame reports nothing, then is never looked at
             // again. `resource_changed` because the check otherwise allocates
@@ -592,7 +600,11 @@ fn resolve_material_refs(
     shaders: Option<ResMut<Assets<Shader>>>,
     shader_state: Option<ResMut<GraphMaterialShaderState>>,
     shader_cache: Option<ResMut<ShaderCache>>,
-    shader_registry: Option<Res<crate::registry::ShaderBackendRegistry>>,
+    // One parameter, because a system takes at most sixteen.
+    (shader_registry, mut code_gate): (
+        Option<Res<crate::registry::ShaderBackendRegistry>>,
+        CodeShaderGate,
+    ),
     fallback_texture: Option<Res<FallbackTexture>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
     file_reader: Option<Res<renzora_project_api::VirtualFileReader>>,
@@ -818,41 +830,8 @@ fn resolve_material_refs(
                     perf.record_compile_failure(path, compile_dur, err);
                 }
             }
-        } else if path.ends_with(".shader") {
-            let start = Instant::now();
-            let result = resolve_code_shader(
-                &fs_path,
-                &mut code_materials,
-                &mut shaders,
-                &mut shader_cache,
-                &shader_registry,
-                reader,
-            );
-            let compile_dur = start.elapsed();
-            match result {
-                Some(handle) => {
-                    cache.code_materials.insert(path.clone(), handle.clone());
-                    commands
-                        .entity(entity)
-                        .remove::<MeshMaterial3d<bevy::pbr::StandardMaterial>>();
-                    commands.entity(entity).try_insert((
-                        MeshMaterial3d(handle),
-                        MaterialResolved {
-                            source_path: path.clone(),
-                        },
-                    ));
-                    perf.record_compile_success(path, MaterialKind::Code, compile_dur);
-                }
-                None => {
-                    let err = format!("resolve_code_shader returned None ({})", fs_path);
-                    warn!("Failed to resolve .shader: {}", path);
-                    commands.entity(entity).try_insert(MaterialResolved {
-                        source_path: path.clone(),
-                    });
-                    perf.record_compile_failure(path, compile_dur, err);
-                }
-            }
-        } else if path.ends_with(".wgsl")
+        } else if path.ends_with(".shader")
+            || path.ends_with(".wgsl")
             || path.ends_with(".wesl")
             || path.ends_with(".glsl")
             || path.ends_with(".frag")
@@ -903,36 +882,68 @@ fn resolve_material_refs(
                     continue;
                 }
             }
-            match resolve_raw_shader(
-                &fs_path,
-                path,
-                project.as_deref(),
-                &asset_server,
-                &mut code_materials,
-                &mut shaders,
-                &mut shader_cache,
-                &shader_registry,
-                reader,
-            ) {
-                Some(handle) => {
-                    cache.code_materials.insert(path.clone(), handle.clone());
-                    commands
-                        .entity(entity)
-                        .remove::<MeshMaterial3d<bevy::pbr::StandardMaterial>>();
-                    commands.entity(entity).try_insert((
-                        MeshMaterial3d(handle),
-                        MaterialResolved {
-                            source_path: path.clone(),
-                        },
-                    ));
+            let start = Instant::now();
+            let is_shader_file = path.ends_with(".shader");
+            let compiled = if is_shader_file {
+                compile_shader_file(&fs_path, &shader_registry, reader)
+            } else {
+                compile_raw_shader(&fs_path, path, &shader_registry, reader)
+            };
+            let wgsl = match compiled {
+                Ok(wgsl) => wgsl,
+                Err(message) => {
+                    reject_code_shader(path, entity, vec![message], start, &mut commands, &mut problems, &mut perf);
+                    continue;
                 }
-                None => {
-                    warn!("Failed to resolve raw shader: {}", path);
-                    commands.entity(entity).try_insert(MaterialResolved {
-                        source_path: path.clone(),
-                    });
+            };
+            // Imports beside the shader are read through the same reader the
+            // resolver uses, so a packed project checks what it will load.
+            let read_file = |rel: &str| {
+                let fs = project
+                    .as_ref()
+                    .map(|p| p.resolve_path(rel).to_string_lossy().replace('\\', "/"))
+                    .unwrap_or_else(|| rel.to_string());
+                reader.read_string(&fs)
+            };
+            match code_gate.verdict(&wgsl, path, MaterialTarget::Mesh, &read_file) {
+                // Not settled enough to judge yet. No `MaterialResolved`, so
+                // the entity is tried again next frame and keeps its current
+                // look meanwhile.
+                CodeShaderVerdict::Wait => continue,
+                CodeShaderVerdict::Reject(found) => {
+                    reject_code_shader(path, entity, found, start, &mut commands, &mut problems, &mut perf);
+                    continue;
                 }
+                CodeShaderVerdict::Bind => {}
             }
+            problems.clear_path(path);
+            let handle = if is_shader_file {
+                let label = format!("code_shader://{}", fs_path);
+                let shader_handle = shader_cache.get_or_insert(&wgsl, &label, &mut shaders);
+                code_materials.add(CodeShaderMaterial { shader_handle, ..Default::default() })
+            } else {
+                bind_raw_shader(
+                    &wgsl,
+                    path,
+                    project.as_deref(),
+                    &asset_server,
+                    &mut code_materials,
+                    &mut shaders,
+                    &mut shader_cache,
+                    reader,
+                )
+            };
+            cache.code_materials.insert(path.clone(), handle.clone());
+            commands
+                .entity(entity)
+                .remove::<(MeshMaterial3d<bevy::pbr::StandardMaterial>, MeshMaterial3d<GraphMaterial>)>();
+            commands.entity(entity).try_insert((
+                MeshMaterial3d(handle),
+                MaterialResolved {
+                    source_path: path.clone(),
+                },
+            ));
+            perf.record_compile_success(path, MaterialKind::Code, start.elapsed());
         } else {
             warn!("MaterialRef has unsupported extension: {}", path);
             commands.entity(entity).try_insert(MaterialResolved {
@@ -942,91 +953,211 @@ fn resolve_material_refs(
     }
 }
 
-/// Load a `.shader` JSON file, compile it via the shader backend, and create a `CodeShaderMaterial`.
-fn resolve_code_shader(
+/// What a code shader the resolver tried to bind came to, from
+/// [`CodeShaderGate::verdict`].
+// A game build binds without checking, so only the editor ever constructs
+// the other two.
+#[cfg_attr(not(feature = "editor"), allow(dead_code))]
+pub(super) enum CodeShaderVerdict {
+    /// Safe to put in a pipeline.
+    Bind,
+    /// Would abort wgpu, or does not compile: each message says why.
+    Reject(Vec<String>),
+    /// The shader libraries are still arriving, so a verdict now could reject
+    /// a good shader for an import that has not landed. Ask again next frame.
+    Wait,
+}
+
+/// Whether a hand-written mesh shader may be bound.
+///
+/// In the editor, every code shader is checked by
+/// [`super::validate::ShaderValidator::code_shader_problems`] before it reaches
+/// a pipeline: a shader that disagrees with the pipeline is an unrecoverable
+/// wgpu error, which closed the editor the first time one was put on a mesh. A
+/// shipped game binds without checking: it carries no validator, and its
+/// shaders are ones the editor already bound.
+#[cfg(feature = "editor")]
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct CodeShaderGate<'w, 's> {
+    validator: Option<Res<'w, super::validate::ShaderValidator>>,
+    settle: Option<Res<'w, ValidatorSettle>>,
+    session: Option<Res<'w, renzora_project_api::EditorSession>>,
+    /// Verdicts by (source and path, library count). A scene with one shader on
+    /// a hundred meshes checks it once, and a new library set checks again.
+    verdicts: Local<'s, HashMap<(u64, usize), Vec<String>>>,
+}
+
+#[cfg(feature = "editor")]
+impl CodeShaderGate<'_, '_> {
+    pub(super) fn verdict(
+        &mut self,
+        source: &str,
+        asset_path: &str,
+        target: MaterialTarget,
+        read_file: &dyn Fn(&str) -> Option<String>,
+    ) -> CodeShaderVerdict {
+        if let Some(refusal) = wrong_target(source, target) {
+            return CodeShaderVerdict::Reject(vec![refusal]);
+        }
+        if !self.session.as_ref().is_some_and(|s| s.is_editor()) {
+            return CodeShaderVerdict::Bind;
+        }
+        let Some(validator) = self.validator.as_ref() else {
+            return CodeShaderVerdict::Wait;
+        };
+        if self.settle.as_ref().map_or(0, |s| s.0) < LIBRARY_SETTLE_FRAMES {
+            return CodeShaderVerdict::Wait;
+        }
+        let key = {
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            source.hash(&mut hasher);
+            asset_path.hash(&mut hasher);
+            (target == MaterialTarget::Sprite).hash(&mut hasher);
+            (hasher.finish(), validator.library_count())
+        };
+        let found = self
+            .verdicts
+            .entry(key)
+            .or_insert_with(|| validator.code_shader_problems(source, asset_path, target, read_file));
+        if found.is_empty() {
+            CodeShaderVerdict::Bind
+        } else {
+            CodeShaderVerdict::Reject(found.clone())
+        }
+    }
+}
+
+/// Without the editor feature there is no validator, and nothing to wait for.
+#[cfg(not(feature = "editor"))]
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct CodeShaderGate<'w, 's> {
+    _session: Option<Res<'w, renzora_project_api::EditorSession>>,
+    _local: Local<'s, ()>,
+}
+
+#[cfg(not(feature = "editor"))]
+impl CodeShaderGate<'_, '_> {
+    pub(super) fn verdict(
+        &mut self,
+        source: &str,
+        _: &str,
+        target: MaterialTarget,
+        _: &dyn Fn(&str) -> Option<String>,
+    ) -> CodeShaderVerdict {
+        match wrong_target(source, target) {
+            Some(refusal) => CodeShaderVerdict::Reject(vec![refusal]),
+            None => CodeShaderVerdict::Bind,
+        }
+    }
+}
+
+/// A shader written for the other pipeline. Checked in a game as well as the
+/// editor, because it costs a scan of the text and the alternative is a wgpu
+/// abort: a sprite shader's inputs and bindings exist only in the 2D
+/// pipeline, and a mesh shader's only in the 3D one.
+fn wrong_target(source: &str, target: MaterialTarget) -> Option<String> {
+    let written_for = MaterialTarget::of_shader_source(source);
+    (written_for != target).then(|| match written_for {
+        MaterialTarget::Sprite => {
+            "is a sprite shader (it imports bevy_sprite_render), so it goes on a sprite, not a mesh.".to_string()
+        }
+        MaterialTarget::Mesh => {
+            "is a mesh shader. A sprite shader imports bevy_sprite_render for its inputs; see the Shaders docs."
+                .to_string()
+        }
+    })
+}
+
+/// Frames since the shader validator was last rebuilt, which is how long the
+/// library set has held still.
+#[cfg(feature = "editor")]
+#[derive(Resource, Default)]
+struct ValidatorSettle(u32);
+
+#[cfg(feature = "editor")]
+fn track_validator_settle(
+    validator: Option<Res<super::validate::ShaderValidator>>,
+    mut settle: ResMut<ValidatorSettle>,
+) {
+    match validator {
+        Some(v) if !v.is_changed() => settle.0 = settle.0.saturating_add(1),
+        _ => settle.0 = 0,
+    }
+}
+
+/// A code shader that will not be bound: say why in the Console and the
+/// Problems panel, and mark the entity resolved so it is not tried every frame.
+/// It keeps whatever it wore before, which after an edit is the last version
+/// that worked. Saving the file again resolves it afresh.
+fn reject_code_shader(
     path: &str,
-    materials: &mut Assets<CodeShaderMaterial>,
-    shaders: &mut Assets<Shader>,
-    shader_cache: &mut ShaderCache,
+    entity: Entity,
+    messages: Vec<String>,
+    start: bevy::platform::time::Instant,
+    commands: &mut Commands,
+    problems: &mut renzora_diagnostics_api::content_problems::ContentProblems,
+    perf: &mut super::perf::MaterialPerfStats,
+) {
+    use renzora_diagnostics_api::content_problems::{ContentProblem, ProblemSeverity};
+    for message in &messages {
+        renzora_log_api::console_error("Material", format!("{path}: {message}"));
+    }
+    perf.record_compile_failure(path, start.elapsed(), messages.join("; "));
+    problems.set(
+        path.to_string(),
+        messages
+            .into_iter()
+            .map(|message| ContentProblem {
+                severity: ProblemSeverity::Error,
+                message,
+                line: None,
+                node_id: None,
+            })
+            .collect(),
+    );
+    commands.entity(entity).try_insert(MaterialResolved {
+        source_path: path.to_string(),
+    });
+}
+
+/// The shader a `.shader` JSON file holds, compiled by its backend.
+fn compile_shader_file(
+    path: &str,
     registry: &crate::registry::ShaderBackendRegistry,
     reader: &renzora_project_api::VirtualFileReader,
-) -> Option<Handle<CodeShaderMaterial>> {
-    let content = match reader.read_string(path) {
-        Some(c) => c,
-        None => {
-            error!("Failed to read shader file '{}'", path);
-            return None;
-        }
-    };
-
-    let shader_file: crate::file::ShaderFile = match serde_json::from_str(&content) {
-        Ok(f) => f,
-        Err(e) => {
-            error!("Failed to parse shader file '{}': {}", path, e);
-            return None;
-        }
-    };
-
+) -> Result<String, String> {
+    let content = reader.read_string(path).ok_or_else(|| "could not be read".to_string())?;
+    let shader_file: crate::file::ShaderFile =
+        serde_json::from_str(&content).map_err(|e| format!("is not a shader file ({e})"))?;
     let language = if shader_file.language.is_empty() {
         crate::file::detect_language(&shader_file.shader_source).to_string()
     } else {
         shader_file.language.clone()
     };
-    let wgsl = match registry.compile(&language, &shader_file.shader_source) {
-        Ok(w) => w,
-        Err(e) => {
-            error!("Failed to compile shader '{}': {}", path, e.message);
-            return None;
-        }
-    };
-
-    let label = format!("code_shader://{}", path);
-    let shader_handle = shader_cache.get_or_insert(&wgsl, &label, shaders);
-
-    let mat = CodeShaderMaterial {
-        shader_handle,
-        ..Default::default()
-    };
-    Some(materials.add(mat))
+    registry
+        .compile(&language, &shader_file.shader_source)
+        .map_err(|e| e.message)
 }
 
-/// Load a raw shader file (.wgsl, .wesl, .glsl, .frag, .vert), auto-detect
-/// language, compile it, and create a `CodeShaderMaterial`.
-///
-/// `asset_path` is the project-relative path the mesh references. A WESL
-/// shader is registered under it, because that is what its relative imports
-/// (`import super::noise::fbm;`) resolve against, and the files it imports
-/// are loaded beside it.
-#[allow(clippy::too_many_arguments)]
-fn resolve_raw_shader(
+/// The shader a hand-written file (.wgsl, .wesl, .glsl, .frag, .vert)
+/// compiles to, its language detected from the file.
+pub(super) fn compile_raw_shader(
     path: &str,
     asset_path: &str,
-    project: Option<&renzora_project_api::CurrentProject>,
-    asset_server: &AssetServer,
-    materials: &mut Assets<CodeShaderMaterial>,
-    shaders: &mut Assets<Shader>,
-    shader_cache: &mut ShaderCache,
     registry: &crate::registry::ShaderBackendRegistry,
     reader: &renzora_project_api::VirtualFileReader,
-) -> Option<Handle<CodeShaderMaterial>> {
-    let source = match reader.read_string(path) {
-        Some(c) => c,
-        None => {
-            error!("Failed to read raw shader file '{}'", path);
-            return None;
-        }
-    };
+) -> Result<String, String> {
+    let source = reader.read_string(path).ok_or_else(|| "could not be read".to_string())?;
 
     // A post-process effect binds the screen texture where a mesh pipeline
     // puts the view uniform, so building a mesh material from one aborts the
     // process in wgpu at pipeline creation. The drop targets refuse it; this
     // covers a scene that already names one as a mesh's material.
     if renzora_render_api::is_effect_source(&source) {
-        renzora_log_api::console_warn(
-            "Material",
-            format!("{asset_path} is a post-process effect, not a material. Add it to a Post Process component instead."),
-        );
-        return None;
+        return Err(format!(
+            "{asset_path} is a post-process effect, not a material. Add it to a Post Process component instead."
+        ));
     }
 
     let language = if path.ends_with(".wesl") {
@@ -1034,27 +1165,37 @@ fn resolve_raw_shader(
     } else {
         crate::file::detect_language(&source).to_string()
     };
-    let wgsl = match registry.compile(&language, &source) {
-        Ok(w) => w,
-        Err(e) => {
-            error!("Failed to compile raw shader '{}': {}", path, e.message);
-            return None;
-        }
-    };
+    registry.compile(&language, &source).map_err(|e| e.message)
+}
 
+/// A `CodeShaderMaterial` for a checked hand-written shader.
+///
+/// `asset_path` is the project-relative path the mesh references. A WESL
+/// shader is registered under it, because that is what its relative imports
+/// (`import super::noise::fbm;`) resolve against, and the files it imports
+/// are loaded beside it.
+#[allow(clippy::too_many_arguments)]
+fn bind_raw_shader(
+    wgsl: &str,
+    asset_path: &str,
+    project: Option<&renzora_project_api::CurrentProject>,
+    asset_server: &AssetServer,
+    materials: &mut Assets<CodeShaderMaterial>,
+    shaders: &mut Assets<Shader>,
+    shader_cache: &mut ShaderCache,
+    reader: &renzora_project_api::VirtualFileReader,
+) -> Handle<CodeShaderMaterial> {
     let asset_path = asset_path.replace('\\', "/");
-    let shader_handle = shader_cache.get_or_insert_with_imports(&wgsl, &asset_path, shaders, |file| {
+    let shader_handle = shader_cache.get_or_insert_with_imports(wgsl, &asset_path, shaders, |file| {
         let fs = project
             .map(|p| p.resolve_path(file).to_string_lossy().replace('\\', "/"))
             .unwrap_or_else(|| file.to_string());
         reader.read_string(&fs).map(|_| asset_server.load::<Shader>(file.to_string()))
     });
-
-    let mat = CodeShaderMaterial {
+    materials.add(CodeShaderMaterial {
         shader_handle,
         ..Default::default()
-    };
-    Some(materials.add(mat))
+    })
 }
 
 /// Read and parse a `.material` file, then route through either the trivial

@@ -492,6 +492,13 @@ fn hash_entity(world: &Rx, e: Entity, h: &mut impl Hasher) {
             }
         }
     }
+    // The one conditional row set this signature cannot otherwise see (the gap
+    // documented on `inspector_signature`): the Sprite card shows Slice Border
+    // or Tile Scale by the draw mode, so the mode rebuilds it. One component
+    // read, not a `get_fn` sweep.
+    if let Some(look) = world.untracked().get::<renzora_scene_api::SpriteLook>(e) {
+        look.mode.hash(h);
+    }
 }
 
 /// Fold in what a field shows that comes from outside its own component, so

@@ -106,7 +106,7 @@ pub(super) fn build_slot(commands: &mut Commands, fonts: &EmberFonts, entity: En
             .map(|s| s.to_string())
             .unwrap_or_else(|| "project root".to_string())
     } else {
-        "Click to pick, or drop a .material".to_string()
+        "Click to pick, or drop a .material or shader".to_string()
     };
 
     // The slot is a column: the header (preview + field + actions) with the

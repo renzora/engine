@@ -89,7 +89,8 @@ impl Plugin for EngineEditorPlugin {
                         camera::frame_2d_default,
                         camera::sync_2d_viewport_cameras,
                     )
-                        .chain(),
+                        .chain()
+                        .in_set(renzora_viewport_api::Camera2dControlSystems),
                     // Exclusive, so its opening comparison is the condition:
                     // skipped outright until the selection moves.
                     auto_switch_view_on_2d_selection.run_if(selection_moved_since_view_switch),

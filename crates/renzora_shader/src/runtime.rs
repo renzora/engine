@@ -131,7 +131,16 @@ impl Material for CodeShaderMaterial {
         _layout: &MeshVertexBufferLayoutRef,
         key: MaterialPipelineKey<Self>,
     ) -> Result<(), SpecializedMeshPipelineError> {
-        // Swap the fragment shader to the per-material handle
+        // `specialize` runs for the prepass and shadow pipelines too, and those
+        // feed the fragment stage a different `VertexOutput` than the forward
+        // pass a code shader is written against. Swapping it in there made wgpu
+        // abort the whole editor the first time a code shader went on a mesh
+        // under a camera with a depth prepass. They keep Bevy's own prepass
+        // shader, which writes depth for the mesh's real geometry.
+        let label = descriptor.label.as_deref().unwrap_or("");
+        if label.contains("prepass") || label.contains("shadow") {
+            return Ok(());
+        }
         if let Some(ref mut frag) = descriptor.fragment {
             frag.shader = key.bind_group_data.shader_handle.clone();
         }

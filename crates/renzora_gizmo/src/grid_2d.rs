@@ -12,8 +12,8 @@
 //!
 //! Spacing comes from `ViewportSettings.grid_size_2d` (the number input next
 //! to the toolbar's Grid switch) — its own setting, independent of the snap
-//! step. Visibility is the 2D-only `ViewportSettings.show_grid_2d` toolbar
-//! switch — off by default, and deliberately independent of the 3D
+//! step. Visibility is the 2D-only `ViewportSettings.show_grid_2d`, toggled by
+//! the toolbar's grid pill: on by default, and deliberately independent of the 3D
 //! `show_grid` so hiding one view's grid doesn't blank the other's. The camera boundary stays a gizmo
 //! (drawing over sprites is *desired* for a frame marker) and shows whenever
 //! the 2D view is active, grid on or off. Both are edit-mode only.
@@ -280,9 +280,10 @@ fn compute_grid_key(
 
     let [r, g, b, a_base] = settings.grid_color_2d;
     let minor_alpha = (a_base as f32 * fade(tile)) as u8;
-    // Section lines are a touch brighter (2×, kept subtle — the grid should
-    // whisper behind the art) and, being 8× coarser, stay visible longer.
-    let major_alpha = ((a_base as u16 * 2).min(255) as f32 * fade(major_span)) as u8;
+    // Section lines are a touch brighter (1.6x, kept subtle: the grid should
+    // whisper behind the art) and, being 8x coarser, stay visible longer. They
+    // were 2x, which made every eighth line the first thing you saw.
+    let major_alpha = ((a_base as f32 * 1.6).min(255.0) * fade(major_span)) as u8;
 
     let key = GridKey {
         minor: GridPass {

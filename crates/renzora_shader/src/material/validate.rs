@@ -150,6 +150,289 @@ impl wesl::Resolver for WithModule<'_> {
     }
 }
 
+/// The libraries plus a hand-written shader compiled under its own file path,
+/// so its `super::` imports find the files beside it in the project. Bevy
+/// resolves them the same way, against the shader's asset path.
+struct WithProjectFiles<'a> {
+    libraries: &'a ShaderValidator,
+    main: &'a ModulePath,
+    source: &'a str,
+    read_file: &'a dyn Fn(&str) -> Option<String>,
+}
+
+impl wesl::Resolver for WithProjectFiles<'_> {
+    fn resolve_source<'a>(
+        &'a self,
+        path: &ModulePath,
+    ) -> Result<Cow<'a, str>, wesl::error::ResolveError> {
+        if path == self.main {
+            return Ok(Cow::Borrowed(self.source));
+        }
+        if path.origin == PathOrigin::Absolute {
+            let stem = path.components.join("/");
+            for ext in ["wesl", "wgsl"] {
+                if let Some(text) = (self.read_file)(&format!("{stem}.{ext}")) {
+                    return Ok(Cow::Owned(renzora_shader_api::shader_source::to_wesl(&text).source));
+                }
+            }
+            return Err(wesl::error::ResolveError::ModuleNotFound(
+                path.clone(),
+                "no such file in the project".into(),
+            ));
+        }
+        self.libraries.resolve_source(path)
+    }
+
+    fn canonical_path(&self, path: &ModulePath) -> ModulePath {
+        self.libraries.canonical_path(path)
+    }
+}
+
+/// Module path of the reference shader [`ShaderValidator::code_shader_problems`]
+/// compares a hand-written one against. Never imported by anything.
+const CODE_SHADER_PROBE_MODULE: &str = "renzora_code_shader_probe";
+
+/// A fragment shader that takes exactly what the forward pass's vertex stage
+/// writes. Compiled under the same defines as the shader being checked, its
+/// inputs are the ones that shader may read.
+const CODE_SHADER_PROBE: &str = "import bevy_pbr::render::forward_io::VertexOutput;
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+";
+
+/// The sprite pipeline's counterpart of [`CODE_SHADER_PROBE`]: a fragment
+/// shader taking what the 2D mesh vertex stage a sprite is drawn with writes.
+const SPRITE_SHADER_PROBE: &str = "import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
+}
+";
+
+/// The configurations a sprite's pipeline is built in. A sprite quad always
+/// has UVs; vertex colours are the one optional input that moves what the
+/// fragment stage receives.
+const SPRITE_CONFIGS: [&[&str]; 2] = [&["VERTEX_UVS"], &["VERTEX_UVS", "VERTEX_COLORS"]];
+
+/// Bind groups a sprite shader declares in its own text: any at all.
+///
+/// The sprite's material group is the sprite's own (its texture, sampler and
+/// flags), which `sprite_fn` reads for you, and time is in Bevy's globals. A
+/// sprite shader that writes `uniforms.time` gets the mesh shaders' uniform
+/// block added for it, in a group the 2D pipeline does not have, so that one
+/// gets its own message.
+fn sprite_declared_groups(source: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let code: String = source.lines().map(|l| l.split("//").next().unwrap_or("")).collect::<Vec<_>>().join("\n");
+    if code.contains("uniforms.") {
+        problems.push(
+            "uses `uniforms`, which only mesh shaders have. On a sprite, read time from Bevy's \
+             globals: import bevy_sprite_render::mesh2d::view_bindings::globals and use globals.time."
+                .to_string(),
+        );
+    } else if code.contains("@group(") {
+        problems.push(
+            "declares a binding of its own. A sprite shader reads the sprite through \
+             bevy_sprite_render::sprite_mesh::functions and time from Bevy's globals, and declares \
+             no bindings."
+                .to_string(),
+        );
+    }
+    problems
+}
+
+/// A project-relative shader file as a WESL module path:
+/// `shaders/fx/wave.wesl` is `package::shaders::fx::wave`, so `super::noise`
+/// inside it is `package::shaders::fx::noise`, the file beside it.
+fn file_module_path(asset_path: &str) -> ModulePath {
+    let normalized = asset_path.replace('\\', "/");
+    let stem = normalized.rsplit_once('.').map_or(normalized.as_str(), |(stem, _)| stem);
+    ModulePath {
+        origin: PathOrigin::Absolute,
+        components: stem.split('/').filter(|s| !s.is_empty()).map(str::to_string).collect(),
+    }
+}
+
+fn push_once(problems: &mut Vec<String>, message: String) {
+    if !problems.contains(&message) {
+        problems.push(message);
+    }
+}
+
+/// Bind groups a shader declares in its own text other than the material's.
+///
+/// The view and mesh groups have layouts Bevy decides per camera and per mesh,
+/// so a shader that wants something from them imports Bevy's declaration,
+/// which follows those layouts. One written out by hand at a guessed slot
+/// aborts wgpu the moment the pipeline is built. Read from the text rather than
+/// the compiled module because only there can a hand-written declaration be
+/// told apart from an imported one.
+fn hand_declared_groups(source: &str) -> Vec<String> {
+    let material = bevy::pbr::MATERIAL_BIND_GROUP_INDEX.to_string();
+    let mut problems = Vec::new();
+    for line in source.lines() {
+        let code = line.split("//").next().unwrap_or("");
+        let mut rest = code;
+        while let Some(at) = rest.find("@group(") {
+            let after = &rest[at + "@group(".len()..];
+            let Some(end) = after.find(')') else { break };
+            let group = after[..end].trim();
+            if group != material && !group.contains("MATERIAL_BIND_GROUP") {
+                push_once(
+                    &mut problems,
+                    format!(
+                        "declares a binding in @group({group}). A mesh shader declares only its own \
+                         material bindings, in @group({material}); import Bevy's view or mesh \
+                         bindings instead of writing them out."
+                    ),
+                );
+            }
+            rest = &after[end..];
+        }
+    }
+    problems
+}
+
+/// A fragment input or output with a location: where it is, its type, and how
+/// it is interpolated, which are the three things wgpu matches stages on.
+type Varying = (u32, naga::TypeInner, Option<naga::Interpolation>, Option<naga::Sampling>);
+
+fn collect_varyings(
+    module: &naga::Module,
+    ty: naga::Handle<naga::Type>,
+    binding: Option<&naga::Binding>,
+    out: &mut Vec<Varying>,
+) {
+    match binding {
+        Some(naga::Binding::Location { location, interpolation, sampling, .. }) => {
+            out.push((*location, module.types[ty].inner.clone(), *interpolation, *sampling));
+        }
+        Some(naga::Binding::BuiltIn(_)) => {}
+        None => {
+            if let naga::TypeInner::Struct { members, .. } = &module.types[ty].inner {
+                for member in members {
+                    collect_varyings(module, member.ty, member.binding.as_ref(), out);
+                }
+            }
+        }
+    }
+}
+
+fn fragment_inputs(module: &naga::Module, entry: &naga::EntryPoint) -> Vec<Varying> {
+    let mut out = Vec::new();
+    for arg in &entry.function.arguments {
+        collect_varyings(module, arg.ty, arg.binding.as_ref(), &mut out);
+    }
+    out
+}
+
+/// `vec4<f32>` rather than naga's `Vector { size: Quad, .. }`.
+fn type_name(inner: &naga::TypeInner) -> String {
+    let scalar = |s: &naga::Scalar| match (s.kind, s.width) {
+        (naga::ScalarKind::Float, 4) => "f32".to_string(),
+        (naga::ScalarKind::Float, 2) => "f16".to_string(),
+        (naga::ScalarKind::Sint, 4) => "i32".to_string(),
+        (naga::ScalarKind::Uint, 4) => "u32".to_string(),
+        (kind, width) => format!("{kind:?}{}", width * 8),
+    };
+    match inner {
+        naga::TypeInner::Scalar(s) => scalar(s),
+        naga::TypeInner::Vector { size, scalar: s } => format!("vec{}<{}>", *size as u8, scalar(s)),
+        other => format!("{other:?}"),
+    }
+}
+
+/// What a compiled code shader gets wrong about the forward mesh pipeline,
+/// given `reference`, the probe compiled under the same defines.
+/// `material_group` checks the material bind group against
+/// `CodeShaderMaterial`'s one binding, which only a mesh shader is bound with.
+fn interface_problems(module: &naga::Module, reference: &naga::Module, material_group: bool) -> Vec<String> {
+    let mut problems = Vec::new();
+    let is_entry = |e: &&naga::EntryPoint| e.stage == naga::ShaderStage::Fragment && e.name == "fragment";
+    let Some(entry) = module.entry_points.iter().find(is_entry) else {
+        problems.push(
+            "has no `@fragment fn fragment`. A mesh shader's entry point must be a fragment function named `fragment`."
+                .to_string(),
+        );
+        return problems;
+    };
+    let provided = reference
+        .entry_points
+        .iter()
+        .find(is_entry)
+        .map(|e| fragment_inputs(reference, e))
+        .unwrap_or_default();
+    for (location, inner, interpolation, sampling) in fragment_inputs(module, entry) {
+        match provided.iter().find(|(l, ..)| *l == location) {
+            None => problems.push(format!(
+                "reads @location({location}), which the vertex stage does not write. \
+                 Take Bevy's `VertexOutput` (import bevy_pbr::render::forward_io::VertexOutput) instead of \
+                 declaring your own inputs."
+            )),
+            Some((_, want, want_interp, want_sampling)) => {
+                if *want != inner {
+                    problems.push(format!(
+                        "reads @location({location}) as {}, but the vertex stage writes {}.",
+                        type_name(&inner),
+                        type_name(want)
+                    ));
+                } else if (*want_interp, *want_sampling) != (interpolation, sampling) {
+                    problems.push(format!(
+                        "interpolates @location({location}) differently from the vertex stage that writes it."
+                    ));
+                }
+            }
+        }
+    }
+
+    if let Some(result) = &entry.function.result {
+        let mut outputs = Vec::new();
+        collect_varyings(module, result.ty, result.binding.as_ref(), &mut outputs);
+        for (location, ..) in outputs {
+            if location != 0 {
+                problems.push(format!(
+                    "writes @location({location}). A mesh shader has one colour output, @location(0)."
+                ));
+            }
+        }
+    }
+
+    if !material_group {
+        return problems;
+    }
+    // The material group is `CodeShaderMaterial`'s, and it holds one thing.
+    let material = bevy::pbr::MATERIAL_BIND_GROUP_INDEX as u32;
+    let uniforms_size = {
+        use bevy::render::render_resource::ShaderType;
+        crate::runtime::ShaderUniforms::min_size().get()
+    };
+    for (_, var) in module.global_variables.iter() {
+        let Some(binding) = &var.binding else { continue };
+        if binding.group != material {
+            continue;
+        }
+        if binding.binding != 0 || var.space != naga::AddressSpace::Uniform {
+            problems.push(format!(
+                "declares @group({material}) @binding({}). A code shader's material has one binding, \
+                 the `uniforms` block at @binding(0); expose values as `// @param` instead.",
+                binding.binding
+            ));
+            continue;
+        }
+        let size = module.types[var.ty].inner.size(module.to_ctx()) as u64;
+        if size > uniforms_size {
+            problems.push(format!(
+                "declares a {size}-byte uniform block at @group({material}) @binding(0), larger than \
+                 the {uniforms_size} bytes the material provides. Declare it as `ShaderUniforms` or \
+                 leave it out and let the engine add it."
+            ));
+        }
+    }
+    problems
+}
+
 impl ShaderValidator {
     /// Snapshot the shader *libraries* in `shaders`.
     pub fn new(shaders: &Assets<Shader>) -> Self {
@@ -278,6 +561,125 @@ impl ShaderValidator {
             .map_err(|err| err.diagnostic().render_plain())?
             .to_string();
         renzora_shader_api::wgsl::check(&wgsl).map(|_| ())
+    }
+
+    /// Everything that would stop a hand-written mesh shader (a
+    /// `CodeShaderMaterial`) from being bound, as messages for the Problems
+    /// panel. Empty means it is safe to bind.
+    ///
+    /// Compiling is not enough on its own. A shader that compiles can still
+    /// disagree with the pipeline it is put in: read an input the mesh's vertex
+    /// stage does not write, declare a material binding the material does not
+    /// have, or a view binding by hand at the wrong slot. wgpu treats every one
+    /// of those as an unrecoverable validation error and takes the whole editor
+    /// down with it, so they are checked here, against the same configurations
+    /// the pipeline is built in, before the shader gets anywhere near one.
+    ///
+    /// `asset_path` is the project-relative file, which is what the shader's
+    /// `super::` imports resolve against; `read_file` reads a project-relative
+    /// path, for those imports.
+    ///
+    /// `target` is what the shader will be bound on: a mesh's
+    /// `CodeShaderMaterial`, or a sprite's `SpriteMaterial`, whose pipeline has
+    /// a different vertex stage and different bind groups.
+    pub fn code_shader_problems(
+        &self,
+        source: &str,
+        asset_path: &str,
+        target: renzora_material_api::MaterialTarget,
+        read_file: &dyn Fn(&str) -> Option<String>,
+    ) -> Vec<String> {
+        let sprite = target == renzora_material_api::MaterialTarget::Sprite;
+        let mut problems: Vec<String> =
+            if sprite { sprite_declared_groups(source) } else { hand_declared_groups(source) };
+        let (probe_source, configs): (&str, &[&[&str]]) =
+            if sprite { (SPRITE_SHADER_PROBE, &SPRITE_CONFIGS) } else { (CODE_SHADER_PROBE, &FRAGMENT_CONFIGS) };
+
+        let wesl = renzora_shader_api::shader_source::to_wesl(source).source;
+        let main = file_module_path(asset_path);
+        let user = WithProjectFiles { libraries: self, main: &main, source: &wesl, read_file };
+        let probe_main = ModulePath {
+            origin: PathOrigin::Package(CODE_SHADER_PROBE_MODULE.into()),
+            components: Vec::new(),
+        };
+        let probe = WithGenerated { libraries: self, main: &probe_main, source: probe_source };
+
+        // A compile error in one configuration is not a reason to refuse the
+        // shader. Reading `in.uv` does not compile for a mesh without UVs, and
+        // that is fine: Bevy logs it and skips that mesh, which is not a crash
+        // and not what anyone with a UV'd mesh should be stopped for. Only a
+        // shader that compiles nowhere is refused for compiling.
+        let mut first_compile_error = None;
+        let mut compiled_somewhere = false;
+        // Each interface problem once, with the configurations it showed up
+        // in. Most fail in every one, and one message per configuration read as
+        // three faults where there was one.
+        let mut checked: Vec<&[&str]> = Vec::new();
+        let mut found: Vec<(String, Vec<&[&str]>)> = Vec::new();
+        for &defines in configs {
+            let module = match self.compile_to_module(&user, &main, defines) {
+                Ok(module) => module,
+                Err(message) => {
+                    first_compile_error.get_or_insert(message);
+                    continue;
+                }
+            };
+            compiled_somewhere = true;
+            // The reference: what the pipeline's vertex stage writes under
+            // these defines. If it fails, the libraries are what is broken, not
+            // the user's shader, so there is nothing to compare against.
+            let Ok(reference) = self.compile_to_module(&probe, &probe_main, defines) else {
+                continue;
+            };
+            checked.push(defines);
+            for message in interface_problems(&module, &reference, !sprite) {
+                match found.iter_mut().find(|(m, _)| *m == message) {
+                    Some((_, seen)) => seen.push(defines),
+                    None => found.push((message, vec![defines])),
+                }
+            }
+        }
+        for (message, seen) in found {
+            if seen.len() == checked.len() {
+                push_once(&mut problems, message);
+            } else {
+                // Only some meshes have UVs or vertex colours: naming the
+                // configurations says which ones the problem is about.
+                let which: Vec<String> = seen
+                    .iter()
+                    .map(|d| if d.is_empty() { "no optional attributes".to_string() } else { d.join(", ") })
+                    .collect();
+                push_once(&mut problems, format!("{message} (pipeline defines: {})", which.join(" | ")));
+            }
+        }
+        if !compiled_somewhere {
+            if let Some(message) = first_compile_error {
+                push_once(&mut problems, message);
+            }
+        }
+        problems
+    }
+
+    /// WESL then naga, with the pipeline's flags plus `defines` on.
+    fn compile_to_module(
+        &self,
+        resolver: &impl wesl::Resolver,
+        main: &ModulePath,
+        defines: &[&str],
+    ) -> Result<naga::Module, String> {
+        let mut options = wesl::CompileOptions {
+            imports: true,
+            condcomp: true,
+            visibility: false,
+            ..Default::default()
+        };
+        for flag in self.flags.iter().map(String::as_str).chain(defines.iter().copied()) {
+            options.features.flags.insert(flag.to_string(), true.into());
+        }
+        let wgsl = wesl::compile(main, &options, resolver)
+            .map_err(|err| err.diagnostic().render_plain())?
+            .to_string();
+        renzora_shader_api::wgsl::check(&wgsl)
     }
 
     /// Libraries that could not be registered, each as `module: reason`.
@@ -825,6 +1227,132 @@ mod tests {
                 validator.unresolved_libraries(),
             );
         }
+    }
+
+    /// A code shader as the template writes it: Bevy's inputs, the engine's
+    /// uniform block.
+    const GOOD_CODE_SHADER: &str = "import bevy_pbr::render::forward_io::VertexOutput;
+
+struct ShaderUniforms {
+    time: f32,
+    delta_time: f32,
+    resolution: vec2<f32>,
+    mouse: vec4<f32>,
+    frame: u32,
+    _pad: vec3<f32>,
+}
+@group(3) @binding(0) var<uniform> uniforms: ShaderUniforms;
+
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(in.uv, sin(uniforms.time), 1.0);
+}
+";
+
+    fn code_problems(source: &str) -> Vec<String> {
+        validator().code_shader_problems(
+            source,
+            "shaders/test.wesl",
+            renzora_material_api::MaterialTarget::Mesh,
+            &|_| None,
+        )
+    }
+
+    /// What the Shaders docs show for a sprite: the sprite's own colour, and
+    /// time from Bevy's globals.
+    #[test]
+    fn a_sprite_shader_reading_the_sprite_has_no_problems() {
+        let source = "import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
+import bevy_sprite_render::sprite_mesh::functions as sprite_fn;
+import bevy_sprite_render::mesh2d::view_bindings::globals;
+
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    let color = sprite_fn::sample_final_color(in.uv, in.instance_index);
+    return vec4<f32>(color.rgb * (0.5 + 0.5 * sin(globals.time)), color.a);
+}
+";
+        let found = validator().code_shader_problems(
+            source,
+            "shaders/sprite.wesl",
+            renzora_material_api::MaterialTarget::Sprite,
+            &|_| None,
+        );
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
+    #[test]
+    fn a_sprite_shader_using_mesh_uniforms_is_refused() {
+        let source = "import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
+@fragment
+fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(sin(uniforms.time));
+}
+";
+        let found = validator().code_shader_problems(
+            source,
+            "shaders/sprite.wesl",
+            renzora_material_api::MaterialTarget::Sprite,
+            &|_| None,
+        );
+        assert!(found.iter().any(|p| p.contains("globals")), "{found:#?}");
+    }
+
+    #[test]
+    fn a_template_code_shader_has_no_problems() {
+        let found = code_problems(GOOD_CODE_SHADER);
+        assert!(found.is_empty(), "{found:#?}");
+    }
+
+    /// The shape of the crash that closed the editor: an input the vertex
+    /// stage does not write, or writes as another type.
+    #[test]
+    fn an_input_the_vertex_stage_does_not_write_is_refused() {
+        let source = "struct In {
+    @builtin(position) position: vec4<f32>,
+    @location(9) extra: vec4<f32>,
+}
+@fragment
+fn fragment(in: In) -> @location(0) vec4<f32> {
+    return in.extra;
+}
+";
+        let found = code_problems(source);
+        assert!(found.iter().any(|p| p.contains("@location(9)")), "{found:#?}");
+    }
+
+    #[test]
+    fn a_hand_declared_view_binding_is_refused() {
+        let source = GOOD_CODE_SHADER.replace(
+            "@group(3) @binding(0) var<uniform> uniforms: ShaderUniforms;",
+            "@group(3) @binding(0) var<uniform> uniforms: ShaderUniforms;\n@group(0) @binding(0) var<uniform> my_view: vec4<f32>;",
+        );
+        let found = code_problems(&source);
+        assert!(found.iter().any(|p| p.contains("@group(0)")), "{found:#?}");
+    }
+
+    #[test]
+    fn a_material_binding_the_material_lacks_is_refused() {
+        let source = GOOD_CODE_SHADER.replace(
+            "@group(3) @binding(0) var<uniform> uniforms: ShaderUniforms;",
+            "@group(3) @binding(0) var<uniform> uniforms: ShaderUniforms;\n@group(3) @binding(1) var my_texture: texture_2d<f32>;",
+        )
+        .replace("sin(uniforms.time)", "textureLoad(my_texture, vec2<i32>(0), 0).r");
+        let found = code_problems(&source);
+        assert!(found.iter().any(|p| p.contains("@binding(1)")), "{found:#?}");
+    }
+
+    #[test]
+    fn a_shader_without_a_fragment_entry_is_refused() {
+        let source = GOOD_CODE_SHADER.replace("fn fragment(", "fn frag(");
+        let found = code_problems(&source);
+        assert!(found.iter().any(|p| p.contains("fn fragment")), "{found:#?}");
+    }
+
+    #[test]
+    fn a_compile_error_is_reported() {
+        let source = GOOD_CODE_SHADER.replace("in.uv", "in.no_such_field");
+        assert!(!code_problems(&source).is_empty());
     }
 
     #[test]

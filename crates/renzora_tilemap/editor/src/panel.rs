@@ -45,7 +45,7 @@ use renzora_tilemap::{
     TileObjectCollider, TilemapLayer, TilemapPaintLayer, TilesetHandle, PAINT_LAYER_Z_STEP,
 };
 
-use crate::{ActivePaintLayer, ActiveTilemap, TilemapBrush};
+use crate::{ActivePaintLayer, ActiveTilemap, BrushTransform, TilemapBrush, TilemapTool};
 
 /// Marker on the panel's content root — the full-panel tileset drop target.
 #[derive(Component)]
@@ -134,6 +134,70 @@ struct GridLine;
 /// (`TilemapLayer.object_colliders`) stamped onto painted objects.
 #[derive(Component)]
 struct MarkSolidBtn;
+
+/// A button in the tool row: pick a tool, or turn / mirror the brush.
+#[derive(Component, Clone, Copy)]
+enum ToolRowBtn {
+    Tool(TilemapTool),
+    Rotate,
+    FlipX,
+    FlipY,
+}
+
+/// Picking a tool puts the viewport in Paint mode, since a tool only means
+/// something there; the brush buttons change the turn and flips.
+fn tool_row_clicks(
+    buttons: Query<(&UiInteraction, &ToolRowBtn), Changed<UiInteraction>>,
+    mut tool: ResMut<TilemapTool>,
+    mut xform: ResMut<BrushTransform>,
+    mut settings: Option<ResMut<ViewportSettings>>,
+) {
+    for (interaction, which) in &buttons {
+        if *interaction != UiInteraction::Pressed {
+            continue;
+        }
+        match *which {
+            ToolRowBtn::Tool(t) => {
+                *tool = t;
+                if let Some(s) = settings.as_mut() {
+                    if s.viewport_mode != ViewportMode::Paint {
+                        s.viewport_mode = ViewportMode::Paint;
+                    }
+                }
+            }
+            ToolRowBtn::Rotate => xform.quarter_turns = (xform.quarter_turns + 1) % 4,
+            ToolRowBtn::FlipX => xform.flip_x = !xform.flip_x,
+            ToolRowBtn::FlipY => xform.flip_y = !xform.flip_y,
+        }
+    }
+}
+
+/// Light the icon of the current tool and of each flip that is on, and of the
+/// rotate button while the brush is turned at all. The icon rather than the
+/// button: the button's fill belongs to the theme's hover and press styling.
+fn tool_row_highlight(
+    tool: Res<TilemapTool>,
+    xform: Res<BrushTransform>,
+    buttons: Query<(&ToolRowBtn, &Children)>,
+    mut icons: Query<&mut TextColor>,
+) {
+    for (which, children) in &buttons {
+        let on = match *which {
+            ToolRowBtn::Tool(t) => *tool == t,
+            ToolRowBtn::Rotate => xform.quarter_turns % 4 != 0,
+            ToolRowBtn::FlipX => xform.flip_x,
+            ToolRowBtn::FlipY => xform.flip_y,
+        };
+        let want = TextColor(rgb(if on { accent() } else { text_muted() }));
+        for child in children.iter() {
+            if let Ok(mut color) = icons.get_mut(child) {
+                if *color != want {
+                    *color = want;
+                }
+            }
+        }
+    }
+}
 
 /// Marker on a per-cell solid-collision tint (child of the atlas image) —
 /// shows which palette cells are marked solid, independent of the selection.
@@ -246,6 +310,8 @@ pub(crate) fn register(app: &mut App) {
             sync_grid_overlay,
             select_tiles_from_atlas,
             resize_selection,
+            // Grouped: a system tuple holds at most 20.
+            (tool_row_clicks, tool_row_highlight),
         )
             .run_if(in_state(SplashState::Editor)),
     );
@@ -425,6 +491,38 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         grid_icon, grid_switch, mark_solid, shape_wrap, spacer, zoom_out, zoom_dd, zoom_in,
     ]);
 
+    // Tool row: what a left-drag in Paint mode does, then how the brush is
+    // turned and mirrored. The lit icon is the current tool / a flip that is on.
+    let tool_row = commands
+        .spawn(Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(2.0),
+            ..default()
+        })
+        .id();
+    let tools: [(&str, ToolRowBtn, &str); 8] = [
+        ("paint-brush", ToolRowBtn::Tool(TilemapTool::Brush), "Brush: paint where you drag"),
+        ("line-segment", ToolRowBtn::Tool(TilemapTool::Line), "Line: drag from one cell to another"),
+        ("rectangle", ToolRowBtn::Tool(TilemapTool::Rect), "Rectangle: drag to fill a box (or Shift+drag)"),
+        ("paint-bucket", ToolRowBtn::Tool(TilemapTool::Fill), "Fill: click to fill the connected area"),
+        ("eyedropper", ToolRowBtn::Tool(TilemapTool::Pick), "Picker: click a painted tile to make it the brush"),
+        ("arrow-clockwise", ToolRowBtn::Rotate, "Rotate the brush 90° (Z)"),
+        ("arrows-left-right", ToolRowBtn::FlipX, "Flip the brush horizontally"),
+        ("arrows-down-up", ToolRowBtn::FlipY, "Flip the brush vertically"),
+    ];
+    for (i, (icon, which, tip)) in tools.into_iter().enumerate() {
+        if i == 5 {
+            // A gap between the tools and the brush's turn and flips.
+            let gap = commands.spawn(Node { width: Val::Px(8.0), ..default() }).id();
+            commands.entity(tool_row).add_child(gap);
+        }
+        let btn = icon_button(commands, fonts, icon);
+        commands.entity(btn).insert((which, HoverTooltip::new(tip)));
+        commands.entity(tool_row).add_child(btn);
+    }
+
     // Atlas content — `align_self: Start` + `flex_shrink: 0` so it keeps its
     // native (zoomed) size and can overflow both axes of the scroll viewport.
     let content = commands
@@ -485,7 +583,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
 
     commands
         .entity(root)
-        .add_children(&[tabs, layer_list, header, scroll_box, drop_overlay]);
+        .add_children(&[tabs, layer_list, header, tool_row, scroll_box, drop_overlay]);
     root
 }
 

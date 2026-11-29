@@ -39,9 +39,7 @@ pub(super) fn mat_slot_drop(
     if !payload.is_detached {
         return;
     }
-    let mut exts: Vec<&str> = vec!["material"];
-    exts.extend_from_slice(IMAGE_EXTENSIONS);
-    if !payload.matches_extensions(&exts) {
+    if !payload.matches_extensions(&slot_extensions()) {
         return;
     }
     for (rcp, zone) in &zones {
@@ -65,6 +63,38 @@ fn dropped_paths(payload: &AssetDragPayload) -> Vec<PathBuf> {
     }
 }
 
+/// What the slot accepts: a `.material`, a hand-written shader, or images for
+/// the texture channels.
+fn slot_extensions() -> Vec<&'static str> {
+    let mut exts: Vec<&str> = vec!["material", "wesl", "wgsl"];
+    exts.extend_from_slice(IMAGE_EXTENSIONS);
+    exts
+}
+
+/// Whether `path` is something the slot binds outright on `entity`: a
+/// `.material`, or a `.wesl` / `.wgsl` written for what the entity is (a mesh
+/// shader on a mesh, a sprite shader on a sprite). A post-process effect shares
+/// the shader extensions but is not a material (on a mesh it aborts wgpu), and
+/// `MaterialTarget::of_file` already says no to one, so it falls through and
+/// the drop does nothing.
+fn binds_outright(world: &World, entity: Entity, path: &std::path::Path) -> bool {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
+        "material" => true,
+        "wesl" | "wgsl" => renzora_material_api::MaterialTarget::of_file(path).is_some_and(|target| {
+            target.fits(world.get::<Mesh3d>(entity).is_some(), world.get::<Sprite>(entity).is_some())
+        }),
+        _ => false,
+    }
+}
+
+/// Whether a bound material path is a hand-written shader rather than a
+/// `.material`, which decides what the Edit button opens it in.
+pub(super) fn is_shader_path(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.ends_with(".wesl") || lower.ends_with(".wgsl")
+}
+
 fn is_image(path: &std::path::Path) -> bool {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     IMAGE_EXTENSIONS.contains(&ext.as_str())
@@ -77,9 +107,7 @@ fn is_image(path: &std::path::Path) -> bool {
 /// unrecognised ones are left alone rather than fighting over the same slot in
 /// whatever order the drag happened to list them.
 fn apply_drop(world: &mut World, entity: Entity, dropped: Vec<PathBuf>) {
-    if let Some(mat) = dropped.iter().find(|p| {
-        p.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("material"))
-    }) {
+    if let Some(mat) = dropped.iter().find(|p| binds_outright(world, entity, p)) {
         let mat_path = world
             .get_resource::<CurrentProject>()
             .map(|p| p.make_asset_relative(mat))
@@ -221,8 +249,7 @@ pub(super) fn mat_slot_drop_highlight(
     payload: Option<Res<AssetDragPayload>>,
     mut zones: Query<(&UiCursor, &mut BorderColor), With<MatDropZone>>,
 ) {
-    let mut exts: Vec<&str> = vec!["material"];
-    exts.extend_from_slice(IMAGE_EXTENSIONS);
+    let exts = slot_extensions();
     for (rcp, mut bc) in &mut zones {
         let active = payload.as_ref().is_some_and(|p| p.is_detached && rcp.cursor_over && p.matches_extensions(&exts));
         let want = BorderColor::all(if active { rgb(accent()) } else { Color::NONE });
@@ -244,7 +271,8 @@ pub(super) fn mat_edit_click(q: Query<(&UiInteraction, &MatEditBtn), Changed<UiI
                 return;
             }
             let abs = w.get_resource::<CurrentProject>().map(|p| p.resolve_path(&path)).unwrap_or_else(|| PathBuf::from(&path));
-            open_asset_tab(w, &abs, DocTabKind::Material);
+            let kind = if is_shader_path(&path) { DocTabKind::Shader } else { DocTabKind::Material };
+            open_asset_tab(w, &abs, kind);
         });
     }
 }
@@ -256,9 +284,21 @@ pub(super) fn mat_clear_click(q: Query<(&UiInteraction, &MatClearBtn), Changed<U
         }
         let e = b.entity;
         commands.queue(move |w: &mut World| {
-            w.entity_mut(e).remove::<MaterialRef>();
-            w.entity_mut(e).remove::<MaterialResolved>();
-            w.entity_mut(e).remove::<bevy::pbr::MeshMaterial3d<renzora_shader::material::runtime::GraphMaterial>>();
+            let Ok(mut entity) = w.get_entity_mut(e) else { return };
+            entity.remove::<(MaterialRef, MaterialResolved)>();
+            // A sprite goes back to drawing plain on its own: the sprite
+            // resolver takes its `SpriteMaterial` off when the ref goes. It
+            // must not be handed a 3D material, which is what this did, and
+            // the virtual-geometry pass then claimed the sprite as a mesh.
+            if entity.get::<Mesh3d>().is_none() {
+                return;
+            }
+            // Whichever kind of material the mesh wore (graph or code
+            // shader), so it is left with exactly the default one.
+            entity.remove::<(
+                bevy::pbr::MeshMaterial3d<renzora_shader::material::runtime::GraphMaterial>,
+                bevy::pbr::MeshMaterial3d<renzora_shader::runtime::CodeShaderMaterial>,
+            )>();
             let default_mat = w.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
             w.entity_mut(e).insert(bevy::pbr::MeshMaterial3d(default_mat));
         });

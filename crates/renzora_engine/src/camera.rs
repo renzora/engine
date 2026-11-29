@@ -459,6 +459,7 @@ pub fn editor_2d_camera_controller(
     mut scroll_events: MessageReader<MouseWheel>,
     windows: Query<&bevy::window::Window, With<bevy::window::PrimaryWindow>>,
     mut camera_query: Query<(&Camera, &mut Transform, &mut Projection), With<EditorCamera2d>>,
+    zoom_request: Option<ResMut<renzora_viewport_api::Zoom2dRequest>>,
 ) {
     let in_play = play_mode.is_some_and(|pm| pm.is_in_play_mode());
     let view = settings.map(|s| s.viewport_view).unwrap_or_default();
@@ -474,6 +475,13 @@ pub fn editor_2d_camera_controller(
         scroll_events.clear();
         return;
     };
+
+    // Zoom presets and framing from the toolbar or the F key.
+    if let (Some(mut request), Some(vs)) = (zoom_request, viewport.as_deref()) {
+        if let (Some(action), Projection::Orthographic(o)) = (request.0.take(), projection.as_mut()) {
+            apply_zoom_2d(action, vs.current_size.as_vec2(), &mut transform, o);
+        }
+    }
 
     // Pan: middle- or right-mouse drag converts screen pixels to world units
     // via scale.
@@ -580,6 +588,44 @@ pub fn editor_2d_camera_controller(
     } else {
         scroll_events.clear();
     }
+}
+
+/// Carry out a [`renzora_viewport_api::Zoom2dAction`] on the 2D editor camera.
+///
+/// The camera's translation is the world point at the view's top-left corner
+/// (`viewport_origin` is top-left), and the ortho scale is world units per
+/// render pixel, so the view covers `image * scale` world units from there.
+fn apply_zoom_2d(
+    action: renzora_viewport_api::Zoom2dAction,
+    image: Vec2,
+    transform: &mut Transform,
+    o: &mut OrthographicProjection,
+) {
+    use renzora_viewport_api::Zoom2dAction;
+    if image.x < 1.0 || image.y < 1.0 {
+        return;
+    }
+    let (center, scale) = match action {
+        Zoom2dAction::Percent(pct) => {
+            let visible = image * o.scale;
+            let center = Vec2::new(
+                transform.translation.x + visible.x * 0.5,
+                transform.translation.y - visible.y * 0.5,
+            );
+            (center, 100.0 / pct.max(1.0))
+        }
+        Zoom2dAction::Frame(rect) => {
+            // A 15% margin, and no closer than 1600%: framing one 16-pixel
+            // tile should show it large, not fill the screen with four texels.
+            let size = rect.size().max(Vec2::splat(1.0));
+            let fit = (size.x / image.x).max(size.y / image.y) * 1.15;
+            (rect.center(), fit.max(1.0 / 16.0))
+        }
+    };
+    o.scale = scale.clamp(0.01, 1000.0);
+    let visible = image * o.scale;
+    transform.translation.x = center.x - visible.x * 0.5;
+    transform.translation.y = center.y + visible.y * 0.5;
 }
 
 /// Frame the project's game boundary to fill the panel the first time the 2D

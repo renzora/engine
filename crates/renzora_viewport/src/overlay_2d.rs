@@ -147,9 +147,14 @@ pub(crate) fn register(app: &mut App) {
     // while actually in 2D edit mode — see the guard inside.
     app.init_resource::<Cursor2dReadout>();
     app.init_resource::<Zoom2dReadout>();
+    // In `Update`, after the 2D camera has moved this frame. It once ran in
+    // `PostUpdate` to read fresh `GlobalTransform`s, and the chrome it rebuilds
+    // every frame stopped drawing at all: the selection box and rulers vanished.
+    // The camera's pose is read from its `Transform` instead (see
+    // `render_overlay_2d`), which the controller has already written.
     app.add_systems(
         Update,
-        (render_overlay_2d, publish_zoom_2d)
+        (publish_zoom_2d, render_overlay_2d.after(renzora_viewport_api::Camera2dControlSystems))
             .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
     );
     // Cursor world coordinates live in the status bar's left side (next to
@@ -295,7 +300,7 @@ fn render_overlay_2d(
     box_select: Option<Res<ViewportBoxSelect2d>>,
     images: Res<Assets<Image>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras_2d: Query<(&ViewportCamera2d, &Camera, &GlobalTransform)>,
+    cameras_2d: Query<(&ViewportCamera2d, &Camera, &Transform)>,
     sprites: Query<(&GlobalTransform, &Sprite)>,
     node2ds: Query<(&GlobalTransform, Option<&PickBounds2d>), With<Node2d>>,
     // Tupled: the system sits at bevy's 16-param cap, so the collider-edit and
@@ -346,10 +351,15 @@ fn render_overlay_2d(
 
     // Map each slot to its 2D camera so the overlay can be drawn for EVERY open
     // viewport, not just the focused one.
-    let mut cams: [Option<(&Camera, &GlobalTransform)>; VIEWPORT_COUNT] = [None; VIEWPORT_COUNT];
-    for (vc, camera, cam_gt) in cameras_2d.iter() {
+    // The pose comes from the camera's `Transform`, which the 2D controller
+    // wrote earlier this frame. Its `GlobalTransform` is only refreshed in
+    // `PostUpdate`, so projecting through that drew the chrome one frame behind
+    // and the selection box trailed every pan. The editor's 2D cameras are
+    // roots, so the two are the same thing once propagated.
+    let mut cams: [Option<(&Camera, GlobalTransform)>; VIEWPORT_COUNT] = [None; VIEWPORT_COUNT];
+    for (vc, camera, transform) in cameras_2d.iter() {
         if vc.0 < VIEWPORT_COUNT {
-            cams[vc.0] = Some((camera, cam_gt));
+            cams[vc.0] = Some((camera, GlobalTransform::from(*transform)));
         }
     }
 
@@ -366,7 +376,7 @@ fn render_overlay_2d(
         if !slot.docked || slot.screen_size.x <= 1.0 || slot.screen_size.y <= 1.0 {
             continue;
         }
-        let Some((camera, cam_gt)) = *cam else { continue };
+        let Some((camera, ref cam_gt)) = *cam else { continue };
         let panel = Panel2d {
             screen_position: slot.screen_position,
             screen_size: slot.screen_size,
@@ -445,7 +455,7 @@ fn render_overlay_2d(
         if !slot.docked || slot.screen_size.x <= 1.0 || slot.screen_size.y <= 1.0 {
             continue;
         }
-        let Some((camera, cam_gt)) = *cam else { continue };
+        let Some((camera, ref cam_gt)) = *cam else { continue };
         let panel = Panel2d {
             screen_position: slot.screen_position,
             screen_size: slot.screen_size,

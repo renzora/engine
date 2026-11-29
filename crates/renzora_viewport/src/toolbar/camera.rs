@@ -38,6 +38,38 @@ pub(super) enum HeaderClick {
     CamReset,
     ToggleObjectSnap,
     ToggleFloorSnap,
+    /// 2D zoom menu: zoom to this percentage.
+    Zoom2dPercent(f32),
+    /// 2D zoom menu: fit the selection in the view.
+    Zoom2dFrameSelection,
+    /// 2D zoom menu: fit the game area (the amber camera boundary).
+    Zoom2dFrameGameArea,
+}
+
+fn request_zoom_2d(world: &mut World, action: renzora_viewport_api::Zoom2dAction) {
+    world.insert_resource(renzora_viewport_api::Zoom2dRequest(Some(action)));
+}
+
+/// The 2D **Zoom** menu: fit the selection or the game area, or a fixed
+/// percentage. The pixel-art steps (100, 200, 400, 800) draw every texel the
+/// same size, which fractional zooms from the scroll wheel do not.
+pub(super) fn build_zoom_2d_menu(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    use renzora_ember::widgets::{icon_popup_trigger, popup_anchor, popup_panel};
+    let mut kids = vec![
+        click_row(commands, fonts, &loc_opt("Frame Selection (F)"), HeaderClick::Zoom2dFrameSelection),
+        click_row(commands, fonts, &loc_opt("Frame Game Area"), HeaderClick::Zoom2dFrameGameArea),
+        separator_row(commands),
+    ];
+    for pct in [25.0, 50.0, 100.0, 200.0, 400.0, 800.0] {
+        kids.push(click_row(commands, fonts, &format!("{pct}%"), HeaderClick::Zoom2dPercent(pct)));
+    }
+    let panel = popup_panel(commands, &kids);
+    let trigger = icon_popup_trigger(commands, fonts, "magnifying-glass", panel);
+    commands.entity(trigger).insert((
+        super::display::DisplayTrigger,
+        renzora_ember::widgets::HoverTooltip::new(loc_opt("Zoom")),
+    ));
+    popup_anchor(commands, trigger, panel)
 }
 
 /// Tags a projection row so it highlights when that projection is current.
@@ -260,6 +292,19 @@ pub(super) fn header_click(
             HeaderClick::ToggleFloorSnap => cmds.push(|w: &mut World| {
                 if let Some(mut s) = w.get_resource_mut::<ViewportSettings>() {
                     s.snap.floor_snap_enabled = !s.snap.floor_snap_enabled;
+                }
+            }),
+            HeaderClick::Zoom2dPercent(pct) => cmds.push(move |w: &mut World| {
+                request_zoom_2d(w, renzora_viewport_api::Zoom2dAction::Percent(pct));
+            }),
+            HeaderClick::Zoom2dFrameSelection => cmds.push(|w: &mut World| {
+                if let Some(rect) = crate::zoom_2d::selection_rect(w) {
+                    request_zoom_2d(w, renzora_viewport_api::Zoom2dAction::Frame(rect));
+                }
+            }),
+            HeaderClick::Zoom2dFrameGameArea => cmds.push(|w: &mut World| {
+                if let Some(rect) = crate::zoom_2d::game_area_rect(w) {
+                    request_zoom_2d(w, renzora_viewport_api::Zoom2dAction::Frame(rect));
                 }
             }),
         }

@@ -16,6 +16,8 @@ bevy = { workspace = true }
 # Reports a material's problems to the Problems panel.
 renzora_diagnostics_api = { path = "../api/renzora_diagnostics_api" }
 renzora_shader_api = { path = "../api/renzora_shader_api" }
+# `MaterialTarget`: tells the slot a material shader from a post-process effect.
+renzora_material_api = { path = "../api/renzora_material_api" }
 renzora_splash = { path = "../renzora_splash" }
 renzora_ember = { path = "../renzora_ember" }
 # `editor`: the Problems-panel shader validator lives behind that feature; the

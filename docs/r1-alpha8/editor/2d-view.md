@@ -6,7 +6,9 @@ Pick **2D** in the viewport header to edit a 2D scene. Selecting any 2D node swi
 
 ## Getting around
 
-Middle-mouse or right-mouse drag pans, and the scroll wheel zooms toward the cursor. `Shift` and scroll pans vertically, `Ctrl` and scroll pans horizontally. The header shows the zoom percentage.
+Middle-mouse or right-mouse drag pans, and the scroll wheel zooms toward the cursor. `Shift` and scroll pans vertically, `Ctrl` and scroll pans horizontally. The status bar shows the zoom percentage.
+
+The **Zoom** menu (the magnifier in the toolbar) frames the selection, frames the game area, or zooms to 25% through 800%. The whole-number steps from 100% up draw every pixel of pixel art the same size, which in-between zooms from the wheel do not. `F` frames the selection too.
 
 **Rulers** along the top and left edges show world coordinates and track your cursor. They are on by default, and the cursor's coordinates also show in the status bar.
 
@@ -14,9 +16,9 @@ The **amber rectangle** is your game's camera boundary: exactly what a Camera 2D
 
 ## The grid
 
-Off by default. The **Grid** switch in the toolbar turns it on, and a number field beside it sets the cell size, defaulting to 16 world units to match the tilemap convention.
+On by default. The grid pill in the toolbar (the grid icon with a number beside it) shows or hides it in one click, and its number sets the cell size, defaulting to 16 world units to match the tilemap convention.
 
-The grid draws behind your sprites so it never obscures the art, and it coarsens as you zoom out so it stays readable. Brighter section lines mark every eighth cell.
+The grid draws behind your sprites so it never obscures the art, and it coarsens as you zoom out so it stays readable. It is faint on purpose, and slightly brighter section lines mark every eighth cell. **Settings > Viewport > 2D Grid Color** changes its colour and strength.
 
 Its cell size is deliberately separate from the translate-snap step, so tuning snap never restyles the grid.
 
@@ -29,8 +31,19 @@ Selecting a sprite shows a frame with eight resize handles that follow the sprit
 - Drag the body to move, the handles to resize. `Shift` on a corner keeps the aspect ratio.
 - Drag the rotate handle to spin. `Shift` snaps to 15 degree steps.
 - `Shift+Click` adds to the selection, `Ctrl+Click` toggles, and dragging from empty space rubber-bands. On a selected sprite's handles `Shift` still grabs the handle, so a Shift drag resizes or rotates rather than selecting.
+- The **lasso** button in the toolbar switches to the lasso tool: drag anywhere, over sprites and tiles too, and draw round what you want. It selects everything whose centre is inside the outline, which is how you pick an irregular patch of a painted floor, where there is no empty space to start a box. A click without dragging still selects what is under it, the selection's handles still resize and rotate, and `Shift` and `Ctrl` add and toggle. Moving needs the lasso off: click the button again to go back to the box.
+
+A click picks the sprite drawn on top under the cursor, skipping its transparent pixels, and a material, shader or image dropped onto the view lands on the same sprite a click there would select.
+
+Locked entities (the lock icon in the Hierarchy) and everything inside a locked parent can't be clicked, boxed, lassoed or dropped onto in the 2D view; the click or drop reaches whatever is behind them. Locking a tilemap layer is how you work on the objects standing on a floor without grabbing floor tiles.
 
 Dragging any sprite in a multi-selection moves the whole group rigidly, and arrow-key nudges move all of them.
+
+**Pixel snap** (the dotted-grid button in the toolbar) lands a moved sprite's edges on whole pixels, so pixel art stays crisp. It snaps the corner rather than the centre, because a sprite with an odd width has its centre on a half pixel.
+
+## Text
+
+**Add Entity > Text 2D** places world-space text: a sign, a label over a chest, a damage number. Its Text Font card sets the font, size and colour; the size is in world units, so 16 is one tile tall.
 
 Position and size are saved with the scene.
 
@@ -39,6 +52,16 @@ Position and size are saved with the scene.
 **Width** and **Height** on the Sprite Image component set the drawn size exactly, in world units. **Fit to Frame** sets them to the size of one sheet cell (or of the whole image when there is no grid), which is the pixel-exact size for pixel art.
 
 **Flip X** and **Flip Y** on the Sprite Image component mirror the sprite. This is a render-side flip, so unlike a negative scale it leaves child entities, colliders and gizmos untouched.
+
+**Tint** multiplies the image, alpha included, so it fades a sprite out or colours it. **Draw Mode** says how the image fills the sprite's Width and Height:
+
+| Draw Mode | What it does | Its setting |
+|---|---|---|
+| Stretch | The image is scaled to fit. | |
+| 9-Slice | The corners keep their size while the edges and centre stretch, for panels, frames and platforms that resize cleanly. | **Slice Border**: the inset from each edge, in image pixels. |
+| Tile | The image repeats to fill, for floors, walls and backgrounds. | **Tile Scale**: 1 repeats at the image's own size, 2 at double. |
+
+Flip, tint and draw mode are saved with the scene.
 
 **Sprite Sheet** crops the texture into a grid. **H Frames** and **V Frames**, in the Sprite Image card's **Sheet** group, slice the image into columns and rows, and **Frame** picks which cell shows, row-major. The Frame field is animatable, so you can key it to play a flipbook. See [Sprite Animation](/docs/r1-alpha8/editor/sprite-animation).
 

@@ -182,6 +182,62 @@ pub struct SpriteImagePath(pub String);
 #[type_path = "renzora::core::components"]
 pub struct SpriteCustomSize(pub Vec2);
 
+/// How a sprite is drawn into its size: the saved side of `Sprite::flip_x` /
+/// `flip_y`, `Sprite::color` and `Sprite::image_mode`.
+///
+/// Like [`SpriteCustomSize`], it exists because Bevy's `Sprite` is not saved:
+/// the inspector's Flip X / Flip Y wrote `Sprite` directly, so a flipped
+/// sprite came back unflipped after a save and reload. An engine system copies
+/// this onto `Sprite` every frame (compare-first), in the editor and in a
+/// shipped game alike. Absent means a plain sprite, which is every sprite saved
+/// before this existed.
+#[derive(Component, Reflect, Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[reflect(Component, Default, Serialize, Deserialize)]
+#[serde(default)]
+#[type_path = "renzora::core::components"]
+pub struct SpriteLook {
+    pub flip_x: bool,
+    pub flip_y: bool,
+    /// Multiplies the image, alpha included. sRGB, 0..1.
+    pub tint: [f32; 4],
+    pub mode: SpriteDrawMode,
+    /// Nine-slice inset from each edge of the image, in image pixels. The
+    /// corners keep their size while the sprite is resized; the edges and
+    /// centre stretch. Used by [`SpriteDrawMode::NineSlice`].
+    pub slice_border: f32,
+    /// How many times the image's own size it is drawn before it repeats, for
+    /// [`SpriteDrawMode::Tile`]: 1 repeats at the image's size.
+    pub tile_scale: f32,
+}
+
+impl Default for SpriteLook {
+    fn default() -> Self {
+        Self {
+            flip_x: false,
+            flip_y: false,
+            tint: [1.0, 1.0, 1.0, 1.0],
+            mode: SpriteDrawMode::Stretch,
+            slice_border: 4.0,
+            tile_scale: 1.0,
+        }
+    }
+}
+
+/// How a sprite fills its size when that differs from its image's.
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
+#[reflect(Default, Serialize, Deserialize)]
+#[type_path = "renzora::core::components"]
+pub enum SpriteDrawMode {
+    /// The image is stretched to fit.
+    #[default]
+    Stretch,
+    /// Nine-slice: corners stay put, edges and centre stretch. For panels,
+    /// frames and platforms that resize without smearing their borders.
+    NineSlice,
+    /// The image repeats to fill, for floors, walls and backgrounds.
+    Tile,
+}
+
 /// Y-sort: derive this 2D entity's Z from its world Y every frame, so sprites
 /// lower on screen draw in front — the classic top-down "walk behind the tree"
 /// ordering.

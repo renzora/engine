@@ -66,7 +66,7 @@ pub use meshes::MeshSource;
 
 #[cfg(feature = "render_2d")]
 pub use sprites::{
-    apply_sprite_atlas_region, apply_sprite_sheet_crop, apply_y_sort, mirror_sprite_custom_size,
+    apply_sprite_atlas_region, apply_sprite_look, apply_sprite_sheet_crop, apply_y_sort, mirror_sprite_custom_size,
     on_sprite_custom_size_inserted, on_sprite_image_path_inserted,
     on_sprite_inserted_apply_image_path, on_sprite_sheet_removed,
 };

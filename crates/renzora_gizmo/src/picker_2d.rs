@@ -187,11 +187,16 @@ pub enum DragMode {
     Move { grab_world: Vec2 },
     /// Rubber-band selection from a press on empty space. `start_win` is the
     /// press position in WINDOW pixels; `additive`/`toggle` capture the
-    /// modifiers held at press time (Shift adds, Ctrl toggles).
+    /// modifiers held at press time (Shift adds, Ctrl toggles). `lasso` makes
+    /// it a freehand outline instead of a box (`ViewportSettings::
+    /// lasso_select_2d`), its path in [`Drag2dState::lasso`]: one gesture with
+    /// two shapes, so everything that stands aside for a band stands aside for
+    /// a lasso too.
     BoxSelect {
         start_win: Vec2,
         additive: bool,
         toggle: bool,
+        lasso: bool,
     },
     /// Resize via one of the eight handles. Bounds are LOCAL half-extent
     /// boxes captured at drag start (so the math doesn't accumulate float
@@ -226,6 +231,12 @@ pub struct Drag2dState {
     /// state on release to record one undo step per gesture (see
     /// [`drag_move_2d_system`]). Empty when no drag is in progress.
     pub starts: Vec<(Entity, Transform, Option<Vec2>)>,
+    /// A lasso's outline so far, in WINDOW pixels, from the press onwards.
+    /// Window space rather than world so panning mid-drag cannot bend it.
+    pub lasso: Vec<Vec2>,
+    /// What was under the press that started a lasso, so a press that never
+    /// travels is a click on it rather than a lasso around nothing.
+    pub click_hit: Option<Entity>,
 }
 
 impl Drag2dState {
@@ -233,6 +244,8 @@ impl Drag2dState {
         self.mode = DragMode::None;
         self.entity = None;
         self.move_set.clear();
+        self.lasso.clear();
+        self.click_hit = None;
         self.starts.clear();
     }
 }
@@ -444,76 +457,11 @@ pub fn sprite_effective_size(world: &World, sprite: &Sprite) -> Option<Vec2> {
     sprite_size_from_query(sprite, images)
 }
 
-/// System-friendly variant of `sprite_effective_size` — takes
-/// `Res<Assets<Image>>` directly instead of going through `&World`,
-/// so it can be called from systems that already have the asset
-/// resource.
+/// System-friendly variant of `sprite_effective_size`. The one definition is
+/// in `renzora_viewport_api::sprite_pick`, shared with the viewport's drop
+/// targets so a drop and a click agree on which sprite is under the cursor.
 pub fn sprite_size_from_query(sprite: &Sprite, images: &Assets<Image>) -> Option<Vec2> {
-    if let Some(custom) = sprite.custom_size {
-        return Some(custom);
-    }
-    if let Some(rect) = sprite.rect {
-        return Some(rect.size());
-    }
-    let image = images.get(&sprite.image)?;
-    Some(image.size_f32())
-}
-
-/// Sample the sprite's alpha at a LOCAL position (cursor relative to the
-/// sprite centre, already rotated into the sprite's frame). Returns `None`
-/// if the image isn't loaded (caller should fall back to box-only), or if
-/// the position lands outside the sprite's UV space. Honours `flip_x` /
-/// `flip_y` and `rect` (atlas sub-region) so picking matches what the user
-/// actually sees on screen.
-fn sample_sprite_alpha(
-    sprite: &Sprite,
-    images: &Assets<Image>,
-    local: Vec2,
-    sprite_size: Vec2,
-) -> Option<f32> {
-    let image = images.get(&sprite.image)?;
-    let img_size = image.size_f32();
-    if img_size.x <= 0.0 || img_size.y <= 0.0 {
-        return None;
-    }
-    if sprite_size.x <= 0.0 || sprite_size.y <= 0.0 {
-        return None;
-    }
-
-    // Local position relative to sprite centre, then UV (0..1).
-    // World Y is up, texture Y is down — flip the V axis.
-    let mut u = local.x / sprite_size.x + 0.5;
-    let mut v = 0.5 - local.y / sprite_size.y;
-
-    if sprite.flip_x {
-        u = 1.0 - u;
-    }
-    if sprite.flip_y {
-        v = 1.0 - v;
-    }
-
-    if !(0.0..=1.0).contains(&u) || !(0.0..=1.0).contains(&v) {
-        return None;
-    }
-
-    // UV → texture pixel. If `rect` is set the sprite renders only a
-    // sub-region of the texture; map UV into that rect.
-    let (tex_x, tex_y) = if let Some(rect) = sprite.rect {
-        let rw = rect.max.x - rect.min.x;
-        let rh = rect.max.y - rect.min.y;
-        (rect.min.x + u * rw, rect.min.y + v * rh)
-    } else {
-        (u * img_size.x, v * img_size.y)
-    };
-
-    // Clamp to valid pixel index (size_f32 returns the full extent;
-    // valid indices are 0..=size-1).
-    let max_x = (img_size.x as u32).saturating_sub(1);
-    let max_y = (img_size.y as u32).saturating_sub(1);
-    let px = (tex_x as u32).min(max_x);
-    let py = (tex_y as u32).min(max_y);
-
-    image.get_color_at(px, py).ok().map(|c| c.alpha())
+    renzora_viewport_api::sprite_pick::sprite_size(sprite, images)
 }
 
 /// All eight handle positions for the entity's (possibly rotated) box, in
@@ -628,6 +576,9 @@ pub fn pick_2d_system(
     transforms: Query<&Transform>,
     collider_edit: Option<Res<renzora_physics::ColliderEditMode>>,
     resizing: Option<Res<ResizeBusy>>,
+    settings: Option<Res<ViewportSettings>>,
+    // What is locked, by the same rule as 3D: an entity or anything above it.
+    resolver: crate::picking::PickResolver,
 ) {
     if play_mode.is_some_and(|pm| pm.is_in_play_mode()) {
         return;
@@ -724,23 +675,15 @@ pub fn pick_2d_system(
     // the box hit so the sprite isn't unclickable while loading.
     let mut best: Option<(Entity, f32, Vec2)> = None;
     for (entity, sprite, gt) in &sprites {
-        let Some(size) = sprite_size_from_query(sprite, &images) else {
+        // A locked entity, or one inside a locked parent, is not clickable:
+        // the click passes through to whatever is drawn behind it.
+        if resolver.is_locked(entity) {
             continue;
-        };
-        if size.x <= 0.0 || size.y <= 0.0 {
+        }
+        if !renzora_viewport_api::sprite_pick::sprite_hit(sprite, gt, &images, cursor_world) {
             continue;
         }
         let pos = gt.translation();
-        let half = size * 0.5;
-        let local = Rot2::radians(-rotation_z(gt.rotation())) * (cursor_world - pos.truncate());
-        if local.x.abs() > half.x || local.y.abs() > half.y {
-            continue;
-        }
-        if let Some(alpha) = sample_sprite_alpha(sprite, &images, local, size) {
-            if alpha <= 0.0 {
-                continue;
-            }
-        }
         match best {
             None => best = Some((entity, pos.z, pos.truncate())),
             Some((_, z, _)) if pos.z > z => best = Some((entity, pos.z, pos.truncate())),
@@ -757,6 +700,9 @@ pub fn pick_2d_system(
     // areas (a snow column), so it must not steal same-z clicks from sprites
     // inside it (`>`).
     for (entity, gt, bounds) in &nodes_2d {
+        if resolver.is_locked(entity) {
+            continue;
+        }
         let (half, offset) = bounds
             .map(|b| (b.half_extents, b.offset))
             .unwrap_or((Vec2::splat(NODE_MARKER_HALF), Vec2::ZERO));
@@ -774,6 +720,26 @@ pub fn pick_2d_system(
         if wins {
             best = Some((entity, pos.z, pos.truncate()));
         }
+    }
+
+    // The lasso is a tool, not a gesture that needs empty space: on a painted
+    // level every point is a floor tile, so "drag from empty space" never
+    // happened and every lasso grabbed and moved a tile instead. With it on, a
+    // drag anywhere (bar the handles, tested above) draws the outline, and a
+    // press that never travels is still a click on what is under it.
+    if settings.as_ref().is_some_and(|s| s.lasso_select_2d) {
+        drag.entity = None;
+        drag.move_set.clear();
+        drag.lasso.clear();
+        drag.lasso.push(cursor);
+        drag.click_hit = best.map(|(e, _, _)| e);
+        drag.mode = DragMode::BoxSelect {
+            start_win: cursor,
+            additive: shift,
+            toggle: ctrl,
+            lasso: true,
+        };
+        return;
     }
 
     if let Some((entity, _, _)) = best {
@@ -825,7 +791,22 @@ pub fn pick_2d_system(
             start_win: cursor,
             additive: shift,
             toggle: ctrl,
+            lasso: false,
         };
+    }
+}
+
+/// Pixel snap: put a sprite's corner on a whole pixel. A centred sprite with an
+/// odd size has its centre on a half pixel, so rounding the centre would put
+/// every edge between two pixels; rounding the corner keeps the art crisp.
+/// Without a size (a light, a group), the position itself is rounded.
+fn pixel_align(pos: Vec2, size: Option<Vec2>) -> Vec2 {
+    match size {
+        Some(size) => {
+            let half = size * 0.5;
+            (pos - half).round() + half
+        }
+        None => pos.round(),
     }
 }
 
@@ -862,6 +843,7 @@ pub fn drag_move_2d_system(
     mut sprites: Query<&mut Sprite>,
     mut commands: Commands,
     collider_edit: Option<Res<renzora_physics::ColliderEditMode>>,
+    images: Res<Assets<Image>>,
 ) {
     if play_mode.is_some_and(|pm| pm.is_in_play_mode()) {
         drag.cancel();
@@ -937,12 +919,20 @@ pub fn drag_move_2d_system(
                     delta.y = snap_to_grid(delta.y, s.snap.translate_snap);
                 }
             }
+            let pixel_snap = settings.as_deref().is_some_and(|s| s.pixel_snap_2d);
             for (e, offset) in drag.move_set.clone() {
+                let size = pixel_snap
+                    .then(|| sprites.get(e).ok().and_then(|s| sprite_size_from_query(&s, &images)))
+                    .flatten();
                 let Ok(mut tr) = transforms.get_mut(e) else {
                     continue;
                 };
-                tr.translation.x = grab_world.x + offset.x + delta.x;
-                tr.translation.y = grab_world.y + offset.y + delta.y;
+                let mut pos = Vec2::new(grab_world.x + offset.x + delta.x, grab_world.y + offset.y + delta.y);
+                if pixel_snap {
+                    pos = pixel_align(pos, size.map(|s| s * tr.scale.truncate().abs()));
+                }
+                tr.translation.x = pos.x;
+                tr.translation.y = pos.y;
             }
         }
         DragMode::Resize {
@@ -1015,6 +1005,7 @@ pub fn box_select_2d_system(
         (With<Node2d>, Without<Sprite>, Without<HideInHierarchy>),
     >,
     collider_edit: Option<Res<renzora_physics::ColliderEditMode>>,
+    resolver: crate::picking::PickResolver,
 ) {
     // Collider edit mode owns the left button (see `pick_2d_system`).
     if collider_edit.is_some_and(|c| c.active) {
@@ -1025,6 +1016,7 @@ pub fn box_select_2d_system(
         start_win,
         additive,
         toggle,
+        lasso,
     } = drag.mode
     else {
         if band.0.is_some() {
@@ -1054,24 +1046,68 @@ pub fn box_select_2d_system(
         .unwrap_or(start_win);
 
     if mouse.pressed(MouseButton::Left) {
-        band.0 = Some((start_win, current));
+        if lasso {
+            // A point every few pixels: enough to follow the hand, few enough
+            // that a long loop stays a cheap polygon test and a short line strip.
+            if drag.lasso.last().is_none_or(|p| p.distance(current) >= LASSO_STEP_PX) {
+                drag.lasso.push(current);
+            }
+        } else {
+            band.0 = Some((start_win, current));
+        }
         return;
     }
 
     // Release: commit.
     let start = clamp(start_win);
     band.0 = None;
+    let path = std::mem::take(&mut drag.lasso);
+    let click_hit = drag.click_hit.take();
     drag.cancel();
 
-    if (current - start).length() < BOX_SELECT_MIN_PX {
-        if !additive && !toggle {
-            selection.set(None);
+    // Travel, not end distance: a lasso is drawn as a loop and released near
+    // where it started.
+    let travelled = if lasso {
+        path.iter().fold(Rect::from_corners(start, start), |r, p| r.union_point(*p)).size().max_element()
+    } else {
+        (current - start).length()
+    };
+    if travelled < BOX_SELECT_MIN_PX {
+        match click_hit {
+            // A lasso press that never moved, on something: a click on it.
+            Some(entity) => commit_marquee(&selection, vec![entity], additive, toggle),
+            None if !additive && !toggle => selection.set(None),
+            None => {}
         }
         return;
     }
     let Ok((camera, cam_gt)) = cameras_2d.single() else {
         return;
     };
+
+    if lasso {
+        let outline: Vec<Vec2> =
+            path.iter().filter_map(|p| cursor_to_world(*p, &viewport, camera, cam_gt)).collect();
+        if outline.len() < 3 {
+            return;
+        }
+        // By centre: a lasso drawn through a row of tiles takes the ones it
+        // goes round, where "touching" would take every tile the line crosses.
+        let mut hits: Vec<Entity> = sprites
+            .iter()
+            .filter(|(_, sprite, _)| sprite_size_from_query(sprite, &images).is_some())
+            .filter(|(_, _, gt)| point_in_polygon(gt.translation().truncate(), &outline))
+            .map(|(e, _, _)| e)
+            .collect();
+        hits.extend(nodes_2d.iter().filter_map(|(e, gt, bounds)| {
+            let offset = bounds.map(|b| b.offset).unwrap_or(Vec2::ZERO);
+            let center = gt.translation().truncate() + Rot2::radians(rotation_z(gt.rotation())) * offset;
+            point_in_polygon(center, &outline).then_some(e)
+        }));
+        hits.retain(|e| !resolver.is_locked(*e));
+        commit_marquee(&selection, hits, additive, toggle);
+        return;
+    }
     let (Some(wa), Some(wb)) = (
         cursor_to_world(start, &viewport, camera, cam_gt),
         cursor_to_world(current, &viewport, camera, cam_gt),
@@ -1109,6 +1145,18 @@ pub fn box_select_2d_system(
         (!rect.intersect(node_rect).is_empty()).then_some(e)
     }));
 
+    // Locked entities, and everything inside a locked parent, stay out of a
+    // marquee as they stay out of a click.
+    hits.retain(|e| !resolver.is_locked(*e));
+    commit_marquee(&selection, hits, additive, toggle);
+}
+
+/// Window pixels the cursor moves before a lasso records another point.
+const LASSO_STEP_PX: f32 = 3.0;
+
+/// Apply a box or lasso's hits: replace the selection, add to it (Shift), or
+/// toggle each one (Ctrl).
+fn commit_marquee(selection: &EditorSelection, hits: Vec<Entity>, additive: bool, toggle: bool) {
     if toggle {
         for e in hits {
             selection.toggle(e);
@@ -1123,6 +1171,80 @@ pub fn box_select_2d_system(
         selection.set_multiple(all);
     } else {
         selection.set_multiple(hits);
+    }
+}
+
+/// Whether `p` is inside the closed polygon `outline` (even-odd rule, so a
+/// lasso that crosses itself still gives a sensible answer for each lobe).
+fn point_in_polygon(p: Vec2, outline: &[Vec2]) -> bool {
+    let mut inside = false;
+    let mut j = outline.len().wrapping_sub(1);
+    for i in 0..outline.len() {
+        let (a, b) = (outline[i], outline[j]);
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Draw the lasso while it is being dragged: the path so far, closed back to
+/// where it started so the shape that will be selected is what is shown.
+pub fn draw_lasso_2d(
+    drag: Res<Drag2dState>,
+    viewport: Option<Res<ViewportState>>,
+    cameras_2d: Query<(&Camera, &GlobalTransform), With<renzora_scene_api::EditorCamera2d>>,
+    mut gizmos: Gizmos,
+) {
+    if !matches!(drag.mode, DragMode::BoxSelect { lasso: true, .. }) || drag.lasso.len() < 2 {
+        return;
+    }
+    let (Some(viewport), Ok((camera, cam_gt))) = (viewport, cameras_2d.single()) else {
+        return;
+    };
+    let mut outline: Vec<Vec2> =
+        drag.lasso.iter().filter_map(|p| cursor_to_world(*p, &viewport, camera, cam_gt)).collect();
+    if let Some(&first) = outline.first() {
+        outline.push(first);
+    }
+    gizmos.linestrip_2d(outline, Color::srgb_u8(66, 150, 250));
+}
+
+#[cfg(test)]
+mod lasso_tests {
+    use super::{pixel_align, point_in_polygon};
+    use bevy::prelude::Vec2;
+
+    #[test]
+    fn pixel_snap_puts_edges_on_whole_pixels() {
+        // A 15-wide sprite: its centre belongs on a half pixel.
+        let p = pixel_align(Vec2::new(10.3, 4.9), Some(Vec2::new(15.0, 16.0)));
+        assert_eq!(p, Vec2::new(10.5, 5.0));
+        assert_eq!(pixel_align(Vec2::new(3.6, -2.2), None), Vec2::new(4.0, -2.0));
+    }
+
+    #[test]
+    fn a_point_inside_a_square_lasso_is_in() {
+        let square = [Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0), Vec2::new(10.0, 10.0), Vec2::new(0.0, 10.0)];
+        assert!(point_in_polygon(Vec2::new(5.0, 5.0), &square));
+        assert!(!point_in_polygon(Vec2::new(15.0, 5.0), &square));
+        assert!(!point_in_polygon(Vec2::new(5.0, -1.0), &square));
+    }
+
+    /// An L-shaped loop: the notch it goes around is outside.
+    #[test]
+    fn the_notch_of_a_concave_lasso_is_out() {
+        let l = [
+            Vec2::new(0.0, 0.0),
+            Vec2::new(10.0, 0.0),
+            Vec2::new(10.0, 4.0),
+            Vec2::new(4.0, 4.0),
+            Vec2::new(4.0, 10.0),
+            Vec2::new(0.0, 10.0),
+        ];
+        assert!(point_in_polygon(Vec2::new(2.0, 8.0), &l));
+        assert!(!point_in_polygon(Vec2::new(8.0, 8.0), &l));
     }
 }
 

@@ -12,7 +12,7 @@ use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 use bevy::sprite::Sprite;
 
-use renzora_scene_api::{EditorCamera2d, HideInHierarchy, PaintedTile, SpriteImagePath};
+use renzora_scene_api::{EditorCamera2d, EditorLocked, HideInHierarchy, PaintedTile, SpriteImagePath};
 use renzora_project_api::CurrentProject;
 
 use crate::ViewportState;
@@ -47,8 +47,11 @@ pub(crate) fn cursor_to_world_2d(world: &mut World, screen_pos: Vec2, vp_rect: R
     camera.viewport_to_world_2d(cam_gt, render_pos).ok()
 }
 
-/// The sprite under a 2D world point: an AABB test on each sprite's size,
-/// topmost Z winning.
+/// The sprite under a 2D world point, topmost Z winning: the same hit test
+/// clicking uses ([`renzora_viewport_api::sprite_pick::sprite_hit`]), so a
+/// drop lands on the sprite a click there would select. It once tested only
+/// sprites with a `custom_size`, which skipped every sprite sized by its own
+/// image and sent a shader dropped on a crate to the floor tile behind it.
 ///
 /// `skip_tiles` leaves painted tilemap tiles out. On a painted level there is
 /// a floor tile under every point, so a caller that only wants a hand-placed
@@ -59,24 +62,24 @@ pub(crate) fn cursor_to_world_2d(world: &mut World, screen_pos: Vec2, vp_rect: R
 /// does not draw, and every drop within 320 units of the origin hit it: the
 /// drop "did nothing" because it had quietly retargeted that hidden sprite.
 pub(crate) fn sprite_at(world: &mut World, point: Vec2, skip_tiles: bool) -> Option<Entity> {
-    let mut state: SystemState<
-        Query<(Entity, &Sprite, &GlobalTransform, Has<PaintedTile>), Without<HideInHierarchy>>,
-    > = SystemState::new(world);
-    let sprites = state.get(world).ok()?;
+    type Sprites<'w, 's> =
+        Query<'w, 's, (Entity, &'static Sprite, &'static GlobalTransform, Has<PaintedTile>), Without<HideInHierarchy>>;
+    type Locks<'w, 's> = (Query<'w, 's, &'static ChildOf>, Query<'w, 's, (), With<EditorLocked>>);
+    let mut state: SystemState<(Sprites, Res<Assets<Image>>, Locks)> = SystemState::new(world);
+    let (sprites, images, (parents, locked)) = state.get(world).ok()?;
+    // Locked, or inside something locked: the same rule clicking follows, so
+    // a drop passes through a locked tilemap to what is behind it.
+    let is_locked = |entity: Entity| {
+        std::iter::successors(Some(entity), |&e| parents.get(e).ok().map(|c| c.parent()))
+            .any(|e| locked.contains(e))
+    };
     let mut best: Option<(Entity, f32)> = None;
     for (entity, sprite, gt, is_tile) in &sprites {
-        if skip_tiles && is_tile {
+        if (skip_tiles && is_tile) || is_locked(entity) {
             continue;
         }
-        let Some(size) = sprite.custom_size else {
-            continue;
-        };
-        if size.x <= 0.0 || size.y <= 0.0 {
-            continue;
-        }
-        let pos = gt.translation();
-        let half = size * 0.5;
-        if (point.x - pos.x).abs() <= half.x && (point.y - pos.y).abs() <= half.y {
+        if renzora_viewport_api::sprite_pick::sprite_hit(sprite, gt, &images, point) {
+            let pos = gt.translation();
             match best {
                 None => best = Some((entity, pos.z)),
                 Some((_, z)) if pos.z > z => best = Some((entity, pos.z)),
@@ -140,5 +143,76 @@ pub(crate) fn commit_sprite_drop(
             },
             SpriteImagePath(path_str),
         ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::asset::RenderAssetUsages;
+    use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+
+    /// The scene from the report: a crate sized by its 16x24 image standing on
+    /// a painted floor tile, positions as Arcane Rush has them. A material
+    /// dropped on the crate went to the tile behind it, because the drop only
+    /// knew sprites with a `custom_size`.
+    fn crate_on_a_tile() -> (World, Entity, Entity) {
+        let mut world = World::new();
+        let mut images = Assets::<Image>::default();
+        let crate_image = images.add(Image::new_fill(
+            Extent3d { width: 16, height: 24, depth_or_array_layers: 1 },
+            TextureDimension::D2,
+            &[255, 255, 255, 255],
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::all(),
+        ));
+        world.insert_resource(images);
+        let crate_sprite = world
+            .spawn((
+                Sprite::from_image(crate_image),
+                GlobalTransform::from_translation(Vec3::new(141.39, -126.54, 1.0)),
+            ))
+            .id();
+        let tile = world
+            .spawn((
+                Sprite { custom_size: Some(Vec2::splat(16.0)), ..default() },
+                GlobalTransform::from_translation(Vec3::new(136.0, -120.0, 0.0)),
+                PaintedTile,
+            ))
+            .id();
+        (world, crate_sprite, tile)
+    }
+
+    #[test]
+    fn a_drop_on_the_crate_lands_on_the_crate() {
+        let (mut world, crate_sprite, _) = crate_on_a_tile();
+        assert_eq!(sprite_at(&mut world, Vec2::new(141.0, -126.0), false), Some(crate_sprite));
+        // Near the crate's top edge, where it overlaps the tile.
+        assert_eq!(sprite_at(&mut world, Vec2::new(138.0, -116.0), false), Some(crate_sprite));
+    }
+
+    #[test]
+    fn a_drop_on_the_tile_beside_the_crate_lands_on_the_tile() {
+        let (mut world, _, tile) = crate_on_a_tile();
+        // Inside the tile (128..144, -128..-112) but left of the crate
+        // (133.4..149.4).
+        assert_eq!(sprite_at(&mut world, Vec2::new(130.0, -120.0), false), Some(tile));
+    }
+
+    #[test]
+    fn a_drop_passes_through_a_locked_parent_to_what_is_behind() {
+        let (mut world, crate_sprite, tile) = crate_on_a_tile();
+        let layer = world.spawn(EditorLocked).id();
+        world.entity_mut(crate_sprite).insert(ChildOf(layer));
+        assert_eq!(sprite_at(&mut world, Vec2::new(141.0, -126.0), false), Some(tile));
+    }
+
+    /// Image drops skip painted tiles, so dropping a character onto a floor
+    /// places it instead of re-skinning the floor.
+    #[test]
+    fn an_image_drop_skips_the_tile() {
+        let (mut world, crate_sprite, _) = crate_on_a_tile();
+        assert_eq!(sprite_at(&mut world, Vec2::new(130.0, -120.0), true), None);
+        assert_eq!(sprite_at(&mut world, Vec2::new(141.0, -126.0), true), Some(crate_sprite));
     }
 }

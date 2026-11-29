@@ -10,6 +10,8 @@ renzora_shell_api = { path = "../../api/renzora_shell_api" }
 renzora_viewport_api = { path = "../../api/renzora_viewport_api" }
 renzora_scene_api = { path = "../../api/renzora_scene_api" }
 renzora_project_api = { path = "../../api/renzora_project_api" }
+# Console lines for a fill the tool refuses.
+renzora_log_api = { path = "../../api/renzora_log_api" }
 bevy = { workspace = true }
 renzora_tilemap = { path = ".." }
 # Data types only (no avian): stamping an object inserts the palette-authored
