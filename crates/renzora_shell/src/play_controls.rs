@@ -33,7 +33,8 @@ pub(crate) fn build_play_group(commands: &mut Commands, font: &bevy::text::FontS
             Node {
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
-                column_gap: Val::Px(2.0),
+                // Joined: Play and its caret are one split button.
+                column_gap: Val::Px(0.0),
                 margin: UiRect::right(Val::Px(6.0)),
                 ..default()
             },
@@ -48,16 +49,19 @@ pub(crate) fn build_play_group(commands: &mut Commands, font: &bevy::text::FontS
 #[derive(Component)]
 pub(crate) struct TopBarPlayCaret;
 
-/// Shaped as the Play chip's narrow twin, so the two read as one split button.
+/// The right half of the split button: square on its left where it meets Play,
+/// rounded on its right, and no left border, so Play's right border is the one
+/// line between the two.
 fn build_play_caret(commands: &mut Commands) -> Entity {
     let btn = commands
         .spawn((
             Node {
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                padding: UiRect::axes(Val::Px(4.0), Val::Px(5.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(CHIP_RADIUS)),
+                align_self: AlignSelf::Stretch,
+                padding: UiRect::horizontal(Val::Px(4.0)),
+                border: UiRect { left: Val::Px(0.0), right: Val::Px(1.0), top: Val::Px(1.0), bottom: Val::Px(1.0) },
+                border_radius: BorderRadius::right(Val::Px(CHIP_RADIUS)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
@@ -66,10 +70,6 @@ fn build_play_caret(commands: &mut Commands) -> Entity {
             UiInteraction::default(),
             renzora_ember::UiCursor::default(),
             TopBarPlayCaret,
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or(
-                "play.choose_scene",
-                "Choose which scene to play",
-            )),
             renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("top-bar-play-caret"),
         ))
@@ -80,18 +80,15 @@ fn build_play_caret(commands: &mut Commands) -> Entity {
     btn
 }
 
-/// The scene the editor has open, project relative, and its display name, when
-/// it is not the boot scene (which plain Play already starts).
-fn open_scene_to_play(project: &renzora_project_api::CurrentProject) -> Option<(String, String)> {
-    let open = project.config.editor_last_scene.as_deref().filter(|s| !s.is_empty())?;
-    let same = project.resolve_path(open) == project.main_scene_path();
-    (!same).then(|| {
-        let name = std::path::Path::new(open)
-            .file_stem()
-            .map(|s| s.to_string_lossy().to_string())
-            .unwrap_or_else(|| open.to_string());
-        (open.to_string(), name)
-    })
+/// The scene the editor has open, project relative. Falls back to the boot
+/// scene when nothing has been opened yet.
+fn open_scene(project: &renzora_project_api::CurrentProject) -> String {
+    project
+        .config
+        .editor_last_scene
+        .clone()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| project.config.main_scene.clone())
 }
 
 /// Ask Play to start the game in `scene` rather than the boot scene.
@@ -110,7 +107,8 @@ type CaretPress<'w, 's> = Query<
     (Changed<UiInteraction>, With<TopBarPlayCaret>),
 >;
 
-/// Open the caret's menu under it: play the boot scene, or the open one.
+/// Open the caret's menu under it, its right edge on the caret's: play the
+/// game (from the boot scene), or play the scene that is open.
 pub(crate) fn play_caret_click(
     carets: CaretPress,
     windows: Query<&Window>,
@@ -120,26 +118,36 @@ pub(crate) fn play_caret_click(
 ) {
     let Some((_, rcp, cn)) = carets.iter().find(|(i, ..)| **i == UiInteraction::Pressed) else { return };
     let (Some(fonts), Some(project)) = (fonts, project) else { return };
-    let Some(cursor) = windows.iter().find_map(|w| w.cursor_position()) else { return };
+    let Some((win_w, cursor)) = windows.iter().find_map(|w| w.cursor_position().map(|c| (w.width(), c))) else {
+        return;
+    };
     let rect = renzora_ember::widgets::trigger_rect(cursor, rcp, cn);
-    let menu = renzora_ember::widgets::screen_menu(&mut commands, rect.min.x, rect.max.y + 2.0);
-
-    let boot = std::path::Path::new(&project.config.main_scene)
-        .file_stem()
-        .map(|s| s.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let boot_label = format!("{} ({boot})", renzora_lang_api::t_or("play.boot_scene", "Play boot scene"));
-    let mut items = vec![renzora_ember::widgets::menu_item(&mut commands, &fonts, "play", &boot_label, |w| {
-        if let Some(mut pm) = w.get_resource_mut::<renzora_project_api::PlayModeState>() {
-            pm.request_play = true;
+    let (menu, root) = renzora_ember::widgets::screen_menu_parts(&mut commands, rect.min.x, rect.max.y + 2.0);
+    // The button sits at the top bar's right end, so the menu opens leftward
+    // from it rather than hanging past it toward the window's edge.
+    let right = (win_w - rect.max.x).max(0.0);
+    commands.queue(move |w: &mut World| {
+        if let Some(mut node) = w.get_mut::<Node>(root) {
+            node.left = Val::Auto;
+            node.right = Val::Px(right);
         }
-    })];
-    if let Some((scene, name)) = open_scene_to_play(&project) {
-        let label = format!("{} ({name})", renzora_lang_api::t_or("play.this_scene", "Play this scene"));
-        items.push(renzora_ember::widgets::menu_item(&mut commands, &fonts, "play-circle", &label, move |w| {
-            request_play_scene(w, scene.clone())
-        }));
-    }
+    });
+
+    let scene = open_scene(&project);
+    let items = [
+        renzora_ember::widgets::menu_item(&mut commands, &fonts, "play", &renzora_lang_api::t_or("play.game", "Play Game"), |w| {
+            if let Some(mut pm) = w.get_resource_mut::<renzora_project_api::PlayModeState>() {
+                pm.request_play = true;
+            }
+        }),
+        renzora_ember::widgets::menu_item(
+            &mut commands,
+            &fonts,
+            "play-circle",
+            &renzora_lang_api::t_or("play.current_scene", "Play Current Scene"),
+            move |w| request_play_scene(w, scene.clone()),
+        ),
+    ];
     commands.entity(menu).add_children(&items);
 }
 
@@ -199,7 +207,8 @@ fn build_play_button(commands: &mut Commands, font: &bevy::text::FontSource) -> 
                 column_gap: Val::Px(5.0),
                 padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)),
                 border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(CHIP_RADIUS)),
+                // Square on the right, where the caret joins it.
+                border_radius: BorderRadius::left(Val::Px(CHIP_RADIUS)),
                 ..default()
             },
             BackgroundColor(Color::NONE),

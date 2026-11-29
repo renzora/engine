@@ -70,7 +70,7 @@ The left of the top bar names your project and the document you are in, with an 
 - **Project scenes**: every scene in your project's `scenes/` folder. The boot scene has a star. Hovering a scene shows a green play button that runs the game in that scene.
 - **New Scene**, **Open Scene File...**, and, while a scene is in front of you, **Set as Boot Scene**, which makes it the one the game starts on.
 
-**Play** is at the right of the top bar, beside the Marketplace. It starts the boot scene, as the shipped game does. The caret beside it also offers **Play this scene**, which starts the game in the scene you have open instead, without making it the boot scene. **Restart** replays whichever scene the game was started in.
+**Play** is at the right of the top bar, beside the Marketplace. It starts the boot scene, as the shipped game does. The caret joined to it opens two choices: **Play Game**, the same as Play, and **Play Current Scene**, which starts the game in the scene you have open instead, without making it the boot scene. **Restart** replays whichever scene the game was started in.
 
 ## Open documents
 
