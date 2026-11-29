@@ -83,6 +83,13 @@ pub(crate) fn register(app: &mut App) {
     app.register_tool(tool("tilemap.rect", "rectangle", "Rectangle: drag to fill a box (or Shift+drag)", 2, TilemapTool::Rect));
     app.register_tool(tool("tilemap.fill", "paint-bucket", "Fill: click to fill the connected area", 3, TilemapTool::Fill));
     app.register_tool(tool("tilemap.pick", "eyedropper", "Picker: click a painted tile to make it the brush (I)", 4, TilemapTool::Pick));
+    app.register_tool(tool(
+        "tilemap.select",
+        "selection",
+        "Select cells: drag a box, then Ctrl+C / Ctrl+X / Ctrl+V or Delete (M)",
+        -1,
+        TilemapTool::Select,
+    ));
     app.register_tool(
         ToolEntry::new("tilemap.erase", "eraser", "Erase: drag to remove tiles (or Alt+drag)", SECTION)
             .order(5)
@@ -117,8 +124,8 @@ pub(crate) fn register(app: &mut App) {
     app.add_systems(Update, tool_shortcuts);
 }
 
-/// B for the brush and I for the picker while painting, the two tools reached
-/// for mid-stroke. Fixed keys like Z's rotate, and only in Paint mode over the
+/// B for the brush, I for the picker and M for select while painting, the
+/// tools reached for mid-stroke. Fixed keys like Z's rotate, and only in Paint mode over the
 /// 2D view with no text field taking keys, so they never shadow the editor's
 /// own bindings (G is Grab, L is taken). No other tool has a free letter.
 fn tool_shortcuts(
@@ -149,6 +156,9 @@ fn tool_shortcuts(
         TilemapTool::Brush
     } else if keys.just_pressed(KeyCode::KeyI) {
         TilemapTool::Pick
+    } else if keys.just_pressed(KeyCode::KeyM) {
+        // M for marquee, as image editors have it.
+        TilemapTool::Select
     } else {
         return;
     };

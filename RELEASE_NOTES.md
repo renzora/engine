@@ -3,6 +3,7 @@
 ## 2026-11-29 07:06
 - feat(2d): Camera Follow 2D makes a camera follow an entity, with smoothing, a dead zone, an offset and level limits you drag in the view
 - fix(tilemap): undoing a stroke over a stamped object brings back its Y Sort and its collider
+- feat(tilemap): a Select tool to copy, cut, paste and delete a box of cells
 
 ## 2026-11-29 04:45
 - feat(2d): Alt+right-click lists everything under the cursor to select from

@@ -502,7 +502,8 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             ..default()
         })
         .id();
-    let tools: [(&str, ToolRowBtn, &str); 8] = [
+    let tools: [(&str, ToolRowBtn, &str); 9] = [
+        ("selection", ToolRowBtn::Tool(TilemapTool::Select), "Select cells: drag a box, then Ctrl+C / Ctrl+X / Ctrl+V or Delete (M)"),
         ("paint-brush", ToolRowBtn::Tool(TilemapTool::Brush), "Brush: paint where you drag"),
         ("line-segment", ToolRowBtn::Tool(TilemapTool::Line), "Line: drag from one cell to another"),
         ("rectangle", ToolRowBtn::Tool(TilemapTool::Rect), "Rectangle: drag to fill a box (or Shift+drag)"),

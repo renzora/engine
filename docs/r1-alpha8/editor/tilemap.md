@@ -87,6 +87,21 @@ The row of buttons under the panel's header picks what a left-drag does. The sam
 | Rectangle | Drag a box; release fills it, the same as `Shift` and drag. |
 | Fill | Click a tile to replace every connected tile of the same kind with the brush. Click an empty cell inside the painted area to fill the connected empty cells, such as the floor inside a room's walls. Objects act as walls. An empty cell outside the painted area has no edge to stop at, so that fill is refused with a Console line. Fills are capped like rectangles. |
 | Picker | Click a painted tile, or an object, to make it the brush. The tool then goes back to Brush. |
+| Select | Drag a box of cells on the layer you are painting, then copy, cut, paste or delete them (below). |
+
+### Copying and pasting part of a level
+
+With **Select** (`M` while painting), drag a box over the cells you want. A tile is in the box when its cell is; an object counts by its top-left cell. Then:
+
+| Key | What it does |
+|---|---|
+| `Ctrl+C` | Copy the tiles in the box |
+| `Ctrl+X` | Copy them and clear the cells |
+| `Delete` | Clear the cells |
+| `Ctrl+V` | Pick up the copy: an outline follows the cursor, and each click stamps it there with its top-left on the cell you click, replacing what was under it |
+| `Esc` | Put the copy down, then a second press clears the box |
+
+A pasted tile is the copied one moved: its frame, flips, tint, Y Sort and collider come with it. Each cut, delete and stamp is one undo step. While the box or the copy is up, these keys act on tiles, not on selected entities.
 
 The last three buttons turn and mirror the brush (on the viewport toolbar they show only while painting): **Rotate** turns it a quarter clockwise (also the `Z` key while painting), and **Flip X** and **Flip Y** mirror it. The ghost shows the result. They stay set until you change them, so a run of corners can be laid without re-flipping each one. Single tiles are turned and mirrored; a multi-tile object is mirrored as a whole but not turned, since its footprint and y-sort pivot would move. Each fill and each line is one undo step.
 

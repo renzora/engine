@@ -30,6 +30,7 @@
 
 mod panel;
 mod preview;
+mod select;
 mod toolbar;
 
 use std::collections::HashSet;
@@ -247,6 +248,8 @@ pub enum TilemapTool {
     Fill,
     /// Click a painted tile to make it the brush, then go back to Brush.
     Pick,
+    /// Drag a box of cells, then copy, cut, paste or delete them (`select`).
+    Select,
 }
 
 /// Rotation and mirroring applied to every tile the brush stamps, from the
@@ -304,6 +307,7 @@ impl Plugin for TilemapEditorPlugin {
 
         panel::register(app);
         toolbar::register(app);
+        select::register(app);
 
         // A viewport-toolbar button (2D only, shown once tiles are selected):
         // one click scatters the selection within its own bounds — see
@@ -435,7 +439,7 @@ fn capture_layer_tiles(world: &mut World, layer: Entity) -> Vec<TileSnap> {
             atlas_region: region.cloned(),
             object: obj.cloned(),
             look: look.copied(),
-            ysort: ysort.cloned(),
+            ysort: ysort.copied(),
             collider: collider.cloned(),
         });
     }
@@ -499,7 +503,7 @@ fn spawn_tile(world: &mut World, layer: Entity, t: &TileSnap) {
         e.insert(*v);
     }
     if let Some(v) = &t.ysort {
-        e.insert(v.clone());
+        e.insert(*v);
     }
     if let Some(v) = &t.collider {
         e.insert(v.clone());
@@ -1134,8 +1138,9 @@ fn paint_tiles(
         *last_object = None;
         return;
     }
-    // Fill and Pick are clicks, handled by `fill_and_pick_tiles`.
-    if matches!(*tool, TilemapTool::Fill | TilemapTool::Pick) {
+    // Fill and Pick are clicks, handled by `fill_and_pick_tiles`; Select is
+    // `select`'s.
+    if matches!(*tool, TilemapTool::Fill | TilemapTool::Pick | TilemapTool::Select) {
         rect_drag.0 = None;
         *last_cell = None;
         *last_object = None;
