@@ -217,13 +217,7 @@ fn collider_for(shape: &ResolvedShape) -> Option<Collider> {
         }
         ResolvedShape::Circle { radius } => Collider::circle(*radius),
         ResolvedShape::Capsule2d { radius, half_height } => Collider::capsule(*radius, half_height * 2.0),
-        // Split into convex pieces, so a concave outline (an L, a cave mouth)
-        // is solid inside and not just its edge.
-        ResolvedShape::Polygon2d(points) => {
-            let n = points.len() as u32;
-            let edges: Vec<[u32; 2]> = (0..n).map(|i| [i, (i + 1) % n]).collect();
-            Collider::convex_decomposition(points, &edges)
-        }
+        ResolvedShape::Polygon2d(points) => polygon_collider(points),
         ResolvedShape::Cuboid { .. }
         | ResolvedShape::Sphere { .. }
         | ResolvedShape::Capsule { .. }
@@ -346,21 +340,30 @@ fn sync_colliders(
     >,
 ) {
     for (entity, resolved) in &colliders {
-        let Some(collider) = collider_for(&resolved.shape) else {
-            continue;
-        };
-        // Bake a non-zero offset (and turn) into the collider itself as a
-        // one-shape compound. Inserting `ColliderTransform` manually LOOKS like
-        // the way to offset a shape, but avian recomputes that component every
-        // step (identity for a collider on the body's own entity), so the offset
-        // was silently discarded, as `offset_2d_collider_collides_at_offset`
-        // proves.
         let offset = resolved.offset.truncate();
         let angle = z_angle(resolved.rotation);
-        let collider = if offset != Vec2::ZERO || angle != 0.0 {
-            Collider::compound(vec![(offset, Rotation::radians(angle), collider)])
+        // A polygon is split into convex pieces, which makes it a compound
+        // already, and parry refuses a compound inside a compound: wrapping an
+        // offset polygon as below panicked on every change. Its points are
+        // moved by the offset and turn before splitting instead.
+        let collider = if let ResolvedShape::Polygon2d(points) = &resolved.shape {
+            let turn = Rot2::radians(angle);
+            polygon_collider(&points.iter().map(|p| offset + turn * *p).collect::<Vec<_>>())
         } else {
-            collider
+            let Some(collider) = collider_for(&resolved.shape) else {
+                continue;
+            };
+            // Bake a non-zero offset (and turn) into the collider itself as a
+            // one-shape compound. Inserting `ColliderTransform` manually LOOKS
+            // like the way to offset a shape, but avian recomputes that
+            // component every step (identity for a collider on the body's own
+            // entity), so the offset was silently discarded, as
+            // `offset_2d_collider_collides_at_offset` proves.
+            if offset != Vec2::ZERO || angle != 0.0 {
+                Collider::compound(vec![(offset, Rotation::radians(angle), collider)])
+            } else {
+                collider
+            }
         };
         let mut e = commands.entity(entity);
         e.try_insert((
@@ -375,6 +378,15 @@ fn sync_colliders(
             e.try_remove::<Sensor>();
         }
     }
+}
+
+/// A solid polygon: split into convex pieces, so a concave outline (an L, a
+/// cave mouth) is solid inside and not just its edge. The result is a
+/// compound, so it must never be wrapped in another one.
+fn polygon_collider(points: &[Vec2]) -> Collider {
+    let n = points.len() as u32;
+    let edges: Vec<[u32; 2]> = (0..n).map(|i| [i, (i + 1) % n]).collect();
+    Collider::convex_decomposition(points, &edges)
 }
 
 /// The plane's one rotation: the turn about Z.

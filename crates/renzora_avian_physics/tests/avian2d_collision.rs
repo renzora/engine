@@ -255,3 +255,58 @@ fn offset_2d_collider_collides_at_offset() {
          (offset collider centre 30 minus halves)"
     );
 }
+
+/// An offset, concave polygon: built from convex pieces, so it is a compound,
+/// and wrapping it in another compound to apply the offset panicked ("Nested
+/// composite shapes are not allowed"). It must build, and collide where its
+/// offset puts it.
+#[test]
+fn offset_concave_polygon_collides_at_offset() {
+    let mut app = physics_app();
+
+    // An L: a tall bar at x 0..10 with a foot to x 40. Entity at x = 60, offset
+    // -30, so the bar's left face sits at x = 30.
+    let outline = vec![
+        Vec2::new(0.0, -50.0),
+        Vec2::new(40.0, -50.0),
+        Vec2::new(40.0, -40.0),
+        Vec2::new(10.0, -40.0),
+        Vec2::new(10.0, 50.0),
+        Vec2::new(0.0, 50.0),
+    ];
+    app.world_mut().spawn((
+        Physics2d,
+        renzora_physics::auto_fit::SkipAutoFit,
+        CollisionShapeData {
+            shape_type: CollisionShapeType::Polygon,
+            offset: Vec3::new(-30.0, 0.0, 0.0),
+            points: outline,
+            ..Default::default()
+        },
+        Transform::from_xyz(60.0, 0.0, 0.0),
+    ));
+
+    let player = app
+        .world_mut()
+        .spawn((
+            Physics2d,
+            renzora_physics::auto_fit::SkipAutoFit,
+            PhysicsBodyData {
+                body_type: PhysicsBodyType::RigidBody,
+                gravity_scale: 0.0,
+                lock_rotation_z: true,
+                ..Default::default()
+            },
+            CollisionShapeData { shape_type: CollisionShapeType::Sphere, radius: 5.0, ..Default::default() },
+            Transform::from_xyz(0.0, 0.0, 0.0),
+        ))
+        .id();
+
+    app.update();
+    for _ in 0..120 {
+        app.world_mut().entity_mut(player).insert(avian2d::prelude::LinearVelocity(Vec2::new(100.0, 0.0)));
+        app.update();
+    }
+    let x = app.world().get::<Transform>(player).unwrap().translation.x;
+    assert!(x < 26.0, "offset polygon ignored: body reached x = {x}, expected to stop near 25");
+}
