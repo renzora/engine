@@ -537,6 +537,28 @@ fn hit_test_handles(
             return Some(HandleHit::Rotate);
         }
     }
+    // On a small sprite the handles' grab circles cover most of its body, so a
+    // press meant to move it resized it. Inside the body, away from its edges
+    // by a margin that shrinks with the sprite's size on screen, the body wins;
+    // the handles are still grabbed on and just outside the edge.
+    let to_panel = |p: Vec2| world_to_panel(p.extend(translation.z), viewport, camera, cam_gt);
+    let rot = Rot2::radians(angle);
+    if let (Some(c), Some(ex), Some(ey)) =
+        (to_panel(center), to_panel(center + rot * Vec2::new(half.x, 0.0)), to_panel(center + rot * Vec2::new(0.0, half.y)))
+    {
+        let (ax, ay) = (ex - c, ey - c);
+        let (hx, hy) = (ax.length(), ay.length());
+        if hx > 0.0 && hy > 0.0 {
+            let d = cursor_panel - c;
+            // Cursor offset along the box's own on-screen axes.
+            let (u, v) = (d.dot(ax / hx).abs(), d.dot(ay / hy).abs());
+            let margin_x = HANDLE_HIT_RADIUS.min(hx * 0.35);
+            let margin_y = HANDLE_HIT_RADIUS.min(hy * 0.35);
+            if u < hx - margin_x && v < hy - margin_y {
+                return None;
+            }
+        }
+    }
     for (handle, world_pos) in handle_world_positions(center, half, angle) {
         let Some(panel_pos) = world_to_panel(
             Vec3::new(world_pos.x, world_pos.y, translation.z),
