@@ -44,6 +44,7 @@ pub(super) fn build_tint_row(
         },
         move |w: &mut World, rgba: [f32; 4]| {
             let colour = Color::srgba(rgba[0], rgba[1], rgba[2], rgba[3]);
+            let before = w.get::<MeshColor>(entity).cloned();
             // Insert rather than assume: a primitive spawned before this existed,
             // or one whose colour was never set, has no `MeshColor` to write to,
             // and refusing to colour it would make the row look broken on exactly
@@ -56,7 +57,38 @@ pub(super) fn build_tint_row(
                     }
                 }
             }
+            record_tint(w, entity, before);
         },
     );
     inspector_row(commands, &fonts.ui, "Base Color", field)
+}
+
+/// One undo step per colour gesture: a drag across the picker writes every
+/// frame, and the shared merge key folds those writes into the first one's
+/// `before`, the way the inspector's own fields behave.
+fn record_tint(world: &mut World, entity: Entity, before: Option<MeshColor>) {
+    fn restore(w: &mut World, snap: &(Entity, Option<MeshColor>)) {
+        let Ok(mut e) = w.get_entity_mut(snap.0) else { return };
+        match &snap.1 {
+            Some(c) => {
+                e.insert(c.clone());
+            }
+            None => {
+                e.remove::<MeshColor>();
+            }
+        }
+    }
+    let after = world.get::<MeshColor>(entity).cloned();
+    let ctx = renzora_undo::active_context(world);
+    renzora_undo::record(
+        world,
+        ctx,
+        Box::new(renzora_undo::SnapshotCmd {
+            label: "Base Color".to_string(),
+            before: (entity, before),
+            after: (entity, after),
+            restore,
+            merge_key: Some(format!("mesh-color-{entity}")),
+        }),
+    );
 }

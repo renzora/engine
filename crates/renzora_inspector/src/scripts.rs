@@ -1185,7 +1185,51 @@ fn make_rel(abs: &std::path::Path, project: &renzora_project_api::CurrentProject
 /// empty is what keeps the always-visible drawer free: an empty one still
 /// serialises into every saved scene and still matches every query that drives
 /// execution and hot-reload.
+/// Record an edit to the entity's scripts as one undo step. `merge` names a
+/// value being scrubbed (a number dragged, a colour swept) so its per-frame
+/// writes fold into one step; `None` makes the step stand alone and seals it.
+/// None of the Scripts card's edits recorded undo before.
+fn record_scripts(world: &mut World, entity: Entity, before: Option<ScriptComponent>, label: &str, merge: Option<String>) {
+    fn restore(w: &mut World, snap: &(Entity, Option<ScriptComponent>)) {
+        let Ok(mut e) = w.get_entity_mut(snap.0) else { return };
+        match &snap.1 {
+            Some(sc) => {
+                e.insert(sc.clone());
+            }
+            None => {
+                e.remove::<ScriptComponent>();
+            }
+        }
+    }
+    let after = world.get::<ScriptComponent>(entity).cloned();
+    if before.is_none() && after.is_none() {
+        return;
+    }
+    let ctx = renzora_undo::active_context(world);
+    let seal = merge.is_none();
+    renzora_undo::record(
+        world,
+        ctx.clone(),
+        Box::new(renzora_undo::SnapshotCmd {
+            label: label.to_string(),
+            before: (entity, before),
+            after: (entity, after),
+            restore,
+            merge_key: merge,
+        }),
+    );
+    if seal {
+        renzora_undo::seal(world, &ctx);
+    }
+}
+
 fn attach_file_script(world: &mut World, entity: Entity, rel: PathBuf) {
+    let before = world.get::<ScriptComponent>(entity).cloned();
+    attach_file_script_inner(world, entity, rel);
+    record_scripts(world, entity, before, "Attach script", None);
+}
+
+fn attach_file_script_inner(world: &mut World, entity: Entity, rel: PathBuf) {
     match world.get_mut::<ScriptComponent>(entity) {
         Some(mut sc) => {
             sc.add_file_script(rel);
@@ -1206,6 +1250,7 @@ fn attach_file_script(world: &mut World, entity: Entity, rel: PathBuf) {
 /// state the always-visible drawer is designed never to create. The drawer
 /// itself doesn't notice — it renders the same add-bar empty state either way.
 fn detach_script(world: &mut World, entity: Entity, script_id: u32) {
+    let before = world.get::<ScriptComponent>(entity).cloned();
     let Some(mut sc) = world.get_mut::<ScriptComponent>(entity) else {
         return;
     };
@@ -1216,6 +1261,7 @@ fn detach_script(world: &mut World, entity: Entity, script_id: u32) {
     if sc.scripts.is_empty() {
         world.entity_mut(entity).remove::<ScriptComponent>();
     }
+    record_scripts(world, entity, before, "Remove script", None);
 }
 
 fn add_script_drop(
@@ -1289,11 +1335,11 @@ fn get_var(w: &Rx, entity: Entity, id: u32, name: &str) -> Option<ScriptValue> {
 }
 
 fn set_var(w: &mut World, entity: Entity, id: u32, name: &str, val: ScriptValue) {
-    if let Some(mut sc) = w.get_mut::<ScriptComponent>(entity) {
-        if let Some(s) = sc.scripts.iter_mut().find(|s| s.id == id) {
-            s.variables.set(name.to_string(), val);
-        }
-    }
+    let before = w.get::<ScriptComponent>(entity).cloned();
+    let Some(mut sc) = w.get_mut::<ScriptComponent>(entity) else { return };
+    let Some(s) = sc.scripts.iter_mut().find(|s| s.id == id) else { return };
+    s.variables.set(name.to_string(), val);
+    record_scripts(w, entity, before, name, Some(format!("script-var-{entity}-{id}-{name}")));
 }
 
 fn read_vec_axis(w: &Rx, entity: Entity, id: u32, name: &str, axis: usize) -> f32 {
@@ -1334,9 +1380,12 @@ fn script_enabled(w: &Rx, entity: Entity, id: u32) -> bool {
 }
 
 fn set_script_enabled(w: &mut World, entity: Entity, id: u32, val: bool) {
-    if let Some(mut sc) = w.get_mut::<ScriptComponent>(entity) {
-        if let Some(s) = sc.scripts.iter_mut().find(|s| s.id == id) {
-            s.enabled = val;
-        }
+    let before = w.get::<ScriptComponent>(entity).cloned();
+    let Some(mut sc) = w.get_mut::<ScriptComponent>(entity) else { return };
+    let Some(s) = sc.scripts.iter_mut().find(|s| s.id == id) else { return };
+    if s.enabled == val {
+        return;
     }
+    s.enabled = val;
+    record_scripts(w, entity, before, "Script enabled", None);
 }

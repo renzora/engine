@@ -158,12 +158,25 @@ pub(super) fn asset_relative(world: &World, path: &std::path::Path) -> String {
         .unwrap_or_else(|| path.to_string_lossy().to_string())
 }
 
+/// Every way the slot assigns a material (a drop, the picker, a newly created
+/// one) ends here, so this is where it becomes one undo step. A material file
+/// created on the way stays on disk after an undo; only the binding goes back.
 pub(super) fn bind_material(world: &mut World, entity: Entity, mat_path: String) {
+    let before = world.get::<MaterialRef>(entity).cloned();
     world.entity_mut(entity).remove::<MaterialResolved>();
     if let Some(mut mr) = world.get_mut::<MaterialRef>(entity) {
         mr.0 = mat_path;
     } else {
         world.entity_mut(entity).insert(MaterialRef(mat_path));
+    }
+    renzora_undo::record_component_change(world, entity, before, "Material", Some(reresolve_material));
+}
+
+/// Run after an undo or redo of the material binding, so the resolver puts the
+/// restored material back on the mesh or sprite.
+pub(super) fn reresolve_material(world: &mut World, entity: Entity) {
+    if let Ok(mut e) = world.get_entity_mut(entity) {
+        e.remove::<MaterialResolved>();
     }
 }
 
@@ -284,6 +297,15 @@ pub(super) fn mat_clear_click(q: Query<(&UiInteraction, &MatClearBtn), Changed<U
         }
         let e = b.entity;
         commands.queue(move |w: &mut World| {
+            // Recorded first, because the clear returns early for a sprite. Undo
+            // puts the reference back and the resolver rebuilds the material.
+            let before = w.get::<MaterialRef>(e).cloned();
+            if before.is_some() {
+                if let Ok(mut entity) = w.get_entity_mut(e) {
+                    entity.remove::<MaterialRef>();
+                }
+                renzora_undo::record_component_change(w, e, before, "Clear material", Some(reresolve_material));
+            }
             let Ok(mut entity) = w.get_entity_mut(e) else { return };
             entity.remove::<(MaterialRef, MaterialResolved)>();
             // A sprite goes back to drawing plain on its own: the sprite
