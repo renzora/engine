@@ -205,11 +205,15 @@ fn sheet_dropdown_snapshot(world: &Rx) -> KeyedSnapshot {
                         .unwrap_or(0)
                 },
                 |world: &mut World, i: &usize| {
-                    if let Some(e) = world.get_resource::<SpriteTarget>().and_then(|t| t.0) {
-                        if let Some(mut s) = world.get_mut::<SpriteImages>(e) {
-                            s.index = *i as u32;
-                        }
+                    let Some(e) = world.get_resource::<SpriteTarget>().and_then(|t| t.0) else { return };
+                    let before = world.get::<SpriteImages>(e).cloned();
+                    if before.as_ref().is_none_or(|s| s.index == *i as u32) {
+                        return;
                     }
+                    if let Some(mut s) = world.get_mut::<SpriteImages>(e) {
+                        s.index = *i as u32;
+                    }
+                    renzora_undo::record_component_change(world, e, before, "Sprite sheet", None);
                 },
             );
             dd

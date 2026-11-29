@@ -259,6 +259,9 @@ fn create_sprite_clip(world: &mut World, entity: Entity, name: &str, clip: &Anim
         return;
     }
 
+    // Undo takes the clip off the entity again; the `.anim` file stays, as any
+    // other asset a user made does.
+    let before = world.get::<AnimatorComponent>(entity).cloned();
     if let Some(mut animator) = world.get_mut::<AnimatorComponent>(entity) {
         if animator.get_slot(name).is_none() {
             animator.add_clip(AnimClipSlot::new(name.to_string(), rel.clone()));
@@ -273,6 +276,14 @@ fn create_sprite_clip(world: &mut World, entity: Entity, name: &str, clip: &Anim
         world.entity_mut(entity).insert(animator);
     }
     world.entity_mut(entity).remove::<AnimatorState>();
+    // The animator rebuilds its playback state from the component, so undo and
+    // redo drop the stale state the same way creating the clip does.
+    fn reset_state(w: &mut World, e: Entity) {
+        if let Ok(mut em) = w.get_entity_mut(e) {
+            em.remove::<AnimatorState>();
+        }
+    }
+    renzora_undo::record_component_change(world, entity, before, "Create clip", Some(reset_state));
 
     if let Some(mut state) = world.get_resource_mut::<AnimationEditorState>() {
         state.selected_entity = Some(entity);

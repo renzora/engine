@@ -9573,6 +9573,7 @@ dependencies = [
  "renzora_scene_api",
  "renzora_shell_api",
  "renzora_ui",
+ "renzora_undo",
 ]
 
 [[package]]

@@ -15,6 +15,7 @@
 - fix(viewport): every drop onto the viewport can be undone, from materials and images to models, scenes and effects
 - fix(hierarchy): Duplicate, Ctrl+D and every right-click menu action in the Hierarchy can be undone
 - fix(inspector): assigning, clearing and tinting a material, and attaching, removing and editing scripts, can be undone
+- fix(editor): switching a sprite sheet, Create Clip and dragging 3D collider handles can be undone
 
 ## 2026-11-28 17:40
 - fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor

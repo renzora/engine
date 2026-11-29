@@ -446,6 +446,7 @@ pub fn pick_and_drag_handles(
     mut shapes: Query<(&mut CollisionShapeData, &GlobalTransform)>,
     mut ray_cast: MeshRayCast,
     handle_meshes: Query<&ColliderHandleMesh>,
+    mut commands: Commands,
 ) {
     if !edit_mode.active {
         state.hovered = None;
@@ -481,7 +482,16 @@ pub fn pick_and_drag_handles(
     };
 
     if state.dragging.is_some() && !mouse.pressed(MouseButton::Left) {
-        state.dragging = None;
+        // The drag is one undo step, as it is in the 2D collider editor; it
+        // used to leave nothing to undo.
+        if let Some(drag) = state.dragging.take() {
+            if *shape != drag.start_shape {
+                let before = drag.start_shape;
+                commands.queue(move |w: &mut World| {
+                    renzora_undo::record_component_change(w, selected, Some(before), "Collider", None);
+                });
+            }
+        }
         mouse_motion.clear();
         return;
     }
