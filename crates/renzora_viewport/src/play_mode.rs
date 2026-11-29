@@ -47,6 +47,8 @@ pub fn handle_play_mode_transitions(world: &mut World) {
     };
     let requested_play = std::mem::take(&mut play_mode.request_play);
     let requested_stop = std::mem::take(&mut play_mode.request_stop);
+    // "Play this scene": which scene to start in, when not the boot scene.
+    let play_scene = play_mode.play_scene.take();
     play_mode.request_simulate = false;
     play_mode.request_pause = false;
     if !requested_play && !requested_stop {
@@ -87,6 +89,7 @@ pub fn handle_play_mode_transitions(world: &mut World) {
         }
         if let Some(mut play_mode) = world.get_resource_mut::<PlayModeState>() {
             play_mode.request_play = true;
+            play_mode.play_scene = play_scene;
         }
         return;
     }
@@ -125,7 +128,16 @@ pub fn handle_play_mode_transitions(world: &mut World) {
         .get_resource::<renzora_project_api::CurrentProject>()
         .and_then(|p| p.config.network.clone())
         .unwrap_or_default();
-    let session = PlaySession::from_config(&network);
+    let mut session = PlaySession::from_config(&network);
+    // Every process of the session starts in the same scene, or a client would
+    // join a server running a different level.
+    if let Some(scene) = &play_scene {
+        session.with_scene(scene);
+        console_info("PlayMode", format!("Playing {scene} instead of the boot scene"));
+    }
+    if let Some(mut play_mode) = world.get_resource_mut::<PlayModeState>() {
+        play_mode.playing_scene = play_scene.clone();
+    }
 
     // A dedicated server first, so it is listening by the time the game asks.
     let server = session.server.as_ref().and_then(|args| {
@@ -245,6 +257,20 @@ impl PlaySession {
                 game: connect.clone(),
                 clients: extra(net.play_clients),
             },
+        }
+    }
+
+    /// Start every process of the session in `scene` (project relative), which
+    /// the game takes in place of the boot scene. See `renzora_engine`'s
+    /// `parse_scene_arg`.
+    fn with_scene(&mut self, scene: &str) {
+        let arg = ["--scene".to_string(), scene.to_string()];
+        if let Some(server) = &mut self.server {
+            server.extend(arg.clone());
+        }
+        self.game.extend(arg.clone());
+        for client in &mut self.clients {
+            client.extend(arg.clone());
         }
     }
 }

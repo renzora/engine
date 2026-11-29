@@ -1,10 +1,15 @@
-//! The top bar's Play control: one button that starts the game, and stops it.
+//! The top bar's Play control: one button that starts the game, and stops it,
+//! and a caret beside it for *which scene* the game starts in.
 //!
-//! There used to be a caret beside it choosing where Play ran (viewport,
-//! window, VR headset, or a "Scripts" simulate mode). Four answers to "where
-//! does my game run" was three too many, and the in-editor ones let a slow
-//! game slow the editor. The game now always runs as its own process; see
-//! `renzora_viewport::play_mode`.
+//! Play starts the boot scene, as the shipped game does. The caret's menu also
+//! offers the scene open in the editor, so a level can be played on its own
+//! without making it the boot scene (which is a project setting, and wrong to
+//! change just to try something). The scenes dropdown has the same per scene.
+//!
+//! The caret used to choose where Play ran (viewport, window, VR headset, or a
+//! "Scripts" simulate mode). Four answers to "where does my game run" was three
+//! too many, and the in-editor ones let a slow game slow the editor. The game
+//! now always runs as its own process; see `renzora_viewport::play_mode`.
 
 use bevy::prelude::*;
 use bevy::ui::BackgroundGradient;
@@ -22,20 +27,148 @@ use renzora_ember::UiInteraction;
 /// the left end says what you are editing, the right end runs and ships it.
 pub(crate) fn build_play_group(commands: &mut Commands, font: &bevy::text::FontSource) -> Entity {
     let play = build_play_button(commands, font);
+    let caret = build_play_caret(commands);
     let group = commands
         .spawn((
             Node {
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
-                column_gap: Val::Px(4.0),
+                column_gap: Val::Px(2.0),
                 margin: UiRect::right(Val::Px(6.0)),
                 ..default()
             },
             Name::new("play-group"),
         ))
         .id();
-    commands.entity(group).add_children(&[play]);
+    commands.entity(group).add_children(&[play, caret]);
     group
+}
+
+/// The caret beside Play, which opens the choice of scene to play.
+#[derive(Component)]
+pub(crate) struct TopBarPlayCaret;
+
+/// Shaped as the Play chip's narrow twin, so the two read as one split button.
+fn build_play_caret(commands: &mut Commands) -> Entity {
+    let btn = commands
+        .spawn((
+            Node {
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                padding: UiRect::axes(Val::Px(4.0), Val::Px(5.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(CHIP_RADIUS)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            BackgroundGradient::default(),
+            BorderColor::all(Color::NONE),
+            UiInteraction::default(),
+            renzora_ember::UiCursor::default(),
+            TopBarPlayCaret,
+            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or(
+                "play.choose_scene",
+                "Choose which scene to play",
+            )),
+            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            Name::new("top-bar-play-caret"),
+        ))
+        .id();
+    let icon = glyph(commands, "caret-down", text_primary(), 11.0);
+    commands.entity(icon).insert(PASS_THROUGH);
+    commands.entity(btn).add_child(icon);
+    btn
+}
+
+/// The scene the editor has open, project relative, and its display name, when
+/// it is not the boot scene (which plain Play already starts).
+fn open_scene_to_play(project: &renzora_project_api::CurrentProject) -> Option<(String, String)> {
+    let open = project.config.editor_last_scene.as_deref().filter(|s| !s.is_empty())?;
+    let same = project.resolve_path(open) == project.main_scene_path();
+    (!same).then(|| {
+        let name = std::path::Path::new(open)
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| open.to_string());
+        (open.to_string(), name)
+    })
+}
+
+/// Ask Play to start the game in `scene` rather than the boot scene.
+pub(crate) fn request_play_scene(world: &mut World, scene: String) {
+    if let Some(mut pm) = world.get_resource_mut::<renzora_project_api::PlayModeState>() {
+        pm.play_scene = Some(scene);
+        pm.request_play = true;
+    }
+}
+
+/// The caret's press, and where it is on screen to open the menu under it.
+type CaretPress<'w, 's> = Query<
+    'w,
+    's,
+    (&'static UiInteraction, &'static renzora_ember::UiCursor, &'static bevy::ui::ComputedNode),
+    (Changed<UiInteraction>, With<TopBarPlayCaret>),
+>;
+
+/// Open the caret's menu under it: play the boot scene, or the open one.
+pub(crate) fn play_caret_click(
+    carets: CaretPress,
+    windows: Query<&Window>,
+    fonts: Option<Res<renzora_ember::font::EmberFonts>>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
+    mut commands: Commands,
+) {
+    let Some((_, rcp, cn)) = carets.iter().find(|(i, ..)| **i == UiInteraction::Pressed) else { return };
+    let (Some(fonts), Some(project)) = (fonts, project) else { return };
+    let Some(cursor) = windows.iter().find_map(|w| w.cursor_position()) else { return };
+    let rect = renzora_ember::widgets::trigger_rect(cursor, rcp, cn);
+    let menu = renzora_ember::widgets::screen_menu(&mut commands, rect.min.x, rect.max.y + 2.0);
+
+    let boot = std::path::Path::new(&project.config.main_scene)
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
+    let boot_label = format!("{} ({boot})", renzora_lang_api::t_or("play.boot_scene", "Play boot scene"));
+    let mut items = vec![renzora_ember::widgets::menu_item(&mut commands, &fonts, "play", &boot_label, |w| {
+        if let Some(mut pm) = w.get_resource_mut::<renzora_project_api::PlayModeState>() {
+            pm.request_play = true;
+        }
+    })];
+    if let Some((scene, name)) = open_scene_to_play(&project) {
+        let label = format!("{} ({name})", renzora_lang_api::t_or("play.this_scene", "Play this scene"));
+        items.push(renzora_ember::widgets::menu_item(&mut commands, &fonts, "play-circle", &label, move |w| {
+            request_play_scene(w, scene.clone())
+        }));
+    }
+    commands.entity(menu).add_children(&items);
+}
+
+/// The caret takes the Play chip's colours, and goes while the game runs: there
+/// is nothing to choose while Play reads Stop.
+pub(crate) fn update_play_caret(
+    runtime: Option<Res<renzora_viewport::external_runtime::ExternalRuntime>>,
+    theme: Option<Res<renzora_theme::ThemeManager>>,
+    mut carets: Query<(&mut Node, &mut BackgroundGradient, &mut BorderColor, &UiInteraction), With<TopBarPlayCaret>>,
+) {
+    let Some(theme) = theme else { return };
+    let [r, g, b, _] = theme.active_theme.semantic.success.to_array();
+    let color = Color::srgb_u8(r, g, b);
+    let running = runtime.is_some_and(|r| r.is_alive());
+    for (mut node, mut bg, mut edge, interaction) in &mut carets {
+        let display = if running { Display::None } else { Display::Flex };
+        if node.display != display {
+            node.display = display;
+        }
+        let hot = *interaction != UiInteraction::None;
+        let want = chip_gradient(color, hot);
+        if *bg != want {
+            *bg = want;
+        }
+        let want = chip_border(color, hot);
+        if *edge != want {
+            *edge = want;
+        }
+    }
 }
 
 /// The Play / Stop button (icon + text).

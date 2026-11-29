@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 07:41
+- feat(editor): play the open scene, or any scene from the scene switcher, without making it the boot scene
+
 ## 2026-11-29 07:06
 - feat(2d): Camera Follow 2D makes a camera follow an entity, with smoothing, a dead zone, an offset and level limits you drag in the view
 - fix(tilemap): undoing a stroke over a stamped object brings back its Y Sort and its collider

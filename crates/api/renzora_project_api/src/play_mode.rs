@@ -43,6 +43,12 @@ pub struct PlayModeState {
     pub request_stop: bool,
     /// Set to `true` to toggle pause.
     pub request_pause: bool,
+    /// With [`Self::request_play`]: start the game in this scene (project
+    /// relative) instead of the boot scene. Taken by the Play handler.
+    pub play_scene: Option<String>,
+    /// The scene the running game was started in, when it was not the boot
+    /// scene, so Restart starts the same one again.
+    pub playing_scene: Option<String>,
     /// The game is running in its own process, started with Play. The editor
     /// itself stays `Editing` throughout; this is for editor features that
     /// react to a game being up, which can't see the process from here.

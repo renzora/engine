@@ -67,10 +67,10 @@ On either side of a divider, the smaller panel is the one that keeps its size. I
 The left of the top bar names your project and the document you are in, with an icon in its type's colour: `test / main` for a scene, `test / gold.material` for a material. Whether that document is **Saved** or **Unsaved** shows in the status bar, beside **Ready**. Click the switcher for a menu of:
 
 - **Open**: every document you have open, scenes plus any materials, scripts, shaders or particles. The one you are in has a save button, amber while it has unsaved changes; any other document with unsaved changes has an amber dot.
-- **Project scenes**: every scene in your project's `scenes/` folder. The boot scene has a star.
+- **Project scenes**: every scene in your project's `scenes/` folder. The boot scene has a star. Hovering a scene shows a green play button that runs the game in that scene.
 - **New Scene**, **Open Scene File...**, and, while a scene is in front of you, **Set as Boot Scene**, which makes it the one the game starts on.
 
-**Play** is at the right of the top bar, beside the Marketplace.
+**Play** is at the right of the top bar, beside the Marketplace. It starts the boot scene, as the shipped game does. The caret beside it also offers **Play this scene**, which starts the game in the scene you have open instead, without making it the boot scene. **Restart** replays whichever scene the game was started in.
 
 ## Open documents
 

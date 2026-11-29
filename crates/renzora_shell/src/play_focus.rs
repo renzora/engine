@@ -206,6 +206,8 @@ pub(crate) fn finish_restart(
     let Some(mut pm) = play_mode else { return };
     if restart.0 && !pm.game_launched && !pm.request_stop {
         pm.request_play = true;
+        // The same scene as the run being restarted, not the boot scene.
+        pm.play_scene = pm.playing_scene.clone();
         restart.0 = false;
     }
 }

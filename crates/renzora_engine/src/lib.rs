@@ -498,8 +498,12 @@ impl Plugin for RuntimePlugin {
                 // Load project config from the rpak archive
                 if let Some(toml_str) = vfs.read_string("project.toml") {
                     match toml::from_str::<ProjectConfig>(&toml_str) {
-                        Ok(config) => {
+                        Ok(mut config) => {
                             info!("Loaded project from rpak: {}", config.name);
+                            if let Some(scene) = parse_scene_arg() {
+                                info!("[runtime] --scene: starting in {scene}");
+                                config.main_scene = scene;
+                            }
                             // Use a sentinel path — scene_io reads from Vfs, not disk.
                             let project_path = std::path::PathBuf::from(".");
                             // Same timing fix as the disk path below: set
@@ -578,12 +582,16 @@ impl Plugin for RuntimePlugin {
 
                 if let Some(toml_path) = project_path {
                     match open_project(&toml_path) {
-                        Ok(project) => {
+                        Ok(mut project) => {
                             info!(
                                 "Loaded project: {} ({})",
                                 project.config.name,
                                 project.path.display()
                             );
+                            if let Some(scene) = parse_scene_arg() {
+                                info!("[runtime] --scene: starting in {scene}");
+                                project.config.main_scene = scene;
+                            }
                             // Set the asset reader path *immediately*,
                             // before any Startup system runs. Otherwise
                             // `load_current_scene` (Startup) fires
@@ -1251,6 +1259,16 @@ fn install_audio_asset_loader(
         }
         std::fs::read(root.join(key)).ok()
     }));
+}
+
+/// `--scene <path>`: start in this scene (project relative) rather than the
+/// project's boot scene. The editor's "Play this scene" passes it, so a level
+/// can be played without making it the boot scene. Only this process's copy of
+/// the project changes; a game never writes `project.toml`.
+fn parse_scene_arg() -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    let at = args.iter().position(|a| a == "--scene")?;
+    args.get(at + 1).filter(|s| !s.starts_with("--")).cloned()
 }
 
 #[cfg(not(target_arch = "wasm32"))]

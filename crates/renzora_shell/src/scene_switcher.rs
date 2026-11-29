@@ -583,6 +583,26 @@ fn scenes_snapshot(w: &Rx) -> KeyedSnapshot {
             // that makes it the boot scene. It replaced a "Set as boot"
             // footer action that only ever applied to the open document.
             let spring = c.spawn((Node { flex_grow: 1.0, ..default() }, PASS_THROUGH)).id();
+            // Play this scene, whichever it is, without making it the boot
+            // scene. A menu action, so the menu closes as the game starts.
+            let path_for_play = path_for_boot.clone();
+            let play = small_row_button(c, "scene-switcher-play", renzora_lang_api::t_or("play.this_scene", "Play this scene"));
+            c.entity(play).insert(MenuAction(Box::new(move |w: &mut World| {
+                let Some(rel) = w
+                    .get_resource::<renzora_project_api::CurrentProject>()
+                    .map(|p| p.make_asset_relative(&path_for_play))
+                else {
+                    return;
+                };
+                crate::play_controls::request_play_scene(w, rel);
+            })));
+            let triangle = icon_text(c, &f.phosphor, "play", play_green(), 12.0);
+            c.entity(triangle).insert((PASS_THROUGH, TextColor(Color::NONE)));
+            bind_text_color(c, triangle, move |w| {
+                let hot = |e| matches!(w.get::<UiInteraction>(e), Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed));
+                if hot(row) || hot(play) { rgb(play_green()) } else { Color::NONE }
+            });
+            c.entity(play).add_child(triangle);
             let btn = c
                 .spawn((
                     Node {
@@ -619,7 +639,7 @@ fn scenes_snapshot(w: &Rx) -> KeyedSnapshot {
                 });
             }
             c.entity(btn).add_child(star);
-            c.entity(row).add_children(&[spring, btn]);
+            c.entity(row).add_children(&[spring, play, btn]);
             row
         }),
     }
