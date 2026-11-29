@@ -22,7 +22,6 @@ crate-type = ["rlib"]
 dlss = ["bevy/dlss"]
 
 [dependencies]
-renzora_viewport_api = { path = "../api/renzora_viewport_api" }
 renzora_scene_api = { path = "../api/renzora_scene_api" }
 bevy = { workspace = true }
 renzora_render_api = { path = "../api/renzora_render_api", features = ["render_3d"] }

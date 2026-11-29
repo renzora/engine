@@ -25,7 +25,6 @@ renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }
 bevy = { workspace = true }
-renzora = { path = "../shared/renzora", default-features = false }
 # `diagnostics` for the script perf tables, which live in the contract so the
 # debug panels reading them can be a native plugin. This crate populates them;
 # enabling the feature here is what keeps them out of a build that does not
