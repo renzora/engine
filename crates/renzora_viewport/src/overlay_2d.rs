@@ -1103,7 +1103,8 @@ fn draw_rulers(
         if let Some(win) = world_to_window(camera, cam_gt, panel, Vec2::new(x, world_top)) {
             if win.x >= origin.x + RULER {
                 spawn_tick(commands, win.x - 0.5, bar_top, 1.0, RULER, tick_col);
-                if let Some(f) = font {
+                // Likewise a label runs right of its tick, past the right edge.
+                if let Some(f) = font.filter(|_| win.x + LABEL_W <= origin.x + size.x) {
                     spawn_label(commands, f, &fmt_coord(x, step_x), win.x + 2.0, bar_top + 2.0);
                 }
             }
@@ -1119,7 +1120,9 @@ fn draw_rulers(
         if let Some(win) = world_to_window(camera, cam_gt, panel, Vec2::new(world_left, y)) {
             if win.y >= bar_top + RULER {
                 spawn_tick(commands, origin.x, win.y - 0.5, RULER, 1.0, tick_col);
-                if let Some(f) = font {
+                // A label hangs below its tick, so the last one could reach past
+                // the view's bottom edge onto the panel tabs under it.
+                if let Some(f) = font.filter(|_| win.y + LABEL_H <= origin.y + size.y) {
                     spawn_label(commands, f, &fmt_coord(y, step_y), origin.x + 2.0, win.y);
                 }
             }
@@ -1168,6 +1171,12 @@ fn spawn_tick(commands: &mut Commands, left: f32, top: f32, width: f32, height: 
 }
 
 /// Spawn a small ruler tick label.
+/// Room a ruler label needs past its tick: its 9px line on the left ruler, and
+/// a typical "-1000" on the top one. Labels without it are left off rather than
+/// drawn over whatever is beyond the view.
+const LABEL_H: f32 = 12.0;
+const LABEL_W: f32 = 28.0;
+
 fn spawn_label(commands: &mut Commands, font: &FontSource, text: &str, left: f32, top: f32) {
     commands.spawn((
         Text::new(text.to_string()),
