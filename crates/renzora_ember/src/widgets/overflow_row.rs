@@ -190,6 +190,18 @@ pub fn arrange_row_items(
     holders
 }
 
+/// Take the drag grip off one group, for a group the host keeps in a fixed
+/// place (the viewport pins its tools to the left). Without a grip nothing can
+/// start a drag on it, and it opens flush with the row's edge.
+pub fn pin_group(commands: &mut Commands, holder: Entity) {
+    commands.queue(move |world: &mut World| {
+        let Some(grip) = world.get::<RowHolder>(holder).map(|h| h.grip) else { return };
+        if let Ok(e) = world.get_entity_mut(grip) {
+            e.despawn();
+        }
+    });
+}
+
 /// Light up the group a grip belongs to while it's hovered or being dragged, so
 /// it's obvious what the grip will pick up.
 /// Hide a group's grip when the group has nothing visible in it.
