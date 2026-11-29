@@ -2,6 +2,8 @@
 
 Pick **2D** in the viewport header to edit a 2D scene. Selecting any 2D node switches to it automatically, and it only switches back when you select something clearly 3D.
 
+Opening a scene picks the view for you: its camera decides (a Camera 2D opens in 2D, a Camera 3D in 3D), and a scene with no camera opens in 2D when it holds sprites or 2D nodes and no 3D meshes. You can still switch by hand afterwards.
+
 <!-- screenshot: viewport_2d.png - the 2D view with rulers, the amber camera boundary, and a sprite selected with its handles -->
 
 ## Getting around

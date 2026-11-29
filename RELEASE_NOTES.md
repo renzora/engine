@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 11:12
+- fix(editor): a 2D scene opens in the 2D view
+
 ## 2026-11-29 10:51
 - feat(2d): draw order follows the Hierarchy, top in front, with groups as layers and Y Sort within a group; Transform Z no longer layers 2D
 - feat(editor): the Hierarchy has a footer with New Group, New Tile Layer, Duplicate and Delete, and new entities go above the selection

@@ -49,6 +49,7 @@ pub mod sprite_drop;
 mod tool_buttons;
 mod guides_2d;
 mod context_menu;
+mod scene_view;
 mod list_select_2d;
 mod measure_2d;
 mod eyedropper_2d;
@@ -351,6 +352,7 @@ impl Plugin for ViewportPlugin {
         zoom_2d::register(app);
         list_select_2d::register(app);
         context_menu::register(app);
+        scene_view::register(app);
         measure_2d::register(app);
         eyedropper_2d::register(app);
         guides_2d::register(app);
