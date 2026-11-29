@@ -20,7 +20,7 @@
 - feat(viewport): a Delete button on the viewport toolbar while something is selected
 - feat(2d): a colour picker in the 2D toolbar gives the on-screen colour to the selection's Tint or Color
 - fix(viewport): the toolbar reads in order: Select first, then the paint and 2D tools, with Delete beside Undo and Redo
-- fix(viewport): the tools always sit at the left of the viewport toolbar, lined up with the panel tabs above
+- fix(viewport): the tools open the viewport toolbar again, and the bar lines up with the panel tabs above
 - fix(2d): ruler labels no longer spill past the view onto the panels beside it
 - fix(inspector): edits in the Animator, Audio Player, Particle System, text, camera preset and game UI cards can be undone
 

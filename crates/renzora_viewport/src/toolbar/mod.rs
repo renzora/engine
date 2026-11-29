@@ -318,12 +318,12 @@ pub(crate) fn build_side_toolbar(commands: &mut Commands, fonts: &EmberFonts, sl
     commands
         .entity(bar)
         .insert(Name::new("vp-side-toolbar"));
-    // Line the first tool up with the first tab above it: the dock's tab bar
-    // opens with a 14px panel grip and a 2px gap. Patched onto the bar's own
-    // `Node`, since `toolbar_bar` set the rest of it.
+    // No left padding, so the first group's drag grip sits flush with the
+    // panel edge, under the dock tab bar's own grip, which is flush too.
+    // Patched onto the bar's own `Node`, since `toolbar_bar` set the rest of it.
     commands.queue(move |world: &mut World| {
         if let Some(mut node) = world.get_mut::<Node>(bar) {
-            node.padding.left = Val::Px(TAB_INSET);
+            node.padding.left = Val::Px(0.0);
         }
     });
 
@@ -412,12 +412,6 @@ pub(crate) fn build_side_toolbar(commands: &mut Commands, fonts: &EmberFonts, sl
     });
     groups.push((view_group, "viewport"));
     let holders = renzora_ember::widgets::arrange_row_items(commands, fonts, bar, &groups);
-    // The tools are pinned to the left (see `tools_first`), so their drag grip
-    // would move nothing, and it was the gap the bar opened with. Its holder is
-    // the first, as `groups` starts with the tools.
-    if let Some(&tools_holder) = holders.first() {
-        renzora_ember::widgets::pin_group(commands, tools_holder);
-    }
 
     // The right-hand cluster: the shading dropdown, then Maximize hard against the
     // edge. It floats to the right, outside the arrangement.
@@ -525,21 +519,16 @@ fn sync_toolbar_order(
         }
         return;
     }
-    // A drag that moved the tools away from the left is put back: they are
-    // where the hand goes first, the way a paint program's tools are.
-    let pinned = tools_first(&order.0);
-    if pinned != order.0 {
-        order.0 = pinned;
-        return;
-    }
     if settings.toolbar_order != order.0 {
         settings.toolbar_order = order.0.clone();
     }
 }
 
-/// `order` with the tools group moved to the front. The other groups keep the
-/// order the user gave them. An order saved before this rule, with the tools
-/// dragged to the far right, comes back with them on the left.
+/// `order` with the tools group moved to the front, applied when a saved order
+/// is loaded. The tools open the bar, where the hand goes first; an order saved
+/// with them at the far right comes back with them on the left. The other
+/// groups keep the order the user gave them, and a drag in the session is left
+/// where it was put.
 fn tools_first(order: &[String]) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(order.len() + 1);
     out.push(TOOLS_KEY.to_string());
@@ -549,10 +538,6 @@ fn tools_first(order: &[String]) -> Vec<String> {
 
 /// The arrangement key of the tool strip's group.
 const TOOLS_KEY: &str = "tools";
-
-/// Where the first tab starts in the dock's tab bar (its leaf grip plus the
-/// bar's gap), which the toolbar's first button lines up with.
-const TAB_INSET: f32 = 16.0;
 
 pub(crate) fn register(app: &mut App) {
     use renzora_editor_framework::SplashState;

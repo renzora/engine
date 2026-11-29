@@ -251,7 +251,7 @@ pub use multi_select::*;
 pub use node_graph::*;
 pub use markdown::*;
 pub use rich_text::*;
-pub use overflow_row::{arrange_row, arrange_row_items, pin_group, ArrangeKey, ArrangeOrder, ArrangeRow};
+pub use overflow_row::{arrange_row, arrange_row_items, ArrangeKey, ArrangeOrder, ArrangeRow};
 pub use ruler::{fmt_coord, nice_step, ruler_step};
 pub use toolbar::{
     settings_check_row, settings_section, settings_separator, toolbar_bar, toolbar_group,
