@@ -1075,6 +1075,9 @@ pub struct ViewportSettings {
     /// The 2D measure tool is up: a left-drag measures instead of selecting.
     /// A mode for the moment, so it is not saved with the other settings.
     pub measure_2d: bool,
+    /// The 2D colour eyedropper is up: the next left-click samples the colour
+    /// on screen and gives it to the selection, instead of selecting. Not saved.
+    pub eyedropper_2d: bool,
     /// The 2D guide lines are drawn, and moved sprites snap to them.
     pub show_guides_2d: bool,
     /// Moving a 2D sprite snaps its edges and centre to other objects' edges
@@ -1227,6 +1230,7 @@ impl Default for ViewportSettings {
             lasso_select_2d: false,
             pixel_snap_2d: false,
             measure_2d: false,
+            eyedropper_2d: false,
             show_guides_2d: true,
             smart_snap_2d: true,
             // Matches the default tilemap tile size (16 units = 16 px art).
@@ -1709,6 +1713,7 @@ mod tests {
             lasso_select_2d: true,
             pixel_snap_2d: true,
             measure_2d: false,
+            eyedropper_2d: false,
             show_guides_2d: false,
             smart_snap_2d: false,
             grid_size_2d: 32.0,

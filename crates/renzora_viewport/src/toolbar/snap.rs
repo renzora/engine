@@ -34,6 +34,8 @@ pub(super) enum SnapToggle {
     Measure2d,
     /// Moved 2D sprites snap to other objects' edges and centres.
     SmartSnap2d,
+    /// The 2D colour eyedropper: the next click samples a colour.
+    Eyedropper2d,
 }
 
 /// The snap-pair pill, tagged with which snap it represents so its *whole*
@@ -189,6 +191,21 @@ pub(super) fn measure_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) -> 
     )
 }
 
+/// The 2D colour eyedropper toggle: lit until the next click samples a colour.
+pub(super) fn eyedropper_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    toggle_button_2d(
+        commands,
+        fonts,
+        "drop",
+        SnapToggle::Eyedropper2d,
+        renzora_lang_api::t_or(
+            "viewport.eyedropper",
+            "Colour picker: click the view to give the selection that colour (its Tint or Color)",
+        ),
+        "vp-eyedropper-2d",
+    )
+}
+
 /// An icon-only toolbar toggle bound to a [`SnapToggle`], which gives it the
 /// snap pills' click and lit-when-on handling.
 fn toggle_button_2d(
@@ -292,6 +309,7 @@ pub(super) fn snap_toggle_click(
                     SnapToggle::PixelSnap2d => &mut s.pixel_snap_2d,
                     SnapToggle::Measure2d => &mut s.measure_2d,
                     SnapToggle::SmartSnap2d => &mut s.smart_snap_2d,
+                    SnapToggle::Eyedropper2d => &mut s.eyedropper_2d,
                 };
                 *flag = !*flag;
             }
@@ -321,6 +339,7 @@ pub(super) fn update_snap_toggles(
             SnapToggle::PixelSnap2d => settings.pixel_snap_2d,
             SnapToggle::Measure2d => settings.measure_2d,
             SnapToggle::SmartSnap2d => settings.smart_snap_2d,
+            SnapToggle::Eyedropper2d => settings.eyedropper_2d,
         };
         // The whole pill fills accent when the snap is on, so the widget reads as
         // one cohesive filled background (not a bright box beside the number).

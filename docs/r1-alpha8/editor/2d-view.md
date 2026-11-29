@@ -53,6 +53,10 @@ A sprite being moved snaps to a guide when one of its edges or its centre comes 
 
 The **ruler** button in the toolbar turns on the measure tool. Drag in the view and a line reads out its length, its x and y spans, its angle and its length in grid cells. Hold `Shift` to snap both ends to grid-cell corners. The measurement stays up while you work, until the next drag replaces it, `Esc` clears it, or you turn the tool off. While it is on, left-drags measure instead of selecting.
 
+## Picking a colour
+
+The **drop** button in the toolbar is a colour picker. Turn it on and click anywhere in the view: the colour on screen there, lighting included, goes to everything selected that has a **Tint** or **Color** field, such as a sprite's tint or a 2D light's colour. A tint keeps its own alpha. It is one undo step, the picked colour is written to the Console as a hex code, and the tool turns itself off after the click. `Esc` puts it away without picking. Matching a light to the torch it sits in is the classic use.
+
 ## Text
 
 **Add Entity > Text 2D** places world-space text: a sign, a label over a chest, a damage number. Its Text Font card sets the font, size and colour; the size is in world units, so 16 is one tile tall.
