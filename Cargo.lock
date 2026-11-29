@@ -7957,6 +7957,7 @@ dependencies = [
  "renzora_bloom_effect",
  "renzora_bloom_effect_editor",
  "renzora_camera",
+ "renzora_camera_2d_editor",
  "renzora_clouds_editor",
  "renzora_code_editor",
  "renzora_command_palette",
