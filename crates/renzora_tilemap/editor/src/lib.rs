@@ -531,6 +531,11 @@ fn tilemap_stroke_begin(world: &mut World) {
     if !painting || !hovered {
         return;
     }
+    // Select's edits record their own steps (`select`); wrapping a paste in a
+    // stroke as well made it two undo steps.
+    if *world.resource::<TilemapTool>() == TilemapTool::Select {
+        return;
+    }
     // The tiles live under the active paint layer when there is one, not under
     // the tilemap itself. Snapshotting the tilemap saw none of them change, so
     // a stroke on a paint layer never reached the undo stack.

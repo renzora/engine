@@ -55,11 +55,14 @@ impl TileSelection {
 }
 
 /// What was copied: each tile with its cell made relative to the box's
-/// top-left, and the box's size in cells (for the paste ghost).
+/// top-left, the box's size in cells (for the paste ghost), and where that
+/// top-left was. A tile's position is kept as copied, so a paste moves it by
+/// how far the new top-left is from the old one.
 #[derive(Resource, Default)]
 pub(crate) struct TileClipboard {
     tiles: Vec<TileSnap>,
     size: IVec2,
+    origin: IVec2,
 }
 
 /// Whether the copy is picked up, following the cursor until a click stamps it.
@@ -174,7 +177,7 @@ fn copy(world: &mut World) -> bool {
     if tiles.is_empty() {
         return false;
     }
-    *world.resource_mut::<TileClipboard>() = TileClipboard { tiles, size: max - min + IVec2::ONE };
+    *world.resource_mut::<TileClipboard>() = TileClipboard { tiles, size: max - min + IVec2::ONE, origin: top_left };
     true
 }
 
@@ -191,7 +194,10 @@ fn clear_cells(world: &mut World, label: &str) {
 
 /// Stamp the copy with its top-left at `at`, replacing what is under it.
 fn stamp(world: &mut World, layer: Entity, at: IVec2, ts: f32) {
-    let tiles = world.resource::<TileClipboard>().tiles.clone();
+    let (tiles, origin) = {
+        let c = world.resource::<TileClipboard>();
+        (c.tiles.clone(), c.origin)
+    };
     if tiles.is_empty() {
         return;
     }
@@ -224,21 +230,60 @@ fn stamp(world: &mut World, layer: Entity, at: IVec2, ts: f32) {
     }
 
     for t in &tiles {
-        let cell = at + IVec2::new(t.tile.x, t.tile.y);
-        let mut placed = t.clone();
-        // Moved by whole cells from where it was copied, so its position within
-        // its cell (an object's centre, a tile's) is kept exactly.
-        let shift = (cell - IVec2::new(t.tile.x, t.tile.y)).as_vec2() * ts;
-        placed.transform.translation += shift.extend(0.0);
-        placed.tile = TilemapTile { x: cell.x, y: cell.y };
-        placed.name = if t.object.is_some() || t.atlas_region.is_some() {
-            format!("Object ({}, {})", cell.x, cell.y)
-        } else {
-            format!("Tile ({}, {})", cell.x, cell.y)
-        };
-        spawn_tile(world, layer, &placed);
+        spawn_tile(world, layer, &placed(t, at, origin, ts));
     }
     record(world, layer, before, "Paste tiles");
+}
+
+/// A copied tile as it lands when the copy is stamped with its top-left at
+/// `at`: its cell, name and position. Moved by whole cells from where it was
+/// copied, so its place within its cell (an object's centre, a tile's) is kept
+/// exactly. `t.tile` is relative to the copy's box, but the position is the
+/// copied one, so the move is from the copied top-left `origin` to `at`.
+fn placed(t: &TileSnap, at: IVec2, origin: IVec2, ts: f32) -> TileSnap {
+    let cell = at + IVec2::new(t.tile.x, t.tile.y);
+    let mut out = t.clone();
+    out.transform.translation += ((at - origin).as_vec2() * ts).extend(0.0);
+    out.tile = TilemapTile { x: cell.x, y: cell.y };
+    out.name = if t.object.is_some() || t.atlas_region.is_some() {
+        format!("Object ({}, {})", cell.x, cell.y)
+    } else {
+        format!("Tile ({}, {})", cell.x, cell.y)
+    };
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A copied tile's cell is stored relative to the copied box, but its
+    /// position is the one it was copied from. Moving it by the relative cell
+    /// instead of by the distance between the two boxes lands the paste in
+    /// the wrong place.
+    #[test]
+    fn a_pasted_tile_lands_where_the_click_put_the_box() {
+        // A tile copied from cell (10, -3), the box's top-left being (9, -2),
+        // so it sits one right of and one below the corner.
+        let copied = TileSnap {
+            tile: TilemapTile { x: 1, y: -1 },
+            transform: Transform::from_xyz(10.0 * 16.0 + 8.0, -3.0 * 16.0 + 8.0, 0.0),
+            name: "Tile (10, -3)".into(),
+            image_path: None,
+            custom_size: None,
+            sheet: None,
+            atlas_region: None,
+            object: None,
+            look: None,
+            ysort: None,
+            collider: None,
+        };
+        let p = placed(&copied, IVec2::new(2, 5), IVec2::new(9, -2), 16.0);
+        assert_eq!((p.tile.x, p.tile.y), (3, 4));
+        // Cell (3, 4)'s centre, exactly as painting puts a tile there.
+        assert_eq!(p.transform.translation.truncate(), Vec2::new(3.0 * 16.0 + 8.0, 4.0 * 16.0 + 8.0));
+        assert_eq!(p.name, "Tile (3, 4)");
+    }
 }
 
 /// Take and act on the select keys, before the entity shortcuts can see them.
