@@ -30,6 +30,8 @@ pub(super) enum SnapToggle {
     Lasso2d,
     /// Whether moving a 2D sprite lands its edges on whole pixels.
     PixelSnap2d,
+    /// The 2D measure tool: a left-drag measures instead of selecting.
+    Measure2d,
 }
 
 /// The snap-pair pill, tagged with which snap it represents so its *whole*
@@ -161,6 +163,18 @@ pub(super) fn pixel_snap_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) 
     )
 }
 
+/// The 2D measure toggle: lit while a left-drag measures.
+pub(super) fn measure_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    toggle_button_2d(
+        commands,
+        fonts,
+        "ruler",
+        SnapToggle::Measure2d,
+        renzora_lang_api::t_or("viewport.measure", "Measure (drag to measure; Shift snaps to cells)"),
+        "vp-measure-2d",
+    )
+}
+
 /// An icon-only toolbar toggle bound to a [`SnapToggle`], which gives it the
 /// snap pills' click and lit-when-on handling.
 fn toggle_button_2d(
@@ -262,6 +276,7 @@ pub(super) fn snap_toggle_click(
                     SnapToggle::Grid2d => &mut s.show_grid_2d,
                     SnapToggle::Lasso2d => &mut s.lasso_select_2d,
                     SnapToggle::PixelSnap2d => &mut s.pixel_snap_2d,
+                    SnapToggle::Measure2d => &mut s.measure_2d,
                 };
                 *flag = !*flag;
             }
@@ -289,6 +304,7 @@ pub(super) fn update_snap_toggles(
             SnapToggle::Grid2d => settings.show_grid_2d,
             SnapToggle::Lasso2d => settings.lasso_select_2d,
             SnapToggle::PixelSnap2d => settings.pixel_snap_2d,
+            SnapToggle::Measure2d => settings.measure_2d,
         };
         // The whole pill fills accent when the snap is on, so the widget reads as
         // one cohesive filled background (not a bright box beside the number).

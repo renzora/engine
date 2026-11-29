@@ -43,6 +43,10 @@ Dragging any sprite in a multi-selection moves the whole group rigidly, and arro
 
 **Pixel snap** (the dotted-grid button in the toolbar) lands a moved sprite's edges on whole pixels, so pixel art stays crisp. It snaps the corner rather than the centre, because a sprite with an odd width has its centre on a half pixel.
 
+## Measuring
+
+The **ruler** button in the toolbar turns on the measure tool. Drag in the view and a line reads out its length, its x and y spans, its angle and its length in grid cells. Hold `Shift` to snap both ends to grid-cell corners. The measurement stays up while you work, until the next drag replaces it, `Esc` clears it, or you turn the tool off. While it is on, left-drags measure instead of selecting.
+
 ## Text
 
 **Add Entity > Text 2D** places world-space text: a sign, a label over a chest, a damage number. Its Text Font card sets the font, size and colour; the size is in world units, so 16 is one tile tall.

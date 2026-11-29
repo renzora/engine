@@ -2,6 +2,7 @@
 
 ## 2026-11-29 04:45
 - feat(2d): Alt+right-click lists everything under the cursor to select from
+- feat(2d): a measure tool reads out the length, spans, angle and cells of a drag
 
 ## 2026-11-28 17:40
 - fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor

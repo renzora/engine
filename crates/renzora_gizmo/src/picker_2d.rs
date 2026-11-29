@@ -598,6 +598,11 @@ pub fn pick_2d_system(
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
+    // The measure tool owns the left button while it is up (see the viewport's
+    // `measure_2d`); a measuring drag must not also select or move.
+    if settings.as_ref().is_some_and(|s| s.measure_2d) {
+        return;
+    }
     let Some(viewport) = viewport else { return };
     if !viewport.hovered {
         return;

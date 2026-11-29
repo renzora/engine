@@ -1054,6 +1054,9 @@ pub struct ViewportSettings {
     /// Moving a 2D sprite lands its edges on whole pixels, so pixel art stays
     /// crisp. Toolbar toggle (2D view only).
     pub pixel_snap_2d: bool,
+    /// The 2D measure tool is up: a left-drag measures instead of selecting.
+    /// A mode for the moment, so it is not saved with the other settings.
+    pub measure_2d: bool,
     /// Cell size of the 2D grid, in world units. Its own setting — NOT the
     /// snap step: the grid used to draw at `snap.translate_snap`, which made
     /// the snap pill silently restyle the grid and left the lines misaligned
@@ -1200,6 +1203,7 @@ impl Default for ViewportSettings {
             show_grid_2d: true,
             lasso_select_2d: false,
             pixel_snap_2d: false,
+            measure_2d: false,
             // Matches the default tilemap tile size (16 units = 16 px art).
             grid_size_2d: 16.0,
             show_rulers_2d: true,
@@ -1669,6 +1673,7 @@ mod tests {
             show_grid_2d: true,
             lasso_select_2d: true,
             pixel_snap_2d: true,
+            measure_2d: false,
             grid_size_2d: 32.0,
             show_rulers_2d: false,
             show_cursor_coords_2d: false,
