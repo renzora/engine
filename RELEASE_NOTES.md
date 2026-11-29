@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 09:39
+- feat(tilemap): terrains paint with autotiling, picking each cell's edge, corner or fill from its neighbours
+- feat(2d): Parallax 2D scrolls a background layer at its own rate, with auto-scroll and endless repeat
+
 ## 2026-11-29 07:41
 - feat(editor): play the open scene, or any scene from the scene switcher, without making it the boot scene
 - fix(editor): the update button matches Play and Marketplace, and the three are evenly spaced

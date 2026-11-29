@@ -2,10 +2,12 @@
 name = "renzora_camera_2d"
 version = "0.1.0"
 edition = "2021"
-description = "2D game camera follow: a Camera 2D that follows a named entity with smoothing, a dead zone and an offset, kept inside optional level limits. Runtime half; the inspector and the in-view limits editor are in the nested renzora_camera_2d_editor crate."
+description = "2D game camera follow: a Camera 2D that follows a named entity with smoothing, a dead zone and an offset, kept inside optional level limits; and parallax background layers. Runtime half; the inspectors and the in-view limits editor are in the nested renzora_camera_2d_editor crate."
 
 [dependencies]
 renzora_project_api = { path = "../api/renzora_project_api" }
+# EditorCamera2d (the view while editing) and HideInHierarchy (repeat copies).
+renzora_scene_api = { path = "../api/renzora_scene_api" }
 bevy = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 

@@ -69,6 +69,21 @@ Limits start at the game area, and **Fit to Game Area** puts them back there. Wi
 
 The camera only moves while the game runs, so editing never changes where the camera is saved. On the first frame it starts on the target rather than sweeping in.
 
+## Parallax layers
+
+Add **Parallax 2D** to a background sprite to make it scroll at its own rate behind the camera, which reads as depth.
+
+| Field | What it does |
+|---|---|
+| Scroll Scale | How much of the camera's movement the layer follows, per axis. `1` moves with the world, `0` stays fixed on screen (a sky), `0.5` drifts at half speed. Above `1` is a foreground layer passing faster than the world. The default is `0.5`. |
+| Auto Scroll | A steady drift of its own, in world units per second, for clouds or a star field. |
+| Repeat X / Repeat Y | Tile the sprite endlessly along that axis, so the background never runs out however far the camera goes. |
+| Step X / Step Y | The distance between repeated copies. `0` uses the sprite's own size, right for a seamless image; a bigger step leaves gaps, for scattered hills or clouds. |
+
+A layer is where you placed it when the camera's view starts at the world origin, which is where a Camera 2D starts, so a level laid out inside the game area shows its first screen as it will look in the game. In the editor nothing moves, but repeated copies are drawn so you can judge a tiled backdrop by eye. The copies are hidden from the Hierarchy and never saved.
+
+Stack several layers with different scales, the furthest with the smallest, and order them with Z or [Y-sorting](#y-sorting) as usual. Parallax works with any Camera 2D, following or not.
+
 ## Picking a colour
 
 The **drop** button in the toolbar is a colour picker. Turn it on and click anywhere in the view: the colour on screen there, lighting included, goes to everything selected that has a **Tint** or **Color** field, such as a sprite's tint or a 2D light's colour. A tint keeps its own alpha. It is one undo step, the picked colour is written to the Console as a hex code, and the tool turns itself off after the click. `Esc` puts it away without picking. Matching a light to the torch it sits in is the classic use.

@@ -25,8 +25,14 @@
 //!
 //! It only moves the camera while the game runs. In the editor the camera is
 //! scene data, and moving it there would rewrite the saved scene.
+//!
+//! The crate also holds [`Parallax2d`], background layers that scroll at their
+//! own rate behind that camera (see `parallax`).
 
+mod parallax;
 mod systems;
+
+pub use parallax::{layer_position, repeat_span, Parallax2d};
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -92,6 +98,8 @@ impl Plugin for Camera2dFollowPlugin {
     fn build(&self, app: &mut App) {
         app.register_type::<CameraFollow2d>();
         app.add_systems(PostUpdate, systems::follow.before(TransformSystems::Propagate));
+        // Parallax layers read where the follow put the camera this frame.
+        parallax::register(app);
     }
 }
 
