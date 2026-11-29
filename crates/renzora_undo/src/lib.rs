@@ -944,6 +944,129 @@ impl UndoCommand for DeleteEntitiesCmd {
     }
 }
 
+/// Record a change to one component already made in the world: `before` is the
+/// component as it was (`None` if it was absent), and the current state is read
+/// now. Undo puts `before` back (inserting or removing), redo the current state.
+/// Components need not be comparable, so the caller records only after an
+/// actual edit; absent before and after is the one case skipped here.
+///
+/// The general way for an editor action that edits a component directly (a
+/// panel button, a drop, a context-menu item) to be undoable without a command
+/// type of its own. `after_restore` runs after each undo and redo, for actions
+/// whose component needs something nudged to take effect (a material that must
+/// re-resolve).
+pub fn record_component_change<C: Component + Clone>(
+    world: &mut World,
+    entity: Entity,
+    before: Option<C>,
+    label: &str,
+    after_restore: Option<fn(&mut World, Entity)>,
+) {
+    let after = world.get::<C>(entity).cloned();
+    if before.is_none() && after.is_none() {
+        return;
+    }
+    let ctx = active_context(world);
+    record(
+        world,
+        ctx.clone(),
+        Box::new(ComponentChangeCmd { entity, before, after, label: label.to_string(), after_restore }),
+    );
+    seal(world, &ctx);
+}
+
+/// Undo command for [`record_component_change`].
+pub struct ComponentChangeCmd<C: Component + Clone> {
+    pub entity: Entity,
+    pub before: Option<C>,
+    pub after: Option<C>,
+    pub label: String,
+    pub after_restore: Option<fn(&mut World, Entity)>,
+}
+
+impl<C: Component + Clone> ComponentChangeCmd<C> {
+    fn apply(&self, world: &mut World, value: &Option<C>) {
+        let Ok(mut e) = world.get_entity_mut(self.entity) else { return };
+        match value {
+            Some(v) => {
+                e.insert(v.clone());
+            }
+            None => {
+                e.remove::<C>();
+            }
+        }
+        if let Some(f) = self.after_restore {
+            f(world, self.entity);
+        }
+    }
+}
+
+impl<C: Component + Clone> UndoCommand for ComponentChangeCmd<C> {
+    fn label(&self) -> &str {
+        &self.label
+    }
+    fn execute(&mut self, world: &mut World) {
+        self.apply(world, &self.after.clone());
+    }
+    fn undo(&mut self, world: &mut World) {
+        self.apply(world, &self.before.clone());
+    }
+}
+
+/// Record that `roots` (and everything under them) were just created by an
+/// editor action, a drop, a duplicate, an "add child": undo removes them and
+/// redo brings them back from a snapshot taken now. The mirror of
+/// [`delete_entities_with_undo`]. Selection follows, as it does for delete.
+pub fn record_spawned(world: &mut World, roots: &[Entity], label: &str) {
+    let roots: Vec<Entity> = roots.iter().copied().filter(|e| world.get_entity(*e).is_ok()).collect();
+    if roots.is_empty() {
+        return;
+    }
+    let Some(snapshot) = renzora_engine::scene_io::snapshot_entity_subtrees(world, &roots) else {
+        return;
+    };
+    let ctx = active_context(world);
+    record(
+        world,
+        ctx.clone(),
+        Box::new(SpawnedEntitiesCmd { label: label.to_string(), snapshot, orig_roots: roots.clone(), live_roots: roots }),
+    );
+    seal(world, &ctx);
+}
+
+/// Undo command for [`record_spawned`]: a [`DeleteEntitiesCmd`] run backwards.
+pub struct SpawnedEntitiesCmd {
+    label: String,
+    snapshot: String,
+    orig_roots: Vec<Entity>,
+    live_roots: Vec<Entity>,
+}
+
+impl UndoCommand for SpawnedEntitiesCmd {
+    fn label(&self) -> &str {
+        &self.label
+    }
+    fn execute(&mut self, world: &mut World) {
+        let map = renzora_engine::scene_io::spawn_entities_from_snapshot(world, &self.snapshot);
+        let new_roots: Vec<Entity> = self.orig_roots.iter().filter_map(|r| map.get(r).copied()).collect();
+        if let Some(sel) = world.get_resource::<EditorSelection>() {
+            sel.set_multiple(new_roots.clone());
+        }
+        self.live_roots = new_roots;
+    }
+    fn undo(&mut self, world: &mut World) {
+        for e in &self.live_roots {
+            if let Ok(ent) = world.get_entity_mut(*e) {
+                ent.despawn();
+            }
+        }
+        if let Some(sel) = world.get_resource::<EditorSelection>() {
+            let live: Vec<Entity> = sel.get_all().into_iter().filter(|e| world.get_entity(*e).is_ok()).collect();
+            sel.set_multiple(live);
+        }
+    }
+}
+
 pub enum SpawnEntityKind {
     Preset {
         id: String,

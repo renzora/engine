@@ -11,6 +11,7 @@
 - fix(2d): the selection box no longer jumps for a frame when the view zooms
 - fix(physics): a polygon collider with an offset or turn no longer fails to build in 2D
 - fix(tilemap): Randomise can be undone when the tiles are on a paint layer
+- fix(tilemap): paint layer show, lock, reorder and add, solid-cell marking, the palette collider box and tileset drops can all be undone
 
 ## 2026-11-28 17:40
 - fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor

@@ -846,6 +846,21 @@ fn commands_add_layer_row(c: &mut Commands, fonts: &EmberFonts) -> Entity {
     row
 }
 
+/// Edit one component of a scene entity as one undo step. Every panel action
+/// that changes saved data goes through here; none of them recorded undo before.
+pub(crate) fn edit_undoable<C: Component + Clone>(
+    w: &mut World,
+    entity: Entity,
+    label: &str,
+    edit: impl FnOnce(&mut C),
+) {
+    let before = w.get::<C>(entity).cloned();
+    let Some(mut cur) = before.clone() else { return };
+    edit(&mut cur);
+    w.entity_mut(entity).insert(cur);
+    renzora_undo::record_component_change(w, entity, before, label, None);
+}
+
 /// Row / eye / lock / reorder clicks in the paint-layer list.
 fn paint_layer_clicks(
     rows: Query<(&UiInteraction, &PaintLayerRow), Changed<UiInteraction>>,
@@ -853,40 +868,40 @@ fn paint_layer_clicks(
     locks: Query<(&UiInteraction, &PaintLayerLock), Changed<UiInteraction>>,
     reorders: Query<(&UiInteraction, &PaintLayerReorder), Changed<UiInteraction>>,
     mut active_layer: ResMut<ActivePaintLayer>,
-    mut vis: Query<&mut Visibility, With<TilemapPaintLayer>>,
-    mut layers: Query<&mut TilemapPaintLayer>,
+    mut commands: Commands,
 ) {
     // Eye / lock / reorder first — they sit inside the row, and their press
     // must not double as a row-select.
     let mut consumed = false;
     for (i, eye) in &eyes {
         if *i == UiInteraction::Pressed {
-            if let Ok(mut v) = vis.get_mut(eye.0) {
-                *v = if *v == Visibility::Hidden {
-                    Visibility::Inherited
-                } else {
-                    Visibility::Hidden
-                };
-            }
+            let layer = eye.0;
+            commands.queue(move |w: &mut World| {
+                edit_undoable::<Visibility>(w, layer, "Layer visibility", |v| {
+                    *v = if *v == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden };
+                });
+            });
             consumed = true;
         }
     }
     for (i, lock) in &locks {
         if *i == UiInteraction::Pressed {
-            if let Ok(mut l) = layers.get_mut(lock.0) {
-                l.locked = !l.locked;
-            }
+            let layer = lock.0;
+            commands.queue(move |w: &mut World| {
+                edit_undoable::<TilemapPaintLayer>(w, layer, "Lock layer", |l| l.locked = !l.locked);
+            });
             consumed = true;
         }
     }
     for (i, re) in &reorders {
         if *i == UiInteraction::Pressed {
-            if let Ok(mut l) = layers.get_mut(re.layer) {
-                // Draw order is plain integer nudging — collisions between two
-                // layers at the same order are harmless (stable z tie) and the
-                // next nudge separates them again. Simpler than swap logic.
-                l.order += if re.up { 1 } else { -1 };
-            }
+            // Draw order is plain integer nudging — collisions between two
+            // layers at the same order are harmless (stable z tie) and the
+            // next nudge separates them again. Simpler than swap logic.
+            let (layer, step) = (re.layer, if re.up { 1 } else { -1 });
+            commands.queue(move |w: &mut World| {
+                edit_undoable::<TilemapPaintLayer>(w, layer, "Reorder layer", |l| l.order += step);
+            });
             consumed = true;
         }
     }
@@ -932,6 +947,7 @@ fn add_paint_layer_click(
         ))
         .id();
     active_layer.0 = Some(layer);
+    commands.queue(move |w: &mut World| renzora_undo::record_spawned(w, &[layer], "Add paint layer"));
 }
 
 /// Single-item snapshot: the active tilemap's atlas image + its selection
@@ -1383,6 +1399,7 @@ fn toggle_solid_cells(
     images: Res<Assets<Image>>,
     tilesets: Query<&TilesetHandle>,
     mut layers: Query<&mut TilemapLayer>,
+    mut commands: Commands,
 ) {
     if !buttons.iter().any(|i| *i == UiInteraction::Pressed) {
         return;
@@ -1394,10 +1411,17 @@ fn toggle_solid_cells(
         return;
     };
     let cols = layer.effective_columns(img.size_f32().x).max(1);
+    // Both branches below always change the layer, so the undo step is queued
+    // up front; it reads the edited layer when it runs, after this system.
+    let before = layer.clone();
+    let record = move |w: &mut World| {
+        renzora_undo::record_component_change(w, e, Some(before), "Tile collision", None);
+    };
 
     // Object pick → toggle its collision box (default: the full footprint,
     // ready to be dragged down to a trunk).
     if brush.selected.len() > 1 {
+        commands.queue(record);
         let (c, r, w, h) = (brush.col, brush.row, brush.w.max(1), brush.h.max(1));
         if let Some(i) = layer
             .object_colliders
@@ -1425,6 +1449,7 @@ fn toggle_solid_cells(
     if indices.is_empty() {
         return;
     }
+    commands.queue(record);
     if indices.iter().all(|i| layer.solid_tiles.contains(i)) {
         layer.solid_tiles.retain(|i| !indices.contains(i));
     } else {
@@ -1460,18 +1485,24 @@ fn set_current_pick_shape(world: &mut World, shape: renzora_physics::CollisionSh
     else {
         return;
     };
-    let Some(mut layer) = world.get_mut::<TilemapLayer>(active) else {
+    let changes = world.get::<TilemapLayer>(active).is_some_and(|layer| {
+        layer
+            .object_colliders
+            .iter()
+            .any(|k| k.col == c && k.row == r && k.w == w && k.h == h && k.shape != shape)
+    });
+    if !changes {
         return;
-    };
-    if let Some(k) = layer
-        .object_colliders
-        .iter_mut()
-        .find(|k| k.col == c && k.row == r && k.w == w && k.h == h)
-    {
-        if k.shape != shape {
+    }
+    edit_undoable::<TilemapLayer>(world, active, "Tile collider shape", |layer| {
+        if let Some(k) = layer
+            .object_colliders
+            .iter_mut()
+            .find(|k| k.col == c && k.row == r && k.w == w && k.h == h)
+        {
             k.shape = shape;
         }
-    }
+    });
 }
 
 /// Show the shape dropdown only while the current pick has a collision box.
@@ -1638,6 +1669,7 @@ fn sync_palette_collider_chrome(
 /// the new shape. Everything works in continuous CELL coordinates relative to
 /// the pick's bounding box (the unit `TileObjectCollider` stores), clamped to
 /// the footprint.
+#[allow(clippy::too_many_arguments)]
 fn palette_collider_drag(
     mouse: Res<ButtonInput<MouseButton>>,
     brush: Res<TilemapBrush>,
@@ -1649,9 +1681,25 @@ fn palette_collider_drag(
     mut layers: Query<(&mut TilemapLayer, &TilesetHandle)>,
     // (grabbed handle — None = body move, collider at press, cursor at press)
     mut drag: Local<Option<(Option<u8>, TileObjectCollider, Vec2)>>,
+    // The layer as it was when the drag began, recorded as one undo step on
+    // release if the box actually moved.
+    mut undo_before: Local<Option<(Entity, TilemapLayer, usize)>>,
+    mut commands: Commands,
 ) {
     if !mouse.pressed(MouseButton::Left) {
         *drag = None;
+        if let Some((e, before, idx)) = undo_before.take() {
+            commands.queue(move |w: &mut World| {
+                let rect = |k: &TileObjectCollider| (k.rect_x, k.rect_y, k.rect_w, k.rect_h);
+                let moved = w
+                    .get::<TilemapLayer>(e)
+                    .and_then(|l| l.object_colliders.get(idx).map(rect))
+                    != before.object_colliders.get(idx).map(rect);
+                if moved {
+                    renzora_undo::record_component_change(w, e, Some(before), "Tile collision box", None);
+                }
+            });
+        }
         return;
     }
     let Some(e) = active.0 else {
@@ -1693,6 +1741,9 @@ fn palette_collider_drag(
             *drag = Some((Some(h), start, local));
         } else if rect_node.iter().any(|i| *i == UiInteraction::Pressed) {
             *drag = Some((None, start, local));
+        }
+        if drag.is_some() {
+            *undo_before = Some((e, layer.clone(), idx));
         }
     }
     let Some((handle, start, grab)) = *drag else {

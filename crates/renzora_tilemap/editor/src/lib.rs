@@ -1991,5 +1991,6 @@ fn commit_tileset_drop(
             ))
             .id();
         active.0 = Some(id);
+        commands.queue(move |w: &mut World| renzora_undo::record_spawned(w, &[id], "Add tilemap"));
     }
 }
