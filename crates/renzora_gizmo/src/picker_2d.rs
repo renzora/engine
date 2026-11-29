@@ -748,7 +748,13 @@ pub fn pick_2d_system(
     // happened and every lasso grabbed and moved a tile instead. With it on, a
     // drag anywhere (bar the handles, tested above) draws the outline, and a
     // press that never travels is still a click on what is under it.
-    if settings.as_ref().is_some_and(|s| s.lasso_select_2d) {
+    //
+    // Except on what is already selected, which a press grabs and moves as it
+    // would with the box. Otherwise nothing could be moved with the lasso on:
+    // not the tiles just lassoed, nor copies just duplicated (which are
+    // selected), short of turning the lasso off to drag and on again.
+    let on_selection = best.is_some_and(|(e, _, _)| selection.get_all().contains(&e));
+    if settings.as_ref().is_some_and(|s| s.lasso_select_2d) && !on_selection {
         drag.entity = None;
         drag.move_set.clear();
         drag.lasso.clear();

@@ -203,6 +203,12 @@ pub(crate) fn register_delete_tool(app: &mut App) {
 /// Hierarchy's and the viewport's menus so all three copy the same way.
 fn duplicate_entities(world: &mut World, sources: &[Entity]) {
     renzora_undo::duplicate_entities_with_undo(world, sources);
+    // The copies are selected to be dragged into place, which a mode that
+    // owns the left button would stop.
+    renzora_viewport_api::return_to_select(world);
+    if let Some(mut edit) = world.get_resource_mut::<renzora_physics::ColliderEditMode>() {
+        edit.active = false;
+    }
 }
 
 /// Handle file & edit keyboard shortcuts (save, open, settings, etc.).

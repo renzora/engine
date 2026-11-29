@@ -112,10 +112,12 @@ fn show_menu(world: &mut World, at: Vec2, vp_rect: Rect, win_h: f32, in_2d: bool
         let to_copy = selected.clone();
         items.push(menu_item(&mut commands, &fonts, "copy", &t("hierarchy.context.duplicate"), move |w| {
             renzora_undo::duplicate_entities_with_undo(w, &to_copy);
+            ready_to_place(w);
         }));
         let to_group = selected.clone();
         items.push(menu_item(&mut commands, &fonts, "folder-simple", &t("hierarchy.context.group_as_children"), move |w| {
             group_in_place(w, &to_group);
+            ready_to_place(w);
         }));
         items.push(menu_sep(&mut commands));
         let to_delete = selected.clone();
@@ -131,6 +133,15 @@ fn show_menu(world: &mut World, at: Vec2, vp_rect: Rect, win_h: f32, in_2d: bool
         commands.entity(menu).add_children(&items);
     }
     queue.apply(world);
+}
+
+/// Leave every mode that owns the left button, so what the action just
+/// selected (copies, a new group) can be dragged straight away.
+fn ready_to_place(world: &mut World) {
+    renzora_viewport_api::return_to_select(world);
+    if let Some(mut edit) = world.get_resource_mut::<renzora_physics::ColliderEditMode>() {
+        edit.active = false;
+    }
 }
 
 /// Group `members` under a new entity, as the Hierarchy's Group does, and put

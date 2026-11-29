@@ -33,7 +33,9 @@ Selecting a sprite shows a frame with eight resize handles that follow the sprit
 - Drag the body to move, the handles to resize. `Shift` on a corner keeps the aspect ratio.
 - Drag the rotate handle to spin. `Shift` snaps to 15 degree steps.
 - `Shift+Click` adds to the selection, `Ctrl+Click` toggles, and dragging from empty space rubber-bands. On a selected sprite's handles `Shift` still grabs the handle, so a Shift drag resizes or rotates rather than selecting.
-- The **lasso** button in the toolbar switches to the lasso tool: drag anywhere, over sprites and tiles too, and draw round what you want. It selects everything whose centre is inside the outline, which is how you pick an irregular patch of a painted floor, where there is no empty space to start a box. A click without dragging still selects what is under it, the selection's handles still resize and rotate, and `Shift` and `Ctrl` add and toggle. Moving needs the lasso off: click the button again to go back to the box.
+- The **lasso** button in the toolbar switches to the lasso tool: drag anywhere, over sprites and tiles too, and draw round what you want. It selects everything whose centre is inside the outline, which is how you pick an irregular patch of a painted floor, where there is no empty space to start a box. A click without dragging still selects what is under it, the selection's handles still resize and rotate, and `Shift` and `Ctrl` add and toggle. A drag that starts on something already selected moves the selection, so you can lasso a patch of tiles and drag it straight away; a drag starting anywhere else draws a new lasso.
+
+Duplicating, pasting or grouping leaves the measure tool, the eyedropper, tile painting and collider editing, so the copies or the new group can be dragged into place at once. Selecting something that is not part of a tilemap also drops the paint brush.
 
 `Alt` and right-click lists everything under the cursor, topmost first, and picking a row selects it. It reaches what a click cannot: a prop's floor tile, a light inside a brazier, the lower of two stacked sprites.
 

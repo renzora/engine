@@ -1,5 +1,10 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 11:18
+- fix(2d): with the lasso on, dragging something already selected moves it
+- fix(editor): duplicating, pasting or grouping leaves measure, eyedropper, tile painting and collider editing so the result can be dragged
+- fix(tilemap): selecting something that is not part of a tilemap drops the paint brush
+
 ## 2026-11-29 11:12
 - fix(editor): a 2D scene opens in the 2D view
 

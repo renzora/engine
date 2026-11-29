@@ -908,9 +908,22 @@ fn sync_active_tilemap(
     parents: Query<&ChildOf>,
     mut active: ResMut<ActiveTilemap>,
     mut active_layer: ResMut<ActivePaintLayer>,
+    mut settings: Option<ResMut<ViewportSettings>>,
 ) {
     if selection.is_changed() {
         if let Some(e) = selection.get() {
+            // Selecting something that is not part of a tilemap means working
+            // on it, not painting: drop the brush, or a drag on the sprite just
+            // picked would paint tiles under it instead of moving it.
+            let tile_related = tiles.contains(e) || layers.contains(e) || paint_layers.contains(e);
+            if !tile_related {
+                if let Some(s) = settings.as_deref_mut() {
+                    use renzora_viewport_api::ViewportMode;
+                    if matches!(s.viewport_mode, ViewportMode::Paint | ViewportMode::Erase) {
+                        s.viewport_mode = ViewportMode::Scene;
+                    }
+                }
+            }
             // Selecting in the Hierarchy picks what you paint on, as clicking a
             // layer does in an image editor: a tilemap paints its base, a paint
             // layer itself, and a painted tile the layer it sits on.

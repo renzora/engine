@@ -487,6 +487,17 @@ fn add_child(world: &mut World, target: Entity) {
 /// origin.
 fn duplicate(world: &mut World, target: Entity) {
     renzora_undo::duplicate_entities_with_undo(world, &[target]);
+    ready_to_place(world);
+}
+
+/// Leave every viewport mode that owns the left button (measure, eyedropper,
+/// tile painting, collider edit), so what an action just selected (copies, a
+/// new group) can be dragged into place in the view straight away.
+pub(crate) fn ready_to_place(world: &mut World) {
+    renzora_viewport_api::return_to_select(world);
+    if let Some(mut edit) = world.get_resource_mut::<renzora_physics::ColliderEditMode>() {
+        edit.active = false;
+    }
 }
 
 fn group_selection(world: &mut World) {
@@ -507,6 +518,7 @@ fn group_selection(world: &mut World) {
             members,
         }),
     );
+    ready_to_place(world);
 }
 
 fn set_default_camera(world: &mut World, target: Entity) {

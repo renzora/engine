@@ -30,6 +30,29 @@ pub fn in_two_view(settings: Option<Res<ViewportSettings>>) -> bool {
     settings.is_some_and(|s| s.viewport_view == ViewportView::Two)
 }
 
+/// Put the viewport back in plain select mode, for an action that hands you
+/// entities to place: a duplicate, a paste, a new group. Each of the modes
+/// below owns the left button, so they left the new entities undraggable: a
+/// drag measured, sampled a colour or painted tiles instead of moving them.
+/// The lasso is left alone: it is a saved choice of selection shape, and a
+/// press on something already selected moves it in either shape.
+///
+/// Collider edit mode lives in `renzora_physics`; callers that can reach it
+/// turn it off themselves.
+pub fn return_to_select(world: &mut World) {
+    if let Some(mut s) = world.get_resource_mut::<ViewportSettings>() {
+        if s.measure_2d {
+            s.measure_2d = false;
+        }
+        if s.eyedropper_2d {
+            s.eyedropper_2d = false;
+        }
+        if matches!(s.viewport_mode, ViewportMode::Paint | ViewportMode::Erase) {
+            s.viewport_mode = ViewportMode::Scene;
+        }
+    }
+}
+
 /// Tracks the render target image and current resolution.
 #[derive(Resource)]
 pub struct ViewportState {

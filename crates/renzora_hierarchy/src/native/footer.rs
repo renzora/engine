@@ -47,6 +47,7 @@ pub(crate) fn register(app: &mut App) {
                 let sources = selection(w);
                 if !sources.is_empty() {
                     renzora_undo::duplicate_entities_with_undo(w, &sources);
+                    super::context_menu::ready_to_place(w);
                 }
             }),
     );
@@ -88,6 +89,7 @@ fn new_group(world: &mut World) {
         sel.set(Some(entity));
     }
     renzora_undo::record_spawned(world, &[entity], "New group");
+    super::context_menu::ready_to_place(world);
     HierarchyRenameRequest::request(world, entity);
 }
 
