@@ -36,6 +36,7 @@ mod meshes;
 pub mod modal_transform;
 mod pick_list;
 mod picker_2d;
+mod smart_snap_2d;
 mod picking;
 mod pivot;
 mod placement;
@@ -348,6 +349,7 @@ impl Plugin for GizmoPlugin {
                 picker_2d::box_select_2d_system,
                 picker_2d::draw_lasso_2d,
                 picker_2d::drag_move_2d_system,
+                smart_snap_2d::smart_snap_2d,
                 picker_2d::keyboard_nudge_2d,
             )
                 .chain()

@@ -243,6 +243,13 @@ pub(super) fn build_overlay_2d_dropdown(commands: &mut Commands, fonts: &EmberFo
             &renzora_lang_api::t_or("viewport.gizmos", "Gizmos"),
             show_gizmos_2d
         ),
+        toggle_row!(commands, fonts, &renzora_lang_api::t_or("viewport.guides", "Guides"), show_guides_2d),
+        super::rows::click_row(
+            commands,
+            fonts,
+            &renzora_lang_api::t_or("viewport.clear_guides", "Clear Guides"),
+            super::camera::HeaderClick::ClearGuides2d,
+        ),
     ];
     let panel = popup_panel(commands, &kids);
     let trigger = icon_popup_trigger(commands, fonts, "eye", panel);

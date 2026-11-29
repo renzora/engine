@@ -44,6 +44,8 @@ pub(super) enum HeaderClick {
     Zoom2dFrameSelection,
     /// 2D zoom menu: fit the game area (the amber camera boundary).
     Zoom2dFrameGameArea,
+    /// 2D Overlays menu: remove every guide.
+    ClearGuides2d,
 }
 
 fn request_zoom_2d(world: &mut World, action: renzora_viewport_api::Zoom2dAction) {
@@ -300,6 +302,11 @@ pub(super) fn header_click(
             HeaderClick::Zoom2dFrameSelection => cmds.push(|w: &mut World| {
                 if let Some(rect) = crate::zoom_2d::selection_rect(w) {
                     request_zoom_2d(w, renzora_viewport_api::Zoom2dAction::Frame(rect));
+                }
+            }),
+            HeaderClick::ClearGuides2d => cmds.push(|w: &mut World| {
+                if let Some(mut g) = w.get_resource_mut::<renzora_viewport_api::Guides2d>() {
+                    *g = renzora_viewport_api::Guides2d::default();
                 }
             }),
             HeaderClick::Zoom2dFrameGameArea => cmds.push(|w: &mut World| {

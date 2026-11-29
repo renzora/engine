@@ -104,6 +104,24 @@ pub struct DropCursorRequest(pub Option<bevy::window::SystemCursorIcon>);
 #[derive(Resource, Default)]
 pub struct ViewportBoxSelect2d(pub Option<(Vec2, Vec2)>);
 
+/// The 2D view's guide lines, in world units: `vertical` are x positions,
+/// `horizontal` are y positions. Dragged out of the rulers by the viewport
+/// crate; read by the 2D picker, which snaps moved sprites to them. Saved per
+/// project.
+#[derive(Resource, Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Guides2d {
+    #[serde(default)]
+    pub vertical: Vec<f32>,
+    #[serde(default)]
+    pub horizontal: Vec<f32>,
+}
+
+/// Whether the pointer is on a ruler or a guide, where a press makes or moves
+/// a guide. The 2D picker and measure tool leave such a press alone, so
+/// dragging a guide does not also start a box select.
+#[derive(Resource, Default)]
+pub struct GuideHover2d(pub bool);
+
 /// The systems that pan and zoom the 2D editor cameras. Chrome drawn through
 /// those cameras (the 2D overlay) runs after it, so it never draws with the
 /// previous frame's view and trails a pan.
@@ -1057,6 +1075,11 @@ pub struct ViewportSettings {
     /// The 2D measure tool is up: a left-drag measures instead of selecting.
     /// A mode for the moment, so it is not saved with the other settings.
     pub measure_2d: bool,
+    /// The 2D guide lines are drawn, and moved sprites snap to them.
+    pub show_guides_2d: bool,
+    /// Moving a 2D sprite snaps its edges and centre to other objects' edges
+    /// and centres, with an alignment line shown. Toolbar toggle (2D only).
+    pub smart_snap_2d: bool,
     /// Cell size of the 2D grid, in world units. Its own setting — NOT the
     /// snap step: the grid used to draw at `snap.translate_snap`, which made
     /// the snap pill silently restyle the grid and left the lines misaligned
@@ -1204,6 +1227,8 @@ impl Default for ViewportSettings {
             lasso_select_2d: false,
             pixel_snap_2d: false,
             measure_2d: false,
+            show_guides_2d: true,
+            smart_snap_2d: true,
             // Matches the default tilemap tile size (16 units = 16 px art).
             grid_size_2d: 16.0,
             show_rulers_2d: true,
@@ -1294,6 +1319,12 @@ pub struct PersistedViewportSettings {
     /// 2D moves land on whole pixels. Defaults off.
     #[serde(default)]
     pub pixel_snap_2d: bool,
+    /// 2D guides are shown. Defaults on.
+    #[serde(default = "default_true")]
+    pub show_guides_2d: bool,
+    /// 2D smart snap. Defaults on.
+    #[serde(default = "default_true")]
+    pub smart_snap_2d: bool,
     /// 2D grid cell size in world units. Defaults to 16 (the tilemap/pixel-art
     /// convention) for projects saved before the field existed.
     #[serde(default = "default_grid_size_2d")]
@@ -1417,6 +1448,8 @@ impl PersistedViewportSettings {
             show_grid_2d: s.show_grid_2d,
             lasso_select_2d: s.lasso_select_2d,
             pixel_snap_2d: s.pixel_snap_2d,
+            show_guides_2d: s.show_guides_2d,
+            smart_snap_2d: s.smart_snap_2d,
             grid_size_2d: s.grid_size_2d,
             show_rulers_2d: s.show_rulers_2d,
             show_cursor_coords_2d: s.show_cursor_coords_2d,
@@ -1504,6 +1537,8 @@ impl PersistedViewportSettings {
         s.grid_size_2d = self.grid_size_2d;
         s.lasso_select_2d = self.lasso_select_2d;
         s.pixel_snap_2d = self.pixel_snap_2d;
+        s.show_guides_2d = self.show_guides_2d;
+        s.smart_snap_2d = self.smart_snap_2d;
         s.show_rulers_2d = self.show_rulers_2d;
         s.show_cursor_coords_2d = self.show_cursor_coords_2d;
         if self.grid_2d_defaults_v2 {
@@ -1674,6 +1709,8 @@ mod tests {
             lasso_select_2d: true,
             pixel_snap_2d: true,
             measure_2d: false,
+            show_guides_2d: false,
+            smart_snap_2d: false,
             grid_size_2d: 32.0,
             show_rulers_2d: false,
             show_cursor_coords_2d: false,
@@ -1757,6 +1794,8 @@ mod tests {
         assert_eq!(original.grid_color_2d, restored.grid_color_2d);
         assert_eq!(original.lasso_select_2d, restored.lasso_select_2d);
         assert_eq!(original.pixel_snap_2d, restored.pixel_snap_2d);
+        assert_eq!(original.show_guides_2d, restored.show_guides_2d);
+        assert_eq!(original.smart_snap_2d, restored.smart_snap_2d);
         assert_eq!(original.grid_size_2d, restored.grid_size_2d);
         assert_eq!(original.show_rulers_2d, restored.show_rulers_2d);
         assert_eq!(original.show_cursor_coords_2d, restored.show_cursor_coords_2d);

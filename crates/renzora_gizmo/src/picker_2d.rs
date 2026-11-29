@@ -576,7 +576,9 @@ pub fn pick_2d_system(
     transforms: Query<&Transform>,
     collider_edit: Option<Res<renzora_physics::ColliderEditMode>>,
     resizing: Option<Res<ResizeBusy>>,
-    settings: Option<Res<ViewportSettings>>,
+    // Tupled: the system is at the 16-parameter cap. A press on a ruler or a
+    // guide belongs to the guides (`renzora_viewport`'s `guides_2d`).
+    (settings, guide_hover): (Option<Res<ViewportSettings>>, Option<Res<renzora_viewport_api::GuideHover2d>>),
     // What is locked, by the same rule as 3D: an entity or anything above it.
     resolver: crate::picking::PickResolver,
 ) {
@@ -600,7 +602,7 @@ pub fn pick_2d_system(
     }
     // The measure tool owns the left button while it is up (see the viewport's
     // `measure_2d`); a measuring drag must not also select or move.
-    if settings.as_ref().is_some_and(|s| s.measure_2d) {
+    if settings.as_ref().is_some_and(|s| s.measure_2d) || guide_hover.is_some_and(|g| g.0) {
         return;
     }
     let Some(viewport) = viewport else { return };

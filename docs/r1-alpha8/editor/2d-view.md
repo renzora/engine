@@ -43,6 +43,12 @@ Dragging any sprite in a multi-selection moves the whole group rigidly, and arro
 
 **Pixel snap** (the dotted-grid button in the toolbar) lands a moved sprite's edges on whole pixels, so pixel art stays crisp. It snaps the corner rather than the centre, because a sprite with an odd width has its centre on a half pixel.
 
+## Guides and smart snap
+
+Drag from the top ruler into the view for a horizontal guide, or from the left ruler for a vertical one. Drag a guide to move it, holding `Shift` to snap it to the grid, and drag it back onto a ruler to remove it. **Overlays > Guides** shows or hides them and **Overlays > Clear Guides** removes them all. Guides are saved for the project.
+
+A sprite being moved snaps to a guide when one of its edges or its centre comes within a few pixels of it. With **smart snap** (the magnet button) on, it also lines up with other objects' edges and centres, and a pink line shows what it lined up with. Painted tiles are not snap targets; the grid snap covers them. Move the cursor a little further to break away from a snap.
+
 ## Measuring
 
 The **ruler** button in the toolbar turns on the measure tool. Drag in the view and a line reads out its length, its x and y spans, its angle and its length in grid cells. Hold `Shift` to snap both ends to grid-cell corners. The measurement stays up while you work, until the next drag replaces it, `Esc` clears it, or you turn the tool off. While it is on, left-drags measure instead of selecting.

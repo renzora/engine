@@ -49,6 +49,8 @@ fn track_measure_2d(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras: Query<(&Camera, &Transform), With<renzora_scene_api::EditorCamera2d>>,
     mut measure: ResMut<Measure2d>,
+    // A press on a ruler or guide is the guides' (see `guides_2d`).
+    guide_hover: Option<Res<renzora_viewport_api::GuideHover2d>>,
 ) {
     let active = settings.as_ref().is_some_and(|s| s.measure_2d && s.viewport_view == ViewportView::Two)
         && !play.is_some_and(|p| p.is_in_play_mode());
@@ -68,7 +70,7 @@ fn track_measure_2d(
         let cell = settings.as_ref().map_or(16.0, |s| s.grid_size_2d).max(1.0);
         point = (point / cell).round() * cell;
     }
-    if mouse.just_pressed(MouseButton::Left) && vs.hovered {
+    if mouse.just_pressed(MouseButton::Left) && vs.hovered && !guide_hover.is_some_and(|g| g.0) {
         *measure = Measure2d { start: Some(point), end: point, dragging: true };
     } else if measure.dragging {
         measure.end = point;
