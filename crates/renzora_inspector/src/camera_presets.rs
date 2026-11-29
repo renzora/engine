@@ -198,11 +198,17 @@ fn build_preset_row(
                 .unwrap_or_default()
         },
         move |w, v: String| {
+            let before = w.get::<CameraPresets>(entity).cloned();
+            if before.as_ref().and_then(|p| p.presets.get(index)).is_none_or(|pr| pr.name == v) {
+                return;
+            }
             if let Some(mut p) = w.get_mut::<CameraPresets>(entity) {
                 if let Some(pr) = p.presets.get_mut(index) {
                     pr.name = v;
                 }
             }
+            // Written per keystroke; Enter or the click away seals one step.
+            renzora_undo::record_component_scrub(w, entity, before, "Rename camera preset");
         },
     );
 
@@ -278,14 +284,18 @@ fn capture_preset_click(
             let Some(pose) = editor_pose_or_warn(w) else {
                 return;
             };
+            // `None` when this capture is the one that adds the component, so
+            // undo removes it again.
+            let before = w.get::<CameraPresets>(entity).cloned();
             // Lazily insert the component on first capture.
-            if w.get::<CameraPresets>(entity).is_none() {
+            if before.is_none() {
                 w.entity_mut(entity).insert(CameraPresets::default());
             }
             if let Some(mut p) = w.get_mut::<CameraPresets>(entity) {
                 let name = format!("Preset {}", p.presets.len() + 1);
                 p.presets.push(CameraPreset::from_transform(name, &pose));
             }
+            renzora_undo::record_component_change(w, entity, before, "Capture camera preset", None);
             if let Some(mut t) = w.get_resource_mut::<renzora_ui::Toasts>() {
                 t.info(renzora_lang_api::t("comp.camera_presets.captured"));
             }
@@ -335,12 +345,12 @@ fn snap_preset_click(
             let Some(pose) = editor_pose_or_warn(w) else {
                 return;
             };
-            if let Some(mut p) = w.get_mut::<CameraPresets>(entity) {
-                if let Some(pr) = p.presets.get_mut(index) {
-                    pr.translation = pose.translation;
-                    pr.rotation = pose.rotation;
-                }
-            }
+            let before = w.get::<CameraPresets>(entity).cloned();
+            let Some(mut p) = w.get_mut::<CameraPresets>(entity) else { return };
+            let Some(pr) = p.presets.get_mut(index) else { return };
+            pr.translation = pose.translation;
+            pr.rotation = pose.rotation;
+            renzora_undo::record_component_change(w, entity, before, "Snap camera preset", None);
             if let Some(mut t) = w.get_resource_mut::<renzora_ui::Toasts>() {
                 t.info(renzora_lang_api::t("comp.camera_presets.snapped"));
             }
@@ -359,11 +369,13 @@ fn delete_preset_click(
         }
         let (entity, index) = (btn.entity, btn.index);
         cmds.push(move |w: &mut World| {
-            if let Some(mut p) = w.get_mut::<CameraPresets>(entity) {
-                if index < p.presets.len() {
-                    p.presets.remove(index);
-                }
+            let before = w.get::<CameraPresets>(entity).cloned();
+            let Some(mut p) = w.get_mut::<CameraPresets>(entity) else { return };
+            if index >= p.presets.len() {
+                return;
             }
+            p.presets.remove(index);
+            renzora_undo::record_component_change(w, entity, before, "Delete camera preset", None);
         });
     }
 }

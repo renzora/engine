@@ -32,9 +32,41 @@ fn set_font(w: &mut World, e: Entity, name: &str) {
     let Some(src) = w.get_resource::<FontRegistry>().and_then(|r| r.resolve(name)) else {
         return;
     };
+    let before = w.get::<TextFont>(e).cloned();
+    if before.as_ref().is_none_or(|tf| tf.font == src) {
+        return;
+    }
     if let Some(mut tf) = w.get_mut::<TextFont>(e) {
         tf.font = src;
     }
+    renzora_undo::record_component_change(w, e, before, "Font", None);
+}
+
+/// Apply a dragged edit to the entity's `TextFont`, recorded as a scrub so one
+/// drag of a number field is one undo step. Skipped when the edit is a no-op,
+/// which the drag widget's echo of the current value would otherwise record.
+fn scrub_font(w: &mut World, e: Entity, label: &str, edit: impl FnOnce(&mut TextFont)) {
+    let Some(before) = w.get::<TextFont>(e).cloned() else { return };
+    let mut after = before.clone();
+    edit(&mut after);
+    if after == before {
+        return;
+    }
+    w.entity_mut(e).insert(after);
+    renzora_undo::record_component_scrub(w, e, Some(before), label);
+}
+
+/// Insert a standalone text component (letter spacing, line height) from a
+/// drag, recorded as a scrub; `before` is `None` the first time, so undo
+/// removes the component it added.
+fn scrub_insert<C: Component + Clone + PartialEq>(w: &mut World, e: Entity, label: &str, value: C) {
+    let before = w.get::<C>(e).cloned();
+    if before.as_ref() == Some(&value) {
+        return;
+    }
+    let Ok(mut em) = w.get_entity_mut(e) else { return };
+    em.insert(value);
+    renzora_undo::record_component_scrub(w, e, before, label);
 }
 
 fn current_size(w: &World, e: Entity) -> f32 {
@@ -145,11 +177,7 @@ fn textfont_native(world: &mut World, entity: Entity) -> Entity {
                 &mut commands,
                 dv,
                 move |w| current_size(w, entity),
-                move |w, &v| {
-                    if let Some(mut tf) = w.get_mut::<TextFont>(entity) {
-                        tf.font_size = FontSize::Px(v);
-                    }
-                },
+                move |w, &v| scrub_font(w, entity, "Font size", |tf| tf.font_size = FontSize::Px(v)),
             );
             let size_row = labeled_row(&mut commands, &fonts, &renzora_lang_api::t("common.size"), dv);
 
@@ -161,9 +189,9 @@ fn textfont_native(world: &mut World, entity: Entity) -> Entity {
                 wd,
                 move |w| current_weight(w, entity),
                 move |w, &v| {
-                    if let Some(mut tf) = w.get_mut::<TextFont>(entity) {
+                    scrub_font(w, entity, "Font weight", |tf| {
                         tf.weight = FontWeight(v.round().clamp(1.0, 1000.0) as u16);
-                    }
+                    })
                 },
             );
             let weight_row = labeled_row(&mut commands, &fonts, &renzora_lang_api::t("comp.text_font.weight"), wd);
@@ -175,11 +203,7 @@ fn textfont_native(world: &mut World, entity: Entity) -> Entity {
                 &mut commands,
                 xd,
                 move |w| current_width(w, entity),
-                move |w, &v| {
-                    if let Some(mut tf) = w.get_mut::<TextFont>(entity) {
-                        tf.width = FontWidth(v);
-                    }
-                },
+                move |w, &v| scrub_font(w, entity, "Font width", |tf| tf.width = FontWidth(v)),
             );
             let width_row = labeled_row(&mut commands, &fonts, &renzora_lang_api::t("common.width"), xd);
 
@@ -191,11 +215,7 @@ fn textfont_native(world: &mut World, entity: Entity) -> Entity {
                 &mut commands,
                 ld,
                 move |w| current_letter_spacing(w, entity),
-                move |w, &v| {
-                    if let Ok(mut em) = w.get_entity_mut(entity) {
-                        em.insert(LetterSpacing::Px(v));
-                    }
-                },
+                move |w, &v| scrub_insert(w, entity, "Letter spacing", LetterSpacing::Px(v)),
             );
             let ls_row = labeled_row(&mut commands, &fonts, &renzora_lang_api::t("comp.text_font.spacing"), ld);
 
@@ -206,11 +226,7 @@ fn textfont_native(world: &mut World, entity: Entity) -> Entity {
                 &mut commands,
                 hd,
                 move |w| current_line_height(w, entity),
-                move |w, &v| {
-                    if let Ok(mut em) = w.get_entity_mut(entity) {
-                        em.insert(LineHeight::RelativeToFont(v));
-                    }
-                },
+                move |w, &v| scrub_insert(w, entity, "Line height", LineHeight::RelativeToFont(v)),
             );
             let lh_row = labeled_row(&mut commands, &fonts, &renzora_lang_api::t("comp.text_font.line"), hd);
 

@@ -152,6 +152,10 @@ fn channel(world: &World, span: Entity, idx: usize) -> f32 {
 }
 
 fn set_channel(world: &mut World, span: Entity, idx: usize, v: f32) {
+    if channel(world, span, idx) == v.round() {
+        return;
+    }
+    let before = world.get::<TextColor>(span).cloned();
     if let Some(mut c) = world.get_mut::<TextColor>(span) {
         let mut s = c.0.to_srgba();
         let nv = (v / 255.0).clamp(0.0, 1.0);
@@ -162,6 +166,7 @@ fn set_channel(world: &mut World, span: Entity, idx: usize, v: f32) {
         }
         c.0 = Color::Srgba(s);
     }
+    renzora_undo::record_component_scrub(world, span, before, "Span color");
 }
 
 fn build_span_row(commands: &mut Commands, fonts: &EmberFonts, span: Entity) -> Entity {
@@ -223,9 +228,15 @@ fn world_span_text(commands: &mut Commands, fonts: &EmberFonts, span: Entity) ->
         ti,
         move |w| w.get::<TextSpan>(span).map(|s| s.0.clone()).unwrap_or_default(),
         move |w, v: String| {
+            let before = w.get::<TextSpan>(span).cloned();
+            if before.as_ref().is_none_or(|s| s.0 == v) {
+                return;
+            }
             if let Some(mut s) = w.get_mut::<TextSpan>(span) {
                 s.0 = v;
             }
+            // Written per keystroke; Enter or the click away seals one step.
+            renzora_undo::record_component_scrub(w, span, before, "Span text");
         },
     );
     ti

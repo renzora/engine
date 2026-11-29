@@ -206,9 +206,14 @@ fn build_body(
             // inspector, which set the model running in the viewport with the
             // timeline stopped; the default is what a game starts on, not a
             // preview control.
+            let before = w.get::<AnimatorComponent>(entity).cloned();
+            if before.as_ref().is_none_or(|a| a.default_clip == name) {
+                return;
+            }
             if let Some(mut a) = w.get_mut::<AnimatorComponent>(entity) {
                 a.default_clip = name;
             }
+            renzora_undo::record_component_change(w, entity, before, "Default clip", None);
         },
     );
     let r = inspector_row(commands, &fonts.ui, &renzora_lang_api::t("animation.default_clip"), dd);
@@ -222,9 +227,14 @@ fn build_body(
         dv,
         move |w| w.get::<AnimatorComponent>(entity).map(|a| a.blend_duration).unwrap_or(0.2),
         move |w, v: &f32| {
+            let before = w.get::<AnimatorComponent>(entity).cloned();
+            if before.as_ref().is_none_or(|a| a.blend_duration == *v) {
+                return;
+            }
             if let Some(mut a) = w.get_mut::<AnimatorComponent>(entity) {
                 a.blend_duration = *v;
             }
+            renzora_undo::record_component_scrub(w, entity, before, "Blend time");
         },
     );
     let r = inspector_row(commands, &fonts.ui, &renzora_lang_api::t("animation.blend_time"), dv);
@@ -342,6 +352,10 @@ fn clip_block(
             if trimmed.is_empty() {
                 return;
             }
+            let before = w.get::<AnimatorComponent>(entity).cloned();
+            if before.as_ref().and_then(|a| a.clips.get(index)).is_none_or(|c| c.name == trimmed) {
+                return;
+            }
             if let Some(mut a) = w.get_mut::<AnimatorComponent>(entity) {
                 let collides = a
                     .clips
@@ -359,6 +373,9 @@ fn clip_block(
                     a.default_clip = Some(trimmed);
                 }
             }
+            // A scrub, not a change: the field writes on every keystroke, and
+            // Enter (or the click away) seals the typed name as one step.
+            renzora_undo::record_component_scrub(w, entity, before, "Rename clip");
         },
     );
 
@@ -424,11 +441,16 @@ fn clip_block(
                 .unwrap_or(1.0)
         },
         move |w, v: &f32| {
+            let before = w.get::<AnimatorComponent>(entity).cloned();
+            if before.as_ref().and_then(|a| a.clips.get(index)).is_none_or(|c| c.speed == *v) {
+                return;
+            }
             if let Some(mut a) = w.get_mut::<AnimatorComponent>(entity) {
                 if let Some(slot) = a.clips.get_mut(index) {
                     slot.speed = *v;
                 }
             }
+            renzora_undo::record_component_scrub(w, entity, before, "Clip speed");
         },
     );
     // Loop as an icon toggle: lit in the accent while the clip loops.
@@ -473,20 +495,21 @@ fn clip_block(
     block
 }
 
-/// Toggle a clip's looping.
-fn loop_clip_click(
-    q: Query<(&UiInteraction, &LoopClipBtn), Changed<UiInteraction>>,
-    mut animators: Query<&mut AnimatorComponent>,
-) {
+/// Toggle a clip's looping. Queued so the toggle can be recorded, which needs
+/// the whole World.
+fn loop_clip_click(q: Query<(&UiInteraction, &LoopClipBtn), Changed<UiInteraction>>, mut commands: Commands) {
     for (interaction, btn) in &q {
         if *interaction != UiInteraction::Pressed {
             continue;
         }
-        if let Ok(mut a) = animators.get_mut(btn.entity) {
-            if let Some(slot) = a.clips.get_mut(btn.index) {
-                slot.looping = !slot.looping;
-            }
-        }
+        let (e, i) = (btn.entity, btn.index);
+        commands.queue(move |w: &mut World| {
+            let before = w.get::<AnimatorComponent>(e).cloned();
+            let Some(mut a) = w.get_mut::<AnimatorComponent>(e) else { return };
+            let Some(slot) = a.clips.get_mut(i) else { return };
+            slot.looping = !slot.looping;
+            renzora_undo::record_component_change(w, e, before, "Clip loop", None);
+        });
     }
 }
 
@@ -581,8 +604,15 @@ fn add_clip_drop(
     }
     let entity = zone.entity;
     cmds.push(move |w: &mut World| {
+        // One step for the whole drop, however many clips it carried.
+        let before = w.get::<AnimatorComponent>(entity).cloned();
+        let count = before.as_ref().map(|a| a.clips.len());
         for path in &paths {
             animator_add_clip(w, entity, path.clone());
+        }
+        // Every path may already be a clip, in which case nothing changed.
+        if w.get::<AnimatorComponent>(entity).map(|a| a.clips.len()) != count {
+            renzora_undo::record_component_change(w, entity, before, "Add clip", None);
         }
     });
 }
@@ -644,9 +674,14 @@ fn animator_sm_get(w: &World, e: Entity) -> Option<FieldValue> {
 
 fn animator_sm_set(w: &mut World, e: Entity, v: FieldValue) {
     if let FieldValue::Asset(p) = v {
+        let before = w.get::<AnimatorComponent>(e).cloned();
+        if before.as_ref().is_none_or(|a| a.state_machine == p) {
+            return;
+        }
         if let Some(mut a) = w.get_mut::<AnimatorComponent>(e) {
             a.state_machine = p;
         }
+        renzora_undo::record_component_change(w, e, before, "State machine", None);
     }
 }
 
@@ -701,14 +736,16 @@ fn remove_clip_click(
         }
         let (e, i) = (btn.entity, btn.index);
         commands.queue(move |w: &mut World| {
-            if let Some(mut a) = w.get_mut::<AnimatorComponent>(e) {
-                if i < a.clips.len() {
-                    let removed = a.clips.remove(i);
-                    if a.default_clip.as_deref() == Some(removed.name.as_str()) {
-                        a.default_clip = a.clips.first().map(|c| c.name.clone());
-                    }
-                }
+            let before = w.get::<AnimatorComponent>(e).cloned();
+            let Some(mut a) = w.get_mut::<AnimatorComponent>(e) else { return };
+            if i >= a.clips.len() {
+                return;
             }
+            let removed = a.clips.remove(i);
+            if a.default_clip.as_deref() == Some(removed.name.as_str()) {
+                a.default_clip = a.clips.first().map(|c| c.name.clone());
+            }
+            renzora_undo::record_component_change(w, e, before, "Remove clip", None);
         });
     }
 }
