@@ -9523,6 +9523,7 @@ dependencies = [
  "renzora_shader",
  "renzora_solari_api",
  "renzora_test_harness",
+ "renzora_viewport_api",
  "renzora_world_api",
 ]
 

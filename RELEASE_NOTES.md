@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 11:52
+- fix(build): builds with DLSS compile again
+
 ## 2026-11-29 11:41
 - fix(editor): renaming in the Hierarchy starts with the name selected, so typing replaces it
 

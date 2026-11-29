@@ -19,9 +19,14 @@ crate-type = ["rlib"]
 # DLSS SDK, the Vulkan SDK and clang at build time, so it is never in a default
 # feature set: `cargo renzora` turns it on by itself when it finds the SDK, and
 # every other build falls back to Renzora's own denoiser.
-dlss = ["bevy/dlss"]
+#
+# It brings in renzora_viewport_api, which only the DLSS code reads (to step
+# aside during the virtual geometry debug views). Optional so a build without
+# DLSS does not report it as unused; dropping it outright broke the DLSS lane.
+dlss = ["bevy/dlss", "dep:renzora_viewport_api"]
 
 [dependencies]
+renzora_viewport_api = { path = "../api/renzora_viewport_api", optional = true }
 renzora_scene_api = { path = "../api/renzora_scene_api" }
 bevy = { workspace = true }
 renzora_render_api = { path = "../api/renzora_render_api", features = ["render_3d"] }
