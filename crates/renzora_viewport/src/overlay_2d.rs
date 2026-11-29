@@ -300,7 +300,7 @@ fn render_overlay_2d(
     box_select: Option<Res<ViewportBoxSelect2d>>,
     images: Res<Assets<Image>>,
     windows: Query<&Window, With<PrimaryWindow>>,
-    cameras_2d: Query<(&ViewportCamera2d, &Camera, &Transform)>,
+    cameras_2d: Query<(&ViewportCamera2d, &Camera, &Transform, &Projection)>,
     sprites: Query<(&GlobalTransform, &Sprite)>,
     node2ds: Query<(&GlobalTransform, Option<&PickBounds2d>), With<Node2d>>,
     // Tupled: the system sits at bevy's 16-param cap, so the collider-edit and
@@ -356,9 +356,21 @@ fn render_overlay_2d(
     // `PostUpdate`, so projecting through that drew the chrome one frame behind
     // and the selection box trailed every pan. The editor's 2D cameras are
     // roots, so the two are the same thing once propagated.
-    let mut cams: [Option<(&Camera, GlobalTransform)>; VIEWPORT_COUNT] = [None; VIEWPORT_COUNT];
-    for (vc, camera, transform) in cameras_2d.iter() {
+    //
+    // The zoom is the same story: the camera's projection matrix is rebuilt
+    // from its `Projection` in `PostUpdate` too, so after a wheel tick the
+    // chrome was projected with the previous zoom for one frame and visibly
+    // jumped. A copy of the camera with the matrix rebuilt from this frame's
+    // `Projection` is projected through instead.
+    let mut cams: [Option<(Camera, GlobalTransform)>; VIEWPORT_COUNT] = Default::default();
+    for (vc, camera, transform, projection) in cameras_2d.iter() {
         if vc.0 < VIEWPORT_COUNT {
+            let mut camera = camera.clone();
+            if let Some(size) = camera.physical_viewport_size() {
+                let mut projection = projection.clone();
+                projection.update(size.x as f32, size.y as f32);
+                camera.computed.clip_from_view = projection.get_clip_from_view();
+            }
             cams[vc.0] = Some((camera, GlobalTransform::from(*transform)));
         }
     }
@@ -376,7 +388,7 @@ fn render_overlay_2d(
         if !slot.docked || slot.screen_size.x <= 1.0 || slot.screen_size.y <= 1.0 {
             continue;
         }
-        let Some((camera, ref cam_gt)) = *cam else { continue };
+        let Some((ref camera, ref cam_gt)) = *cam else { continue };
         let panel = Panel2d {
             screen_position: slot.screen_position,
             screen_size: slot.screen_size,
@@ -455,7 +467,7 @@ fn render_overlay_2d(
         if !slot.docked || slot.screen_size.x <= 1.0 || slot.screen_size.y <= 1.0 {
             continue;
         }
-        let Some((camera, ref cam_gt)) = *cam else { continue };
+        let Some((ref camera, ref cam_gt)) = *cam else { continue };
         let panel = Panel2d {
             screen_position: slot.screen_position,
             screen_size: slot.screen_size,

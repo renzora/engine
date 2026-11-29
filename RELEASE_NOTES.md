@@ -8,6 +8,7 @@
 - feat(physics): a Polygon collision shape, solid and concave-capable, edited point by point in the 2D view
 - fix(physics): every edit in the Collision Shape card can be undone, the shape switch included
 - fix(physics): switching a collision shape away from Polygon drops its outline instead of saving it
+- fix(2d): the selection box no longer jumps for a frame when the view zooms
 
 ## 2026-11-28 17:40
 - fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor
