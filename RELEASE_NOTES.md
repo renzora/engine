@@ -16,6 +16,7 @@
 - fix(hierarchy): Duplicate, Ctrl+D and every right-click menu action in the Hierarchy can be undone
 - fix(inspector): assigning, clearing and tinting a material, and attaching, removing and editing scripts, can be undone
 - fix(editor): switching a sprite sheet, Create Clip and dragging 3D collider handles can be undone
+- feat(tilemap): the paint tools, Erase and the brush turn and flips are on the viewport toolbar, with B and I for Brush and Picker
 
 ## 2026-11-28 17:40
 - fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor

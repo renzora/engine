@@ -30,6 +30,7 @@
 
 mod panel;
 mod preview;
+mod toolbar;
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -302,6 +303,7 @@ impl Plugin for TilemapEditorPlugin {
             .init_resource::<BrushTransform>();
 
         panel::register(app);
+        toolbar::register(app);
 
         // A viewport-toolbar button (2D only, shown once tiles are selected):
         // one click scatters the selection within its own bounds — see

@@ -78,7 +78,7 @@ There is also a dedicated **Erase** mode in the Mode dropdown, where every left-
 
 ### Tools
 
-The row of buttons under the panel's header picks what a left-drag does. Picking one switches the viewport to Paint mode. `Shift` still makes any drag a rectangle and `Alt` still erases, whatever the tool.
+The row of buttons under the panel's header picks what a left-drag does. The same tools are on the viewport toolbar whenever the 2D view has a tilemap, plus an **Erase** button that switches to Erase mode, so you can change tool without leaving the view. Picking one switches the viewport to Paint mode. `Shift` still makes any drag a rectangle and `Alt` still erases, whatever the tool. While painting, `B` picks the Brush and `I` the Picker.
 
 | Tool | What it does |
 |---|---|
@@ -88,7 +88,7 @@ The row of buttons under the panel's header picks what a left-drag does. Picking
 | Fill | Click a tile to replace every connected tile of the same kind with the brush. Click an empty cell inside the painted area to fill the connected empty cells, such as the floor inside a room's walls. Objects act as walls. An empty cell outside the painted area has no edge to stop at, so that fill is refused with a Console line. Fills are capped like rectangles. |
 | Picker | Click a painted tile, or an object, to make it the brush. The tool then goes back to Brush. |
 
-The last three buttons turn and mirror the brush: **Rotate** turns it a quarter clockwise (also the `Z` key while painting), and **Flip X** and **Flip Y** mirror it. The ghost shows the result. They stay set until you change them, so a run of corners can be laid without re-flipping each one. Single tiles are turned and mirrored; a multi-tile object is mirrored as a whole but not turned, since its footprint and y-sort pivot would move. Each fill and each line is one undo step.
+The last three buttons turn and mirror the brush (on the viewport toolbar they show only while painting): **Rotate** turns it a quarter clockwise (also the `Z` key while painting), and **Flip X** and **Flip Y** mirror it. The ghost shows the result. They stay set until you change them, so a run of corners can be laid without re-flipping each one. Single tiles are turned and mirrored; a multi-tile object is mirrored as a whole but not turned, since its footprint and y-sort pivot would move. Each fill and each line is one undo step.
 
 While Paint mode is on, the 2D selection tools stand down, so painting never accidentally moves a sprite. Painting is edit-mode only.
 
