@@ -382,6 +382,11 @@ struct TileSnap {
     object: Option<TileObject>,
     /// Flip (and tint), so undoing a flipped stroke brings the flip back.
     look: Option<SpriteLook>,
+    /// An object's sort pivot and its palette-authored collider. Left out, an
+    /// undo (and a paste) brought a tree back that sorted by its centre and
+    /// had no collision.
+    ysort: Option<renzora_scene_api::YSort>,
+    collider: Option<renzora_physics::CollisionShapeData>,
 }
 
 /// A snapshot of one tilemap layer's painted children, keyed by the (stable)
@@ -413,8 +418,10 @@ fn capture_layer_tiles(world: &mut World, layer: Entity) -> Vec<TileSnap> {
         Option<&SpriteAtlasRegion>,
         Option<&TileObject>,
         Option<&SpriteLook>,
+        Option<&renzora_scene_api::YSort>,
+        Option<&renzora_physics::CollisionShapeData>,
     )>();
-    for (parent, tile, tf, name, img, size, sheet, region, obj, look) in q.iter(world) {
+    for (parent, tile, tf, name, img, size, sheet, region, obj, look, ysort, collider) in q.iter(world) {
         if parent.parent() != layer {
             continue;
         }
@@ -428,6 +435,8 @@ fn capture_layer_tiles(world: &mut World, layer: Entity) -> Vec<TileSnap> {
             atlas_region: region.cloned(),
             object: obj.cloned(),
             look: look.copied(),
+            ysort: ysort.cloned(),
+            collider: collider.cloned(),
         });
     }
     out
@@ -456,32 +465,44 @@ fn restore_tilemap(world: &mut World, snap: &TilemapLayerSnapshot) {
     // Respawn from the blob. The layer entity itself is untouched (it's not a
     // painted child), so it stays valid across undo.
     for t in &snap.tiles {
-        let mut e = world.spawn((
-            Name::new(t.name.clone()),
-            Node2d,
-            t.tile,
-            t.transform,
-            Visibility::default(),
-            ChildOf(snap.layer),
-        ));
-        if let Some(v) = &t.image_path {
-            e.insert(v.clone());
-        }
-        if let Some(v) = &t.custom_size {
-            e.insert(*v);
-        }
-        if let Some(v) = &t.sheet {
-            e.insert(*v);
-        }
-        if let Some(v) = &t.atlas_region {
-            e.insert(*v);
-        }
-        if let Some(v) = &t.object {
-            e.insert(v.clone());
-        }
-        if let Some(v) = &t.look {
-            e.insert(*v);
-        }
+        spawn_tile(world, snap.layer, t);
+    }
+}
+
+/// Spawn one painted tile from its saved state, under `layer`. Shared by undo
+/// and by paste.
+fn spawn_tile(world: &mut World, layer: Entity, t: &TileSnap) {
+    let mut e = world.spawn((
+        Name::new(t.name.clone()),
+        Node2d,
+        t.tile,
+        t.transform,
+        Visibility::default(),
+        ChildOf(layer),
+    ));
+    if let Some(v) = &t.image_path {
+        e.insert(v.clone());
+    }
+    if let Some(v) = &t.custom_size {
+        e.insert(*v);
+    }
+    if let Some(v) = &t.sheet {
+        e.insert(*v);
+    }
+    if let Some(v) = &t.atlas_region {
+        e.insert(*v);
+    }
+    if let Some(v) = &t.object {
+        e.insert(v.clone());
+    }
+    if let Some(v) = &t.look {
+        e.insert(*v);
+    }
+    if let Some(v) = &t.ysort {
+        e.insert(v.clone());
+    }
+    if let Some(v) = &t.collider {
+        e.insert(v.clone());
     }
 }
 
