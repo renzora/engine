@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 09:59
+- feat(tilemap): solid tiles can be a half or a slope, and one-way for platforms you jump up through
+- feat(physics): a 2D collider can be one-way, stood on from above and passed through from below
+
 ## 2026-11-29 09:39
 - feat(tilemap): terrains paint with autotiling, picking each cell's edge, corner or fill from its neighbours
 - feat(2d): Parallax 2D scrolls a background layer at its own rate, with auto-scroll and endless repeat

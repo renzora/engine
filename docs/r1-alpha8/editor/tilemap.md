@@ -187,6 +187,19 @@ Colliders regenerate whenever you paint, erase or change the solid set, and on e
 
 The solid set lives on the Tilemap Layer component, so it applies to every tile of that layer, past and future. Mark a wall once and every wall you ever paint is solid.
 
+### Tile shapes and one-way tiles
+
+A solid tile collides as its whole cell unless you give it a shape. Pick a single solid tile in the palette and two controls appear beside the wall button:
+
+- **Shape**: Full, Top half, Bottom half, Left half, Right half, or one of four slopes. Slope up right is a floor ramp climbing to the right, Slope up left climbs to the left, and the two ceiling slopes are the same turned upside down.
+- **One-way** (the up-arrow button): the tile can be stood on from above and passed through from below and the sides, for platforms you jump up onto.
+
+In the palette, a half is tinted over that half only, a slope shows a faint cell with its slope line across it, and a one-way tile has an amber bar along its top.
+
+A tile you painted turned or mirrored gets its shape turned or mirrored with it, so one slope tile serves both directions. One-way tiles always block from above.
+
+Tiles of the same shape still merge: full cells into blocks, top and bottom halves along a row, left and right halves down a column. A row of one-way tiles becomes one platform, so nothing catches on the seams between them. Slopes are one collider each.
+
 ### Object collision
 
 Multi-tile objects are not covered by the solid set. They get a collision shape, authored in the palette.

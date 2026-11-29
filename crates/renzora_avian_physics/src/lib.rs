@@ -28,6 +28,7 @@ use bevy::prelude::*;
 
 pub mod backend_2d;
 pub mod backend_3d;
+pub mod one_way_2d;
 
 #[derive(Default)]
 pub struct AvianPhysicsPlugin;

@@ -27,7 +27,9 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use serde::{Deserialize, Serialize};
 
 pub mod terrain;
+pub mod tile_shape;
 pub use terrain::{TerrainMode, TerrainTile, TileTerrain};
+pub use tile_shape::{TileCollision, TileShape};
 
 /// The authored tilemap, saved to scenes: the palette configuration painting
 /// reads. Its painted tiles are child entities (see [`TilemapTile`]), so
@@ -68,6 +70,12 @@ pub struct TilemapLayer {
     #[serde(default)]
     #[reflect(default)]
     pub terrains: Vec<TileTerrain>,
+    /// Shapes for solid tiles that are not a plain full cell: halves, slopes,
+    /// one-way platforms (see [`tile_shape`]). A solid tile missing here is a
+    /// full cell.
+    #[serde(default)]
+    #[reflect(default)]
+    pub tile_collisions: Vec<TileCollision>,
 }
 
 impl Default for TilemapLayer {
@@ -80,6 +88,7 @@ impl Default for TilemapLayer {
             solid_tiles: Vec::new(),
             object_colliders: Vec::new(),
             terrains: Vec::new(),
+            tile_collisions: Vec::new(),
         }
     }
 }
@@ -94,6 +103,15 @@ impl TilemapLayer {
         } else {
             1
         }
+    }
+
+    /// A solid tile's shape and whether it is one-way; a full, two-way cell
+    /// unless `tile_collisions` says otherwise.
+    pub fn collision_of(&self, cell: u32) -> (TileShape, bool) {
+        self.tile_collisions
+            .iter()
+            .find(|c| c.cell == cell)
+            .map_or((TileShape::Full, false), |c| (c.shape, c.one_way))
     }
 
     /// The authored object collider for a palette pick with this atlas
@@ -418,7 +436,9 @@ impl Plugin for TilemapPlugin {
             .register_type::<TilemapPaintLayer>()
             .register_type::<TileTerrain>()
             .register_type::<TerrainTile>()
-            .register_type::<TerrainMode>();
+            .register_type::<TerrainMode>()
+            .register_type::<TileCollision>()
+            .register_type::<TileShape>();
         app.add_systems(
             Update,
             (sync_tilesets, force_nearest_tileset_sampler).chain(),
@@ -462,7 +482,19 @@ struct TileColliderKey(u64);
 fn rebuild_tile_colliders(
     mut commands: Commands,
     dirty_layers: Query<(), Changed<TilemapLayer>>,
-    dirty_tiles: Query<(), (With<TilemapTile>, Or<(Changed<TilemapTile>, Changed<renzora_scene_api::SpriteSheet>)>)>,
+    // A tile's flips and turn move its shape round the cell, so they count.
+    dirty_tiles: Query<
+        (),
+        (
+            With<TilemapTile>,
+            Or<(
+                Changed<TilemapTile>,
+                Changed<renzora_scene_api::SpriteSheet>,
+                Changed<renzora_scene_api::SpriteLook>,
+                Changed<Transform>,
+            )>,
+        ),
+    >,
     mut removed_tiles: RemovedComponents<TilemapTile>,
     // Every entity that can OWN tiles: a tilemap root, or one of its paint
     // layers. Colliders hang under whichever entity owns the tiles.
@@ -471,7 +503,13 @@ fn rebuild_tile_colliders(
         Or<(With<TilemapLayer>, With<TilemapPaintLayer>)>,
     >,
     configs: Query<&TilemapLayer>,
-    tiles: Query<(&TilemapTile, &renzora_scene_api::SpriteSheet, &ChildOf)>,
+    tiles: Query<(
+        &TilemapTile,
+        &renzora_scene_api::SpriteSheet,
+        &ChildOf,
+        Option<&renzora_scene_api::SpriteLook>,
+        &Transform,
+    )>,
     shapes: Query<(Entity, &ChildOf), With<TilemapColliderShape>>,
 ) {
     let any_removed = removed_tiles.read().next().is_some();
@@ -494,9 +532,11 @@ fn rebuild_tile_colliders(
         }
         let solid: std::collections::HashSet<u32> = layer.solid_tiles.iter().copied().collect();
 
-        // Solid cells + an order-independent content hash (query iteration
-        // order is not stable, so per-cell hashes are combined by addition).
-        let mut cells: Vec<IVec2> = Vec::new();
+        // Solid cells grouped by what they collide as (shape, one-way), and
+        // an order-independent content hash (query iteration order is not
+        // stable, so per-cell hashes are combined by addition).
+        let mut groups: std::collections::HashMap<(TileShape, bool), Vec<IVec2>> =
+            std::collections::HashMap::new();
         let mut acc: u64 = {
             let mut h = DefaultHasher::new();
             layer.tile_size.to_bits().hash(&mut h);
@@ -505,7 +545,7 @@ fn rebuild_tile_colliders(
             sorted.hash(&mut h);
             h.finish()
         };
-        for (tile, sheet, child_of) in &tiles {
+        for (tile, sheet, child_of, look, transform) in &tiles {
             if child_of.parent() != owner {
                 continue;
             }
@@ -513,9 +553,15 @@ fn rebuild_tile_colliders(
             if !solid.contains(&idx) {
                 continue;
             }
-            cells.push(IVec2::new(tile.x, tile.y));
+            let (shape, one_way) = layer.collision_of(idx);
+            let shape = shape.transformed(
+                look.is_some_and(|l| l.flip_x),
+                look.is_some_and(|l| l.flip_y),
+                tile_shape::quarter_turns(transform.rotation),
+            );
+            groups.entry((shape, one_way)).or_default().push(IVec2::new(tile.x, tile.y));
             let mut h = DefaultHasher::new();
-            (tile.x, tile.y).hash(&mut h);
+            (tile.x, tile.y, shape, one_way).hash(&mut h);
             acc = acc.wrapping_add(h.finish());
         }
         if key.map(|k| k.0) == Some(acc) {
@@ -528,37 +574,78 @@ fn rebuild_tile_colliders(
             }
         }
         let ts = layer.tile_size;
-        for (min, max) in greedy_rects(&cells) {
-            // Tiles are centre-anchored at `cell * ts + ts/2` in layer space,
-            // so an inclusive cell span [min, max] centres at the midpoint of
-            // its outer corners.
-            let center = Vec2::new(
-                (min.x + max.x + 1) as f32 * ts * 0.5,
-                (min.y + max.y + 1) as f32 * ts * 0.5,
-            );
-            let half = Vec2::new(
-                (max.x - min.x + 1) as f32 * ts * 0.5,
-                (max.y - min.y + 1) as f32 * ts * 0.5,
-            );
-            commands.spawn((
-                Name::new(format!(
-                    "Tile Collider ({}..{}, {}..{})",
-                    min.x, max.x, min.y, max.y
-                )),
-                renzora_scene_api::HideInHierarchy,
-                renzora_physics::Physics2d,
-                renzora_physics::auto_fit::SkipAutoFit,
-                renzora_physics::CollisionShapeData {
-                    shape_type: renzora_physics::CollisionShapeType::Box,
-                    half_extents: half.extend(ts * 0.5),
-                    ..Default::default()
-                },
-                Transform::from_translation(center.extend(0.0)),
-                TilemapColliderShape,
-                ChildOf(owner),
-            ));
+        for ((shape, one_way), cells) in groups {
+            for (min, max) in merge_cells(&cells, shape.merge()) {
+                let data = match shape.rect() {
+                    // A run of cells covering the shape's part of each: from
+                    // the first cell's low corner to the last one's high.
+                    Some((lo, hi)) => {
+                        let a = (min.as_vec2() + lo) * ts;
+                        let b = (max.as_vec2() + hi) * ts;
+                        (
+                            (a + b) * 0.5,
+                            renzora_physics::CollisionShapeData {
+                                shape_type: renzora_physics::CollisionShapeType::Box,
+                                half_extents: ((b - a) * 0.5).extend(ts * 0.5),
+                                one_way,
+                                ..Default::default()
+                            },
+                        )
+                    }
+                    // A slope: its outline around the cell's centre.
+                    None => (
+                        (min.as_vec2() + Vec2::splat(0.5)) * ts,
+                        renzora_physics::CollisionShapeData {
+                            shape_type: renzora_physics::CollisionShapeType::Polygon,
+                            points: shape.outline().into_iter().map(|p| (p - Vec2::splat(0.5)) * ts).collect(),
+                            half_extents: Vec3::splat(ts * 0.5),
+                            one_way,
+                            ..Default::default()
+                        },
+                    ),
+                };
+                let (center, collider) = data;
+                commands.spawn((
+                    Name::new(format!("Tile Collider ({}..{}, {}..{})", min.x, max.x, min.y, max.y)),
+                    renzora_scene_api::HideInHierarchy,
+                    renzora_physics::Physics2d,
+                    renzora_physics::auto_fit::SkipAutoFit,
+                    collider,
+                    Transform::from_translation(center.extend(0.0)),
+                    TilemapColliderShape,
+                    ChildOf(owner),
+                ));
+            }
         }
         commands.entity(owner).insert(TileColliderKey(acc));
+    }
+}
+
+/// Join cells of one shape into as few colliders as the shape allows: full
+/// cells into blocks, halves into runs along their long side, slopes not at
+/// all. A stack of top halves joined into one box would fill the gaps between
+/// them, which is why halves only join one way.
+fn merge_cells(cells: &[IVec2], merge: tile_shape::Merge) -> Vec<(IVec2, IVec2)> {
+    use tile_shape::Merge;
+    let runs = |along_x: bool| {
+        let mut sorted: Vec<IVec2> = cells.to_vec();
+        // Row-major for rows, column-major for columns.
+        sorted.sort_by_key(|c| if along_x { (c.y, c.x) } else { (c.x, c.y) });
+        let mut out: Vec<(IVec2, IVec2)> = Vec::new();
+        for c in sorted {
+            let step = if along_x { IVec2::X } else { IVec2::Y };
+            match out.last_mut() {
+                Some((_, end)) if *end + step == c => *end = c,
+                _ => out.push((c, c)),
+            }
+        }
+        out
+    };
+    match merge {
+        Merge::Rectangles => greedy_rects(cells),
+        Merge::Rows => runs(true),
+        Merge::Columns => runs(false),
+        Merge::Single => cells.iter().map(|c| (*c, *c)).collect(),
     }
 }
 
@@ -972,6 +1059,42 @@ mod tests {
         assert_eq!(paint.order, 0);
         assert_eq!(paint.opacity, 1.0);
         assert!(!paint.locked);
+    }
+
+    // ── tile shapes ──────────────────────────────────────────────────────────
+
+    fn cells(list: &[(i32, i32)]) -> Vec<IVec2> {
+        list.iter().map(|&(x, y)| IVec2::new(x, y)).collect()
+    }
+
+    #[test]
+    fn top_halves_join_along_a_row_but_not_up_a_column() {
+        use tile_shape::Merge;
+        let row = merge_cells(&cells(&[(0, 0), (1, 0), (2, 0), (5, 0)]), Merge::Rows);
+        assert_eq!(row, vec![(IVec2::new(0, 0), IVec2::new(2, 0)), (IVec2::new(5, 0), IVec2::new(5, 0))]);
+        let stack = merge_cells(&cells(&[(0, 0), (0, 1)]), Merge::Rows);
+        assert_eq!(stack.len(), 2, "a stack of halves must stay apart");
+    }
+
+    #[test]
+    fn side_halves_join_down_a_column() {
+        let col = merge_cells(&cells(&[(3, 0), (3, 1), (3, 2)]), tile_shape::Merge::Columns);
+        assert_eq!(col, vec![(IVec2::new(3, 0), IVec2::new(3, 2))]);
+    }
+
+    #[test]
+    fn slopes_never_join() {
+        assert_eq!(merge_cells(&cells(&[(0, 0), (1, 1)]), tile_shape::Merge::Single).len(), 2);
+    }
+
+    #[test]
+    fn an_unlisted_solid_tile_is_a_full_two_way_cell() {
+        let layer = TilemapLayer {
+            tile_collisions: vec![TileCollision { cell: 4, shape: TileShape::TopHalf, one_way: true }],
+            ..default()
+        };
+        assert_eq!(layer.collision_of(4), (TileShape::TopHalf, true));
+        assert_eq!(layer.collision_of(5), (TileShape::Full, false));
     }
 
     #[test]

@@ -65,6 +65,7 @@ An entity can have either or both. A `RuntimePhysics` marker is added once it is
 | `friction` | `0.5` | `0.0` (ice) to high (grippy). |
 | `restitution` | `0.0` | Bounciness: `0.0` (no bounce) to `1.0` (full bounce). |
 | `is_sensor` | `false` | Pass-through trigger: detects overlap without blocking. |
+| `one_way` | `false` | **One-Way (2D)** in the inspector. A platform you jump up through and land on: it only blocks what comes down onto it from the side its entity's up points to. Turn the entity to change that side. 2D only; a 3D collider ignores it. |
 | `collision_layers` | layer 0 | **Layers** in the inspector. The layers this collider is on, one bit per layer (32 of them). |
 | `collides_with` | all | **Collides With** in the inspector. The layers it collides with. |
 

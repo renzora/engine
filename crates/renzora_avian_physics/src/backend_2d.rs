@@ -103,8 +103,11 @@ impl Plugin for Avian2dPlugin {
         // guard rather than work around it.
         //
         // This relies on `Avian3dPlugin` being added first, which `lib.rs` does.
+        // With the 2D world's collision hooks, which make one-way colliders
+        // one-way (`one_way_2d`).
         app.add_plugins(
             PhysicsPlugins::default()
+                .with_collision_hooks::<crate::one_way_2d::OneWayHooks>()
                 .build()
                 .disable::<PhysicsInterpolationPlugin>(),
         );
@@ -117,7 +120,14 @@ impl Plugin for Avian2dPlugin {
         app.add_systems(PreUpdate, apply_settings.run_if(active.clone()));
         app.add_systems(
             Update,
-            (remove_dropped_bodies, remove_dropped_colliders, sync_bodies, sync_colliders, sync_joints)
+            (
+                remove_dropped_bodies,
+                remove_dropped_colliders,
+                sync_bodies,
+                sync_colliders,
+                crate::one_way_2d::sync_one_way,
+                sync_joints,
+            )
                 .chain()
                 .in_set(PhysicsSet::Sync)
                 .run_if(active.clone()),
@@ -371,6 +381,13 @@ fn sync_colliders(
             Friction::new(resolved.friction),
             Restitution::new(resolved.restitution),
             CollisionLayers::from_bits(resolved.layers.memberships, resolved.layers.filters),
+            // Every 2D collider runs the contact hook, which returns at once
+            // for a pair with no one-way collider in it (`one_way_2d`). It has
+            // to arrive with the collider: avian reads this flag when it first
+            // registers a collider, and a later insert updates only its pair
+            // filter flag, so a collider made one-way afterwards never reached
+            // the hook.
+            ActiveCollisionHooks::MODIFY_CONTACTS,
         ));
         if resolved.sensor {
             e.try_insert(Sensor);

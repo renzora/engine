@@ -821,10 +821,25 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
         );
         let r_sensor = inspector_row(commands, &fonts.ui, "Is Sensor", sensor);
 
+        // A platform you jump up through: 2D only, so a 3D collider ignores it.
+        let one_way = toggle_switch(commands, false);
+        bind_2way(
+            commands,
+            one_way,
+            move |w| w.get::<CollisionShapeData>(entity).map(|s| s.one_way).unwrap_or(false),
+            move |w, v: &bool| {
+                let v = *v;
+                edit_shape(w, entity, |s| s.one_way = v);
+                let ctx = renzora_undo::active_context(w);
+                renzora_undo::seal(w, &ctx);
+            },
+        );
+        let r_one_way = inspector_row(commands, &fonts.ui, "One-Way (2D)", one_way);
+
         let r_layers = layer_row(commands, fonts, entity, "Layers", |s| s.collision_layers, |s, v| s.collision_layers = v);
         let r_collides = layer_row(commands, fonts, entity, "Collides With", |s| s.collides_with, |s, v| s.collides_with = v);
 
-        let rows = [r_edit, r_apply, r_shape, r_half_extents, r_radius, r_half_height, r_mesh, r_poly, r_offset, r_rotation, r_friction, r_restitution, r_sensor, r_layers, r_collides];
+        let rows = [r_edit, r_apply, r_shape, r_half_extents, r_radius, r_half_height, r_mesh, r_poly, r_offset, r_rotation, r_friction, r_restitution, r_sensor, r_one_way, r_layers, r_collides];
         commands.entity(col).add_children(&rows);
         col
     })

@@ -33,6 +33,7 @@ mod preview;
 mod select;
 mod terrain;
 mod terrain_panel;
+mod tile_collision_panel;
 mod toolbar;
 
 use std::collections::HashSet;
@@ -315,6 +316,7 @@ impl Plugin for TilemapEditorPlugin {
         select::register(app);
         terrain::register(app);
         terrain_panel::register(app);
+        tile_collision_panel::register(app);
 
         // A viewport-toolbar button (2D only, shown once tiles are selected):
         // one click scatters the selection within its own bounds — see

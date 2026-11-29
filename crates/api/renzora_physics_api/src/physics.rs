@@ -167,6 +167,12 @@ pub struct CollisionShapeData {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[reflect(default)]
     pub points: Vec<Vec2>,
+    /// A 2D platform you can jump up through and stand on: it only blocks
+    /// what comes down onto it from the side its entity's up points to.
+    /// 2D only; a 3D collider ignores it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[reflect(default)]
+    pub one_way: bool,
 }
 
 fn default_collision_layers() -> u32 {
@@ -192,6 +198,7 @@ impl Default for CollisionShapeData {
             collision_layers: default_collision_layers(),
             collides_with: default_collides_with(),
             points: Vec::new(),
+            one_way: false,
         }
     }
 }

@@ -52,6 +52,7 @@ What the engine writes, and a backend reads:
 | `PhysicsBodyData` | the body: type, mass, gravity scale, damping, axis locks, `ccd`. Watch `Changed<PhysicsBodyData>` |
 | `ResolvedCollider` | the collider, already built: a `ResolvedShape` plus `offset`, `rotation`, friction, restitution, `sensor` and `layers`. Watch `Changed<ResolvedCollider>` |
 | `PhysicsJoint` | a joint, on an entity of its own, between `body1` and `body2`. Watch `Changed<PhysicsJoint>`; the world is `body1`'s |
+| `CollisionShapeData::one_way` | 2D only: keep a contact with this collider only when the other body meets it from the side its entity's up points to. Not part of `ResolvedCollider`; read it from the data. The avian backend does this with a contact hook (`one_way_2d`) |
 
 What removals mean (the engine does the bookkeeping that makes these the only
 cases a backend sees):

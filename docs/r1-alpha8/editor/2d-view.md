@@ -152,6 +152,8 @@ For an outline a box cannot follow, a slope, an L-shaped ledge or a rock, pick *
 
 The polygon is solid inside, concave outlines included.
 
+Turn on **One-Way (2D)** on the card for a platform you can jump up through and land on, such as a moving ledge. It blocks only what comes down onto it from above, where above is the entity's own up. For one-way tiles, see [Tile collision](/docs/r1-alpha8/editor/tilemap#tile-collision).
+
 ## 2D lights
 
 2D lights always draw a small sun glyph in their own colour with a faint range ring, so an unselected light is findable without the Hierarchy. They respect the **Scene Icons** display toggle.

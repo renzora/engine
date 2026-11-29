@@ -241,6 +241,9 @@ const ACCENT: Color = Color::srgb(1.0, 0.6, 0.1);
 /// from the orange selection accent.
 const SOLID_TINT: Color = Color::srgb(1.0, 0.25, 0.25);
 
+/// The bar along the top of a one-way tile: amber, the side it is stood on.
+const ONE_WAY_TINT: Color = Color::srgb(1.0, 0.75, 0.2);
+
 /// The object collision box — green, matching the viewport's collider-edit
 /// frame so it reads as the same concept in both places.
 const COLLIDER_TINT: Color = Color::srgb(0.35, 0.9, 0.45);
@@ -487,8 +490,11 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let zoom_in = icon_button(commands, fonts, "plus");
     commands.entity(zoom_in).insert(ZoomInBtn);
 
+    // A single solid tile's shape and one-way switch.
+    let tile_shape = crate::tile_collision_panel::build(commands, fonts);
+
     commands.entity(header).add_children(&[
-        grid_icon, grid_switch, mark_solid, shape_wrap, spacer, zoom_out, zoom_dd, zoom_in,
+        grid_icon, grid_switch, mark_solid, shape_wrap, tile_shape, spacer, zoom_out, zoom_dd, zoom_in,
     ]);
 
     // Tool row: what a left-drag in Paint mode does, then how the brush is
@@ -1456,6 +1462,8 @@ fn toggle_solid_cells(
     commands.queue(record);
     if indices.iter().all(|i| layer.solid_tiles.contains(i)) {
         layer.solid_tiles.retain(|i| !indices.contains(i));
+        // A tile that no longer collides has no shape to keep.
+        layer.tile_collisions.retain(|c| !indices.contains(&c.cell));
     } else {
         for i in indices {
             if !layer.solid_tiles.contains(&i) {
@@ -1821,9 +1829,9 @@ fn update_solid_marks(
         let s = images.get(&tileset.image)?.size_f32();
         let cols = layer.effective_columns(s.x).max(1);
         let rows = ((s.y / layer.atlas_tile_px.max(1) as f32).floor() as u32).max(1);
-        Some((layer.solid_tiles.clone(), cols, rows))
+        Some(((layer.solid_tiles.clone(), layer.tile_collisions.clone()), cols, rows))
     });
-    let Some((solid, cols, rows)) = dims else {
+    let Some(((solid, shapes), cols, rows)) = dims else {
         if !marks.is_empty() {
             for m in &marks {
                 commands.entity(m).try_despawn();
@@ -1841,6 +1849,9 @@ fn update_solid_marks(
     let mut sorted = solid.clone();
     sorted.sort_unstable();
     sorted.hash(&mut hasher);
+    for s in &shapes {
+        (s.cell, s.shape, s.one_way).hash(&mut hasher);
+    }
     let key = hasher.finish();
     if *built == key {
         return;
@@ -1850,27 +1861,75 @@ fn update_solid_marks(
     for m in &marks {
         commands.entity(m).try_despawn();
     }
+    let layer_view = TilemapLayer { tile_collisions: shapes, ..default() };
+    let (cw, ch) = (100.0 / cols as f32, 100.0 / rows as f32);
     for idx in &solid {
-        let (cx, cy) = (idx % cols, idx / cols);
-        if cy >= rows {
+        let (cx, cy) = ((idx % cols) as f32, (idx / cols) as f32);
+        if cy as u32 >= rows {
             continue; // stale index from a different/smaller atlas
         }
+        let (shape, one_way) = layer_view.collision_of(*idx);
+        // The part that collides: a half shows as that half, a slope as a
+        // faint cell with its slope line drawn across.
+        let (lo, hi, alpha) = match shape.rect() {
+            Some((lo, hi)) => (lo, hi, 0.22),
+            None => (Vec2::ZERO, Vec2::ONE, 0.1),
+        };
         commands.spawn((
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Percent(cx as f32 / cols as f32 * 100.0),
-                top: Val::Percent(cy as f32 / rows as f32 * 100.0),
-                width: Val::Percent(100.0 / cols as f32),
-                height: Val::Percent(100.0 / rows as f32),
+                // Shapes are y up and the palette is y down.
+                left: Val::Percent((cx + lo.x) * cw),
+                top: Val::Percent((cy + 1.0 - hi.y) * ch),
+                width: Val::Percent((hi.x - lo.x) * cw),
+                height: Val::Percent((hi.y - lo.y) * ch),
                 border: UiRect::all(Val::Px(1.0)),
                 ..default()
             },
-            BackgroundColor(SOLID_TINT.with_alpha(0.22)),
+            BackgroundColor(SOLID_TINT.with_alpha(alpha)),
             BorderColor::all(SOLID_TINT.with_alpha(0.8)),
             SolidCellMark,
             bevy::picking::Pickable::IGNORE,
             ChildOf(atlas_e),
         ));
+        if shape.rect().is_none() {
+            // The slope's long side, corner to corner. Which diagonal: does
+            // it run through the bottom-left corner?
+            let rising = shape.outline().contains(&Vec2::ZERO) && shape.outline().contains(&Vec2::ONE);
+            let diag = std::f32::consts::SQRT_2;
+            commands.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Percent((cx + 0.5 - diag * 0.5) * cw),
+                    top: Val::Percent((cy + 0.5) * ch),
+                    margin: UiRect::top(Val::Px(-1.0)),
+                    width: Val::Percent(diag * cw),
+                    height: Val::Px(2.0),
+                    ..default()
+                },
+                bevy::ui::UiTransform::from_rotation(Rot2::degrees(if rising { -45.0 } else { 45.0 })),
+                BackgroundColor(SOLID_TINT),
+                SolidCellMark,
+                bevy::picking::Pickable::IGNORE,
+                ChildOf(atlas_e),
+            ));
+        }
+        if one_way {
+            commands.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Percent(cx * cw),
+                    top: Val::Percent(cy * ch),
+                    width: Val::Percent(cw),
+                    height: Val::Px(3.0),
+                    ..default()
+                },
+                BackgroundColor(ONE_WAY_TINT),
+                SolidCellMark,
+                bevy::picking::Pickable::IGNORE,
+                ChildOf(atlas_e),
+            ));
+        }
     }
 }
 
