@@ -159,6 +159,28 @@ pub(crate) fn handle_selection_shortcuts(
     }
 }
 
+/// A Delete button on the viewport toolbar, for whoever reaches for the mouse
+/// rather than the key: shown while something is selected, and the same
+/// undoable, reselecting delete the Delete key runs.
+pub(crate) fn register_delete_tool(app: &mut App) {
+    use renzora_editor_api::{AppEditorExt, ToolEntry, ToolSection};
+    use renzora_viewport_api::{ViewportMode, ViewportSettings};
+    app.register_tool(
+        ToolEntry::new("builtin.delete", "trash", "Delete the selection (Delete)", ToolSection::Custom("edit"))
+            .visible_if(|w| {
+                let mesh_mode = w
+                    .get_resource::<ViewportSettings>()
+                    .is_some_and(|s| matches!(s.viewport_mode, ViewportMode::Edit | ViewportMode::Sculpt));
+                !mesh_mode && w.get_resource::<EditorSelection>().is_some_and(|s| !s.get_all().is_empty())
+            })
+            .active_if(|_| false)
+            .on_activate(|w| {
+                let entities = w.get_resource::<EditorSelection>().map(|s| s.get_all()).unwrap_or_default();
+                renzora_undo::delete_entities_with_undo_reselect(w, &entities);
+            }),
+    );
+}
+
 /// Deep-clone each selected entity and everything under it, and replace the
 /// selection with the new copies. The suffix " (Copy)" is appended to the
 /// `Name` so duplicates are distinguishable in the hierarchy.

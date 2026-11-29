@@ -96,6 +96,7 @@ impl Plugin for GizmoPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] GizmoPlugin");
         bevy::asset::embedded_asset!(app, "shaders/gizmo_material.wesl");
+        shortcuts::register_delete_tool(app);
         app.add_plugins(MaterialPlugin::<GizmoMaterial>::default())
             .insert_gizmo_config(
                 OverlayGizmoGroup,
