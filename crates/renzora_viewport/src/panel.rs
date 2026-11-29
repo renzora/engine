@@ -14,7 +14,6 @@ use std::sync::atomic::Ordering;
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
 use renzora_ember::UiCursor;
-use bevy::window::PrimaryWindow;
 
 use renzora_viewport_api::Viewports;
 use renzora_ember::font::EmberFonts;
@@ -274,8 +273,7 @@ fn round_scene_corners(
 /// resolver resizes the render image and the gizmo/drop/nav systems can map the
 /// cursor into the scene.
 fn report_viewport_geometry(
-    viewports: Query<(&ComputedNode, &UiCursor, &NativeViewport)>,
-    windows: Query<&Window, With<PrimaryWindow>>,
+    viewports: Query<(&ComputedNode, &UiCursor, &NativeViewport, &bevy::ui::UiGlobalTransform)>,
     req: Option<Res<ViewportResizeRequest>>,
     overlays: Query<(), With<renzora_ember::widgets::Overlay>>,
 ) {
@@ -300,9 +298,6 @@ fn report_viewport_geometry(
     // *inside* an overlay surface keeps its own pointer state, which is the case
     // the resource cannot distinguish and this one needs.
     let modal_open = !overlays.is_empty();
-    // Logical px from the window's top-left — the same space picking / camera
-    // read `window.cursor_position()` in.
-    let cursor = windows.iter().next().and_then(|w| w.cursor_position());
     // Every slot starts the frame un-hovered, and only a node that is actually
     // on screen puts its own flag back up.
     //
@@ -317,7 +312,7 @@ fn report_viewport_geometry(
     for slot in &req.slots {
         slot.hovered.store(false, Ordering::Relaxed);
     }
-    for (cn, rcp, vp) in &viewports {
+    for (cn, rcp, vp, ugt) in &viewports {
         let Some(slot) = req.slots.get(vp.0) else {
             continue;
         };
@@ -330,14 +325,15 @@ fn report_viewport_geometry(
         slot.height.store(size.y.max(1.0) as u32, Ordering::Relaxed);
         slot.hovered
             .store(on_screen && rcp.cursor_over && !modal_open, Ordering::Relaxed);
-        // Derive the node's screen top-left from the cursor + its normalized
-        // position in the node ((-0.5,-0.5) = top-left). Scale-invariant, so it
-        // lands in logical px regardless of DPI — and avoids UI `GlobalTransform`
-        // coordinate-space ambiguity. Drives cursor→scene raycasting (picking).
-        if let (Some(cursor), Some(norm)) = (cursor, rcp.normalized) {
-            let top_left = cursor - (norm + Vec2::splat(0.5)) * size;
-            slot.screen_x.store(top_left.x.to_bits(), Ordering::Relaxed);
-            slot.screen_y.store(top_left.y.to_bits(), Ordering::Relaxed);
-        }
+        // The node's screen top-left, from its laid-out centre (physical px,
+        // window space) scaled to logical px. It used to be worked out from the
+        // cursor and its position inside the node, which only updates while the
+        // pointer moves over the window: resizing the main window (the cursor is
+        // on the window frame, outside it) moved the viewport down when the
+        // toolbar wrapped, and the rulers stayed at the old top until the mouse
+        // came back. Layout is right every frame. Drives cursor-to-scene picking.
+        let top_left = ugt.translation * inv - size * 0.5;
+        slot.screen_x.store(top_left.x.to_bits(), Ordering::Relaxed);
+        slot.screen_y.store(top_left.y.to_bits(), Ordering::Relaxed);
     }
 }
