@@ -568,7 +568,7 @@ pub fn pick_2d_system(
     mut drag: ResMut<Drag2dState>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras_2d: Query<(&Camera, &GlobalTransform), With<renzora_scene_api::EditorCamera2d>>,
-    sprites: Query<(Entity, &Sprite, &GlobalTransform), Without<HideInHierarchy>>,
+    sprites: Query<(Entity, &Sprite, &GlobalTransform, Option<&renzora_scene_api::DrawOrder2d>), Without<HideInHierarchy>>,
     nodes_2d: Query<
         (Entity, &GlobalTransform, Option<&PickBounds2d>),
         (With<Node2d>, Without<Sprite>, Without<HideInHierarchy>),
@@ -639,12 +639,15 @@ pub fn pick_2d_system(
     // and the entity whose handles these are is already selected, so a Shift
     // add has nothing to do. Skipping on Shift sent a Shift press on an edge
     // handle, which overhangs the sprite, to the rubber band instead.
-    if let (Some(entity), false) = (selection.get(), ctrl) {
+    // Only for a single selection: with several, the overlay draws a frame
+    // round the group and no handles, so there is nothing to grab here.
+    let single = selection.get_all().len() == 1;
+    if let (Some(entity), false, true) = (selection.get(), ctrl, single) {
         let tr = transforms.get(entity).ok();
         let half = sprites
             .get(entity)
             .ok()
-            .and_then(|(_, s, _)| sprite_size_from_query(s, &images))
+            .and_then(|(_, s, _, _)| sprite_size_from_query(s, &images))
             .map(|s| s * 0.5);
         if let (Some(tr), Some(half)) = (tr, half) {
             let angle = rotation_z(tr.rotation);
@@ -689,8 +692,10 @@ pub fn pick_2d_system(
     // click — let it fall through to whatever's behind. Alpha == 0.0 →
     // skipped. If the image isn't loaded yet (alpha is `None`), fall back to
     // the box hit so the sprite isn't unclickable while loading.
+    // The frontmost hit wins, by the same order the renderer draws in: the
+    // hierarchy order (`DrawOrder2d`) for scene content, Z for anything without.
     let mut best: Option<(Entity, f32, Vec2)> = None;
-    for (entity, sprite, gt) in &sprites {
+    for (entity, sprite, gt, draw) in &sprites {
         // A locked entity, or one inside a locked parent, is not clickable:
         // the click passes through to whatever is drawn behind it.
         if resolver.is_locked(entity) {
@@ -700,9 +705,10 @@ pub fn pick_2d_system(
             continue;
         }
         let pos = gt.translation();
+        let front = draw.map_or(pos.z, |d| d.0);
         match best {
-            None => best = Some((entity, pos.z, pos.truncate())),
-            Some((_, z, _)) if pos.z > z => best = Some((entity, pos.z, pos.truncate())),
+            None => best = Some((entity, front, pos.truncate())),
+            Some((_, f, _)) if front > f => best = Some((entity, front, pos.truncate())),
             _ => {}
         }
     }
@@ -710,11 +716,11 @@ pub fn pick_2d_system(
     // Spriteless 2D nodes (Point Light 2D, Occluder 2D, empty groups) have no
     // silhouette to alpha-test, so they're picked against the fixed marker box,
     // or against their `PickBounds2d` envelope when a system published one
-    // (particle emitters). Tie-breaking against a sprite at the same z depends
+    // (particle emitters). Which wins against a sprite under the cursor depends
     // on which box was used: the tiny marker is drawn as an on-top gizmo, so
-    // clicking it means grabbing IT (`>=`); a travel envelope can cover large
-    // areas (a snow column), so it must not steal same-z clicks from sprites
-    // inside it (`>`).
+    // clicking it means grabbing IT; a travel envelope can cover large areas (a
+    // snow column), so it must not steal clicks from sprites inside it, and
+    // wins only where no sprite was hit.
     for (entity, gt, bounds) in &nodes_2d {
         if resolver.is_locked(entity) {
             continue;
@@ -728,13 +734,12 @@ pub fn pick_2d_system(
         if local.x.abs() > half.x || local.y.abs() > half.y {
             continue;
         }
-        let wins = match best {
-            None => true,
-            Some((_, z, _)) if bounds.is_some() => pos.z > z,
-            Some((_, z, _)) => pos.z >= z,
-        };
+        let wins = best.is_none() || bounds.is_none();
         if wins {
-            best = Some((entity, pos.z, pos.truncate()));
+            // A marker always beats what is under it; an envelope stays below
+            // anything else that is hit later.
+            let front = if bounds.is_some() { f32::MIN } else { f32::MAX };
+            best = Some((entity, front, pos.truncate()));
         }
     }
 
@@ -921,18 +926,39 @@ pub fn drag_move_2d_system(
         DragMode::None | DragMode::BoxSelect { .. } => {}
         DragMode::Move { grab_world } => {
             // Group move: every selected entity follows the cursor with the
-            // offset it was grabbed at, so the formation stays rigid. Snap
-            // quantizes the delta travelled since grab — not the absolute
-            // position — so an entity moves in whole grid steps from where
-            // it started and keeps its phase on the grid. (Tiles are
-            // centre-anchored sprites at cell centres — multiples of the
-            // tile size PLUS half a tile — so snapping the absolute centre
-            // used to shove an aligned tile half a cell off on grab.)
+            // offset it was grabbed at, so the formation stays rigid.
+            //
+            // Snap puts the grabbed entity's bottom-left corner on the grid,
+            // and moves the rest of the selection by the same amount. Its
+            // corner, not its centre: tiles are centred sprites sitting at
+            // cell centres, so snapping the centre shoved an aligned tile half
+            // a cell off. Snapping only the distance travelled (as it was
+            // before) kept that right but never fixed an entity that started
+            // off the grid: it moved in whole steps and stayed off by the
+            // same amount.
             let mut delta = cursor_world - grab_world;
-            if let Some(s) = settings.as_deref() {
-                if s.snap.translate_enabled {
-                    delta.x = snap_to_grid(delta.x, s.snap.translate_snap);
-                    delta.y = snap_to_grid(delta.y, s.snap.translate_snap);
+            if let Some(grid) = settings
+                .as_deref()
+                .filter(|s| s.snap.translate_enabled && s.snap.translate_snap > 0.0)
+                .map(|s| s.snap.translate_snap)
+            {
+                let grabbed = drag.move_set.iter().find(|(m, _)| *m == entity).copied();
+                match grabbed {
+                    Some((e, offset)) => {
+                        let half = sprites
+                            .get(e)
+                            .ok()
+                            .and_then(|s| sprite_size_from_query(&s, &images))
+                            .zip(transforms.get(e).ok().map(|t| t.scale.truncate().abs()))
+                            .map_or(Vec2::ZERO, |(size, scale)| size * scale * 0.5);
+                        let corner = grab_world + offset + delta - half;
+                        let snapped = Vec2::new(snap_to_grid(corner.x, grid), snap_to_grid(corner.y, grid));
+                        delta += snapped - corner;
+                    }
+                    None => {
+                        delta.x = snap_to_grid(delta.x, grid);
+                        delta.y = snap_to_grid(delta.y, grid);
+                    }
                 }
             }
             let pixel_snap = settings.as_deref().is_some_and(|s| s.pixel_snap_2d);

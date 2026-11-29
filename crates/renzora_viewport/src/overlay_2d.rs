@@ -537,9 +537,12 @@ fn render_overlay_2d(
             ));
         }
 
-        // Selection outlines — every selected entity gets one; only the PRIMARY
-        // gets resize/rotate handles (the handle hit-tests in the picker key off
-        // the primary).
+        // Selection outlines: every selected entity gets one. A single selection
+        // gets resize/rotate handles; several get one frame round them all
+        // instead, and no handles. Handles on just one of them (as there used
+        // to be) read as a frame for the group but resized only that one tile.
+        let multi = selected.len() > 1;
+        let mut group_box: Option<(Vec2, Vec2)> = None;
         for &entity in &selected {
         // Resolve the entity's centre + half-size in world units, plus its z
         // rotation. Sprites use their effective render size; bare Node2d
@@ -626,8 +629,17 @@ fn render_overlay_2d(
         // keeps the two spaces from ever disagreeing).
         let screen_rot = Rot2::radians(ax.to_angle());
         let center_panel = center_win - origin;
+        // Grow the group frame by this entity's four (rotated) corners.
+        for corner in [ax + ay, ax - ay, -ax + ay, -ax - ay] {
+            let p = center_panel + corner;
+            group_box = Some(match group_box {
+                Some((lo, hi)) => (lo.min(p), hi.max(p)),
+                None => (p, p),
+            });
+        }
 
-        // Outline.
+        // Outline: lighter when it is one of several, so the group frame reads
+        // as the selection.
         commands.spawn((
             Node {
                 position_type: PositionType::Absolute,
@@ -635,18 +647,18 @@ fn render_overlay_2d(
                 top: Val::Px(center_panel.y - rect.y * 0.5),
                 width: Val::Px(rect.x),
                 height: Val::Px(rect.y),
-                border: UiRect::all(Val::Px(1.5)),
+                border: UiRect::all(Val::Px(if multi { 1.0 } else { 1.5 })),
                 ..default()
             },
             bevy::ui::UiTransform::from_rotation(screen_rot),
             BackgroundColor(Color::NONE),
-            BorderColor::all(ACCENT),
+            BorderColor::all(if multi { ACCENT.with_alpha(0.45) } else { ACCENT }),
             bevy::picking::Pickable::IGNORE,
             ChildOf(chrome_root),
             Name::new("selection-outline-2d"),
         ));
 
-        if primary != Some(entity) {
+        if primary != Some(entity) || multi {
             continue;
         }
 
@@ -740,6 +752,26 @@ fn render_overlay_2d(
                 ));
             }
         }
+        }
+        // One frame round the whole selection when there are several.
+        if let (true, Some((lo, hi))) = (multi, group_box) {
+            let size = hi - lo;
+            commands.spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    left: Val::Px(lo.x),
+                    top: Val::Px(lo.y),
+                    width: Val::Px(size.x.max(1.0)),
+                    height: Val::Px(size.y.max(1.0)),
+                    border: UiRect::all(Val::Px(1.5)),
+                    ..default()
+                },
+                BackgroundColor(Color::NONE),
+                BorderColor::all(ACCENT),
+                bevy::picking::Pickable::IGNORE,
+                ChildOf(chrome_root),
+                Name::new("selection-group-2d"),
+            ));
         }
     }
 }
