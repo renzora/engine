@@ -88,6 +88,7 @@ The row of buttons under the panel's header picks what a left-drag does. The sam
 | Fill | Click a tile to replace every connected tile of the same kind with the brush. Click an empty cell inside the painted area to fill the connected empty cells, such as the floor inside a room's walls. Objects act as walls. An empty cell outside the painted area has no edge to stop at, so that fill is refused with a Console line. Fills are capped like rectangles. |
 | Picker | Click a painted tile, or an object, to make it the brush. The tool then goes back to Brush. |
 | Select | Drag a box of cells on the layer you are painting, then copy, cut, paste or delete them (below). |
+| Terrain | Paint the picked terrain; edges and corners pick themselves. See [Terrains](#terrains-autotile). |
 
 ### Copying and pasting part of a level
 
@@ -106,6 +107,42 @@ A pasted tile is the copied one moved: its frame, flips, tint, Y Sort and collid
 The last three buttons turn and mirror the brush (on the viewport toolbar they show only while painting): **Rotate** turns it a quarter clockwise (also the `Z` key while painting), and **Flip X** and **Flip Y** mirror it. The ghost shows the result. They stay set until you change them, so a run of corners can be laid without re-flipping each one. Single tiles are turned and mirrored; a multi-tile object is mirrored as a whole but not turned, since its footprint and y-sort pivot would move. Each fill and each line is one undo step.
 
 While Paint mode is on, the 2D selection tools stand down, so painting never accidentally moves a sprite. Painting is edit-mode only.
+
+## Terrains (autotile)
+
+A terrain is a set of tiles that draw one kind of ground, such as grass, water or a cliff, each marked with the neighbours it is drawn for. Paint with the terrain and every cell shows the right edge, corner or fill on its own, and its neighbours adjust as you go, so a blob of painted cells comes out with proper borders.
+
+### Setting up a terrain
+
+The **Terrains** row sits under the tool row.
+
+1. Click **+ Terrain**. It is picked, and editing turns on.
+2. Name it, and pick its mode:
+   - **Corners and sides** matches all eight neighbours. It suits the common 47-tile layout and its smaller versions, such as a 3 by 3 block plus four inner corners.
+   - **Sides only** matches the four sides. It suits a 16-tile layout.
+3. Add its tiles. The quick way: turn editing off (the pencil), select the terrain's 3 by 3 block in the palette (outer corners, edges and fill), and click **Assign from block** (the four-squares button). Every tile in the block gets the neighbours its place in the block implies. Any rectangle of at least 2 by 2 works the same way.
+4. For tiles outside the block, such as inner corners, edit them by hand with editing on (the pencil). Each palette tile reads as a 3 by 3 grid:
+   - Click its **middle** to add the tile to the terrain or remove it.
+   - Click an **edge or corner** to toggle whether the tile joins the neighbour on that side.
+
+The terrain's tiles are drawn over the palette in blue: a dot on each tile in the terrain, and a mark on each side and corner it joins. While editing, palette clicks set the terrain rather than picking a brush.
+
+### Painting
+
+Click a terrain's chip to pick it. That also selects the **Terrain** tool (the mountains button, also on the viewport toolbar). Then:
+
+| Action | What it does |
+|---|---|
+| Left-drag | Paint the terrain. Cells and their neighbours re-pick their tiles as you go. |
+| `Alt` and left-drag, or Erase mode | Remove cells; the cells around them close up. |
+
+A green outline shows the cell under the cursor, red while erasing. Each drag is one undo step.
+
+When no tile matches a cell exactly, the closest one is used, and a wrong side counts for more than a wrong corner. So a terrain with only its 3 by 3 block still paints sensibly; inner corners show as plain fill until you add tiles for them.
+
+When several tiles match equally, they are variants (two grass fills, say), and each cell picks one by its position, so repainting keeps the same variant in the same place.
+
+A tile belongs to a terrain when it shows one of the terrain's tiles, so tiles you painted by hand join in too. Multi-tile objects are never part of a terrain and are left alone. Terrains are saved on the Tilemap Layer component and shared by all of its paint layers; strokes write to the paint layer you have selected.
 
 ## Multi-tile objects
 

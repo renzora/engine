@@ -84,6 +84,13 @@ pub(crate) fn register(app: &mut App) {
     app.register_tool(tool("tilemap.fill", "paint-bucket", "Fill: click to fill the connected area", 3, TilemapTool::Fill));
     app.register_tool(tool("tilemap.pick", "eyedropper", "Picker: click a painted tile to make it the brush (I)", 4, TilemapTool::Pick));
     app.register_tool(tool(
+        "tilemap.terrain",
+        "mountains",
+        "Terrain: paint the selected terrain; edges and corners pick themselves",
+        4,
+        TilemapTool::Terrain,
+    ));
+    app.register_tool(tool(
         "tilemap.select",
         "selection",
         "Select cells: drag a box, then Ctrl+C / Ctrl+X / Ctrl+V or Delete (M)",

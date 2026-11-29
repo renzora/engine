@@ -31,6 +31,8 @@
 mod panel;
 mod preview;
 mod select;
+mod terrain;
+mod terrain_panel;
 mod toolbar;
 
 use std::collections::HashSet;
@@ -250,6 +252,9 @@ pub enum TilemapTool {
     Pick,
     /// Drag a box of cells, then copy, cut, paste or delete them (`select`).
     Select,
+    /// Paint the active terrain; each cell shows the tile its neighbours call
+    /// for (`terrain`).
+    Terrain,
 }
 
 /// Rotation and mirroring applied to every tile the brush stamps, from the
@@ -308,6 +313,8 @@ impl Plugin for TilemapEditorPlugin {
         panel::register(app);
         toolbar::register(app);
         select::register(app);
+        terrain::register(app);
+        terrain_panel::register(app);
 
         // A viewport-toolbar button (2D only, shown once tiles are selected):
         // one click scatters the selection within its own bounds — see
@@ -347,6 +354,9 @@ impl Plugin for TilemapEditorPlugin {
                 // Between the stroke ends, so a fill is one undo step.
                 fill_and_pick_tiles.run_if(
                     bevy::input::common_conditions::input_just_pressed(MouseButton::Left),
+                ),
+                terrain::paint_terrain.run_if(
+                    bevy::input::common_conditions::input_pressed(MouseButton::Left),
                 ),
                 paint_tiles,
                 tilemap_stroke_end.run_if(
@@ -1145,7 +1155,7 @@ fn paint_tiles(
     }
     // Fill and Pick are clicks, handled by `fill_and_pick_tiles`; Select is
     // `select`'s.
-    if matches!(*tool, TilemapTool::Fill | TilemapTool::Pick | TilemapTool::Select) {
+    if matches!(*tool, TilemapTool::Fill | TilemapTool::Pick | TilemapTool::Select | TilemapTool::Terrain) {
         rect_drag.0 = None;
         *last_cell = None;
         *last_object = None;

@@ -77,7 +77,7 @@ pub(crate) fn update_brush_preview(
     let target = 'find: {
         // Select draws its own marquee and paste ghost (`select`), not a brush.
         if !paint.active
-            || *tool == TilemapTool::Select
+            || matches!(*tool, TilemapTool::Select | TilemapTool::Terrain)
             || play.is_some_and(|p| p.is_in_play_mode())
             || settings.map(|s| s.viewport_view).unwrap_or_default() != ViewportView::Two
         {

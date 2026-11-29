@@ -108,7 +108,7 @@ struct AddPaintLayerBtn;
 
 /// Marker on the atlas `ImageNode` — the click-to-pick + zoom target.
 #[derive(Component)]
-struct TilesetImageNode;
+pub(crate) struct TilesetImageNode;
 
 /// Marker on the selected-tile highlight box (a child of the atlas image).
 #[derive(Component)]
@@ -502,19 +502,20 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             ..default()
         })
         .id();
-    let tools: [(&str, ToolRowBtn, &str); 9] = [
+    let tools: [(&str, ToolRowBtn, &str); 10] = [
         ("selection", ToolRowBtn::Tool(TilemapTool::Select), "Select cells: drag a box, then Ctrl+C / Ctrl+X / Ctrl+V or Delete (M)"),
         ("paint-brush", ToolRowBtn::Tool(TilemapTool::Brush), "Brush: paint where you drag"),
         ("line-segment", ToolRowBtn::Tool(TilemapTool::Line), "Line: drag from one cell to another"),
         ("rectangle", ToolRowBtn::Tool(TilemapTool::Rect), "Rectangle: drag to fill a box (or Shift+drag)"),
         ("paint-bucket", ToolRowBtn::Tool(TilemapTool::Fill), "Fill: click to fill the connected area"),
         ("eyedropper", ToolRowBtn::Tool(TilemapTool::Pick), "Picker: click a painted tile to make it the brush"),
+        ("mountains", ToolRowBtn::Tool(TilemapTool::Terrain), "Terrain: paint the selected terrain; edges and corners pick themselves"),
         ("arrow-clockwise", ToolRowBtn::Rotate, "Rotate the brush 90° (Z)"),
         ("arrows-left-right", ToolRowBtn::FlipX, "Flip the brush horizontally"),
         ("arrows-down-up", ToolRowBtn::FlipY, "Flip the brush vertically"),
     ];
     for (i, (icon, which, tip)) in tools.into_iter().enumerate() {
-        if i == 5 {
+        if i == 7 {
             // A gap between the tools and the brush's turn and flips.
             let gap = commands.spawn(Node { width: Val::Px(8.0), ..default() }).id();
             commands.entity(tool_row).add_child(gap);
@@ -582,9 +583,11 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .id();
     commands.entity(drop_overlay).add_child(drop_hint);
 
+    let terrains = crate::terrain_panel::build_section(commands, fonts);
+
     commands
         .entity(root)
-        .add_children(&[tabs, layer_list, header, tool_row, scroll_box, drop_overlay]);
+        .add_children(&[tabs, layer_list, header, tool_row, terrains, scroll_box, drop_overlay]);
     root
 }
 
@@ -1887,7 +1890,12 @@ fn select_tiles_from_atlas(
     thumbs: Query<&UiInteraction, With<ScrollThumb>>,
     handles: Query<&UiInteraction, With<SelectionHandle>>,
     collider_parts: Query<&UiInteraction, With<PaletteColliderPart>>,
-    scrollbar: Res<ScrollbarBusy>,
+    // Tupled: the system is at the 16-parameter cap.
+    (scrollbar, terrain_editing, mut tool): (
+        Res<ScrollbarBusy>,
+        Res<crate::terrain::TerrainEditing>,
+        ResMut<TilemapTool>,
+    ),
     mut brush: ResMut<TilemapBrush>,
     mut settings: Option<ResMut<ViewportSettings>>,
     mut start: Local<Option<(u32, u32)>>,
@@ -1900,7 +1908,9 @@ fn select_tiles_from_atlas(
     // An asset drag passing over the atlas is a DROP gesture, not a tile
     // selection — the held left button would otherwise sweep the brush rect
     // (and arm the paint mode) while the user is just importing a tileset.
-    if payload.is_some() {
+    // Likewise, while a terrain is being edited a palette click sets its tiles
+    // (`terrain_panel`), not the brush.
+    if payload.is_some() || terrain_editing.0 {
         *start = None;
         *add_base = None;
         *blocked = true;
@@ -1961,6 +1971,10 @@ fn select_tiles_from_atlas(
             if settings.viewport_mode != ViewportMode::Paint {
                 settings.viewport_mode = ViewportMode::Paint;
             }
+        }
+        // A picked brush paints with the brush; the Terrain tool would ignore it.
+        if *tool == TilemapTool::Terrain {
+            *tool = TilemapTool::Brush;
         }
         // Ctrl+click toggles a single cell in/out — a click-only gesture to
         // punch a hole or add one stray tile, so `start` stays cleared.

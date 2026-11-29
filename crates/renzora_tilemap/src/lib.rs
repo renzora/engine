@@ -26,6 +26,9 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use serde::{Deserialize, Serialize};
 
+pub mod terrain;
+pub use terrain::{TerrainMode, TerrainTile, TileTerrain};
+
 /// The authored tilemap, saved to scenes: the palette configuration painting
 /// reads. Its painted tiles are child entities (see [`TilemapTile`]), so
 /// moving this entity's `Transform` moves the whole map and toggling its
@@ -60,6 +63,11 @@ pub struct TilemapLayer {
     #[serde(default)]
     #[reflect(default)]
     pub object_colliders: Vec<TileObjectCollider>,
+    /// Terrains authored in the palette for autotiling (see [`terrain`]).
+    /// Shared by every paint layer of the tilemap, like the solid set.
+    #[serde(default)]
+    #[reflect(default)]
+    pub terrains: Vec<TileTerrain>,
 }
 
 impl Default for TilemapLayer {
@@ -71,6 +79,7 @@ impl Default for TilemapLayer {
             columns: 0,
             solid_tiles: Vec::new(),
             object_colliders: Vec::new(),
+            terrains: Vec::new(),
         }
     }
 }
@@ -406,7 +415,10 @@ impl Plugin for TilemapPlugin {
             .register_type::<TileObject>()
             .register_type::<TileObjectCell>()
             .register_type::<TileObjectCollider>()
-            .register_type::<TilemapPaintLayer>();
+            .register_type::<TilemapPaintLayer>()
+            .register_type::<TileTerrain>()
+            .register_type::<TerrainTile>()
+            .register_type::<TerrainMode>();
         app.add_systems(
             Update,
             (sync_tilesets, force_nearest_tileset_sampler).chain(),
@@ -952,6 +964,7 @@ mod tests {
         assert!(layer.tileset_path.is_empty());
         assert!(layer.solid_tiles.is_empty());
         assert!(layer.object_colliders.is_empty());
+        assert!(layer.terrains.is_empty());
         assert!(layer.tile_size > 0.0);
         assert!(layer.atlas_tile_px > 0);
 
