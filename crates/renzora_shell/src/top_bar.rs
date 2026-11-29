@@ -526,7 +526,7 @@ fn shell_action_button(
 
 /// The hue a tinted plugin action paints its chip with.
 #[derive(Component)]
-pub(crate) struct ShellActionHue(Color);
+pub(crate) struct ShellActionHue(pub(crate) Color);
 
 /// Strengthen a tinted action chip's gradient and edge while hovered.
 pub(crate) fn shell_action_chip(

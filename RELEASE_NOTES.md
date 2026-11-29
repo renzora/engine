@@ -2,6 +2,7 @@
 
 ## 2026-11-29 07:41
 - feat(editor): play the open scene, or any scene from the scene switcher, without making it the boot scene
+- fix(editor): the update button matches Play and Marketplace, and the three are evenly spaced
 
 ## 2026-11-29 07:06
 - feat(2d): Camera Follow 2D makes a camera follow an entity, with smoothing, a dead zone, an offset and level limits you drag in the view

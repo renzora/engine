@@ -33,9 +33,11 @@ pub(crate) fn build_play_group(commands: &mut Commands, font: &bevy::text::FontS
             Node {
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
-                // Joined: Play and its caret are one split button.
+                // Joined: Play and its caret are one split button. No margin of
+                // its own: the top bar's right zone spaces every chip the same,
+                // and an extra 6px here set Play further from the Marketplace
+                // than the Marketplace is from the update chip.
                 column_gap: Val::Px(0.0),
-                margin: UiRect::right(Val::Px(6.0)),
                 ..default()
             },
             Name::new("play-group"),

@@ -242,13 +242,18 @@ fn brand_mark_click(
     }
 }
 
-/// The top bar's "Update available" chip: an accent-tinted pill that appears
-/// when an engine update is waiting and opens the Software Update overlay.
+/// The top bar's "Update available" chip: a blue chip that appears when an
+/// engine update is waiting and opens the Software Update overlay.
+///
+/// The same chip as Play and the Marketplace beside it (radius, gradient,
+/// hairline edge, hover), so the three read as one row of buttons; it was a
+/// rounder flat pill of its own.
 ///
 /// Built unconditionally and hidden reactively rather than spawned on demand:
 /// the top bar is assembled once, and a `bind_display` costs nothing next to
 /// rebuilding the bar whenever a background check finishes.
 pub(crate) fn build_update_chip(commands: &mut Commands, font: &bevy::text::FontSource) -> Entity {
+    let hue = Color::srgb(0.36, 0.65, 1.0);
     let chip = commands
         .spawn((
             Node {
@@ -256,10 +261,15 @@ pub(crate) fn build_update_chip(commands: &mut Commands, font: &bevy::text::Font
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(5.0),
                 padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)),
-                border_radius: BorderRadius::all(Val::Px(10.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(renzora_ember::widgets::CHIP_RADIUS)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
+            renzora_ember::widgets::chip_gradient(hue, false),
+            renzora_ember::widgets::chip_border(hue, false),
+            // Hover is the Marketplace chip's, through `shell_action_chip`.
+            crate::top_bar::ShellActionHue(hue),
             UiInteraction::default(),
             UpdateChipBtn,
             renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
@@ -272,15 +282,7 @@ pub(crate) fn build_update_chip(commands: &mut Commands, font: &bevy::text::Font
         w.get_resource::<renzora_project_api::UpdateAvailable>().is_some()
             && !w.get_resource::<crate::play_focus::PlayFocus>().is_some_and(|f| f.active())
     });
-    renzora_ember::reactive::tracked::bind_bg(commands, chip, move |w| {
-        match w.get::<UiInteraction>(chip) {
-            Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => {
-                Color::srgba(0.36, 0.65, 1.0, 0.34)
-            }
-            _ => Color::srgba(0.36, 0.65, 1.0, 0.20),
-        }
-    });
-    let ic = glyph(commands, "arrow-circle-up", text_primary(), 13.0);
+    let ic = glyph(commands, "arrow-circle-up", text_primary(), 14.0);
     commands.entity(ic).insert(PASS_THROUGH);
     let label = commands
         .spawn((
