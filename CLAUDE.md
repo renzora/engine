@@ -554,6 +554,16 @@ Principles (in priority order):
 5. A plugin that mutates files in parallel with others, or that must initialize
    before another, is the rare case — most ordering should use Bevy's own system
    sets, not plugin `priority`.
+6. **A native plugin's `[package.metadata.renzora] tags` holds at most 5
+   entries.** `renzora publish` rejects a sixth (`at most 5 tags (found 6)`)
+   before uploading anything, and the check only runs when the plugin is
+   actually published, so nothing catches it while you develop. On 2026-11-29
+   `mongodb_plugin` and `mysql_plugin` each carried 6 and failed their first
+   publish; it went unnoticed for days because no publish had run since
+   2026-11-23 (the engine's `PLUGINS_DISPATCH_TOKEN` could not reach
+   renzora/plugins, and the dispatch step's `continue-on-error` kept the
+   `plugins` job green). Count the tags whenever you write or edit a plugin's
+   manifest.
 
 ---
 

@@ -30,6 +30,9 @@ anyone can install, and what happens to it with every engine build after that.
    min_engine_version = "r1-alpha8"
    ```
 
+   `tags` takes **at most 5** entries. `renzora publish` refuses a sixth
+   before anything uploads (`at most 5 tags (found 6)`).
+
    The `marketplace_id` matters beyond the listing: it is what a prebuilt
    binary of your plugin is filed under and matched by, so a listing without
    one never gets one.
