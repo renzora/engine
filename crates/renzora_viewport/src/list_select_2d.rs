@@ -30,6 +30,7 @@ pub(crate) fn register(app: &mut App) {
     );
 }
 
+#[allow(clippy::too_many_arguments)]
 fn open_list_select_2d(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
