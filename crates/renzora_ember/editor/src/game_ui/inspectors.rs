@@ -42,6 +42,44 @@ pub(crate) fn register(app: &mut App) {
     );
 }
 
+/// How an edit lands on the undo stack.
+#[derive(Clone, Copy)]
+enum Step {
+    /// A discrete edit (toggle, dropdown, button): one sealed step.
+    Discrete,
+    /// Written every frame of a gesture (drag, colour picker, typing): merged
+    /// into one step until the inspector seals the gesture.
+    Scrub,
+}
+
+/// Apply `f` to `C` on `entity` and record it for undo. These drawers write the
+/// component directly rather than through a `FieldDef`, so nothing else records
+/// them. `f` returns whether it changed anything, so a no-op write (a setter
+/// echoing the current value) leaves no empty step behind.
+fn edit<C: Component<Mutability = bevy::ecs::component::Mutable> + Clone>(w: &mut World, entity: Entity, label: &str, step: Step, f: impl FnOnce(&mut C) -> bool) {
+    let Some(before) = w.get::<C>(entity).cloned() else { return };
+    let changed = match w.get_mut::<C>(entity) {
+        Some(mut c) => f(&mut c),
+        None => false,
+    };
+    if !changed {
+        return;
+    }
+    match step {
+        Step::Discrete => renzora_undo::record_component_change(w, entity, Some(before), label, None),
+        Step::Scrub => renzora_undo::record_component_scrub(w, entity, Some(before), label),
+    }
+}
+
+/// Assign `v` to `slot`, reporting whether it differed.
+fn set_if<T: PartialEq>(slot: &mut T, v: T) -> bool {
+    if *slot == v {
+        return false;
+    }
+    *slot = v;
+    true
+}
+
 // ── Border (UiStroke) ────────────────────────────────────────────────────────
 
 #[derive(Component)]
@@ -69,9 +107,9 @@ fn stroke_native(world: &mut World, entity: Entity) -> Entity {
             commands,
             move |w| w.get::<UiStroke>(entity).map(|s| s.color.to_srgba().to_f32_array()).unwrap_or([0.0; 4]),
             move |w, a: [f32; 4]| {
-                if let Some(mut s) = w.get_mut::<UiStroke>(entity) {
-                    s.color = Color::srgba(a[0], a[1], a[2], a[3]);
-                }
+                edit::<UiStroke>(w, entity, "Border Color", Step::Scrub, |s| {
+                    set_if(&mut s.color, Color::srgba(a[0], a[1], a[2], a[3]))
+                });
             },
         );
         let r_color = inspector_row(commands, &fonts.ui, "Color", color);
@@ -84,9 +122,7 @@ fn stroke_native(world: &mut World, entity: Entity) -> Entity {
             width,
             move |w| w.get::<UiStroke>(entity).map(|s| s.width).unwrap_or(0.0),
             move |w, v: &f32| {
-                if let Some(mut s) = w.get_mut::<UiStroke>(entity) {
-                    s.width = *v;
-                }
+                edit::<UiStroke>(w, entity, "Border Width", Step::Scrub, |s| set_if(&mut s.width, *v));
             },
         );
         let r_width = inspector_row(commands, &fonts.ui, "Width", width);
@@ -165,14 +201,15 @@ fn stroke_side_click(q: Query<(&UiInteraction,&StrokeSideBtn), Changed<UiInterac
         }
         let (e, side) = (btn.entity, btn.side);
         commands.queue(move |w: &mut World| {
-            if let Some(mut s) = w.get_mut::<UiStroke>(e) {
+            edit::<UiStroke>(w, e, "Border Side", Step::Discrete, |s| {
                 match side {
                     0 => s.sides.top = !s.sides.top,
                     1 => s.sides.right = !s.sides.right,
                     2 => s.sides.bottom = !s.sides.bottom,
                     _ => s.sides.left = !s.sides.left,
                 }
-            }
+                true
+            });
         });
     }
 }
@@ -242,9 +279,7 @@ fn build_dropdown_body(commands: &mut Commands, fonts: &EmberFonts, root: Entity
         ph,
         move |w| w.get::<DropdownData>(entity).map(|d| d.placeholder.clone()).unwrap_or_default(),
         move |w, s: String| {
-            if let Some(mut d) = w.get_mut::<DropdownData>(entity) {
-                d.placeholder = s;
-            }
+            edit::<DropdownData>(w, entity, "Dropdown Placeholder", Step::Scrub, |d| set_if(&mut d.placeholder, s));
         },
     );
     rows.push(inspector_row(commands, &fonts.ui, "Placeholder", ph));
@@ -258,9 +293,7 @@ fn build_dropdown_body(commands: &mut Commands, fonts: &EmberFonts, root: Entity
         dd,
         move |w| w.get::<DropdownData>(entity).map(|d| d.selected.max(0) as usize).unwrap_or(0),
         move |w, v: &usize| {
-            if let Some(mut d) = w.get_mut::<DropdownData>(entity) {
-                d.selected = *v as i32;
-            }
+            edit::<DropdownData>(w, entity, "Dropdown Selected", Step::Discrete, |d| set_if(&mut d.selected, *v as i32));
         },
     );
     rows.push(inspector_row(commands, &fonts.ui, "Selected", dd));
@@ -273,11 +306,9 @@ fn build_dropdown_body(commands: &mut Commands, fonts: &EmberFonts, root: Entity
             ti,
             move |w| w.get::<DropdownData>(entity).and_then(|d| d.options.get(i).cloned()).unwrap_or_default(),
             move |w, s: String| {
-                if let Some(mut d) = w.get_mut::<DropdownData>(entity) {
-                    if let Some(o) = d.options.get_mut(i) {
-                        *o = s;
-                    }
-                }
+                edit::<DropdownData>(w, entity, "Dropdown Option", Step::Scrub, |d| {
+                    d.options.get_mut(i).is_some_and(|o| set_if(o, s))
+                });
             },
         );
         rows.push(inspector_row(commands, &fonts.ui, &format!("#{}", i + 1), ti));
@@ -308,10 +339,11 @@ fn dropdown_add_click(q: Query<(&UiInteraction,&DropdownAddBtn), Changed<UiInter
         }
         let e = b.entity;
         commands.queue(move |w: &mut World| {
-            if let Some(mut d) = w.get_mut::<DropdownData>(e) {
+            edit::<DropdownData>(w, e, "Add Dropdown Option", Step::Discrete, |d| {
                 let n = d.options.len() + 1;
                 d.options.push(format!("Option {}", n));
-            }
+                true
+            });
         });
     }
 }
@@ -323,11 +355,9 @@ fn dropdown_remove_click(q: Query<(&UiInteraction,&DropdownRemoveBtn), Changed<U
         }
         let e = b.entity;
         commands.queue(move |w: &mut World| {
-            if let Some(mut d) = w.get_mut::<DropdownData>(e) {
-                if d.options.len() > 1 {
-                    d.options.pop();
-                }
-            }
+            edit::<DropdownData>(w, e, "Remove Dropdown Option", Step::Discrete, |d| {
+                d.options.len() > 1 && d.options.pop().is_some()
+            });
         });
     }
 }
@@ -421,7 +451,11 @@ fn build_fill_body(commands: &mut Commands, fonts: &EmberFonts, root: Entity, en
         type_dd,
         move |w| w.get::<UiFill>(entity).map(fill_disc).unwrap_or(0),
         move |w, v: &usize| {
-            if let Some(mut f) = w.get_mut::<UiFill>(entity) {
+            edit::<UiFill>(w, entity, "Fill Type", Step::Discrete, |f| {
+                // Re-picking the current type would reset its colours to the defaults.
+                if fill_disc(f) == *v {
+                    return false;
+                }
                 *f = match v {
                     1 => UiFill::Solid(Color::srgba(0.2, 0.2, 0.2, 1.0)),
                     2 => UiFill::linear(0.0, Color::srgba(0.2, 0.2, 0.8, 1.0), Color::srgba(0.8, 0.2, 0.2, 1.0)),
@@ -434,7 +468,8 @@ fn build_fill_body(commands: &mut Commands, fonts: &EmberFonts, root: Entity, en
                     },
                     _ => UiFill::None,
                 };
-            }
+                true
+            });
         },
     );
     rows.push(inspector_row(commands, &fonts.ui, "Type", type_dd));
@@ -448,9 +483,14 @@ fn build_fill_body(commands: &mut Commands, fonts: &EmberFonts, root: Entity, en
                     _ => [0.2, 0.2, 0.2, 1.0],
                 },
                 move |w, a: [f32; 4]| {
-                    if let Some(mut f) = w.get_mut::<UiFill>(entity) {
-                        *f = UiFill::Solid(Color::srgba(a[0], a[1], a[2], a[3]));
-                    }
+                    edit::<UiFill>(w, entity, "Fill Color", Step::Scrub, |f| {
+                        let c = Color::srgba(a[0], a[1], a[2], a[3]);
+                        if matches!(f, UiFill::Solid(old) if *old == c) {
+                            return false;
+                        }
+                        *f = UiFill::Solid(c);
+                        true
+                    });
                 },
             );
             rows.push(inspector_row(commands, &fonts.ui, "Color", color));
@@ -466,11 +506,10 @@ fn build_fill_body(commands: &mut Commands, fonts: &EmberFonts, root: Entity, en
                     _ => 0.0,
                 },
                 move |w, v: &f32| {
-                    if let Some(mut f) = w.get_mut::<UiFill>(entity) {
-                        if let UiFill::LinearGradient { angle, .. } = &mut *f {
-                            *angle = *v;
-                        }
-                    }
+                    edit::<UiFill>(w, entity, "Gradient Angle", Step::Scrub, |f| match f {
+                        UiFill::LinearGradient { angle, .. } => set_if(angle, *v),
+                        _ => false,
+                    });
                 },
             );
             rows.push(inspector_row(commands, &fonts.ui, "Angle", angle));
@@ -488,11 +527,10 @@ fn build_fill_body(commands: &mut Commands, fonts: &EmberFonts, root: Entity, en
                         _ => 0.5,
                     },
                     move |w, v: &f32| {
-                        if let Some(mut f) = w.get_mut::<UiFill>(entity) {
-                            if let UiFill::RadialGradient { center, .. } = &mut *f {
-                                center[axis] = *v;
-                            }
-                        }
+                        edit::<UiFill>(w, entity, "Gradient Center", Step::Scrub, |f| match f {
+                            UiFill::RadialGradient { center, .. } => set_if(&mut center[axis], *v),
+                            _ => false,
+                        });
                     },
                 );
                 rows.push(inspector_row(commands, &fonts.ui, label, dv));
@@ -523,13 +561,9 @@ fn build_gradient_stops(commands: &mut Commands, fonts: &EmberFonts, entity: Ent
                     .unwrap_or(0.0)
             },
             move |w, v: &f32| {
-                if let Some(mut f) = w.get_mut::<UiFill>(entity) {
-                    if let Some(stops) = fill_stops_mut(&mut f) {
-                        if let Some(s) = stops.get_mut(i) {
-                            s.position = *v;
-                        }
-                    }
-                }
+                edit::<UiFill>(w, entity, "Gradient Stop Position", Step::Scrub, |f| {
+                    fill_stops_mut(f).and_then(|s| s.get_mut(i)).is_some_and(|s| set_if(&mut s.position, *v))
+                });
             },
         );
         rows.push(inspector_row(commands, &fonts.ui, &format!("Stop {} Pos", i + 1), pos));
@@ -547,13 +581,11 @@ fn build_gradient_stops(commands: &mut Commands, fonts: &EmberFonts, entity: Ent
                     .unwrap_or([0.0; 4])
             },
             move |w, a: [f32; 4]| {
-                if let Some(mut f) = w.get_mut::<UiFill>(entity) {
-                    if let Some(stops) = fill_stops_mut(&mut f) {
-                        if let Some(s) = stops.get_mut(i) {
-                            s.color = Color::srgba(a[0], a[1], a[2], a[3]);
-                        }
-                    }
-                }
+                edit::<UiFill>(w, entity, "Gradient Stop Color", Step::Scrub, |f| {
+                    fill_stops_mut(f)
+                        .and_then(|s| s.get_mut(i))
+                        .is_some_and(|s| set_if(&mut s.color, Color::srgba(a[0], a[1], a[2], a[3])))
+                });
             },
         );
         rows.push(inspector_row(commands, &fonts.ui, &format!("Stop {} Color", i + 1), color));
@@ -582,11 +614,9 @@ fn fill_add_stop_click(q: Query<(&UiInteraction,&FillAddStop), Changed<UiInterac
         }
         let e = b.entity;
         commands.queue(move |w: &mut World| {
-            if let Some(mut f) = w.get_mut::<UiFill>(e) {
-                if let Some(stops) = fill_stops_mut(&mut f) {
-                    stops.push(GradientStop { position: 1.0, color: Color::WHITE });
-                }
-            }
+            edit::<UiFill>(w, e, "Add Gradient Stop", Step::Discrete, |f| {
+                fill_stops_mut(f).map(|s| s.push(GradientStop { position: 1.0, color: Color::WHITE })).is_some()
+            });
         });
     }
 }
@@ -598,13 +628,9 @@ fn fill_remove_stop_click(q: Query<(&UiInteraction,&FillRemoveStop), Changed<UiI
         }
         let e = b.entity;
         commands.queue(move |w: &mut World| {
-            if let Some(mut f) = w.get_mut::<UiFill>(e) {
-                if let Some(stops) = fill_stops_mut(&mut f) {
-                    if stops.len() > 2 {
-                        stops.pop();
-                    }
-                }
-            }
+            edit::<UiFill>(w, e, "Remove Gradient Stop", Step::Discrete, |f| {
+                fill_stops_mut(f).is_some_and(|s| s.len() > 2 && s.pop().is_some())
+            });
         });
     }
 }
@@ -753,9 +779,15 @@ fn override_checkbox(commands: &mut Commands, entity: Entity, state_idx: usize, 
         cb,
         move |w| w.get::<UiInteractionStyle>(entity).map(|is| override_present(istate(is, state_idx), kind)).unwrap_or(false),
         move |w, on: &bool| {
-            if let Some(mut is) = w.get_mut::<UiInteractionStyle>(entity) {
-                toggle_override(istate_mut(&mut is, state_idx), kind, *on);
-            }
+            edit::<UiInteractionStyle>(w, entity, "Interaction Override", Step::Discrete, |is| {
+                let s = istate_mut(is, state_idx);
+                // Turning on an override that is already on would reset its value.
+                if override_present(s, kind) == *on {
+                    return false;
+                }
+                toggle_override(s, kind, *on);
+                true
+            });
         },
     );
     cb
@@ -778,11 +810,12 @@ fn override_row(commands: &mut Commands, fonts: &EmberFonts, entity: Entity, sta
                     _ => [0.3, 0.3, 0.3, 1.0],
                 },
                 move |w, a: [f32; 4]| {
-                    if let Some(mut is) = w.get_mut::<UiInteractionStyle>(entity) {
-                        if let Some(UiFill::Solid(c)) = &mut istate_mut(&mut is, state_idx).fill {
-                            *c = Color::srgba(a[0], a[1], a[2], a[3]);
+                    edit::<UiInteractionStyle>(w, entity, "Interaction Fill", Step::Scrub, |is| {
+                        match &mut istate_mut(is, state_idx).fill {
+                            Some(UiFill::Solid(c)) => set_if(c, Color::srgba(a[0], a[1], a[2], a[3])),
+                            _ => false,
                         }
-                    }
+                    });
                 },
             );
             bind_display(commands, color, move |w| {
@@ -805,11 +838,12 @@ fn override_row(commands: &mut Commands, fonts: &EmberFonts, entity: Entity, sta
                 commands,
                 move |w| w.get::<UiInteractionStyle>(entity).and_then(|is| istate(is, state_idx).stroke.as_ref().map(|s| s.color.to_srgba().to_f32_array())).unwrap_or([1.0; 4]),
                 move |w, a: [f32; 4]| {
-                    if let Some(mut is) = w.get_mut::<UiInteractionStyle>(entity) {
-                        if let Some(s) = &mut istate_mut(&mut is, state_idx).stroke {
-                            s.color = Color::srgba(a[0], a[1], a[2], a[3]);
-                        }
-                    }
+                    edit::<UiInteractionStyle>(w, entity, "Interaction Stroke Color", Step::Scrub, |is| {
+                        istate_mut(is, state_idx)
+                            .stroke
+                            .as_mut()
+                            .is_some_and(|s| set_if(&mut s.color, Color::srgba(a[0], a[1], a[2], a[3])))
+                    });
                 },
             );
             bind_display(commands, color, move |w| w.get::<UiInteractionStyle>(entity).map(|is| istate(is, state_idx).stroke.is_some()).unwrap_or(false));
@@ -821,11 +855,9 @@ fn override_row(commands: &mut Commands, fonts: &EmberFonts, entity: Entity, sta
                 width,
                 move |w| w.get::<UiInteractionStyle>(entity).and_then(|is| istate(is, state_idx).stroke.as_ref().map(|s| s.width)).unwrap_or(1.0),
                 move |w, v: &f32| {
-                    if let Some(mut is) = w.get_mut::<UiInteractionStyle>(entity) {
-                        if let Some(s) = &mut istate_mut(&mut is, state_idx).stroke {
-                            s.width = *v;
-                        }
-                    }
+                    edit::<UiInteractionStyle>(w, entity, "Interaction Stroke Width", Step::Scrub, |is| {
+                        istate_mut(is, state_idx).stroke.as_mut().is_some_and(|s| set_if(&mut s.width, *v))
+                    });
                 },
             );
             bind_display(commands, width, move |w| w.get::<UiInteractionStyle>(entity).map(|is| istate(is, state_idx).stroke.is_some()).unwrap_or(false));
@@ -837,12 +869,9 @@ fn override_row(commands: &mut Commands, fonts: &EmberFonts, entity: Entity, sta
                 commands,
                 move |w| w.get::<UiInteractionStyle>(entity).and_then(|is| istate(is, state_idx).text_color.map(|c| c.to_srgba().to_f32_array())).unwrap_or([1.0; 4]),
                 move |w, a: [f32; 4]| {
-                    if let Some(mut is) = w.get_mut::<UiInteractionStyle>(entity) {
-                        let s = istate_mut(&mut is, state_idx);
-                        if s.text_color.is_some() {
-                            s.text_color = Some(Color::srgba(a[0], a[1], a[2], a[3]));
-                        }
-                    }
+                    edit::<UiInteractionStyle>(w, entity, "Interaction Text Color", Step::Scrub, |is| {
+                        istate_mut(is, state_idx).text_color.as_mut().is_some_and(|c| set_if(c, Color::srgba(a[0], a[1], a[2], a[3])))
+                    });
                 },
             );
             bind_display(commands, color, move |w| w.get::<UiInteractionStyle>(entity).map(|is| istate(is, state_idx).text_color.is_some()).unwrap_or(false));
@@ -856,12 +885,14 @@ fn override_row(commands: &mut Commands, fonts: &EmberFonts, entity: Entity, sta
                 dd,
                 move |w| w.get::<UiInteractionStyle>(entity).and_then(|is| istate(is, state_idx).cursor.as_ref().map(cursor_to_idx)).unwrap_or(0),
                 move |w, v: &usize| {
-                    if let Some(mut is) = w.get_mut::<UiInteractionStyle>(entity) {
-                        let s = istate_mut(&mut is, state_idx);
-                        if s.cursor.is_some() {
-                            s.cursor = Some(idx_to_cursor(*v));
+                    edit::<UiInteractionStyle>(w, entity, "Interaction Cursor", Step::Discrete, |is| {
+                        let s = istate_mut(is, state_idx);
+                        if s.cursor.as_ref().is_none_or(|c| cursor_to_idx(c) == *v) {
+                            return false;
                         }
-                    }
+                        s.cursor = Some(idx_to_cursor(*v));
+                        true
+                    });
                 },
             );
             bind_display(commands, dd, move |w| w.get::<UiInteractionStyle>(entity).map(|is| istate(is, state_idx).cursor.is_some()).unwrap_or(false));
@@ -881,12 +912,14 @@ fn override_row(commands: &mut Commands, fonts: &EmberFonts, entity: Entity, sta
                 dv,
                 move |w| w.get::<UiInteractionStyle>(entity).and_then(|is| istate_f32(istate(is, state_idx), kind)).unwrap_or(init),
                 move |w, v: &f32| {
-                    if let Some(mut is) = w.get_mut::<UiInteractionStyle>(entity) {
-                        let s = istate_mut(&mut is, state_idx);
-                        if istate_f32(s, kind).is_some() {
-                            set_istate_f32(s, kind, *v);
+                    edit::<UiInteractionStyle>(w, entity, label, Step::Scrub, |is| {
+                        let s = istate_mut(is, state_idx);
+                        if istate_f32(s, kind).is_none_or(|old| old == *v) {
+                            return false;
                         }
-                    }
+                        set_istate_f32(s, kind, *v);
+                        true
+                    });
                 },
             );
             bind_display(commands, dv, move |w| w.get::<UiInteractionStyle>(entity).map(|is| istate_f32(istate(is, state_idx), kind).is_some()).unwrap_or(false));
@@ -909,13 +942,16 @@ fn transition_row(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) -
         cb,
         move |w| w.get::<UiTransition>(entity).is_some(),
         move |w, on: &bool| {
+            let before = w.get::<UiTransition>(entity).cloned();
+            if before.is_some() == *on {
+                return;
+            }
             if *on {
-                if w.get::<UiTransition>(entity).is_none() {
-                    w.entity_mut(entity).insert(UiTransition { duration: 0.15 });
-                }
+                w.entity_mut(entity).insert(UiTransition { duration: 0.15 });
             } else {
                 w.entity_mut(entity).remove::<UiTransition>();
             }
+            renzora_undo::record_component_change(w, entity, before, "Transition", None);
         },
     );
     let dur = drag_value(commands, &fonts.ui, "", (210, 210, 220), 0.15, 0.01);
@@ -925,9 +961,7 @@ fn transition_row(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) -
         dur,
         move |w| w.get::<UiTransition>(entity).map(|t| t.duration).unwrap_or(0.15),
         move |w, v: &f32| {
-            if let Some(mut t) = w.get_mut::<UiTransition>(entity) {
-                t.duration = *v;
-            }
+            edit::<UiTransition>(w, entity, "Transition Duration", Step::Scrub, |t| set_if(&mut t.duration, *v));
         },
     );
     bind_display(commands, dur, move |w| w.get::<UiTransition>(entity).is_some());

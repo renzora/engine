@@ -18,6 +18,7 @@
 - fix(editor): switching a sprite sheet, Create Clip and dragging 3D collider handles can be undone
 - feat(tilemap): the paint tools, Erase and the brush turn and flips are on the viewport toolbar, with B and I for Brush and Picker
 - feat(viewport): a Delete button on the viewport toolbar while something is selected
+- fix(inspector): edits in the Animator, Audio Player, Particle System, text, camera preset and game UI cards can be undone
 
 ## 2026-11-28 17:40
 - fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor

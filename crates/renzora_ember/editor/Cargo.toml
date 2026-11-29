@@ -12,6 +12,7 @@ renzora_scene_api = { path = "../../api/renzora_scene_api" }
 renzora_project_api = { path = "../../api/renzora_project_api" }
 bevy = { workspace = true }
 renzora_ember = { path = ".." }
+renzora_undo = { path = "../../renzora_undo" }
 bevy_hui = { path = "../../../vendor/bevy_hui" }
 image = { version = "0.25", default-features = false }
 
