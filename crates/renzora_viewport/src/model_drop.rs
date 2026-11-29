@@ -491,6 +491,8 @@ pub fn native_model_drop(
         PendingImportedCameras::new(gltf_handle.clone()),
         PendingMaterialBinding { gltf_handle },
     ));
+    // One undo step that removes the dropped model again.
+    commands.queue(move |w: &mut World| renzora_undo::record_spawned(w, &[entity], "Drop model"));
 
     // Dropped onto geometry: re-seat the model once its meshes finish loading,
     // since the preview's lift was measured from whatever bounds existed then.

@@ -209,12 +209,35 @@ pub fn commit_viewport_drop(
     let Some(cmds) = cmds else {
         return;
     };
-    cmds.push(move |world: &mut World| match kind {
-        DropKind::Effect => crate::effect_drop::commit_effect_drop(world, path),
-        DropKind::Material => crate::material_drop::commit_material_drop(world, cursor, vp_rect, path),
-        DropKind::Scene => crate::scene_drop::commit_scene_drop(world, cursor, vp_rect, path),
-        DropKind::Sprite => crate::sprite_drop::commit_sprite_drop(world, cursor, vp_rect, path),
-        DropKind::Particle => crate::particle_drop::commit_particle_drop(world, cursor, vp_rect, path),
-        DropKind::Gaussian => crate::gaussian_drop::commit_gaussian_drop(world, cursor, vp_rect, path),
+    cmds.push(move |world: &mut World| {
+        // A drop that creates something (a sprite in empty space, a scene, an
+        // effect, a splat) is one undo step that removes it again. Spotted as
+        // the scene roots that appeared during the drop, so every kind is
+        // covered without each commit function knowing about undo. A drop that
+        // changes an existing entity (a material, an image onto a sprite, a post
+        // effect) records its own change.
+        let before = scene_roots(world);
+        match kind {
+            DropKind::Effect => crate::effect_drop::commit_effect_drop(world, path),
+            DropKind::Material => crate::material_drop::commit_material_drop(world, cursor, vp_rect, path),
+            DropKind::Scene => crate::scene_drop::commit_scene_drop(world, cursor, vp_rect, path),
+            DropKind::Sprite => crate::sprite_drop::commit_sprite_drop(world, cursor, vp_rect, path),
+            DropKind::Particle => crate::particle_drop::commit_particle_drop(world, cursor, vp_rect, path),
+            DropKind::Gaussian => crate::gaussian_drop::commit_gaussian_drop(world, cursor, vp_rect, path),
+        }
+        let added: Vec<Entity> = scene_roots(world).difference(&before).copied().collect();
+        if !added.is_empty() {
+            renzora_undo::record_spawned(world, &added, "Drop");
+        }
     });
+}
+
+/// Named, top-level scene entities: what a drop that creates something adds.
+fn scene_roots(world: &mut World) -> std::collections::HashSet<Entity> {
+    let mut q = world.query_filtered::<Entity, (
+        With<Name>,
+        Without<ChildOf>,
+        Without<renzora_scene_api::HideInHierarchy>,
+    )>();
+    q.iter(world).collect()
 }

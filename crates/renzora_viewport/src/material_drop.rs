@@ -108,6 +108,7 @@ fn apply_material_to_entity(world: &mut World, entity: Entity, abs_path: PathBuf
         abs_path.to_string_lossy().to_string()
     };
 
+    let before = world.get::<MaterialRef>(entity).cloned();
     world.entity_mut(entity).remove::<MaterialResolved>();
     if let Some(mut mr) = world.get_mut::<MaterialRef>(entity) {
         mr.0 = asset_path.clone();
@@ -116,6 +117,13 @@ fn apply_material_to_entity(world: &mut World, entity: Entity, abs_path: PathBuf
             .entity_mut(entity)
             .insert(MaterialRef(asset_path.clone()));
     }
+    // Undo and redo re-resolve too, so the mesh shows the material they put back.
+    fn reresolve(w: &mut World, e: Entity) {
+        if let Ok(mut em) = w.get_entity_mut(e) {
+            em.remove::<MaterialResolved>();
+        }
+    }
+    renzora_undo::record_component_change(world, entity, before, "Drop material", Some(reresolve));
 
     info!(
         "[material_drop] Applied '{}' to entity {:?}",

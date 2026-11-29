@@ -35,6 +35,7 @@ pub(crate) fn commit_effect_drop(world: &mut World, path: PathBuf) {
         Some(project) => project.make_asset_relative(&path),
         None => path.to_string_lossy().replace('\\', "/"),
     };
+    let before = world.get::<PostEffects>(target).cloned();
     match world.get_mut::<PostEffects>(target) {
         Some(mut list) => list.push(rel.clone()),
         None => {
@@ -43,6 +44,7 @@ pub(crate) fn commit_effect_drop(world: &mut World, path: PathBuf) {
             world.entity_mut(target).insert(list);
         }
     }
+    renzora_undo::record_component_change(world, target, before, "Add post effect", None);
     // Select it, so the inspector shows the effect that was just added.
     if let Some(sel) = world.get_resource::<EditorSelection>() {
         sel.set(Some(target));

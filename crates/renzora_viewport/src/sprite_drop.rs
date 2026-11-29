@@ -117,9 +117,12 @@ pub(crate) fn commit_sprite_drop(
         // `insert` (replace) so the SpriteImagePath lifecycle observer
         // fires; in-place mutation via `Mut<>` doesn't trigger
         // observers.
+        let before = world.get::<SpriteImagePath>(entity).cloned();
         if let Ok(mut em) = world.get_entity_mut(entity) {
             em.insert(SpriteImagePath(path_str));
         }
+        // Undo re-inserts the old path, which the same observer rebinds.
+        renzora_undo::record_component_change(world, entity, before, "Drop image", None);
     } else {
         // Spawn a fresh sprite at the drop point. Name from the file
         // stem so the hierarchy reads naturally; default size is a
