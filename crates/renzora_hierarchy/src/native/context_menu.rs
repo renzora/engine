@@ -178,7 +178,9 @@ pub(crate) fn hier_context_menu(
         ];
         if !is_ui {
             items.push(menu_item(&mut commands, &fonts, "arrow-square-out", &renzora_lang_api::t("hierarchy.context.unparent"), move |w| {
-                w.entity_mut(target).remove::<ChildOf>();
+                let Some(old_parent) = w.get::<ChildOf>(target).map(|c| c.parent()) else { return };
+                execute(w, UndoContext::Scene, Box::new(renzora_undo::ReparentCmd { entity: target, old_parent: Some(old_parent), new_parent: None }));
+                renzora_undo::seal(w, &UndoContext::Scene);
             }));
         }
         if multi {
@@ -197,12 +199,14 @@ pub(crate) fn hier_context_menu(
                 ("cube", "hierarchy.context.select_as_one")
             };
             items.push(menu_item(&mut commands, &fonts, icon, &renzora_lang_api::t(key), move |w| {
+                let before = w.get::<renzora_scene_api::PickAsUnit>(target).copied();
                 let Ok(mut e) = w.get_entity_mut(target) else { return };
                 if is_unit {
                     e.remove::<renzora_scene_api::PickAsUnit>();
                 } else {
                     e.insert(renzora_scene_api::PickAsUnit);
                 }
+                renzora_undo::record_component_change(w, target, before, "Select as one", None);
             }));
         }
         // Split merged pieces of a model part (both wheels of an axle) into
@@ -237,7 +241,9 @@ pub(crate) fn hier_context_menu(
                 renzora_undo::revert_prefab_with_undo(w, target)
             }));
             items.push(menu_item(&mut commands, &fonts, "link-break", &renzora_lang_api::t("hierarchy.context.unpack_scene_instance"), move |w| {
+                let before = w.get::<renzora_scene_api::SceneInstance>(target).cloned();
                 w.entity_mut(target).remove::<renzora_scene_api::SceneInstance>();
+                renzora_undo::record_component_change(w, target, before, "Unpack instance", None);
                 renzora_log_api::console_info("Scene", format!("Unpacked scene instance {target:?}"));
             }));
         } else {
@@ -261,7 +267,9 @@ pub(crate) fn hier_context_menu(
                 set_default_camera(w, target)
             }),
             menu_item(&mut commands, &fonts, "frame-corners", &renzora_lang_api::t("hierarchy.context.snap_to_viewport"), move |w| {
+                let before = w.get::<Transform>(target).copied();
                 renzora_editor_framework::camera::snap_entity_to_editor_camera(w, target);
+                renzora_undo::record_component_change(w, target, before, "Snap to viewport", None);
             }),
         ];
         commands.entity(content).add_children(&items);
@@ -274,7 +282,9 @@ pub(crate) fn hier_context_menu(
         let mut items = vec![swatch_grid(&mut commands, target)];
         if has_color {
             items.push(menu_item(&mut commands, &fonts, "x", &renzora_lang_api::t("hierarchy.context.clear_color"), move |w| {
+                let before = w.get::<EntityLabelColor>(target).copied();
                 w.entity_mut(target).remove::<EntityLabelColor>();
+                renzora_undo::record_component_change(w, target, before, "Label color", None);
             }));
         }
         commands.entity(content).add_children(&items);
@@ -447,7 +457,9 @@ fn swatch_grid(commands: &mut Commands, target: Entity) -> Entity {
                     BorderColor::all(rgb(renzora_ember::theme::border())),
                     UiInteraction::default(),
                     MenuAction(Box::new(move |w: &mut World| {
+                        let before = w.get::<EntityLabelColor>(target).copied();
                         w.entity_mut(target).insert(EntityLabelColor(color));
+                        renzora_undo::record_component_change(w, target, before, "Label color", None);
                     })),
                     Name::new("hier-color-swatch"),
                 ))
@@ -466,6 +478,7 @@ fn add_child(world: &mut World, target: Entity) {
     if let Some(sel) = world.get_resource::<EditorSelection>() {
         sel.set(Some(child));
     }
+    renzora_undo::record_spawned(world, &[child], "Add child");
 }
 
 /// Deep-clones `target` through Bevy's `clone_and_spawn`, the same path the
@@ -486,6 +499,7 @@ fn duplicate(world: &mut World, target: Entity) {
     if let Some(sel) = world.get_resource::<EditorSelection>() {
         sel.set(Some(new_entity));
     }
+    renzora_undo::record_spawned(world, &[new_entity], "Duplicate");
 }
 
 fn group_selection(world: &mut World) {
@@ -509,19 +523,44 @@ fn group_selection(world: &mut World) {
 }
 
 fn set_default_camera(world: &mut World, target: Entity) {
+    use renzora_scene_api::DefaultCamera;
     let mut to_remove = Vec::new();
     for archetype in world.archetypes().iter() {
         for arch_entity in archetype.entities() {
             let e = arch_entity.id();
-            if e != target && world.get::<renzora_scene_api::DefaultCamera>(e).is_some() {
+            if e != target && world.get::<DefaultCamera>(e).is_some() {
                 to_remove.push(e);
             }
         }
     }
+    let had = world.get::<DefaultCamera>(target).cloned();
+    // The marker moves between cameras, so the step is the whole move: undo
+    // takes it off the new default and gives it back to the old one.
+    let mut cmds: Vec<Box<dyn renzora_undo::UndoCommand>> = Vec::new();
     for e in to_remove {
-        world.entity_mut(e).remove::<renzora_scene_api::DefaultCamera>();
+        world.entity_mut(e).remove::<DefaultCamera>();
+        cmds.push(Box::new(renzora_undo::ComponentChangeCmd::<DefaultCamera> {
+            entity: e,
+            before: Some(DefaultCamera),
+            after: None,
+            label: String::new(),
+            after_restore: None,
+        }));
     }
-    world.entity_mut(target).insert(renzora_scene_api::DefaultCamera);
+    world.entity_mut(target).insert(DefaultCamera);
+    if had.is_none() {
+        cmds.push(Box::new(renzora_undo::ComponentChangeCmd::<DefaultCamera> {
+            entity: target,
+            before: None,
+            after: Some(DefaultCamera),
+            label: String::new(),
+            after_restore: None,
+        }));
+    }
+    if !cmds.is_empty() {
+        renzora_undo::record(world, UndoContext::Scene, Box::new(renzora_undo::CompoundCmd { label: "Set default camera".to_string(), cmds }));
+        renzora_undo::seal(world, &UndoContext::Scene);
+    }
 }
 
 /// Pick a `.ron` scene and spawn it as a nested instance under `parent`, with a
@@ -584,6 +623,7 @@ fn instance_scene(world: &mut World, parent: Entity) {
         if let Some(sel) = world.get_resource::<EditorSelection>() {
             sel.set(Some(entity));
         }
+        renzora_undo::record_spawned(world, &[entity], "Instance scene");
     }
 }
 

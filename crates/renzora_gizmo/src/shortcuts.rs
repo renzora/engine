@@ -214,6 +214,8 @@ fn duplicate_entities(world: &mut World, sources: &[Entity]) {
             sel.toggle(*e);
         }
     }
+    // One undo step removes every copy; it was not undoable at all before.
+    renzora_undo::record_spawned(world, &new_ids, "Duplicate");
 }
 
 /// Despawn every `HideInHierarchy` entity under `root` (see

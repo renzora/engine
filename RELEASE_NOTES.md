@@ -13,6 +13,7 @@
 - fix(tilemap): Randomise can be undone when the tiles are on a paint layer
 - fix(tilemap): paint layer show, lock, reorder and add, solid-cell marking, the palette collider box and tileset drops can all be undone
 - fix(viewport): every drop onto the viewport can be undone, from materials and images to models, scenes and effects
+- fix(hierarchy): Duplicate, Ctrl+D and every right-click menu action in the Hierarchy can be undone
 
 ## 2026-11-28 17:40
 - fix(shader): putting a hand-written .wesl shader on a mesh no longer crashes the editor
