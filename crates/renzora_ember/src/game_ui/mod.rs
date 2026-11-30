@@ -887,15 +887,15 @@ mod invariant_tests {
 
         run_zindex(&mut world);
 
-        // `Node` requires `ZIndex`, so one always exists — the invariant is that
-        // siblings keep the *same* value and so fall back to document order,
-        // not that the component is absent.
+        // `Node` no longer requires `ZIndex` (Bevy treats a missing one as
+        // `ZIndex(0)`), so a node this system leaves alone has none at all, and
+        // siblings with none fall back to document order.
         assert_eq!(
             world.get::<ZIndex>(background).map(|z| z.0),
-            Some(0),
-            "a markup node must be left at the default ZIndex"
+            None,
+            "a markup node must be left without a ZIndex"
         );
-        assert_eq!(world.get::<ZIndex>(content).map(|z| z.0), Some(0));
+        assert_eq!(world.get::<ZIndex>(content).map(|z| z.0), None);
     }
 
     /// A canvas that arrives without a `Node` — which is how every scene load

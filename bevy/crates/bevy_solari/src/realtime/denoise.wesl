@@ -265,7 +265,11 @@ fn temporal(@builtin(global_invocation_id) global_id: vec3<u32>) {
         return;
     }
     let gpixel = textureLoad(gbuffer, surface_pixel, 0);
-    let surface = gpixel_resolve(gpixel, depth, surface_pixel, view.main_pass_viewport.zw, view.world_from_clip);
+    let surface = gpixel_resolve(gpixel, depth, surface_pixel, view.main_pass_viewport.zw, view.world_from_clip, view.world_position);
+    // Last frame's surfaces are resolved as seen from last frame's camera,
+    // which `PreviousViewUniforms` holds only as matrices.
+    let previous_camera_homogeneous = previous_view.world_from_clip * (previous_view.clip_from_view * vec4(0.0, 0.0, 0.0, 1.0));
+    let previous_camera_world_position = previous_camera_homogeneous.xyz / previous_camera_homogeneous.w;
     let view_distance = max(length(view.world_position - surface.world_position), 0.0001);
     textureStore(guide_out, pixel_id, pack_guide(surface.world_position, gpixel.a, surface.material.perceptual_roughness));
 
@@ -303,7 +307,7 @@ fn temporal(@builtin(global_invocation_id) global_id: vec3<u32>) {
             let tap_surface_pixel = previous_cell_view_pixel(tap_id);
             let tap_depth = textureLoad(previous_depth_buffer, tap_surface_pixel, 0);
             if tap_depth == 0.0 { continue; }
-            let previous_surface = gpixel_resolve(textureLoad(previous_gbuffer, tap_surface_pixel, 0), tap_depth, tap_surface_pixel, view.main_pass_viewport.zw, previous_view.world_from_clip);
+            let previous_surface = gpixel_resolve(textureLoad(previous_gbuffer, tap_surface_pixel, 0), tap_depth, tap_surface_pixel, view.main_pass_viewport.zw, previous_view.world_from_clip, previous_camera_world_position);
             let plane_distance = abs(dot(surface.world_normal, previous_surface.world_position - surface.world_position));
             if plane_distance > REPROJECTION_PLANE_TOLERANCE * view_distance { continue; }
             if dot(surface.world_normal, previous_surface.world_normal) < REPROJECTION_NORMAL_COS { continue; }
@@ -338,7 +342,7 @@ fn temporal(@builtin(global_invocation_id) global_id: vec3<u32>) {
                 let tap_surface_pixel = previous_cell_view_pixel(tap_id);
                 let tap_depth = textureLoad(previous_depth_buffer, tap_surface_pixel, 0);
                 if tap_depth == 0.0 { continue; }
-                let previous_surface = gpixel_resolve(textureLoad(previous_gbuffer, tap_surface_pixel, 0), tap_depth, tap_surface_pixel, view.main_pass_viewport.zw, previous_view.world_from_clip);
+                let previous_surface = gpixel_resolve(textureLoad(previous_gbuffer, tap_surface_pixel, 0), tap_depth, tap_surface_pixel, view.main_pass_viewport.zw, previous_view.world_from_clip, previous_camera_world_position);
                 let plane_distance = abs(dot(surface.world_normal, previous_surface.world_position - surface.world_position));
                 if plane_distance > REPROJECTION_PLANE_TOLERANCE * view_distance { continue; }
                 if dot(surface.world_normal, previous_surface.world_normal) < REPROJECTION_NORMAL_COS { continue; }
@@ -649,7 +653,7 @@ fn composite(@builtin(global_invocation_id) global_id: vec3<u32>) {
     // Solari does not shade the sky; whatever drew it is left alone.
     let depth = textureLoad(depth_buffer, pixel_id, 0);
     if depth == 0.0 { return; }
-    let surface = gpixel_resolve(textureLoad(gbuffer, pixel_id, 0), depth, pixel_id, view.main_pass_viewport.zw, view.world_from_clip);
+    let surface = gpixel_resolve(textureLoad(gbuffer, pixel_id, 0), depth, pixel_id, view.main_pass_viewport.zw, view.world_from_clip, view.world_position);
 
     var diffuse = vec3(0.0);
     var specular = vec3(0.0);

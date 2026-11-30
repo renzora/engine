@@ -139,7 +139,7 @@ pub(crate) fn snapshot_widgets(
             rotation: angle,
             locked: widget.locked,
             parent: child_of.map(|c| c.parent()),
-            stack: stack.0,
+            stack: stack.get().unwrap_or(0),
             in_flow: node.position_type == PositionType::Relative,
             row: matches!(
                 node.flex_direction,

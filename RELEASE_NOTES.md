@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-29 21:50
+- chore(bevy): updated to the latest Bevy main, with text subpixel positioning, SVG images, UI blur and Solari world cache improvements
+- feat(rendering): the Ray Tracing panel times ReSTIR's temporal reuse as its own pass
+
 ## 2026-11-29 11:52
 - fix(build): builds with DLSS compile again
 

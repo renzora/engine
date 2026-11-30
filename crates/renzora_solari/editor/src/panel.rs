@@ -34,11 +34,12 @@ const MIN_PIXELS_PER_PIXEL_FIGURE: u64 = 1024;
 
 /// Solari's passes as Bevy's render diagnostics name them, and what to call
 /// them. A pass missing from this list is not shown; the total still counts it.
-const PASSES: [(&str, &str); 9] = [
+const PASSES: [(&str, &str); 10] = [
     ("presample_light_tiles", "Light tiles"),
     ("world_cache", "World cache"),
     ("initial", "First paths"),
-    ("spatial_and_shade", "ReSTIR reuse and shading"),
+    ("temporal", "ReSTIR temporal reuse"),
+    ("spatial_and_shade", "ReSTIR spatial reuse and shading"),
     ("denoise_temporal", "Denoiser: temporal"),
     ("denoise_atrous", "Denoiser: blur"),
     ("denoise_composite", "Denoiser: composite"),

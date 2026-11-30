@@ -408,7 +408,7 @@ fn solari_lighting_for(quality: SolariQuality) -> SolariLighting {
             secondary_di_samples: 1,
             max_bounces: 1,
             world_cache_direct_light_sample_count: 8,
-            world_cache_cell_updates_soft_target: 10_000,
+            world_cache_max_cell_updates_per_frame: 10_000,
             ..base
         },
         SolariQuality::Medium => SolariLighting {
@@ -417,7 +417,7 @@ fn solari_lighting_for(quality: SolariQuality) -> SolariLighting {
             secondary_di_samples: 2,
             max_bounces: 2,
             world_cache_direct_light_sample_count: 16,
-            world_cache_cell_updates_soft_target: 20_000,
+            world_cache_max_cell_updates_per_frame: 20_000,
             ..base
         },
         SolariQuality::High => SolariLighting {
@@ -431,7 +431,7 @@ fn solari_lighting_for(quality: SolariQuality) -> SolariLighting {
             max_bounces: 4,
             world_cache_max_temporal_samples: 64.0,
             world_cache_direct_light_sample_count: 64,
-            world_cache_cell_updates_soft_target: 80_000,
+            world_cache_max_cell_updates_per_frame: 80_000,
             ..base
         },
     }
@@ -451,8 +451,8 @@ fn same_preset(current: &SolariLighting, wanted: &SolariLighting) -> bool {
         && current.world_cache_max_temporal_samples == wanted.world_cache_max_temporal_samples
         && current.world_cache_direct_light_sample_count
             == wanted.world_cache_direct_light_sample_count
-        && current.world_cache_cell_updates_soft_target
-            == wanted.world_cache_cell_updates_soft_target
+        && current.world_cache_max_cell_updates_per_frame
+            == wanted.world_cache_max_cell_updates_per_frame
 }
 
 /// 3D cameras Solari may give a deferred prepass: not ones with one already,

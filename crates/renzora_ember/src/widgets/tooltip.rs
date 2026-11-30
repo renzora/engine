@@ -102,7 +102,7 @@ pub(crate) fn hover_tooltip_system(
     let hovered = tips
         .iter()
         .filter(|(_, i, _, _, _, _, _)| matches!(i, UiInteraction::Hovered | UiInteraction::Pressed))
-        .max_by_key(|(.., stack)| stack.map_or(0, |s| s.0))
+        .max_by_key(|(.., stack)| stack.and_then(|s| s.get()).unwrap_or(0))
         .map(|(e, i, tip, cn, tf, above, _)| (e, i, tip, cn, tf, above));
     // The window the cursor is in — hover only fires there, so the tooltip's
     // coordinates and rendering target both follow it (a widget in a floating

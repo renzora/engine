@@ -3,7 +3,6 @@ import package::realtime::initial_path::generate_initial_path;
 import package::realtime::bindings::{constants, depth_buffer, gbuffer, lighting_scaled, lighting_view_pixel, view, view_output};
 import package::realtime::denoise_input::write_noisy_signal;
 import package::realtime::debug_layout::{flush_ray_counts, SLOT_RAYS_INITIAL};
-import package::scene::bindings::RAY_T_MAX;
 import package::realtime::world_cache_query::{query_world_cache, WORLD_CACHE_CELL_LIFETIME};
 
 enable wgpu_ray_query;
@@ -22,7 +21,7 @@ fn initial_and_shade(@builtin(workgroup_id) workgroup_id: vec3<u32>, @builtin(gl
     let depth = textureLoad(depth_buffer, view_pixel, 0);
     if depth == 0.0 { return; }
 
-    let surface = gpixel_resolve(textureLoad(gbuffer, view_pixel, 0), depth, view_pixel, view.main_pass_viewport.zw, view.world_from_clip);
+    let surface = gpixel_resolve(textureLoad(gbuffer, view_pixel, 0), depth, view_pixel, view.main_pass_viewport.zw, view.world_from_clip, view.world_position);
 
     let path = generate_initial_path(surface.world_position, surface.world_normal, surface.material, workgroup_id.xy, global_id.xy, &rng);
 
@@ -42,5 +41,5 @@ fn initial_and_shade(@builtin(workgroup_id) workgroup_id: vec3<u32>, @builtin(gl
     textureStore(view_output, global_id.xy, vec4(pixel_color, 1.0));
 
     @if(VISUALIZE_WORLD_CACHE)
-    textureStore(view_output, global_id.xy, vec4(query_world_cache(surface.world_position, surface.world_normal, view.world_position, RAY_T_MAX, WORLD_CACHE_CELL_LIFETIME, &rng) * view.exposure, 1.0));
+    textureStore(view_output, global_id.xy, vec4(query_world_cache(surface.world_position, surface.world_normal, view.world_position, WORLD_CACHE_CELL_LIFETIME, &rng) * view.exposure, 1.0));
 }

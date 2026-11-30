@@ -2,7 +2,7 @@ import bevy_pbr::deferred::types::unpack_24bit_normal;
 import bevy_pbr::render::rgb9e5::rgb9e5_to_vec3_;
 import bevy_render::utils::octahedral_decode;
 import bevy_render::view::{View, depth_ndc_to_view_z};
-import package::scene::bindings::{MIN_PERCEPTUAL_ROUGHNESS, ResolvedMaterial};
+import package::scene::bindings::{MIN_PERCEPTUAL_ROUGHNESS, ResolvedMaterial, bend_normal_towards_viewer};
 
 struct ResolvedGPixel {
     world_position: vec3<f32>,
@@ -15,9 +15,14 @@ struct ResolvedGPixel {
 /// default level-of-detail error of one pixel.
 const SURFACE_LIFT_PIXELS = 2.0;
 
-fn gpixel_resolve(gpixel: vec4<u32>, depth: f32, pixel_id: vec2<u32>, view_size: vec2<f32>, world_from_clip: mat4x4<f32>) -> ResolvedGPixel {
+fn gpixel_resolve(gpixel: vec4<u32>, depth: f32, pixel_id: vec2<u32>, view_size: vec2<f32>, world_from_clip: mat4x4<f32>, view_position: vec3<f32>) -> ResolvedGPixel {
     let drawn_position = reconstruct_world_position(pixel_id, depth, view_size, world_from_clip);
-    let world_normal = octahedral_decode(unpack_24bit_normal(gpixel.a));
+    let wo = normalize(view_position - drawn_position);
+    // RENZORA PATCH: bent only for a real surface. A sky pixel's position is
+    // infinite, so its `wo` is NaN, and a NaN normal passes `pixel_dissimilar`
+    // for the same reason a NaN lift would (see below).
+    let decoded_normal = octahedral_decode(unpack_24bit_normal(gpixel.a));
+    let world_normal = select(decoded_normal, bend_normal_towards_viewer(decoded_normal, wo), depth > 0.0);
 
     // RENZORA PATCH: the surface the camera sees is not always the one the rays
     // hit. Virtual geometry draws a mesh at whatever simplified level keeps it

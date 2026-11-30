@@ -417,8 +417,9 @@ Things worth knowing:
   render diagnostics, rather than inferring from the frame counter. The
   Graphics Quality tier also gates the fullscreen passes that stack on top of
   Solari. Solari's time spans are `solari_lighting/presample_light_tiles`,
-  `world_cache`, `initial` (the new samples and paths), `spatial_and_shade`
-  (ReSTIR's spatial reuse and shading), the denoiser's `denoise_temporal`,
+  `world_cache`, `initial` (the new samples and paths), `temporal` (ReSTIR's
+  reuse of last frame's samples), `spatial_and_shade` (ReSTIR's spatial reuse
+  and shading), the denoiser's `denoise_temporal`,
   `denoise_atrous` and `denoise_composite`, and `diagnostics` while the panel
   measures.
 

@@ -492,7 +492,7 @@ fn render_frames(
                 max_bounces: 4,
                 world_cache_max_temporal_samples: 64.0,
                 world_cache_direct_light_sample_count: 64,
-                world_cache_cell_updates_soft_target: 80_000,
+                world_cache_max_cell_updates_per_frame: 80_000,
                 lighting_scale: lighting_scale(),
                 ..default()
             });

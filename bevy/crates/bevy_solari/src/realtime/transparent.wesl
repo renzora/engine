@@ -81,14 +81,14 @@ fn incoming(origin: vec3<f32>, direction: vec3<f32>, rng: ptr<function, u32>) ->
     if ray.kind == RAY_QUERY_INTERSECTION_NONE {
         return Incoming(sample_environment_map_light(direction), vec3(0.0));
     }
-    let hit = resolve_ray_hit_full(ray);
+    let hit = resolve_ray_hit_full(ray, -direction);
     // The world cache holds the light arriving at a surface (irradiance), so
     // what leaves it towards us is that times its colour over pi: a diffuse
     // approximation, which is what the cache can say about any surface, and
     // exactly how initial_path.wesl reads the cache at a path's last hit.
     // Without the pi, every reflection was over three times too bright and
     // glass and clear coat read as mirrors.
-    let arriving = light_arriving(hit.world_position, hit.geometric_world_normal, ray.t, rng);
+    let arriving = light_arriving(hit.world_position, hit.geometric_world_normal, rng);
     return Incoming(hit.material.base_color / PI * arriving, hit.material.emissive);
 }
 
@@ -98,8 +98,8 @@ const CACHE_LOOKUPS: u32 = 3u;
 /// The light arriving at a point (irradiance): from the world cache where it
 /// has settled cells there, and otherwise from one sample of the scene's
 /// lights, which leaves out bounce light but needs no cell.
-fn light_arriving(world_position: vec3<f32>, world_normal: vec3<f32>, ray_t: f32, rng: ptr<function, u32>) -> vec3<f32> {
-    let cached = cached_light(world_position, world_normal, ray_t, rng);
+fn light_arriving(world_position: vec3<f32>, world_normal: vec3<f32>, rng: ptr<function, u32>) -> vec3<f32> {
+    let cached = cached_light(world_position, world_normal, rng);
     if cached.a > 0.0 {
         return cached.rgb;
     }
@@ -126,11 +126,11 @@ fn light_arriving(world_position: vec3<f32>, world_normal: vec3<f32>, ray_t: f32
 /// Weighed by samples because the cache's other readers sit under the
 /// denoiser, which hides a young cell (one random bounce ray), and this pass
 /// does not: read evenly, young cells showed as splotches on a clear coat.
-fn cached_light(world_position: vec3<f32>, world_normal: vec3<f32>, ray_t: f32, rng: ptr<function, u32>) -> vec4<f32> {
+fn cached_light(world_position: vec3<f32>, world_normal: vec3<f32>, rng: ptr<function, u32>) -> vec4<f32> {
     var sum = vec3(0.0);
     var weight = 0.0;
     for (var i = 0u; i < CACHE_LOOKUPS; i++) {
-        let cell = query_world_cache_cell(world_position, world_normal, view.world_position, ray_t, WORLD_CACHE_CELL_LIFETIME, false, rng);
+        let cell = query_world_cache_cell(world_position, world_normal, view.world_position, WORLD_CACHE_CELL_LIFETIME, false, rng);
         let w = min(cell.a, SETTLED_CELL_SAMPLES);
         sum += cell.rgb * w;
         weight += w;
@@ -307,7 +307,7 @@ struct Layer {
 }
 
 fn shade_layer(front: RayIntersection, direction: vec3<f32>, rng: ptr<function, u32>) -> Layer {
-    let surface = resolve_ray_hit_full(front);
+    let surface = resolve_ray_hit_full(front, -direction);
     let record = materials[material_ids[front.instance_custom_data]];
     var alpha = record.alpha;
     if record.base_color_texture_id != TEXTURE_MAP_NONE {
@@ -375,7 +375,7 @@ fn shade_layer(front: RayIntersection, direction: vec3<f32>, rng: ptr<function, 
     // there, and its fallback was one random light sample a frame, which left
     // out the sky. A sky-lit curtain came out near black and flickered in and
     // out, with no denoiser after this pass to steady it.
-    var own_light = Incoming(light_arriving(surface.world_position, geometric_normal, front.t, rng) / PI, vec3(0.0));
+    var own_light = Incoming(light_arriving(surface.world_position, geometric_normal, rng) / PI, vec3(0.0));
     if max(rho.diffuse.r, max(rho.diffuse.g, rho.diffuse.b)) * alpha > DIFFUSE_GATHER_MIN {
         own_light = gather_diffuse(origin, geometric_normal, surface.world_position, rng);
         // A sheer fabric's threads also scatter the light reaching them from

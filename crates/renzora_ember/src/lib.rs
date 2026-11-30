@@ -220,7 +220,7 @@ fn correct_pointer_state(
         let top_modal = blockers
             .iter()
             .filter(|(_, _, _, node, is_modal)| *is_modal && node.display != Display::None)
-            .map(|(e, _, si, _, _)| (e, si.0))
+            .map(|(e, _, si, _, _)| (e, si.get().unwrap_or(0)))
             .max_by_key(|(_, si)| *si);
         top_modal.or_else(|| {
             blockers
@@ -228,7 +228,7 @@ fn correct_pointer_state(
                 .filter(|(_, rcp, _, node, is_modal)| {
                     !is_modal && node.display != Display::None && rcp.is_some_and(|r| r.cursor_over)
                 })
-                .map(|(e, _, si, _, _)| (e, si.0))
+                .map(|(e, _, si, _, _)| (e, si.get().unwrap_or(0)))
                 .max_by_key(|(_, si)| *si)
         })
     };
@@ -243,7 +243,7 @@ fn correct_pointer_state(
         }
         let clipped = clip.is_some_and(|c| !c.contains_point(cursor));
         let occluded = top_blocker.is_some_and(|(b, bsi)| {
-            e != b && si.0 < bsi && !is_descendant_of(e, b, &parents)
+            e != b && si.get().unwrap_or(0) < bsi && !is_descendant_of(e, b, &parents)
         });
         if !clipped && !occluded {
             continue;

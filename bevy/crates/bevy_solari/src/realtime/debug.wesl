@@ -293,8 +293,8 @@ fn debug_view(@builtin(global_invocation_id) global_id: vec3<u32>) {
         case VIEW_WORLD_CACHE: {
             if depth != 0.0 {
                 var rng = pixel_index(pixel_id) + constants.frame_rng;
-                let surface = gpixel_resolve(textureLoad(gbuffer, pixel_id, 0), depth, pixel_id, view.main_pass_viewport.zw, view.world_from_clip);
-                color = query_world_cache(surface.world_position, surface.world_normal, view.world_position, RAY_T_MAX, WORLD_CACHE_CELL_LIFETIME, &rng) * view.exposure;
+                let surface = gpixel_resolve(textureLoad(gbuffer, pixel_id, 0), depth, pixel_id, view.main_pass_viewport.zw, view.world_from_clip, view.world_position);
+                color = query_world_cache(surface.world_position, surface.world_normal, view.world_position, WORLD_CACHE_CELL_LIFETIME, &rng) * view.exposure;
             }
         }
         case VIEW_NOT_TRACED: {
@@ -354,7 +354,7 @@ fn reference_trace(@builtin(global_invocation_id) global_id: vec3<u32>) {
                 radiance += sample_environment_map_light(ray_direction);
                 break;
             }
-            let drawn = gpixel_resolve(textureLoad(gbuffer, pixel_id, 0), depth, pixel_id, view.main_pass_viewport.zw, view.world_from_clip);
+            let drawn = gpixel_resolve(textureLoad(gbuffer, pixel_id, 0), depth, pixel_id, view.main_pass_viewport.zw, view.world_from_clip, view.world_position);
             ray_hit.world_position = drawn.world_position;
             ray_hit.world_normal = drawn.world_normal;
             ray_hit.geometric_world_normal = drawn.world_normal;
@@ -365,7 +365,7 @@ fn reference_trace(@builtin(global_invocation_id) global_id: vec3<u32>) {
                 radiance += throughput * sample_environment_map_light(ray_direction);
                 break;
             }
-            ray_hit = resolve_ray_hit_full(ray);
+            ray_hit = resolve_ray_hit_full(ray, -ray_direction);
             let NdotV = max(dot(ray_hit.world_normal, -ray_direction), 0.0001);
             let p_light = random_emissive_light_pdf(ray_hit, ray.t, NdotV);
             if dot(ray_hit.world_normal, -ray_direction) > 0.0 {

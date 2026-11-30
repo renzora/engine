@@ -569,7 +569,7 @@ fn hovered_scroll_area<'a>(
     let top_overlay: Option<Entity> = overlays
         .iter()
         .filter(|(_, rcp, _, node)| rcp.cursor_over && node.display != Display::None)
-        .max_by_key(|(_, _, si, _)| si.0)
+        .max_by_key(|(_, _, si, _)| si.get().unwrap_or(0))
         .map(|(e, _, _, _)| e);
 
     let mut best: Option<(Entity, u32)> = None;
@@ -585,7 +585,7 @@ fn hovered_scroll_area<'a>(
                 continue;
             }
         }
-        let si = si.0;
+        let si = si.get().unwrap_or(0);
         if best.is_none_or(|(_, b)| si >= b) {
             best = Some((e, si));
         }

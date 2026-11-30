@@ -684,14 +684,17 @@ fn text_font_entry() -> InspectorEntry {
                 max: 512.0,
             },
             get_fn: |world, entity| {
-                world.get::<TextFont>(entity).map(|f| {
-                    // 0.19: `font_size` is a `FontSize` enum; every variant wraps
-                    // an f32, so extract it for the numeric inspector field.
+                world.get::<TextFont>(entity).and_then(|f| {
+                    // `font_size` is a `FontSize` enum; every variant but `Calc`
+                    // wraps an f32, extracted for the numeric inspector field. A
+                    // `Calc` is a function with no number of its own, so the
+                    // field shows nothing, and typing one replaces it with `Px`.
                     use bevy::text::FontSize::*;
                     let px = match f.font_size {
                         Px(x) | Vw(x) | Vh(x) | VMin(x) | VMax(x) | Rem(x) => x,
+                        Calc { .. } => return None,
                     };
-                    FieldValue::Float(px)
+                    Some(FieldValue::Float(px))
                 })
             },
             set_fn: |world, entity, val| {

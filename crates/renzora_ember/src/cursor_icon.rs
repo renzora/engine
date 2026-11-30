@@ -134,7 +134,8 @@ fn apply_cursor_icon(
             (
                 matches!(i, UiInteraction::Hovered | UiInteraction::Pressed),
                 cn.size(),
-                stack.0,
+                // A node outside the layout (`None`) is not drawn: lowest.
+                stack.get().unwrap_or(0),
                 hc.0,
             )
         }));

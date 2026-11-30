@@ -115,6 +115,7 @@ fn pipelines() -> Vec<Pipeline> {
         Pipeline { file: "realtime/world_cache_compact", flags: &["WORLD_CACHE_NON_ATOMIC_LIFE_BUFFER"], numeric: &[] },
         Pipeline { file: "realtime/world_cache_update", flags: &[], numeric: &[] },
         Pipeline { file: "realtime/world_cache_update", flags: &["WORLD_CACHE_QUERY_ATOMIC_MAX_LIFETIME"], numeric: &[] },
+        Pipeline { file: "realtime/world_cache_update", flags: &["WORLD_CACHE_QUERY_ATOMIC_MAX_LIFETIME", "WORLD_CACHE_FORCE_OPAQUE"], numeric: &[] },
         Pipeline { file: "realtime/denoise", flags: &["DENOISE_TEMPORAL"], numeric: &[] },
         Pipeline { file: "realtime/denoise", flags: &["DENOISE_ATROUS"], numeric: &[("DENOISE_STEP", 1)] },
         Pipeline { file: "realtime/denoise", flags: &["DENOISE_ATROUS"], numeric: &[("DENOISE_STEP", 16)] },
