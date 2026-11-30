@@ -10,7 +10,7 @@ Before you can sell, finish the creator setup at [Marketplace → Sell](/marketp
 2. **Connect a payout account** — payouts run on **Stripe Connect** (Stripe Express onboarding). This is required to receive money from *paid* assets. You can **skip it** and still publish — you'll just be limited to free assets until you connect Stripe later in [Settings](/settings).
 3. **Start selling** — you're sent to the upload wizard.
 
-> The marketplace uses **Stripe Connect** for payouts, not PayPal or manual bank transfer. The minimum withdrawal is **500 credits ($50)** — see [Credits System](./credits) for the payout details.
+> The marketplace uses **Stripe Connect** for payouts, not PayPal or manual bank transfer. The minimum withdrawal is **$50** — see [Wallet & Payments](./credits) for the payout details.
 
 Uploading your first piece of content also automatically upgrades your account role to **creator**; you don't have to apply separately.
 
@@ -56,14 +56,14 @@ Everything below — field rules, category-specific details, size limits, catego
 | **Name** | Required. 1–128 characters. |
 | **Description** | Required. 1–5000 characters. Plain text — Markdown is **not** rendered. |
 | **Version** | A version string, defaults to `1.0.0` (1–32 characters). |
-| **Price** | In **credits**. `0` = free. See [Pricing](#pricing) below. |
+| **Price** | In **US dollars** on the website (credits in the editor). `0` = free. See [Pricing](#pricing) below. |
 | **Tags** | Assets only. Up to **5** tags, lowercase, each ≤ 32 characters. |
 | **Download Filename** | Assets only. The filename buyers see when downloading; auto-filled from your uploaded file. |
 | **Credit / Attribution** | Assets only. If the asset is built from another creator's work, name them and link the source. |
 
 > **Tag review:** typing a tag that doesn't exist offers to *submit it as a new tag*. New tags are created in a pending state and only appear in everyone's autocomplete **after a moderator approves them** — your asset still keeps the tag in the meantime.
 
-> **Attribution forces free:** if you fill in an *Original Creator Name*, the price is locked to **0 credits**. Credited (re-distributed) assets must be free.
+> **Attribution forces free:** if you fill in an *Original Creator Name*, the price is locked to **free**. Credited (re-distributed) assets must be free.
 
 ### Step 4 — Category-specific details
 
@@ -114,15 +114,15 @@ Categories are defined server-side. The current set (with the recommended max si
 
 ## Pricing
 
-Prices are set in **credits**. **1 credit = $0.10 USD**.
+On renzora.com you set prices in **US dollars**, in steps of $0.10. The editor's upload panel still asks for **credits**, where **1 credit = $0.10** (so $1.00 = 10 credits).
 
 - **Free** — set the price to `0`. Anyone can download it. Great for building a following.
-- **Paid** — set any positive credit amount. You **keep 80%** of each sale; Renzora takes a **20% platform fee**.
+- **Paid** — set any positive price. You **keep 80%** of each sale; Renzora takes a **20% platform fee**.
 - **Credited assets are always free** — filling in an attribution credit locks the price to 0.
 
-> Example: list an asset for **500 credits ($50)**. Each sale earns you **400 credits ($40)**; the 100-credit fee covers hosting and payment processing.
+> Example: list an asset for **$50.00**. Each sale earns you **$40.00**; the $10.00 fee covers hosting and payment processing.
 
-You can change the price at any time from the edit page. For how buyers pay, payouts, promo codes, and refunds, see [Credits System](./credits).
+You can change the price at any time from the edit page. For how buyers pay, payouts, promo codes, and refunds, see [Wallet & Payments](./credits).
 
 ## After you publish
 
@@ -195,10 +195,10 @@ How a download installs follows the listing's category, not the release: a plugi
 
 ## Tracking performance
 
-Your [Dashboard](/dashboard) is where you manage published content. The header shows four totals — **Assets**, **Downloads**, **Earnings** (credits), and **Balance** (credits) — and the tabs below let you:
+Your [Dashboard](/dashboard) is where you manage published content. The header shows four totals — **Assets**, **Downloads**, **Earnings** and **Balance**, in dollars — and the tabs below let you:
 
 - Browse your **Assets** and **Games**, each row showing its **downloads**, **views**, and a **Published / Draft** status dot.
-- Open the **Earnings** tab for your credit transaction history.
+- Open the **Earnings** tab for your sales and payout history.
 
 ### Performance over time
 
@@ -226,4 +226,4 @@ A day nothing happened is drawn as a zero rather than skipped, so a quiet week l
 ## Related
 
 - [Browsing & Installing](./browsing) — how buyers find and install your asset.
-- [Credits System](./credits) — pricing, payouts, promo codes, and refunds.
+- [Wallet & Payments](./credits) — pricing, payouts, promo codes, and refunds.

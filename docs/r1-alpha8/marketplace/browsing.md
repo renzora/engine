@@ -27,13 +27,13 @@ Links have the form `renzora://marketplace/<slug>`, where the slug is the last p
 
 ![The in-editor Marketplace: a left column with your account and categories, a search/sort toolbar, and a grid of asset cards each with a download button.](/assets/previews/marketplace.png)
 
-> To install assets you own, sign in to your renzora.com account in the editor. The **left column** shows who you're signed in as and your **credit balance**; signed out, it shows a **Sign In** button that opens the sign-in window. You can still look around the store while signed out — free assets install without an account, but paid downloads and your personal library need you signed in.
+> To install assets you own, sign in to your renzora.com account in the editor. The **left column** shows who you're signed in as and your **balance** (in credits: 10 credits = $1.00); signed out, it shows a **Sign In** button that opens the sign-in window. You can still look around the store while signed out — free assets install without an account, but paid downloads and your personal library need you signed in.
 
 ## The left column
 
 Down the left side of the marketplace you'll find:
 
-- Your **account** — "Signed in as …" and your current **credit balance**, or a **Sign In** button when you're signed out.
+- Your **account** — "Signed in as …" and your current **balance** in credits, or a **Sign In** button when you're signed out.
 - **Upload Asset** — a shortcut for publishing your own work (coming soon).
 - **Updates**: the plugins you have installed that have a newer version published, with an amber count beside it when there are any. See [Plugin updates](#plugin-updates) below.
 - The **category** list — click one to filter the grid; **All** clears the filter.
@@ -52,15 +52,15 @@ For **theme** assets, each card has a **Preview** button. Click it and Renzora d
 
 ## Buying an asset
 
-Purchases use **credits** (1 credit = $0.10 USD). You buy credit packs from the [Credits page](/wallet) — see [Credits System](./credits) for the details.
+Purchases are paid from your renzora.com balance, which you top up from the [Wallet page](/wallet). Prices on the website are in US dollars; the editor shows the same prices in credits (10 credits = $1.00). See [Wallet & Payments](./credits) for the details.
 
 On an asset's page, the button changes to match your situation:
 
 - **Free asset** → **Download for Free**
-- **Paid asset** → enter a promo code (if you have one) and **Buy for X credits**
+- **Paid asset** → enter a promo code (if you have one) and **Buy for $X**
 - **Already owned** → **Download** and **Show in Library**
 
-Buying adds the asset to your **Library** so you can install it any time. If you don't have enough credits, top up first.
+Buying adds the asset to your **Library** so you can install it any time. If your balance is too low, add funds first.
 
 ## Where assets land in your project
 
@@ -177,4 +177,4 @@ There's also a quick star widget for a rating-only vote, plus a **Comments** thr
 ## Related
 
 - [Publishing Assets](./publishing) — list and sell your own work.
-- [Credits System](./credits) — how credits and pricing work.
+- [Wallet & Payments](./credits) — your balance, pricing and payouts.

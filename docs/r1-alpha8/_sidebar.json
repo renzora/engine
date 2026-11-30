@@ -88,7 +88,7 @@
           "pages": [
             { "slug": "marketplace/browsing", "title": "Browsing & Installing" },
             { "slug": "marketplace/publishing", "title": "Publishing Assets" },
-            { "slug": "marketplace/credits", "title": "Credits System" }
+            { "slug": "marketplace/credits", "title": "Wallet & Payments" }
           ]
         }
       ]

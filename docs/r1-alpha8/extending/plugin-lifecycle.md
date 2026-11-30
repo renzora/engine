@@ -26,7 +26,7 @@ anyone can install, and what happens to it with every engine build after that.
    marketplace_id = "my_plugin"   # your listing's permanent handle, first come first served
    category = "plugins"
    tags = ["rendering"]
-   price_credits = 0
+   price_credits = 0               # in credits: 10 = $1.00, 0 = free
    min_engine_version = "r1-alpha8"
    ```
 
