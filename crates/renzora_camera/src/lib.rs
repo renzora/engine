@@ -264,6 +264,27 @@ const RELEASE_HOLD_FRAMES: u8 = 3;
 /// warp is skipped entirely (see the drag loop): warping on top of a real lock
 /// is redundant, and on macOS `CGWarpMouseCursorPosition` suppresses motion
 /// deltas for ~0.25s afterward, which would stutter the orbit.
+/// Whether a drag may fall back to measuring the cursor's own movement when no
+/// raw `MouseMotion` arrives (see `CameraDragState::raw_seen`). Only a Wayland
+/// session needs it: there a pointer reporting absolute positions produces no
+/// relative motion at all. Windows, macOS and X11 deliver raw motion for every
+/// real movement, so there a drag with none is one where the hand held still,
+/// and the fallback then read whatever else moved the window's cursor as the
+/// mouse moving. A plain right-click on Windows ran entirely on the fallback,
+/// and the MCP plugin holding the window's cursor at its own pointer (until the
+/// person's mouse moves) turned the camera dozens of degrees on a click.
+fn cursor_fallback_allowed() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        static WAYLAND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *WAYLAND.get_or_init(|| std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 #[cfg(target_os = "macos")]
 const DRAG_GRAB_MODE: CursorGrabMode = CursorGrabMode::Locked;
 #[cfg(not(target_os = "macos"))]
@@ -1294,6 +1315,9 @@ fn camera_controller(
     if drag.dragging {
         if drag.raw_seen {
             motion = raw_motion.unwrap_or(Vec2::ZERO);
+        } else if !cursor_fallback_allowed() {
+            // No raw motion yet, and this platform always sends it for a real
+            // movement: the hand has not moved, so neither does the camera.
         } else if let Some(now) = window_query.single().ok().and_then(|(w, _)| w.cursor_position())
         {
             if let Some(last) = drag.last_cursor {
