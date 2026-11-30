@@ -235,9 +235,13 @@ The dialog lists **every** version the channel offers, newest first — releases
 
 1. The editor stages the new engine under `~/.renzora/updates/<tag>/staged/`.
 2. It copies the sidecar to a temp directory, spawns it with the staged path, the install path, its own PID and a relaunch path, and calls `exit`.
-3. The sidecar waits for that PID to disappear, moves the current install aside to a **sibling** `*.renzora-backup` (same volume, so the rename is atomic), installs the staged one, deletes the backup, and relaunches.
+3. The sidecar waits for that PID to disappear, moves the current install aside to a **sibling** `*.renzora-backup` (same volume, so the rename is atomic), installs the staged one, copies the user's installed plugins across from the backup, deletes the backup, and relaunches.
 
 Any failure after the rename puts the backup back before reporting. The worst case is "the update didn't happen", never "the engine is gone".
+
+**Installed plugins survive an update.** On a flat install (Windows, or any unpacked folder) the marketplace installs plugins into `<install>/plugins/`, inside the folder the swap replaces. The sidecar copies every entry of the old `plugins/` that the new release does not ship itself into the new one; a name the release ships stays the release's. The carried plugins were built for the old engine, so each rebuilds itself against the new SDK on the first launch. They are copied rather than moved so the backup stays whole for a rollback. A macOS `.app` and a Linux `.AppImage` already keep installed plugins outside what is replaced (Application Support, and beside the `.AppImage`), so nothing is carried there.
+
+The swap is done by the sidecar of the install being *replaced*, not the one being installed, so a change to the sidecar takes effect from the update after the one that delivers it.
 
 Three details are load-bearing and easy to undo by accident:
 

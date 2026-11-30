@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-11-30 01:33
+- fix(update): updating the engine keeps the plugins you installed
+
 ## 2026-11-30 01:25
 - fix(editor): a right-click in the viewport no longer turns the camera on Windows, macOS and X11
 

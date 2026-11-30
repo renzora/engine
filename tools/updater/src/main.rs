@@ -21,7 +21,8 @@
 //! flag:
 //!
 //! * **`--staged` is a directory** — a Windows install folder or a macOS `.app`.
-//!   The whole directory is replaced.
+//!   The whole directory is replaced, except that a flat install's `plugins/`
+//!   keeps the plugins the user installed (see `carry_installed_plugins`).
 //! * **`--staged` is a file** — a Linux `.AppImage`. That one file is replaced.
 //!
 //! # Failure is the case that matters
@@ -178,7 +179,14 @@ fn perform_update(args: &Args) -> Result<(), String> {
     }
 
     note(log, &format!("installing into {}", args.target.display()));
-    match install(&args.staged, &args.target) {
+    let installed = install(&args.staged, &args.target).and_then(|()| {
+        if had_previous {
+            carry_installed_plugins(&backup, &args.target, log)
+        } else {
+            Ok(())
+        }
+    });
+    match installed {
         Ok(()) => {}
         Err(e) => {
             // Put it back exactly as it was, then report. "The update didn't
@@ -330,6 +338,52 @@ fn backup_path(target: &Path) -> PathBuf {
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "renzora".to_string());
     target.with_file_name(format!("{name}.renzora-backup"))
+}
+
+/// Bring the plugins the user installed across from the old install.
+///
+/// On a flat install (Windows, or any unpacked folder) the marketplace writes
+/// plugins into `<install>/plugins/`, inside the directory the swap replaces, so
+/// every update used to delete them and each nightly meant reinstalling them all.
+/// A macOS `.app` and a Linux `.AppImage` already keep them outside what is
+/// replaced (Application Support, and beside the `.AppImage`), so neither needs
+/// this. Inside a `.app`, `Contents/MacOS/plugins` holds only what shipped with
+/// that bundle, and carrying it forward would also break the new bundle's seal.
+///
+/// Every entry the new release does not ship itself is copied over; one it
+/// does ship stays the new release's. A carried plugin was built for the old
+/// engine, and its recorded stamp no longer matches the new SDK, so the loader
+/// rebuilds it on the first launch, as it does after any engine change.
+///
+/// Copied, not moved, so `backup` stays whole: an error here is handled as a
+/// failed install, which deletes the new tree and renames the backup back, and
+/// a plugin moved out of the backup would be lost in that unwind.
+fn carry_installed_plugins(backup: &Path, target: &Path, log: Option<&Path>) -> Result<(), String> {
+    if target.extension().is_some_and(|e| e == "app") || !target.is_dir() {
+        return Ok(());
+    }
+    let old = backup.join("plugins");
+    let Ok(entries) = fs::read_dir(&old) else {
+        return Ok(());
+    };
+    let new = target.join("plugins");
+    fs::create_dir_all(&new).map_err(|e| format!("{}: {e}", new.display()))?;
+    for entry in entries {
+        let entry = entry.map_err(|e| format!("{}: {e}", old.display()))?;
+        let to = new.join(entry.file_name());
+        if to.exists() {
+            continue;
+        }
+        let from = entry.path();
+        note(log, &format!("keeping plugin {}", entry.file_name().to_string_lossy()));
+        if from.is_dir() {
+            copy_dir(&from, &to)?;
+        } else {
+            fs::copy(&from, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+            copy_exec_bit(&from, &to);
+        }
+    }
+    Ok(())
 }
 
 /// Install the staged engine at `target`.
@@ -593,6 +647,78 @@ fn report(log: Option<&Path>, message: &str) {
     #[cfg(not(windows))]
     {
         eprintln!("{message}");
+    }
+}
+
+#[cfg(test)]
+mod plugin_carry_tests {
+    use super::*;
+
+    /// A scratch pair of installs: the old one moved aside, the new one in place.
+    fn installs(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let base = std::env::temp_dir().join(format!("renzora-carry-{}-{tag}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let backup = base.join("Renzora.renzora-backup");
+        let target = base.join("Renzora");
+        fs::create_dir_all(backup.join("plugins")).unwrap();
+        fs::create_dir_all(&target).unwrap();
+        (base, backup, target)
+    }
+
+    /// The bug: an installed plugin, source and build, is still there after the
+    /// swap, and the backup it came from is untouched.
+    #[test]
+    fn an_installed_plugin_survives_the_update() {
+        let (base, backup, target) = installs("survives");
+        let plugin = backup.join("plugins").join("terminal");
+        fs::create_dir_all(plugin.join("src")).unwrap();
+        fs::create_dir_all(plugin.join("build")).unwrap();
+        fs::write(plugin.join("src").join("lib.rs"), b"// source").unwrap();
+        fs::write(plugin.join("build").join("terminal.dll"), b"old build").unwrap();
+
+        carry_installed_plugins(&backup, &target, None).unwrap();
+
+        let carried = target.join("plugins").join("terminal");
+        assert_eq!(fs::read(carried.join("src").join("lib.rs")).unwrap(), b"// source");
+        assert_eq!(fs::read(carried.join("build").join("terminal.dll")).unwrap(), b"old build");
+        assert!(plugin.join("src").join("lib.rs").is_file(), "the backup must stay whole for a rollback");
+        let _ = fs::remove_dir_all(base);
+    }
+
+    /// What the new release ships wins over the old install's copy.
+    #[test]
+    fn the_new_release_wins_a_name_both_have() {
+        let (base, backup, target) = installs("wins");
+        fs::write(backup.join("plugins").join("shipped.dll"), b"old").unwrap();
+        fs::create_dir_all(target.join("plugins")).unwrap();
+        fs::write(target.join("plugins").join("shipped.dll"), b"new").unwrap();
+
+        carry_installed_plugins(&backup, &target, None).unwrap();
+
+        assert_eq!(fs::read(target.join("plugins").join("shipped.dll")).unwrap(), b"new");
+        let _ = fs::remove_dir_all(base);
+    }
+
+    /// An old install with no plugins folder is not an error.
+    #[test]
+    fn no_plugins_folder_is_nothing_to_do() {
+        let (base, backup, target) = installs("none");
+        fs::remove_dir_all(backup.join("plugins")).unwrap();
+        carry_installed_plugins(&backup, &target, None).unwrap();
+        let _ = fs::remove_dir_all(base);
+    }
+
+    /// A `.app` keeps installed plugins in Application Support; its own
+    /// `plugins/` is what shipped inside it and must not be carried.
+    #[test]
+    fn an_app_bundle_is_left_alone() {
+        let (base, backup, _) = installs("app");
+        let target = base.join("Renzora Engine.app");
+        fs::create_dir_all(&target).unwrap();
+        fs::create_dir_all(backup.join("plugins").join("bundled")).unwrap();
+        carry_installed_plugins(&backup, &target, None).unwrap();
+        assert!(!target.join("plugins").exists());
+        let _ = fs::remove_dir_all(base);
     }
 }
 
