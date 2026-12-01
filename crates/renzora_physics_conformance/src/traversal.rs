@@ -1,48 +1,31 @@
-//! End-to-end checks of the traversal controller against real avian geometry.
+//! End-to-end checks of the traversal controller against a backend's real
+//! geometry.
 //!
 //! These run the actual app shape the runtime has (minus the renderer): the
-//! same `renzora_physics` auto-init that turns a `CollisionShapeData` into an
-//! avian collider, the same spatial queries the probe casts against, and the
-//! same `Update` schedule. What they are guarding is the classification — a
-//! rail must be vaulted *over* and a platform climbed *onto*, and that split is
-//! decided entirely by geometry the probe reads, so it is exactly the thing
-//! that breaks silently.
-
-use std::time::Duration;
+//! same `renzora_physics` auto-init that turns a `CollisionShapeData` into a
+//! backend collider, the same shape casts the probe makes, and the same
+//! `Update` schedule. What they guard is the classification: a rail must be
+//! vaulted *over* and a platform climbed *onto*, and that split is decided
+//! entirely by geometry the probe reads, so it is exactly the thing that breaks
+//! silently. It also makes these the hardest test of a backend's queries.
 
 use bevy::prelude::*;
-use bevy::time::TimeUpdateStrategy;
 use renzora_parkour::{
     ParkourBlocker, ParkourController, ParkourInput, ParkourLadder, ParkourPlugin, ParkourReadState,
 };
-use renzora_physics::{
-    CollisionShapeData, CollisionShapeType, PhysicsBodyData, PhysicsPlugin,
-};
+use renzora_physics::{CollisionShapeData, CollisionShapeType, PhysicsBodyData};
+use renzora_physics_api::physics::{Caps, PhysicsDim};
 
-/// The runtime's app shape, minus render. Manual time so `app.update()`
-/// advances a deterministic 1/60 s per call, and `finish`/`cleanup` because
-/// avian registers its diagnostics resources in `Plugin::finish`, which a bare
-/// update loop never calls.
-fn parkour_app() -> App {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        bevy::diagnostic::DiagnosticsPlugin,
-        bevy::asset::AssetPlugin::default(),
-        TransformPlugin,
-    ));
-    app.init_asset::<Mesh>();
-    app.add_plugins((
-        PhysicsPlugin,
-        renzora_avian_physics::AvianPhysicsPlugin,
-        ParkourPlugin,
-    ));
-    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
-        1.0 / 60.0,
-    )));
+use crate::{base_app, supports, Install};
+
+/// The runtime's app shape with the parkour controller on top, or `None` when
+/// the backend has no 3D world for it.
+fn parkour_app(install: Install) -> Option<App> {
+    let mut app = base_app(install);
+    app.add_plugins(ParkourPlugin);
     app.finish();
     app.cleanup();
-    app
+    supports(&app, PhysicsDim::D3, Caps::default()).then_some(app)
 }
 
 /// A static box of `half_extents`, centred at `centre`.
@@ -123,9 +106,8 @@ fn run_watching(app: &mut App, who: Entity, move_dir: Vec3, frames: usize) -> Ve
     seen
 }
 
-#[test]
-fn character_falls_and_lands_on_the_floor() {
-    let mut app = parkour_app();
+pub fn character_falls_and_lands_on_the_floor(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     let who = character(&mut app, Vec3::new(0.0, 2.0, 0.0));
 
@@ -139,9 +121,8 @@ fn character_falls_and_lands_on_the_floor() {
     assert!(read(&app, who).grounded, "should report grounded once landed");
 }
 
-#[test]
-fn runs_at_a_rail_and_vaults_over_it() {
-    let mut app = parkour_app();
+pub fn runs_at_a_rail_and_vaults_over_it(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     // A 0.9 m rail, 0.5 m thick: low enough to vault, and the floor on the far
     // side drops back to y = 0, which is what makes it a rail and not a wall.
@@ -159,9 +140,8 @@ fn runs_at_a_rail_and_vaults_over_it() {
     assert!(p.y.abs() < 0.1, "expected to land back on the floor, got {p:?}");
 }
 
-#[test]
-fn runs_at_a_platform_and_mantles_onto_it() {
-    let mut app = parkour_app();
+pub fn runs_at_a_platform_and_mantles_onto_it(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     // 1.5 m tall and 6 m deep: too tall to vault, and there is no far side to
     // drop to, so the only way up is onto it.
@@ -187,9 +167,8 @@ fn runs_at_a_platform_and_mantles_onto_it() {
     assert!(p.x > 2.2, "expected to end up on top of it, got {p:?}");
 }
 
-#[test]
-fn a_blocker_stops_the_rail_being_vaulted() {
-    let mut app = parkour_app();
+pub fn a_blocker_stops_the_rail_being_vaulted(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     let rail = block(&mut app, Vec3::new(3.0, 0.45, 0.0), Vec3::new(0.25, 0.45, 3.0));
     app.world_mut().entity_mut(rail).insert(ParkourBlocker {});
@@ -208,9 +187,8 @@ fn a_blocker_stops_the_rail_being_vaulted() {
     );
 }
 
-#[test]
-fn climbs_a_ladder_and_stays_on_it() {
-    let mut app = parkour_app();
+pub fn climbs_a_ladder_and_stays_on_it(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     // A 4 m wall — too tall to mantle, so nothing but the ladder marker can
     // get the character up it.
@@ -237,9 +215,8 @@ fn climbs_a_ladder_and_stays_on_it() {
     );
 }
 
-#[test]
-fn a_tall_wall_is_neither_a_ledge_nor_a_traversal() {
-    let mut app = parkour_app();
+pub fn a_tall_wall_is_neither_a_ledge_nor_a_traversal(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     block(&mut app, Vec3::new(2.0, 2.0, 0.0), Vec3::new(0.25, 2.0, 3.0));
     let who = character(&mut app, Vec3::new(0.0, 0.0, 0.0));
@@ -259,11 +236,10 @@ fn a_tall_wall_is_neither_a_ledge_nor_a_traversal() {
     );
 }
 
-#[test]
-fn script_actions_become_movement_intent() {
+pub fn script_actions_become_movement_intent(install: Install) {
     use renzora_scripting_api::{ScriptAction, ScriptActionValue};
 
-    let mut app = parkour_app();
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     let who = character(&mut app, Vec3::ZERO);
     app.update();
@@ -291,9 +267,8 @@ fn script_actions_become_movement_intent() {
 }
 
 
-#[test]
-fn jumps_at_a_high_ledge_and_hangs_off_it() {
-    let mut app = parkour_app();
+pub fn jumps_at_a_high_ledge_and_hangs_off_it(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     // 2.6 m: out of reach standing (`mantle_max_height` is 2.3), but well
     // inside the grab band once a jump has raised the character's feet.
@@ -337,11 +312,10 @@ fn jumps_at_a_high_ledge_and_hangs_off_it() {
     );
 }
 
-#[test]
-fn grabs_a_swing_anchor_and_swings_from_it() {
+pub fn grabs_a_swing_anchor_and_swings_from_it(install: Install) {
     use renzora_parkour::ParkourSwingAnchor;
 
-    let mut app = parkour_app();
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     let anchor = app
         .world_mut()
@@ -384,9 +358,8 @@ fn grabs_a_swing_anchor_and_swings_from_it() {
 }
 
 
-#[test]
-fn runs_along_a_wall_and_kicks_off_it() {
-    let mut app = parkour_app();
+pub fn runs_along_a_wall_and_kicks_off_it(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     // A long wall just to the character's right as they run along +X. The
     // side probe reaches `radius + 0.35` from the capsule's centre line, so
@@ -433,9 +406,8 @@ fn runs_along_a_wall_and_kicks_off_it() {
     );
 }
 
-#[test]
-fn a_wall_run_ends_on_its_own_clock() {
-    let mut app = parkour_app();
+pub fn a_wall_run_ends_on_its_own_clock(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     block(&mut app, Vec3::new(20.0, 3.0, 0.85), Vec3::new(40.0, 3.0, 0.25));
     let who = character(&mut app, Vec3::new(0.0, 0.0, 0.0));
@@ -464,9 +436,8 @@ fn a_wall_run_ends_on_its_own_clock() {
 /// controller's own entity the capsule would collide with that child every
 /// frame and the character would stand still forever, with nothing logged
 /// anywhere to say why.
-#[test]
-fn a_collider_on_a_child_does_not_block_its_own_character() {
-    let mut app = parkour_app();
+pub fn a_collider_on_a_child_does_not_block_its_own_character(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     let who = character(&mut app, Vec3::new(0.0, 0.0, 0.0));
 
@@ -499,9 +470,8 @@ fn a_collider_on_a_child_does_not_block_its_own_character() {
 /// `facing_offset` must turn the mesh and nothing else. A glTF character
 /// authored facing +Z needs 180 to stop running backwards, and that must not
 /// quietly reverse where they walk or which way they probe for ledges.
-#[test]
-fn facing_offset_turns_the_model_without_turning_the_movement() {
-    let mut app = parkour_app();
+pub fn facing_offset_turns_the_model_without_turning_the_movement(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     let plain = character(&mut app, Vec3::new(0.0, 0.0, 0.0));
     let flipped = character_with(
@@ -551,9 +521,8 @@ fn facing_offset_turns_the_model_without_turning_the_movement() {
 /// horizontal sweep intermittently clipped against the floor, costing about a
 /// quarter of the speed. Nothing looked broken — the character just felt
 /// sluggish — which is why this is measured rather than eyeballed.
-#[test]
-fn walks_at_the_speed_it_was_asked_for() {
-    let mut app = parkour_app();
+pub fn walks_at_the_speed_it_was_asked_for(install: Install) {
+    let Some(mut app) = parkour_app(install) else { return };
     floor(&mut app);
     let controller = ParkourController::default();
     let who = character(&mut app, Vec3::ZERO);

@@ -389,13 +389,7 @@ fn sync_bodies(
     parents: Query<&ChildOf>,
 ) {
     for (entity, body) in &bodies {
-        let mut e = commands.entity(entity);
-        e.try_insert(body_parts(body));
-        if body.ccd {
-            e.try_insert(SweptCcd::default());
-        } else {
-            e.try_remove::<SweptCcd>();
-        }
+        insert_body(&mut commands, entity, body);
     }
     // The same explicit static body the 2D backend gives a body-less collider;
     // see `has_body_ancestor` for what happens without it.
@@ -406,15 +400,45 @@ fn sync_bodies(
     }
 }
 
+fn insert_body(commands: &mut Commands, entity: Entity, body: &PhysicsBodyData) {
+    let mut e = commands.entity(entity);
+    e.try_insert(body_parts(body));
+    if body.ccd {
+        e.try_insert(SweptCcd::default());
+    } else {
+        e.try_remove::<SweptCcd>();
+    }
+}
+
+/// A collider to rebuild, with what is needed to put back a body a strip took.
+type ColliderSync<'a> = (Entity, &'a ResolvedCollider, Option<&'a PhysicsBodyData>, Has<RigidBody>);
+
 fn sync_colliders(
     mut commands: Commands,
     colliders: Query<
-        (Entity, &ResolvedCollider),
+        ColliderSync,
         (With<RuntimePhysics>, Without<RuntimePhysics2d>, Changed<ResolvedCollider>),
     >,
     heightfield_children: Query<&HeightfieldChild>,
+    all_bodies: Query<(), With<PhysicsBodyData>>,
+    parents: Query<&ChildOf>,
 ) {
-    for (entity, resolved) in &colliders {
+    for (entity, resolved, body, has_rigid_body) in &colliders {
+        // `Strip` took the body as well as the collider, and nothing else puts
+        // it back: `sync_bodies` only acts on new or edited body data. A shape
+        // re-inserted after a strip (a terrain chunk streaming back in) would
+        // otherwise return as a body-less collider, which avian files in its
+        // standalone tree, where it stops nothing. On an entity's first frame
+        // this repeats what `sync_bodies` inserts, which is harmless.
+        if !has_rigid_body {
+            match body {
+                Some(body) => insert_body(&mut commands, entity, body),
+                None if !has_body_ancestor(entity, &all_bodies, &parents) => {
+                    commands.entity(entity).try_insert(RigidBody::Static);
+                }
+                None => {}
+            }
+        }
         let surface = (
             Friction::new(resolved.friction),
             Restitution::new(resolved.restitution),

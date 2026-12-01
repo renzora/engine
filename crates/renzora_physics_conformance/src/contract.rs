@@ -1,50 +1,26 @@
-//! The physics contract end to end on the avian backends: what scripts push
-//! (`set_velocity`, `apply_force`, `move_controller`), what they read back
-//! (`PhysicsReadState`, `CollisionReadState`), pausing, terrain-style stripping
-//! and mesh colliders. These are the paths a second backend has to reproduce,
-//! so they are written against renzora's components and actions, never avian's,
-//! except where a test checks avian itself was told.
+//! The physics contract end to end: what scripts push (`set_velocity`,
+//! `apply_force`, `move_controller`), what they read back (`PhysicsReadState`,
+//! `CollisionReadState`), pausing, terrain-style stripping, mesh colliders,
+//! joints, queries and vehicles. Written against renzora's components and
+//! actions only, so every backend is held to exactly the same behaviour.
 
 use std::collections::HashMap;
-use std::time::Duration;
 
 use bevy::prelude::*;
-use bevy::time::TimeUpdateStrategy;
-#[allow(unused_imports)]
 use renzora_physics_api::physics::{
-    BodyVelocity, CollisionStarted, JointKind, Overlap, OverlapBatch, PhysicsBackends,
+    BodyVelocity, Caps, CollisionStarted, JointKind, Overlap, OverlapBatch, PhysicsBackends,
     PhysicsCommand, PhysicsCommands, PhysicsContacts, PhysicsDim, PhysicsJoint, ResolvedShape,
 };
 use renzora_scripting_api::{ScriptAction, ScriptActionValue};
 use renzora_physics::auto_fit::SkipAutoFit;
 use renzora_physics::read_state::CollisionReadState;
-use renzora_physics::{
-    CollisionShapeData, Physics2d, PhysicsBodyData, PhysicsPlugin, PhysicsReadState,
-};
-use renzora_avian_physics::AvianPhysicsPlugin;
+use renzora_physics::{CollisionShapeData, Physics2d, PhysicsBodyData, PhysicsReadState};
 
-fn physics_app() -> App {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        bevy::diagnostic::DiagnosticsPlugin,
-        bevy::asset::AssetPlugin::default(),
-        TransformPlugin,
-    ));
-    app.init_asset::<Mesh>();
-    app.add_plugins((PhysicsPlugin, AvianPhysicsPlugin));
-    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
-        1.0 / 60.0,
-    )));
-    app.finish();
-    app.cleanup();
-    app
-}
+use crate::{physics_app, step, supports, Install};
 
-fn step(app: &mut App, frames: usize) {
-    for _ in 0..frames {
-        app.update();
-    }
+/// Most cases need only the 3D world; the rest name what else they need.
+fn d3(app: &App, caps: Caps) -> bool {
+    supports(app, PhysicsDim::D3, caps)
 }
 
 fn action(app: &mut App, entity: Entity, name: &str, v: Vec3) {
@@ -97,9 +73,11 @@ fn ball(app: &mut App, at: Vec3, gravity_scale: f32) -> Entity {
         .id()
 }
 
-#[test]
-fn a_falling_body_lands_and_reports_the_contact() {
-    let mut app = physics_app();
+pub fn a_falling_body_lands_and_reports_the_contact(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     floor(&mut app);
     let ball = ball(&mut app, Vec3::new(0.0, 3.0, 0.0), 1.0);
 
@@ -118,9 +96,11 @@ fn a_falling_body_lands_and_reports_the_contact() {
     assert!(app.world().get::<CollisionReadState>(ball).unwrap().colliding);
 }
 
-#[test]
-fn set_velocity_moves_a_body_and_reads_back() {
-    let mut app = physics_app();
+pub fn set_velocity_moves_a_body_and_reads_back(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let ball = ball(&mut app, Vec3::ZERO, 0.0);
     step(&mut app, 2);
 
@@ -137,9 +117,11 @@ fn set_velocity_moves_a_body_and_reads_back() {
 /// (it is saved) and without `BodyVelocity` (it is not). Its velocity must
 /// still read back: it used to read zero forever, because both were only ever
 /// added together when the read state was missing.
-#[test]
-fn a_body_loaded_with_its_read_state_still_reads_its_velocity() {
-    let mut app = physics_app();
+pub fn a_body_loaded_with_its_read_state_still_reads_its_velocity(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let ball = ball(&mut app, Vec3::ZERO, 0.0);
     app.world_mut().entity_mut(ball).insert(PhysicsReadState::default());
     step(&mut app, 2);
@@ -160,9 +142,11 @@ fn a_body_loaded_with_its_read_state_still_reads_its_velocity() {
 /// `Update` system, which is when scripts fire it: before the backend contract
 /// this exact setup left the body at rest, because the force was removed in
 /// `PostUpdate`, before any physics step could see it.
-#[test]
-fn apply_force_every_frame_accelerates_a_body() {
-    let mut app = physics_app();
+pub fn apply_force_every_frame_accelerates_a_body(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let ball = ball(&mut app, Vec3::ZERO, 0.0);
     step(&mut app, 2);
 
@@ -184,9 +168,11 @@ fn apply_force_every_frame_accelerates_a_body() {
     assert!((0.8..1.2).contains(&v), "1 N on 1 kg for 1 s should be about 1 m/s, got {v}");
 }
 
-#[test]
-fn pause_freezes_the_world_and_unpause_resumes_it() {
-    let mut app = physics_app();
+pub fn pause_freezes_the_world_and_unpause_resumes_it(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let ball = ball(&mut app, Vec3::new(0.0, 10.0, 0.0), 1.0);
     step(&mut app, 2);
 
@@ -204,9 +190,11 @@ fn pause_freezes_the_world_and_unpause_resumes_it() {
 /// The terrain streaming path: a stripped collider leaves the world, stays out
 /// while the entity keeps its data, and comes back when its shape is
 /// re-inserted.
-#[test]
-fn a_stripped_collider_stays_out_until_its_shape_changes() {
-    let mut app = physics_app();
+pub fn a_stripped_collider_stays_out_until_its_shape_changes(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let floor = floor(&mut app);
     let ball = ball(&mut app, Vec3::new(0.0, 1.0, 0.0), 1.0);
     step(&mut app, 90);
@@ -217,24 +205,26 @@ fn a_stripped_collider_stays_out_until_its_shape_changes() {
     app.world_mut().flush();
     step(&mut app, 60);
     assert!(pos(&app, ball).y < -0.5, "the ball falls through a stripped floor");
-    assert!(app.world().get::<avian3d::prelude::Collider>(floor).is_none());
 
+    // Asked of the world rather than of the backend's own components, so any
+    // backend answers: re-inserting the shape brings the floor back, and a
+    // second ball dropped onto it lands.
     app.world_mut()
         .entity_mut(floor)
         .insert(CollisionShapeData::cuboid(Vec3::new(10.0, 0.5, 10.0)));
-    step(&mut app, 2);
-    assert!(
-        app.world().get::<avian3d::prelude::Collider>(floor).is_some(),
-        "re-inserting the shape brings the collider back"
-    );
+    let second = self::ball(&mut app, Vec3::new(3.0, 1.0, 0.0), 1.0);
+    step(&mut app, 90);
+    assert!((pos(&app, second).y - 0.5).abs() < 0.1, "re-inserting the shape brings the floor back");
 }
 
 /// `move_controller` is collide-and-slide through the backend's shape cast: a
 /// diagonal push into a wall keeps the along-wall part, and the capsule ends
 /// standing on the floor.
-#[test]
-fn move_controller_slides_along_a_wall_and_stands_on_the_floor() {
-    let mut app = physics_app();
+pub fn move_controller_slides_along_a_wall_and_stands_on_the_floor(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     floor(&mut app);
     // Wall face at x = 1.5.
     app.world_mut().spawn((
@@ -268,9 +258,11 @@ fn move_controller_slides_along_a_wall_and_stands_on_the_floor() {
     assert!(read(&app, character).grounded);
 }
 
-#[test]
-fn a_mesh_collider_is_built_once_its_mesh_loads() {
-    let mut app = physics_app();
+pub fn a_mesh_collider_is_built_once_its_mesh_loads(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::TRIMESH) {
+        return;
+    }
     let mesh = app
         .world_mut()
         .resource_mut::<Assets<Mesh>>()
@@ -315,9 +307,12 @@ fn model_floor(app: &mut App, body: bool) {
 /// its entity, the way the terrain hands one over. A box as well as a ball:
 /// a heightfield moved into place inside a compound held a ball up and let
 /// every box, so every car, fall straight through it.
-#[test]
-fn a_heightfield_holds_a_body_up() {
-    let mut app = physics_app();
+pub fn a_heightfield_holds_a_body_up(install: Install) {
+    let mut app = physics_app(install);
+    // A heightfield arrives on a Mesh collider, so it is held to TRIMESH.
+    if !d3(&app, Caps::TRIMESH) {
+        return;
+    }
     let n = 17;
     let ground = app.world_mut().spawn((
         PhysicsBodyData::static_body(),
@@ -354,9 +349,11 @@ fn a_heightfield_holds_a_body_up() {
     assert!(contacts.touches(ground), "{contacts:?}");
 }
 
-#[test]
-fn a_model_root_mesh_collider_holds_a_body_up() {
-    let mut app = physics_app();
+pub fn a_model_root_mesh_collider_holds_a_body_up(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::TRIMESH) {
+        return;
+    }
     model_floor(&mut app, true);
     let ball = ball(&mut app, Vec3::new(0.0, 2.0, 0.0), 1.0);
     step(&mut app, 120);
@@ -365,9 +362,11 @@ fn a_model_root_mesh_collider_holds_a_body_up() {
     assert!((y - 0.5).abs() < 0.1, "the ball rests on the model, y = {y}");
 }
 
-#[test]
-fn a_model_root_mesh_collider_without_a_body_holds_a_body_up() {
-    let mut app = physics_app();
+pub fn a_model_root_mesh_collider_without_a_body_holds_a_body_up(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::TRIMESH) {
+        return;
+    }
     model_floor(&mut app, false);
     let ball = ball(&mut app, Vec3::new(0.0, 2.0, 0.0), 1.0);
     step(&mut app, 120);
@@ -376,9 +375,11 @@ fn a_model_root_mesh_collider_without_a_body_holds_a_body_up() {
     assert!((y - 0.5).abs() < 0.1, "the ball rests on the model, y = {y}");
 }
 
-#[test]
-fn set_velocity_reaches_a_2d_body() {
-    let mut app = physics_app();
+pub fn set_velocity_reaches_a_2d_body(install: Install) {
+    let mut app = physics_app(install);
+    if !supports(&app, PhysicsDim::D2, Caps::default()) {
+        return;
+    }
     let body = app
         .world_mut()
         .spawn((
@@ -410,9 +411,11 @@ fn push(app: &mut App, command: PhysicsCommand) {
 
 /// A landing triggers `CollisionStarted` once, carrying a contact whose normal
 /// points up at the ball and whose impulse is the landing's.
-#[test]
-fn landing_triggers_collision_started_with_the_contact() {
-    let mut app = physics_app();
+pub fn landing_triggers_collision_started_with_the_contact(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let floor = floor(&mut app);
     let ball = ball(&mut app, Vec3::new(0.0, 2.0, 0.0), 1.0);
     let started = std::sync::Arc::new(std::sync::Mutex::new(Vec::<CollisionStarted>::new()));
@@ -432,9 +435,11 @@ fn landing_triggers_collision_started_with_the_contact() {
 
 /// A body whose layer the floor does not collide with falls straight through
 /// it, while a default one lands.
-#[test]
-fn collision_layers_filter_from_either_side() {
-    let mut app = physics_app();
+pub fn collision_layers_filter_from_either_side(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     app.world_mut().spawn((
         SkipAutoFit,
         PhysicsBodyData::static_body(),
@@ -458,9 +463,11 @@ fn collision_layers_filter_from_either_side() {
 
 /// A turned collider collides where it is turned to: a tall thin slab laid flat
 /// by a quarter turn about Z catches a ball that would miss it upright.
-#[test]
-fn a_turned_collider_collides_turned() {
-    let mut app = physics_app();
+pub fn a_turned_collider_collides_turned(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     app.world_mut().spawn((
         SkipAutoFit,
         PhysicsBodyData::static_body(),
@@ -481,9 +488,11 @@ fn a_turned_collider_collides_turned() {
 /// than it would without the offset. Avian resets a `ColliderTransform` on a
 /// body's own entity every step, so this held only once the offset was baked
 /// into the collider.
-#[test]
-fn a_3d_collider_offset_is_kept() {
-    let mut app = physics_app();
+pub fn a_3d_collider_offset_is_kept(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     floor(&mut app);
     let ball = app
         .world_mut()
@@ -501,9 +510,11 @@ fn a_3d_collider_offset_is_kept() {
 
 /// `AddImpulse` is momentum, so a 2 kg body pushed with 4 N·s moves at 2 m/s;
 /// `SetAngularVelocity` spins it, and the spin reads back.
-#[test]
-fn impulses_divide_by_mass_and_spin_reads_back() {
-    let mut app = physics_app();
+pub fn impulses_divide_by_mass_and_spin_reads_back(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let body = app
         .world_mut()
         .spawn((
@@ -524,9 +535,11 @@ fn impulses_divide_by_mass_and_spin_reads_back() {
 
 /// Two bodies on a rope: the lower one falls until the rope is taut and then
 /// hangs at its length.
-#[test]
-fn a_distance_joint_holds_a_body_at_its_length() {
-    let mut app = physics_app();
+pub fn a_distance_joint_holds_a_body_at_its_length(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::JOINTS) {
+        return;
+    }
     let anchor = app
         .world_mut()
         .spawn((
@@ -556,9 +569,11 @@ fn a_distance_joint_holds_a_body_at_its_length() {
 /// A chain of ball joints built as a ragdoll's limb is (each link a child of
 /// the one before) holds together while it swings: the world anchor points of
 /// every joint stay on top of each other.
-#[test]
-fn a_spherical_chain_stays_linked() {
-    let mut app = physics_app();
+pub fn a_spherical_chain_stays_linked(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::JOINTS) {
+        return;
+    }
     let top = app
         .world_mut()
         .spawn((
@@ -600,9 +615,10 @@ fn a_spherical_chain_stays_linked() {
         let mut prev = top;
         for link in &links {
             let gap = at(&app, prev, Vec3::new(0.25, 0.0, 0.0)).distance(at(&app, *link, Vec3::new(-0.25, 0.0, 0.0)));
-            // XPBD at six substeps lets a swinging chain stretch a few
-            // centimetres (about 5 cm here, flat or nested alike). A joint that
-            // is not solved at all comes apart by metres.
+            // Avian's XPBD joints at six substeps let a swinging chain stretch
+            // about 5 cm here, flat or nested alike, so 10 cm is the bar every
+            // backend meets. A joint that is not solved at all comes apart by
+            // metres.
             assert!(gap < 0.1, "the joint holds, anchors {gap} apart");
             prev = *link;
         }
@@ -614,9 +630,11 @@ fn a_spherical_chain_stays_linked() {
 /// Removing physics data from a live entity takes it out of the simulation:
 /// a floor that loses its collider stops holding the ball up, and a ball that
 /// loses only its body stops moving and stays where it is as plain scenery.
-#[test]
-fn removing_physics_data_takes_it_out_of_the_world() {
-    let mut app = physics_app();
+pub fn removing_physics_data_takes_it_out_of_the_world(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let floor = floor(&mut app);
     let ball = ball(&mut app, Vec3::new(0.0, 1.0, 0.0), 1.0);
     let crate_box = app
@@ -645,9 +663,11 @@ fn removing_physics_data_takes_it_out_of_the_world() {
 }
 
 /// A sphere placed over a box finds it; placed in the open, nothing.
-#[test]
-fn an_overlap_finds_what_it_touches() {
-    let mut app = physics_app();
+pub fn an_overlap_finds_what_it_touches(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let floor = floor(&mut app);
     step(&mut app, 2);
     let at = |y| Overlap::new(PhysicsDim::D3, ResolvedShape::Sphere { radius: 0.5 }, Vec3::new(0.0, y, 0.0));
@@ -658,9 +678,11 @@ fn an_overlap_finds_what_it_touches() {
 }
 
 /// Joints, layers and the rest exist in 2D too.
-#[test]
-fn a_2d_revolute_joint_swings_a_body_round_its_pin() {
-    let mut app = physics_app();
+pub fn a_2d_revolute_joint_swings_a_body_round_its_pin(install: Install) {
+    let mut app = physics_app(install);
+    if !supports(&app, PhysicsDim::D2, Caps::JOINTS) {
+        return;
+    }
     let pin = app
         .world_mut()
         .spawn((
@@ -748,9 +770,11 @@ fn drive(app: &mut App, car: Entity, throttle: f32) {
     app.world_mut().get_mut::<renzora_physics_api::vehicle::VehicleControls>(car).unwrap().throttle = throttle;
 }
 
-#[test]
-fn a_vehicle_settles_on_its_suspension() {
-    let mut app = physics_app();
+pub fn a_vehicle_settles_on_its_suspension(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     slab(&mut app, (-20.0, 20.0), (-20.0, 20.0));
     let car = car(&mut app, Vec3::new(0.0, 1.5, 0.0));
     step(&mut app, 240);
@@ -762,9 +786,11 @@ fn a_vehicle_settles_on_its_suspension() {
     assert!((t.rotation * Vec3::Y).y > 0.99, "sits level");
 }
 
-#[test]
-fn a_vehicle_drives_on_throttle_and_stays_upright() {
-    let mut app = physics_app();
+pub fn a_vehicle_drives_on_throttle_and_stays_upright(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     slab(&mut app, (-50.0, 50.0), (-20.0, 200.0));
     let car = car(&mut app, Vec3::new(0.0, 1.0, 0.0));
     step(&mut app, 60);
@@ -780,9 +806,11 @@ fn a_vehicle_drives_on_throttle_and_stays_upright() {
 
 /// Throttle with nothing under the car still turns the driven wheels, and
 /// only those.
-#[test]
-fn a_vehicle_revs_its_driven_wheels_in_the_air() {
-    let mut app = physics_app();
+pub fn a_vehicle_revs_its_driven_wheels_in_the_air(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let car = car(&mut app, Vec3::new(0.0, 50.0, 0.0));
     step(&mut app, 2);
     drive(&mut app, car, 1.0);
@@ -799,9 +827,11 @@ fn a_vehicle_revs_its_driven_wheels_in_the_air() {
 /// A model that poses a wheel turned (here 20 degrees) gets it back straight,
 /// and the wheel's brake caliper stays at the top of the hub while the wheel
 /// spins.
-#[test]
-fn a_vehicle_straightens_a_turned_wheel_and_keeps_its_caliper_still() {
-    let mut app = physics_app();
+pub fn a_vehicle_straightens_a_turned_wheel_and_keeps_its_caliper_still(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let car = car(&mut app, Vec3::new(0.0, 50.0, 0.0));
     let mut named = app.world_mut().query::<(Entity, &Name)>();
     let wheel = named.iter(app.world()).find(|(_, n)| n.as_str() == "rear_part1").unwrap().0;
@@ -826,9 +856,11 @@ fn a_vehicle_straightens_a_turned_wheel_and_keeps_its_caliper_still() {
 
 /// A model spawns its parts again once it has loaded. The vehicle must find
 /// the new wheels, not keep posing the ones that were despawned.
-#[test]
-fn a_vehicle_poses_wheels_spawned_again_after_it_found_them() {
-    let mut app = physics_app();
+pub fn a_vehicle_poses_wheels_spawned_again_after_it_found_them(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     let car = car(&mut app, Vec3::new(0.0, 50.0, 0.0));
     step(&mut app, 2);
     // Throw the model's parts away and spawn a fresh copy, the way a model
@@ -856,9 +888,11 @@ fn a_vehicle_poses_wheels_spawned_again_after_it_found_them() {
 
 /// Nothing tips the car but the physics engine: driven off a ledge, its nose
 /// drops as the front wheels leave the edge.
-#[test]
-fn a_vehicle_driven_off_a_ledge_noses_down() {
-    let mut app = physics_app();
+pub fn a_vehicle_driven_off_a_ledge_noses_down(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
     slab(&mut app, (-20.0, 20.0), (-20.0, 6.0));
     let car = car(&mut app, Vec3::new(0.0, 1.0, 0.0));
     step(&mut app, 60);

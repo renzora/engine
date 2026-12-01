@@ -19,14 +19,13 @@ avian3d = { workspace = true, features = ["3d", "default-collider", "parry-f32",
 avian2d = { workspace = true, features = ["2d", "default-collider", "parry-f32", "xpbd_joints"] }
 
 [dev-dependencies]
-# The script actions the tests fire at the physics plugin.
-renzora_scripting_api = { path = "../api/renzora_scripting_api" }
-# The tests drive the backend through the engine's own physics plugin, and the
-# parkour traversal tests need real colliders to probe, which is why they live
-# here rather than in `renzora_parkour`.
+# The tests drive the backend through the engine's own physics plugin.
 bevy = { workspace = true, features = ["debug"] }
 renzora_physics = { path = "../renzora_physics" }
-renzora_parkour = { path = "../renzora_parkour" }
+# The shared contract suite (`tests/conformance.rs`) and benchmark scenes
+# (`examples/physics_bench.rs`) every backend runs. Only the Avian-specific
+# checks are left in this crate's own `tests/`.
+renzora_physics_conformance = { path = "../renzora_physics_conformance" }
 
 [lints]
 workspace = true

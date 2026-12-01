@@ -1,33 +1,14 @@
-//! The scene query service (`renzora_physics_api::scene_query`) against real Avian
-//! colliders: a ray and a sphere sweep stop on a static box with the face's
-//! normal, a sensor is passed straight through, and a 2D ray asks the 2D world.
-//! This is what the particle system's Collide Scene node stands on.
-
-use std::time::Duration;
+//! The scene query service (`renzora_physics_api::scene_query`) against a
+//! backend's real colliders: a ray and a sphere sweep stop on a static box with
+//! the face's normal, a sensor is passed straight through, and a 2D ray asks
+//! the 2D world. This is what the particle system's Collide Scene node stands on.
 
 use bevy::prelude::*;
-use bevy::time::TimeUpdateStrategy;
+use renzora_physics::{CollisionShapeData, CollisionShapeType};
+use renzora_physics_api::physics::{Caps, PhysicsDim};
 use renzora_physics_api::scene_query::{SceneQueries, SceneQueryBatch, SceneRay};
-use renzora_physics::{CollisionShapeData, CollisionShapeType, PhysicsPlugin};
-use renzora_avian_physics::AvianPhysicsPlugin;
 
-/// The app shape `avian2d_collision.rs` uses: manual fixed time so the physics
-/// schedule (and with it the collider trees) runs on `app.update()`.
-fn physics_app() -> App {
-    let mut app = App::new();
-    app.add_plugins((
-        MinimalPlugins,
-        bevy::diagnostic::DiagnosticsPlugin,
-        bevy::asset::AssetPlugin::default(),
-        TransformPlugin,
-    ));
-    app.init_asset::<Mesh>();
-    app.add_plugins((PhysicsPlugin, AvianPhysicsPlugin));
-    app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / 60.0)));
-    app.finish();
-    app.cleanup();
-    app
-}
+use crate::{physics_app, supports, Install};
 
 fn floor(sensor: bool, at: Vec3) -> (renzora_physics::auto_fit::SkipAutoFit, CollisionShapeData, Transform) {
     (
@@ -53,9 +34,11 @@ fn down(from: Vec3, radius: f32, planar: bool) -> SceneRay {
     SceneRay { origin: from, direction: Vec3::NEG_Y, max_distance: 10.0, radius, planar }
 }
 
-#[test]
-fn a_ray_and_a_sphere_stop_on_a_box_and_a_sensor_is_not_solid() {
-    let mut app = physics_app();
+pub fn a_ray_and_a_sphere_stop_on_a_box_and_a_sensor_is_not_solid(install: Install) {
+    let mut app = physics_app(install);
+    if !supports(&app, PhysicsDim::D3, Caps::default()) {
+        return;
+    }
     // A box whose top face is at y = 0, and a sensor slab above it.
     let solid = app.world_mut().spawn(floor(false, Vec3::new(0.0, -0.5, 0.0))).id();
     app.world_mut().spawn(floor(true, Vec3::new(0.0, 2.0, 0.0)));
@@ -76,9 +59,11 @@ fn a_ray_and_a_sphere_stop_on_a_box_and_a_sensor_is_not_solid() {
     assert!(batch.hits[2].is_none(), "nothing out there");
 }
 
-#[test]
-fn a_planar_ray_asks_the_2d_world() {
-    let mut app = physics_app();
+pub fn a_planar_ray_asks_the_2d_world(install: Install) {
+    let mut app = physics_app(install);
+    if !supports(&app, PhysicsDim::D2, Caps::default()) {
+        return;
+    }
     app.world_mut().spawn((renzora_physics::Physics2d, floor(false, Vec3::new(0.0, -0.5, 0.0))));
     for _ in 0..5 {
         app.update();

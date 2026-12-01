@@ -1,9 +1,7 @@
-//! End-to-end check of the avian2d backend path: `auto_init_physics` routes a
-//! `Physics2d`-marked body + collider into the 2D simulation, and a dynamic
-//! body driven by `LinearVelocity` is BLOCKED by a static collider-only entity
-//! (the shape a tilemap's merged tile colliders / stamped object colliders
-//! take). Guards the exact flow the editor's play mode exercises, minus the
-//! renderer — a regression here is "the player walks through walls".
+//! Avian-only 2D checks: that the backend hands avian2d the components it
+//! expects, and raw avian2d bisection cases for an upstream bug the backend
+//! works around. The behaviour every backend owes (a body stopped by a wall,
+//! offsets, concave outlines) is in `renzora_physics_conformance::collision_2d`.
 
 use std::time::Duration;
 
@@ -43,10 +41,11 @@ fn physics_app() -> App {
     app
 }
 
-/// A dynamic 2D body sliding +X into a static wall must stop at the wall, not
-/// pass through it.
+/// A `Physics2d` body and a collider-only wall both reach avian2d, the wall
+/// with its authored position. That the wall then stops the body is a
+/// conformance case.
 #[test]
-fn dynamic_2d_body_blocked_by_static_collider() {
+fn a_2d_body_and_wall_reach_avian2d() {
     let mut app = physics_app();
 
     // Wall: collider-only (static), like a merged tile collider — a 10×100
@@ -108,26 +107,6 @@ fn dynamic_2d_body_blocked_by_static_collider() {
         wall_pos,
         Some(Vec2::new(30.0, 0.0)),
         "wall Position not synced from its Transform"
-    );
-
-    // Walk +X at 100 u/s for 2 simulated seconds — the way the character
-    // script drives movement (velocity re-asserted every frame).
-    for _ in 0..120 {
-        app.world_mut()
-            .entity_mut(player)
-            .insert(avian2d::prelude::LinearVelocity(Vec2::new(100.0, 0.0)));
-        app.update();
-    }
-
-    let x = app.world().get::<Transform>(player).unwrap().translation.x;
-    // Free travel would be 200; contact is at 30 - 5 (wall half) - 5 (radius) = 20.
-    assert!(
-        x < 26.0,
-        "body passed through the static collider (x = {x}, contact expected near 20)"
-    );
-    assert!(
-        x > 5.0,
-        "body never moved (x = {x}) — velocity isn't driving the 2D simulation"
     );
 }
 
@@ -200,113 +179,3 @@ fn raw_avian2d_static_body_wall_blocks() {
     );
 }
 
-/// A collider whose `CollisionShapeData.offset` is non-zero must collide at
-/// the OFFSET position, not the entity origin — the trunk-collider case (the
-/// palette collision box and the viewport collider editor both author this).
-#[test]
-fn offset_2d_collider_collides_at_offset() {
-    let mut app = physics_app();
-
-    // "Tree": entity at x = 60, collider offset -30 → collider centred at 30.
-    app.world_mut().spawn((
-        Physics2d,
-        renzora_physics::auto_fit::SkipAutoFit,
-        CollisionShapeData {
-            shape_type: CollisionShapeType::Box,
-            offset: Vec3::new(-30.0, 0.0, 0.0),
-            half_extents: Vec3::new(5.0, 50.0, 5.0),
-            ..Default::default()
-        },
-        Transform::from_xyz(60.0, 0.0, 0.0),
-    ));
-
-    let player = app
-        .world_mut()
-        .spawn((
-            Physics2d,
-            renzora_physics::auto_fit::SkipAutoFit,
-            PhysicsBodyData {
-                body_type: PhysicsBodyType::RigidBody,
-                gravity_scale: 0.0,
-                lock_rotation_z: true,
-                ..Default::default()
-            },
-            CollisionShapeData {
-                shape_type: CollisionShapeType::Sphere,
-                radius: 5.0,
-                ..Default::default()
-            },
-            Transform::from_xyz(0.0, 0.0, 0.0),
-        ))
-        .id();
-
-    app.update();
-    for _ in 0..120 {
-        app.world_mut()
-            .entity_mut(player)
-            .insert(avian2d::prelude::LinearVelocity(Vec2::new(100.0, 0.0)));
-        app.update();
-    }
-
-    let x = app.world().get::<Transform>(player).unwrap().translation.x;
-    assert!(
-        x < 26.0,
-        "offset collider ignored — body reached x = {x}, expected to stop near 20 \
-         (offset collider centre 30 minus halves)"
-    );
-}
-
-/// An offset, concave polygon: built from convex pieces, so it is a compound,
-/// and wrapping it in another compound to apply the offset panicked ("Nested
-/// composite shapes are not allowed"). It must build, and collide where its
-/// offset puts it.
-#[test]
-fn offset_concave_polygon_collides_at_offset() {
-    let mut app = physics_app();
-
-    // An L: a tall bar at x 0..10 with a foot to x 40. Entity at x = 60, offset
-    // -30, so the bar's left face sits at x = 30.
-    let outline = vec![
-        Vec2::new(0.0, -50.0),
-        Vec2::new(40.0, -50.0),
-        Vec2::new(40.0, -40.0),
-        Vec2::new(10.0, -40.0),
-        Vec2::new(10.0, 50.0),
-        Vec2::new(0.0, 50.0),
-    ];
-    app.world_mut().spawn((
-        Physics2d,
-        renzora_physics::auto_fit::SkipAutoFit,
-        CollisionShapeData {
-            shape_type: CollisionShapeType::Polygon,
-            offset: Vec3::new(-30.0, 0.0, 0.0),
-            points: outline,
-            ..Default::default()
-        },
-        Transform::from_xyz(60.0, 0.0, 0.0),
-    ));
-
-    let player = app
-        .world_mut()
-        .spawn((
-            Physics2d,
-            renzora_physics::auto_fit::SkipAutoFit,
-            PhysicsBodyData {
-                body_type: PhysicsBodyType::RigidBody,
-                gravity_scale: 0.0,
-                lock_rotation_z: true,
-                ..Default::default()
-            },
-            CollisionShapeData { shape_type: CollisionShapeType::Sphere, radius: 5.0, ..Default::default() },
-            Transform::from_xyz(0.0, 0.0, 0.0),
-        ))
-        .id();
-
-    app.update();
-    for _ in 0..120 {
-        app.world_mut().entity_mut(player).insert(avian2d::prelude::LinearVelocity(Vec2::new(100.0, 0.0)));
-        app.update();
-    }
-    let x = app.world().get::<Transform>(player).unwrap().translation.x;
-    assert!(x < 26.0, "offset polygon ignored: body reached x = {x}, expected to stop near 25");
-}

@@ -306,27 +306,7 @@ fn sync_bodies(
     parents: Query<&ChildOf>,
 ) {
     for (entity, body) in &bodies {
-        let mut e = commands.entity(entity);
-        e.try_insert(body_parts(body));
-        // A moving body is drawn eased between physics steps. Physics steps at
-        // a fixed 64 Hz and the screen refreshes at whatever the display does,
-        // so without this a character driven by velocity visibly stepped: at
-        // 144 Hz it moved on two frames out of every five, and a top-down game
-        // felt clunky however its input was tuned. The interpolation plugin is
-        // already in the app (added by the 3D backend, see `Avian2dPlugin`);
-        // this only opts the entity in. Static bodies never move, so they are
-        // left out, and a teleport through `Transform` still snaps: the plugin
-        // resets its easing on an outside change.
-        if body.body_type == PhysicsBodyType::StaticBody {
-            e.try_remove::<TranslationInterpolation>();
-        } else {
-            e.try_insert(TranslationInterpolation);
-        }
-        if body.ccd {
-            e.try_insert(SweptCcd::default());
-        } else {
-            e.try_remove::<SweptCcd>();
-        }
+        insert_body(&mut commands, entity, body);
     }
     // A collider with no body would land in avian2d's "standalone" collider
     // tree, which produces NO contacts (see tests/avian2d_collision.rs:
@@ -342,14 +322,55 @@ fn sync_bodies(
     }
 }
 
+fn insert_body(commands: &mut Commands, entity: Entity, body: &PhysicsBodyData) {
+    let mut e = commands.entity(entity);
+    e.try_insert(body_parts(body));
+    // A moving body is drawn eased between physics steps. Physics steps at a
+    // fixed 64 Hz and the screen refreshes at whatever the display does, so
+    // without this a character driven by velocity visibly stepped: at 144 Hz
+    // it moved on two frames out of every five, and a top-down game felt
+    // clunky however its input was tuned. The interpolation plugin is already
+    // in the app (added by the 3D backend, see `Avian2dPlugin`); this only
+    // opts the entity in. Static bodies never move, so they are left out, and
+    // a teleport through `Transform` still snaps: the plugin resets its easing
+    // on an outside change.
+    if body.body_type == PhysicsBodyType::StaticBody {
+        e.try_remove::<TranslationInterpolation>();
+    } else {
+        e.try_insert(TranslationInterpolation);
+    }
+    if body.ccd {
+        e.try_insert(SweptCcd::default());
+    } else {
+        e.try_remove::<SweptCcd>();
+    }
+}
+
+/// A collider to rebuild, with what is needed to put back a body a strip took.
+type ColliderSync<'a> = (Entity, &'a ResolvedCollider, Option<&'a PhysicsBodyData>, Has<RigidBody>);
+
 fn sync_colliders(
     mut commands: Commands,
     colliders: Query<
-        (Entity, &ResolvedCollider),
+        ColliderSync,
         (With<RuntimePhysics>, With<RuntimePhysics2d>, Changed<ResolvedCollider>),
     >,
+    all_bodies: Query<(), With<PhysicsBodyData>>,
+    parents: Query<&ChildOf>,
 ) {
-    for (entity, resolved) in &colliders {
+    for (entity, resolved, body, has_rigid_body) in &colliders {
+        // `Strip` took the body too, and `sync_bodies` only acts on new or
+        // edited body data, so a shape re-inserted after a strip would come
+        // back body-less and stop nothing. The 3D backend says more.
+        if !has_rigid_body {
+            match body {
+                Some(body) => insert_body(&mut commands, entity, body),
+                None if !has_body_ancestor(entity, &all_bodies, &parents) => {
+                    commands.entity(entity).try_insert(RigidBody::Static);
+                }
+                None => {}
+            }
+        }
         let offset = resolved.offset.truncate();
         let angle = z_angle(resolved.rotation);
         // A polygon is split into convex pieces, which makes it a compound

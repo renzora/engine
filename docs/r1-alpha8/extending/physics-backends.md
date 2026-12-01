@@ -216,6 +216,44 @@ with its own world does not.
 `Caps` is answered honestly, as in audio and networking: `DIM_3D`, `DIM_2D`,
 `TRIMESH`, `JOINTS`, `CCD`.
 
+### Testing a backend
+
+`renzora_physics_conformance` holds the contract as test cases, written only
+against renzora's components, actions and commands, so every backend is held to
+the same behaviour. Add it as a dev-dependency and run the whole suite from one
+file in your `tests/`:
+
+```rust
+fn my_engine(app: &mut bevy::prelude::App) {
+    app.add_plugins(MyPhysicsPlugin);
+}
+
+renzora_physics_conformance::conformance_suite!(my_engine);
+```
+
+Each case becomes its own test (`contract::a_falling_body_lands_and_reports_the_contact`,
+`traversal::runs_at_a_rail_and_vaults_over_it`, ...). A case that needs a cap
+your backend does not claim returns early and prints why, so you are held only
+to what `caps()` says you do; run with `--nocapture` to see what was skipped.
+
+The same crate has the benchmark scenes (Box2D's pyramid at two sizes, a
+1000-body pile, a 60-link ball-joint chain and 2000 rays a frame). Run them from
+an example:
+
+```rust
+fn main() {
+    renzora_physics_conformance::bench::main("my_engine", |app| {
+        app.add_plugins(MyPhysicsPlugin);
+    });
+}
+```
+
+Each row is the mean and worst time of a whole `app.update()`, the engine's sync
+included, plus a stability figure (how far the pyramid's top box moved, how far
+the chain stretched), since a fast solver that lets a stack slump has not won
+anything. Avian's are `cargo run --profile dist -p renzora_avian_physics
+--example physics_bench`.
+
 ### Several register; the project picks one per world
 
 Unlike audio or networking, where a second mixer would fight the first over one
@@ -268,6 +306,10 @@ Things worth knowing about it:
   would be walked through. A static body is the same thing semantically.
 - **Avian is built with `xpbd_joints`**, its joint solver. Without it avian
   accepts joints and ignores them.
+- **A shape given back after a `Strip` gets its body back too.** `Strip` removes
+  the body with the collider, and the body is otherwise only rebuilt when its
+  data changes, so a terrain chunk streaming back in would have returned as a
+  body-less collider that nothing touches.
 
 ## A backend with a world of its own
 
