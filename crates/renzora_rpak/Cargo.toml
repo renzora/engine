@@ -30,10 +30,10 @@ flate2 = "1"
 serde_json = "1"
 
 # Pure-Rust zstd DECODER for the web build (no packing there — `mod pack` is
-# desktop-only). Same version Bevy already pulls for its `zstd_rust` feature, so
-# the wasm binary links one copy either way.
+# desktop-only). The same crate `renzora_rvg` decodes model bodies with, so the
+# wasm binary links one copy.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-ruzstd = "0.8"
+zrip = { version = "0.8.31", default-features = false, features = ["std", "simd"] }
 
 [lints]
 workspace = true

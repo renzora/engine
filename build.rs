@@ -17,7 +17,7 @@ fn main() {
     //
     // NOT on wasm, where there is no libzstd to find: the C zstd crate cannot
     // build for wasm32-unknown-unknown (no libc sysroot), so `renzora_rpak`
-    // decodes with `ruzstd` there instead and nothing in the graph provides the
+    // decodes with `zrip` there instead and nothing in the graph provides the
     // native library. Emitting it anyway got past every compile in the wasm lane
     // and then failed the final link with `unable to find library -lzstd` — the
     // one error a `cargo check` can never surface, since check does not link.

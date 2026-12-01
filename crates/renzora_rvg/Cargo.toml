@@ -28,9 +28,11 @@ model = ["bevy", "bevy/bevy_gltf", "dep:serde_json"]
 bevy = { workspace = true, optional = true }
 thiserror = "2"
 # The body of an `.rvg` is zstd. Pure Rust both ways, so a game reading one
-# (on any platform, the web included) compiles no C, and it is the version
-# Bevy's `zstd_rust` feature and `renzora_rpak` already pull in.
-ruzstd = "0.8"
+# (on any platform, the web included) compiles no C. zrip rather than
+# ruzstd: it decodes faster on every platform, into a buffer sized from the
+# frame. No `ldm` (one-shot level 1 never uses it); `simd` picks AVX2/NEON
+# loops at run time on the desktop.
+zrip = { version = "0.8.31", default-features = false, features = ["std", "simd"] }
 gltf = { version = "1.4", optional = true }
 # The scene a model `.rvg` carries is edited as plain JSON (`scene.rs`), so
 # extensions and extras pass through untouched.

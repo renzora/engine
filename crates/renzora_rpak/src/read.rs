@@ -86,7 +86,7 @@ impl RpakArchive {
         }
         let idx_raw = backend.read_slice(idx_offset_abs, idx_size)?;
         let idx_decoded: Vec<u8> = if header.index_is_compressed() {
-            crate::zstd_compat::decode_all(idx_raw.as_ref())
+            crate::zstd_compat::decode_all(idx_raw.as_ref(), header.index_uncompressed as usize)
                 .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?
         } else {
             idx_raw.to_vec()
@@ -274,7 +274,8 @@ impl RpakArchive {
                 Ok(raw.into_owned())
             }
             Compression::Zstd => {
-                let out = crate::zstd_compat::decode_all(raw.as_ref())
+                let expected = usize::try_from(entry.uncompressed_size).unwrap_or(usize::MAX);
+                let out = crate::zstd_compat::decode_all(raw.as_ref(), expected)
                     .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
                 if out.len() != entry.uncompressed_size as usize {
                     return Err(io::Error::new(

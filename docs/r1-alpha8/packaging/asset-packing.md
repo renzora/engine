@@ -11,7 +11,7 @@ Two properties define the format:
 - **Per-entry compression.** Each file is compressed (or stored) independently — the archive is *not* one big zstd blob. Reading one file decompresses only that file, so a multi-GB archive costs almost no memory until something is actually accessed.
 - **Two shapes.** An archive is either a **standalone `game.rpak`** file or **appended to the engine binary** to make a single self-contained executable.
 
-> Only two compression schemes exist: **Stored** (raw) and **Zstd**. There is no LZ4, no encryption, no key files. The crate's only dependency for codecs is `zstd 0.13`.
+> Only two compression schemes exist: **Stored** (raw) and **Zstd**. There is no LZ4, no encryption, no key files. The crate's codecs are `zstd 0.13` (C libzstd: packing, and reading on desktop and mobile) and `zrip` (pure Rust: reading in the web build, where libzstd does not compile).
 
 ## The v2 file layout
 

@@ -13,7 +13,7 @@ fn main() {
     // the exe. Re-emit the link-lib directive so the exe linker finds it.
     //
     // NOT on wasm — same as the root `build.rs`, and for the same reason: the C
-    // zstd crate has no wasm build, `renzora_rpak` decodes with `ruzstd` there,
+    // zstd crate has no wasm build, `renzora_rpak` decodes with `zrip` there,
     // and nothing provides the native library. Asking for it anyway survives
     // every compile and then fails the final link with
     // `unable to find library -lzstd`, which no `cargo check` can catch.

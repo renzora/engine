@@ -453,11 +453,10 @@ impl RvgFile {
         w.u32(self.builder_version);
         w.u64(self.source_hash);
         w.u64(body.0.len() as u64);
-        ruzstd::encoding::compress(
-            body.0.as_slice(),
-            &mut w.0,
-            ruzstd::encoding::CompressionLevel::Fastest,
-        );
+        // Level 1, zstd's fastest regular level, as ruzstd's `Fastest` was. The
+        // frame records its decompressed size, so the reader allocates once.
+        let frame = zrip::compress(&body.0, 1).expect("level 1 is a valid zrip level");
+        w.0.extend_from_slice(&frame);
         w.0
     }
 
@@ -473,13 +472,17 @@ impl RvgFile {
         let builder_version = r.u32()?;
         let source_hash = r.u64()?;
         let body_len = r.u64()?;
-        // Decompressed into a buffer sized up front, but never past what the
-        // frame actually yields: a corrupt length must not reserve gigabytes.
-        let mut decoder = ruzstd::decoding::StreamingDecoder::new(&bytes[r.at..])
-            .map_err(|_| RvgLoadError::Corrupt("body is not a zstd frame"))?;
-        let mut body = Vec::with_capacity((body_len as usize).min(bytes.len().saturating_mul(16)));
-        std::io::Read::read_to_end(&mut decoder, &mut body)
-            .map_err(|_| RvgLoadError::Corrupt("body does not decompress"))?;
+        // Never more than the header's length: zrip sizes the buffer from the
+        // frame's own decompressed size once it is within that, and grows it
+        // block by block for frames that do not record one (files written
+        // before zrip). Either way a corrupt length cannot reserve gigabytes.
+        let mut body = Vec::new();
+        let limit = usize::try_from(body_len).unwrap_or(usize::MAX);
+        zrip::decompress_frame_into(&bytes[r.at..], &mut body, limit).map_err(|e| match e {
+            zrip::DecompressError::OutputTooSmall => RvgLoadError::Truncated,
+            zrip::DecompressError::BadMagic => RvgLoadError::Corrupt("body is not a zstd frame"),
+            _ => RvgLoadError::Corrupt("body does not decompress"),
+        })?;
         if body.len() as u64 != body_len {
             return Err(RvgLoadError::Truncated);
         }
@@ -951,6 +954,35 @@ mod tests {
         assert!(matches!(
             RvgFile::from_bytes(&file.to_bytes()),
             Err(RvgLoadError::Corrupt(_))
+        ));
+    }
+
+    /// Files written before zrip (by ruzstd) hold a frame that does not
+    /// record its decompressed size, so the decoder cannot size its buffer
+    /// from the frame. They still read.
+    #[test]
+    fn reads_a_body_whose_frame_does_not_record_its_size() {
+        let file = sample();
+        let bytes = file.to_bytes();
+        let body = zrip::decompress(&bytes[28..]).unwrap();
+        let mut old = bytes[..28].to_vec();
+        // Magic; no size, no checksum; a 1 MiB window; one raw last block.
+        old.extend_from_slice(&[0x28, 0xb5, 0x2f, 0xfd, 0x00, 0x50]);
+        old.extend_from_slice(&((body.len() as u32) << 3 | 1).to_le_bytes()[..3]);
+        old.extend_from_slice(&body);
+        assert_eq!(RvgFile::from_bytes(&old).unwrap(), file);
+    }
+
+    /// The header's length caps the body: a frame that decodes to more is
+    /// refused instead of growing the buffer.
+    #[test]
+    fn refuses_a_body_longer_than_its_header_says() {
+        let mut bytes = sample().to_bytes();
+        let len = u64::from_le_bytes(bytes[20..28].try_into().unwrap());
+        bytes[20..28].copy_from_slice(&(len - 1).to_le_bytes());
+        assert!(matches!(
+            RvgFile::from_bytes(&bytes),
+            Err(RvgLoadError::Truncated)
         ));
     }
 
