@@ -2,7 +2,9 @@
 
 A 3D and 2D game engine and visual editor built on <a href="https://bevyengine.org/" target="_blank" rel="noopener noreferrer">Bevy 0.20</a>. It's fully compatible with the Bevy plugin ecosystem and is itself modular: every system is a plugin you can add, remove, or replace. Use it as a standalone engine to build games out of the box, or treat it as a customizable foundation you can modify into your own bespoke engine.
 
-![Renzora Editor](assets/previews/interface.png)
+![Renzora Editor: a 3D scene with ray-traced global illumination](assets/previews/interface.png)
+
+![Renzora Editor: an isometric pixel-art room built with tilemaps in the 2D view](assets/previews/interface_2d.png)
 
 > **Warning:** Early alpha. Expect bugs, incomplete features, and breaking changes between versions.
 
