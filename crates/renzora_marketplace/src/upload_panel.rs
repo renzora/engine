@@ -272,8 +272,10 @@ impl Uploader {
             .unwrap_or("")
     }
 
+    /// The price field is typed in dollars, like the website's; the upload
+    /// request still takes credits.
     fn price_credits(&self) -> i64 {
-        self.price.trim().parse::<i64>().unwrap_or(0).max(0)
+        crate::auth::billing::parse_usd(&self.price).unwrap_or(0)
     }
 
     /// Buyers download `<asset-title>.<ext>` rather than whatever the file was
@@ -805,7 +807,7 @@ fn build_basics_section(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     // Price.
     let price_col = commands.spawn(Node { flex_direction: FlexDirection::Column, ..default() }).id();
     let price_field = text_field(
-        commands, fonts, "Price (credits)", false, "0",
+        commands, fonts, "Price (USD)", false, "0",
         |s| s.price.clone(), |s, v| s.price = v,
     );
     let price_hint = commands
@@ -816,12 +818,11 @@ fn build_basics_section(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         if p == 0 {
             "Free — anyone can download".to_string()
         } else {
-            let usd = p as f64 * 0.10;
             let earn = (p as f64 * 0.8).floor() as i64;
-            format!("{p} credits (${usd:.2}) — you earn {earn} credits")
+            format!("{} — you earn {}", crate::auth::billing::usd(p), crate::auth::billing::usd(earn))
         }
     });
-    let earn_hint = help_text(commands, fonts, "You earn 80% of each sale. 1 credit = $0.10 USD.");
+    let earn_hint = help_text(commands, fonts, "You earn 80% of each sale.");
     commands.entity(price_col).add_children(&[price_field, price_hint, earn_hint]);
 
     let tags = build_tags_field(commands, fonts);

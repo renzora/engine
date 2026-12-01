@@ -44,7 +44,7 @@ sell. Renzora retains a **20%** platform fee to run the marketplace and \
 services.
 
 **2. Payouts.** Earnings are paid out through Stripe Connect to the bank \
-account you link. The minimum withdrawal is **500 credits ($50)**.
+account you link. The minimum withdrawal is **$50**.
 
 **3. Ownership & license.** You keep full ownership of everything you upload. \
 By listing an asset you grant Renzora a non-exclusive license to host, display, \

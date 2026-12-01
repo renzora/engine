@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use crossbeam_channel::{unbounded, Receiver, Sender};
 use renzora_shell_api::RenzoraShellExt;
 use renzora_project_api::SplashState;
-use crate::auth::billing::{DonateResponse, DonationLeader, CREDIT_USD_CENTS};
+use crate::auth::billing::{parse_usd, usd, DonateResponse, DonationLeader};
 use crate::auth::AuthSession;
 use renzora_ember::dock::panel_active;
 use renzora_ember::font::{ui_font, EmberFonts};
@@ -37,7 +37,8 @@ pub(crate) const PANEL_ID: &str = "social_wallet";
 /// from the notifications amber, leaning richer/gold).
 const HUE_WALLET: (u8, u8, u8) = (238, 184, 82);
 
-/// Credit packs offered for purchase: `(credits, optional tag)`.
+/// Top-up amounts offered: `(credits, optional tag)`, shown in dollars
+/// ($5 / $10 / $25 / $50) like the website's wallet.
 const PACKS: [(i64, Option<&str>); 4] = [
     (50, None),
     (100, None),
@@ -45,7 +46,7 @@ const PACKS: [(i64, Option<&str>); 4] = [
     (500, Some("Best value")),
 ];
 
-/// Quick-fill donation amounts.
+/// Quick-fill donation amounts, in credits ($1 / $5 / $10 / $50).
 const DONATE_PRESETS: [i64; 4] = [10, 50, 100, 500];
 
 /// Donor-badge tiers: `(name, credit threshold, icon)`.
@@ -176,7 +177,7 @@ fn poll_results(
                 toasts.push(Tone::Error, format!("Checkout failed: {e}"), None);
             }
             WalletResult::Donated(Ok(resp)) => {
-                toasts.push(Tone::Success, format!("Thank you! You donated {} credits.", resp.amount), None);
+                toasts.push(Tone::Success, format!("Thank you! You donated {}.", usd(resp.amount)), None);
                 // Reflect the spend in the live balance header immediately — the
                 // donate response carries no new balance, and there's no cheap
                 // session refetch, so decrement optimistically (clamped at 0).
@@ -224,7 +225,7 @@ fn refresh_public(panel: &mut WalletPanel) {
 /// in first (the top-up endpoint needs a session).
 fn start_topup(session: &AuthSession, toasts: &mut ToastQueue, tx: &Sender<WalletResult>, amount: i64) {
     if !session.is_signed_in() {
-        toasts.push(Tone::Warn, "Sign in to buy credits.", None);
+        toasts.push(Tone::Warn, "Sign in to add funds.", None);
         return;
     }
     let tx = tx.clone();
@@ -270,10 +271,11 @@ fn buy_clicks(
     // "Buy" acts on the custom-amount field.
     if custom.iter().any(pressed) {
         let raw = amount.iter().next().map(|a| a.value.trim().to_string()).unwrap_or_default();
-        match raw.parse::<i64>() {
-            Ok(n) if n >= 50 => start_topup(&session, &mut toasts, &panel.tx, n),
-            Ok(_) => toasts.push(Tone::Warn, "Minimum top-up is 50 credits", None),
-            Err(_) => toasts.push(Tone::Warn, "Pick a pack, or enter a custom amount (min 50) to top up", None),
+        // Typed in dollars; the top-up endpoint takes credits.
+        match parse_usd(&raw) {
+            Some(n) if n >= 50 => start_topup(&session, &mut toasts, &panel.tx, n),
+            Some(_) => toasts.push(Tone::Warn, "Minimum top-up is $5.00", None),
+            None => toasts.push(Tone::Warn, "Pick an amount, or enter a custom amount (min $5) to top up", None),
         }
     }
 }
@@ -294,7 +296,8 @@ fn donate_clicks(
         if pressed(i) {
             for (mut input, is_amount, _) in &mut inputs {
                 if is_amount.is_some() {
-                    input.value = b.0.to_string();
+                    // The field is in dollars; presets are whole dollars.
+                    input.value = (b.0 / 10).to_string();
                 }
             }
         }
@@ -317,10 +320,10 @@ fn donate_clicks(
             message = input.value.trim().to_string();
         }
     }
-    let amount: i64 = match amount_str.parse() {
-        Ok(n) if n >= 1 => n,
+    let amount: i64 = match parse_usd(&amount_str) {
+        Some(n) if n >= 1 => n,
         _ => {
-            toasts.push(Tone::Warn, "Enter an amount of at least 1 credit", None);
+            toasts.push(Tone::Warn, "Enter an amount of at least $0.10", None);
             return;
         }
     };
@@ -398,55 +401,31 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .spawn(Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Baseline, column_gap: Val::Px(6.0), ..default() })
         .id();
     let bal_num = commands
-        .spawn((Text::new("0"), ui_font(&fonts.ui, 26.0), TextColor(rgb(text_primary()))))
+        .spawn((Text::new("$0.00"), ui_font(&fonts.ui, 26.0), TextColor(rgb(text_primary()))))
         .id();
     bind_text(commands, bal_num, |w| {
         let bal = w
             .get_resource::<AuthSession>()
             .and_then(|s| s.user.as_ref().map(|u| u.credit_balance))
             .unwrap_or(0);
-        format!("{bal}")
+        usd(bal)
     });
     let bal_lbl = commands
-        .spawn((Text::new("credits"), ui_font(&fonts.ui, 12.5), TextColor(rgb(hue))))
+        .spawn((Text::new("balance"), ui_font(&fonts.ui, 12.5), TextColor(rgb(hue))))
         .id();
     commands.entity(bal_row).add_children(&[bal_num, bal_lbl]);
     let bal_sub = commands
-        .spawn((Text::new("1 credit = $0.10"), ui_font(&fonts.ui, 9.5), TextColor(rgb(text_muted()))))
+        .spawn((Text::new("Spend it on anything in the marketplace."), ui_font(&fonts.ui, 9.5), TextColor(rgb(text_muted()))))
         .id();
     commands.entity(bal_col).add_children(&[bal_row, bal_sub]);
-    // Right side: the balance's dollar value (fills the space the Top up button
-    // used to occupy — the Buy section below is the real top-up flow).
-    let usd_col = commands
-        .spawn(Node {
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::FlexEnd,
-            row_gap: Val::Px(1.0),
-            ..default()
-        })
-        .id();
-    let usd_num = commands
-        .spawn((Text::new("$0.00"), ui_font(&fonts.ui, 17.0), TextColor(rgb(hue))))
-        .id();
-    bind_text(commands, usd_num, |w| {
-        let bal = w
-            .get_resource::<AuthSession>()
-            .and_then(|s| s.user.as_ref().map(|u| u.credit_balance))
-            .unwrap_or(0);
-        format!("${:.2}", bal as f64 * 0.10)
-    });
-    let usd_lbl = commands
-        .spawn((Text::new("value"), ui_font(&fonts.ui, 9.5), TextColor(rgb(text_muted()))))
-        .id();
-    commands.entity(usd_col).add_children(&[usd_num, usd_lbl]);
-    commands.entity(bal_card).add_children(&[tile, bal_col, usd_col]);
+    commands.entity(bal_card).add_children(&[tile, bal_col]);
 
-    // ── Buy credits ──
-    let (buy_card, buy_body) = section_card(commands, fonts, hue, "shopping-cart-simple", "Buy credits");
+    // ── Add funds ──
+    let (buy_card, buy_body) = section_card(commands, fonts, hue, "shopping-cart-simple", "Add funds");
     let buy_note = muted_note(
         commands,
         fonts,
-        "Select a pack — you'll be redirected to Stripe for secure payment.",
+        "Pick an amount — you'll be redirected to Stripe for secure payment.",
     );
     let packs_row = commands
         .spawn(Node {
@@ -472,7 +451,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             ..default()
         })
         .id();
-    let buy_amount = text_input(commands, &fonts.ui, "Custom amount (min 50)", "");
+    let buy_amount = text_input(commands, &fonts.ui, "Custom amount in $ (min 5)", "");
     commands.entity(buy_amount).insert((BuyAmountInput, Node { flex_grow: 1.0, ..default() }));
     let buy_btn = gradient_button(commands, fonts, hue, "Buy");
     commands.entity(buy_btn).insert(BuyCustomBtn);
@@ -487,11 +466,11 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         "Your donations help keep the platform running and fund new features.",
     );
     let total_line = commands
-        .spawn((Text::new("0 credits donated"), ui_font(&fonts.ui, 11.0), TextColor(rgb(hue))))
+        .spawn((Text::new("$0.00 donated"), ui_font(&fonts.ui, 11.0), TextColor(rgb(hue))))
         .id();
     bind_text(commands, total_line, |w| {
         let total = w.get_resource::<WalletPanel>().map(|p| p.donation_total).unwrap_or(0);
-        format!("{total} credits donated so far")
+        format!("{} donated so far", usd(total))
     });
 
     // Signed-in donation form (presets → amount → message → anonymous → donate).
@@ -508,11 +487,11 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(5.0), ..default() })
         .id();
     for amount in DONATE_PRESETS {
-        let chip = accent_ghost(commands, fonts, hue, &amount.to_string());
+        let chip = accent_ghost(commands, fonts, hue, &usd(amount));
         commands.entity(chip).insert(DonatePresetBtn(amount));
         commands.entity(presets_row).add_child(chip);
     }
-    let donate_amount = text_input(commands, &fonts.ui, "Amount (credits)", "");
+    let donate_amount = text_input(commands, &fonts.ui, "Amount ($)", "");
     commands.entity(donate_amount).insert((DonateAmountInput, Node { width: Val::Percent(100.0), ..default() }));
     let donate_message = text_input(commands, &fonts.ui, "Message (optional)", "");
     commands.entity(donate_message).insert((DonateMessageInput, Node { width: Val::Percent(100.0), ..default() }));
@@ -530,7 +509,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .spawn((Text::new("Donate anonymously"), ui_font(&fonts.ui, 10.5), TextColor(rgb(text_muted()))))
         .id();
     commands.entity(anon_row).add_children(&[anon_box, anon_label]);
-    let donate_btn = gradient_button(commands, fonts, hue, "Donate credits");
+    let donate_btn = gradient_button(commands, fonts, hue, "Donate");
     commands.entity(donate_btn).insert((DonateBtn, Node {
         width: Val::Percent(100.0),
         flex_direction: FlexDirection::Row,
@@ -562,7 +541,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         })
         .id();
     for (name, threshold, icon) in TIERS {
-        let chip = accent_chip(commands, fonts, hue, Some(icon), &format!("{name} · {threshold}+"));
+        let chip = accent_chip(commands, fonts, hue, Some(icon), &format!("{name} · {}+", usd(threshold)));
         commands.entity(tiers_row).add_child(chip);
     }
     commands
@@ -638,8 +617,8 @@ fn muted_note(commands: &mut Commands, fonts: &EmberFonts, text: &str) -> Entity
         .id()
 }
 
-/// A credit pack as a tinted, clickable card: credits headline, dollar price,
-/// optional highlight tag. The caller attaches the click marker.
+/// A top-up amount as a tinted, clickable card: the dollar amount, what it
+/// does, optional highlight tag. The caller attaches the click marker.
 fn pack_button(
     commands: &mut Commands,
     fonts: &EmberFonts,
@@ -647,7 +626,6 @@ fn pack_button(
     credits: i64,
     tag: Option<&str>,
 ) -> Entity {
-    let cents = credits * CREDIT_USD_CENTS;
     let tagged = tag.is_some();
     // Two-up on a narrow panel; grows wider when docked large.
     let card = commands
@@ -677,19 +655,12 @@ fn pack_button(
     // Highlighted packs stand out via a brighter tint + border (set above) —
     // no colored halo glow (that washed out on the dark surface).
     let credits_txt = commands
-        .spawn((Text::new(format!("{credits}")), ui_font(&fonts.ui, 21.0), TextColor(rgb(text_primary()))))
+        .spawn((Text::new(usd(credits)), ui_font(&fonts.ui, 21.0), TextColor(rgb(text_primary()))))
         .id();
     let credits_lbl = commands
-        .spawn((Text::new("credits"), ui_font(&fonts.ui, 8.5), TextColor(rgb(text_muted()))))
+        .spawn((Text::new("added to your balance"), ui_font(&fonts.ui, 8.5), TextColor(rgb(text_muted()))))
         .id();
-    let price = commands
-        .spawn((
-            Text::new(format!("${}.{:02}", cents / 100, cents % 100)),
-            ui_font(&fonts.ui, 12.5),
-            TextColor(rgb(hue)),
-        ))
-        .id();
-    commands.entity(card).add_children(&[credits_txt, credits_lbl, price]);
+    commands.entity(card).add_children(&[credits_txt, credits_lbl]);
     if let Some(tag) = tag {
         // A gradient badge overlapping the top-right corner (POPULAR / BEST VALUE).
         let bright = (hue.0.saturating_add(45), hue.1.saturating_add(35), hue.2.saturating_add(20));
@@ -785,7 +756,7 @@ fn leaderboard_snapshot(w: &Rx) -> KeyedSnapshot {
                 ))
                 .id();
             let credits = commands
-                .spawn((Text::new(format!("{} credits", l.total)), ui_font(&fonts.ui, 11.0), TextColor(rgb(text_muted()))))
+                .spawn((Text::new(usd(l.total)), ui_font(&fonts.ui, 11.0), TextColor(rgb(text_muted()))))
                 .id();
             commands.entity(row).add_children(&[medal, av, name_txt, credits]);
             row

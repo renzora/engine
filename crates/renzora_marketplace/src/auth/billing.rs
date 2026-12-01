@@ -14,6 +14,27 @@ use super::session::AuthSession;
 /// 1 credit = $0.10 USD.
 pub const CREDIT_USD_CENTS: i64 = 10;
 
+/// Credits as the dollars renzora.com shows them as: `10` → `"$1.00"`.
+/// The API, the session and every request stay in credits; only what a
+/// person reads is dollars, matching the website.
+pub fn usd(credits: i64) -> String {
+    let cents = credits.saturating_mul(CREDIT_USD_CENTS);
+    let sign = if cents < 0 { "-" } else { "" };
+    let c = cents.unsigned_abs();
+    format!("{sign}${}.{:02}", c / 100, c % 100)
+}
+
+/// A typed dollar amount (`"5"`, `"1.50"`, `"$2"`) as whole credits, rounded
+/// to the nearest credit. `None` for anything that isn't a non-negative
+/// number.
+pub fn parse_usd(s: &str) -> Option<i64> {
+    let v: f64 = s.trim().trim_start_matches('$').trim().parse().ok()?;
+    if !v.is_finite() || v < 0.0 {
+        return None;
+    }
+    Some((v * 100.0 / CREDIT_USD_CENTS as f64).round() as i64)
+}
+
 /// Pull a hosted URL out of a Stripe endpoint response, tolerating the exact
 /// key the server uses (`url` / `checkout_url` / `onboard_url` / …).
 #[cfg(not(target_arch = "wasm32"))]
@@ -147,4 +168,29 @@ pub struct DonationLeader {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn donation_leaderboard() -> Result<Vec<DonationLeader>, String> {
     get_json(&format!("{}/api/credits/donate/leaderboard", api_base()), None)
+}
+
+#[cfg(test)]
+mod money_tests {
+    use super::{parse_usd, usd};
+
+    #[test]
+    fn credits_show_as_dollars() {
+        assert_eq!(usd(0), "$0.00");
+        assert_eq!(usd(1), "$0.10");
+        assert_eq!(usd(10), "$1.00");
+        assert_eq!(usd(105), "$10.50");
+        assert_eq!(usd(-25), "-$2.50");
+    }
+
+    #[test]
+    fn typed_dollars_become_credits() {
+        assert_eq!(parse_usd("5"), Some(50));
+        assert_eq!(parse_usd(" $1.50 "), Some(15));
+        assert_eq!(parse_usd("0.1"), Some(1));
+        assert_eq!(parse_usd("2.99"), Some(30));
+        assert_eq!(parse_usd("-1"), None);
+        assert_eq!(parse_usd("abc"), None);
+        assert_eq!(parse_usd(""), None);
+    }
 }

@@ -458,7 +458,7 @@ fn listing_card(
                 if asset.price_credits == 0 {
                     "Free".to_string()
                 } else {
-                    format!("{} credits", asset.price_credits)
+                    crate::auth::billing::usd(asset.price_credits)
                 }
             )),
             ui_font(&fonts.ui, 10.0),

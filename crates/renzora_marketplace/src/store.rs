@@ -122,14 +122,15 @@ const RATINGS: [(i32, &str); 5] = [
     (5, "5★ only"),
 ];
 
-/// Price filter options: `(max_price, label)`. `None` = no filter, `Some(0)` =
+/// Price filter options: `(max_price, label)`, the value in credits and the
+/// label in dollars. `None` = no filter, `Some(0)` =
 /// free only. Maps to the backend's `max_price` query param.
 const PRICES: [(Option<i64>, &str); 5] = [
     (None, "Any price"),
     (Some(0), "Free"),
-    (Some(100), "≤ 100 cr"),
-    (Some(500), "≤ 500 cr"),
-    (Some(1000), "≤ 1000 cr"),
+    (Some(100), "Up to $10"),
+    (Some(500), "Up to $50"),
+    (Some(1000), "Up to $100"),
 ];
 
 /// True for theme-category assets, which get a live "Preview" action.
@@ -701,14 +702,14 @@ fn build_account_bar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     commands.entity(who_col).add_children(&[who_caption, who_name]);
     commands.entity(who_row).add_children(&[who_icon, who_col]);
     let bal_row = commands.spawn(Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(5.0), ..default() }).id();
-    let bal_icon = icon_text(commands, &fonts.phosphor, "coins", (230, 200, 110), 13.0);
+    let bal_icon = icon_text(commands, &fonts.phosphor, "wallet", (230, 200, 110), 13.0);
     let bal_text = commands.spawn((Text::new(""), ui_font(&fonts.ui, 11.0), TextColor(rgb((230, 200, 110))))).id();
     bind_text(commands, bal_text, |w| {
         let n = w.get_resource::<AuthSession>().and_then(|s| s.user.as_ref().map(|u| u.credit_balance)).unwrap_or(0);
-        format!("{n} credits")
+        crate::auth::billing::usd(n)
     });
     let bal_gap = commands.spawn(Node { flex_grow: 1.0, ..default() }).id();
-    // Top-up: opens the website wallet to buy more credits.
+    // Top-up: opens the website wallet to add funds.
     let topup = commands
         .spawn((
             Node { width: Val::Px(20.0), height: Val::Px(20.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border_radius: BorderRadius::all(Val::Px(4.0)), flex_shrink: 0.0, ..default() },
@@ -1532,7 +1533,7 @@ fn asset_card(
         let (label, colour) = if free {
             ("Free".to_string(), GREEN)
         } else {
-            (format!("{} credits", a.price_credits), GOLD)
+            (crate::auth::billing::usd(a.price_credits), GOLD)
         };
         sub_kids.push(
             commands
@@ -2002,7 +2003,7 @@ fn get_pill(
         // and calling that "Download" describes the first tenth of it.
         S::Absent if free && is_plugin_slug(&a.category) => ("puzzle-piece", "Install".to_string()),
         S::Absent if free => ("download-simple", "Download".to_string()),
-        S::Absent => ("coins", format!("{}", a.price_credits)),
+        S::Absent => ("coins", crate::auth::billing::usd(a.price_credits)),
     };
     let ic = icon_text(commands, &fonts.phosphor, glyph, fg, 10.5);
     commands.entity(ic).insert(PASS_THROUGH);

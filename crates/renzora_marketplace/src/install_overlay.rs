@@ -308,7 +308,7 @@ pub(crate) fn open(world: &mut World, asset: AssetSummary) {
     let price = if asset.price_credits == 0 {
         "Free".to_string()
     } else {
-        format!("{} credits", asset.price_credits)
+        crate::auth::billing::usd(asset.price_credits)
     };
     // Header: the artwork on the left, the details beside it. Stacked, the four
     // label/value rows read as a form to fill in; next to the thing they

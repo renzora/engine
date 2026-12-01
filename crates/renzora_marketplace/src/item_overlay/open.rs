@@ -428,7 +428,7 @@ fn build_body(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummary)
     let (label, hue) = if asset.price_credits == 0 {
         ("Get for free".to_string(), GREEN)
     } else {
-        (format!("Buy ({} credits)", asset.price_credits), HUE_STORE)
+        (format!("Buy for {}", crate::auth::billing::usd(asset.price_credits)), HUE_STORE)
     };
     let actions = commands
         .spawn(Node {

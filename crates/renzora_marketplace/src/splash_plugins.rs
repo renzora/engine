@@ -646,7 +646,7 @@ fn listing_card(
     let price = if asset.price_credits == 0 {
         text_node(commands, fonts, "Free", 11.0, GREEN)
     } else {
-        text_node(commands, fonts, &format!("{} credits", asset.price_credits), 11.0, GOLD)
+        text_node(commands, fonts, &crate::auth::billing::usd(asset.price_credits), 11.0, GOLD)
     };
     let button = action_button(commands, fonts, asset, action);
     commands.entity(right).add_children(&[price, button]);
