@@ -17,6 +17,7 @@
 pub mod asset_bytes; // the project/VFS byte loader for non-AssetServer assets
 pub mod components; // shared ECS components + entity-tag markers
 pub mod entity_id; // canonical unique snake_case entity ids (Name)
+pub mod grid; // square and isometric 2D grid maths
 pub mod shapes; // built-in shape registry (mesh factories by id)
 pub mod prefab; // spawning a prefab instance from code
 mod render_resolution; // a camera's render-resolution scale
@@ -46,7 +47,7 @@ mod type_path_tests {
         at!("renzora::core::components":
             EntityGroup, Node2d, SpriteImagePath, SpriteCustomSize, SpriteLook, SpriteDrawMode, YSort, SpriteSheet,
             SpriteAtlasRegion, ReflectionProbeSource, Persistent, SceneEntityId, EntityIcon,
-            EntityLabelColor, EditorHidden, HierarchyOrder, PickAsUnit, SceneInstance, WorldPartition,
+            EntityLabelColor, EditorHidden, HierarchyOrder, SiblingIndex, PickAsUnit, SceneInstance, WorldPartition,
             PartitionCell, GaussianSplat, SceneCamera, DefaultCamera, FollowNode,
             CameraRenderResolution, CameraPreset, CameraPresets, MeshPrimitive, EditedMesh,
             MeshInstanceData, MeshLod, StandardGeometry,

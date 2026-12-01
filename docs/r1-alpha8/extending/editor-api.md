@@ -230,6 +230,37 @@ app.register_entity_action(
 
 `applies_to` decides which rows offer it (the default is every row); `run` gets the right-clicked entity and full `&mut World`. Registering the same id again replaces the earlier action. The rows appear above Delete, and not on UI canvas rows.
 
+## Accepting files dragged from the Assets panel
+
+While a file is dragged out of the Assets panel, the editor holds a `renzora::AssetDragPayload` resource: the dragged paths, and `is_detached` once the pointer has moved far enough to count as a drag. Any panel can be a drop target. Put `renzora::ui::UiCursor` on the node that accepts drops, and on the frame the left button is released, take the paths if the pointer is over it:
+
+```rust
+use renzora::AssetDragPayload;
+use renzora::ui::UiCursor;
+
+#[derive(Component)]
+struct MyDropZone;
+
+fn accept_drop(
+    mouse: Res<ButtonInput<MouseButton>>,
+    payload: Option<Res<AssetDragPayload>>,
+    zones: Query<&UiCursor, With<MyDropZone>>,
+) {
+    if !mouse.just_released(MouseButton::Left) {
+        return;
+    }
+    let Some(payload) = payload.filter(|p| p.is_detached) else { return };
+    if !zones.iter().any(|c| c.cursor_over()) || !payload.matches_extensions(&["png"]) {
+        return;
+    }
+    for path in &payload.paths {
+        // An absolute path inside the project.
+    }
+}
+```
+
+The Assets panel removes the resource that same frame, through `Commands`, so every system in the frame still sees it. While the payload exists and `is_detached` is set, highlight your drop zone so the user can see it will take the file.
+
 ## Keyboard shortcuts
 
 ```rust

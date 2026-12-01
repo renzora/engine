@@ -28,6 +28,7 @@ mod physics_filter;
 pub mod prefab;
 mod prune;
 mod save;
+mod sibling_order;
 mod snapshot;
 mod sprites;
 
@@ -68,7 +69,7 @@ pub use meshes::MeshSource;
 pub use sprites::{
     apply_sprite_atlas_region, apply_sprite_look, apply_sprite_sheet_crop, apply_y_sort, mirror_sprite_custom_size,
     on_sprite_custom_size_inserted, on_sprite_image_path_inserted,
-    on_sprite_inserted_apply_image_path, on_sprite_sheet_removed,
+    on_sprite_inserted_apply_image_path, on_sprite_sheet_removed, rebind_changed_sprite_image_paths,
 };
 
 pub(crate) use prune::{prune_leaked_ui, prune_orphaned_entities};

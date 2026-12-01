@@ -9,14 +9,14 @@ use renzora_ember::font::{icon_text, EmberFonts};
 use renzora_ember::reactive::tracked::bind_2way;
 use renzora_ember::reactive::Rx;
 use renzora_ember::theme::{hover_bg, rgb, text_primary, value_text};
-use renzora_ember::widgets::{drag_value_flat, DragRange};
+use renzora_ember::widgets::{drag_value_flat, dropdown_compact, DragRange};
 use renzora_ember::UiInteraction;
 use renzora_theme::ThemeManager;
 
 use super::{col, HeaderBg, WidgetBg, BTN_H};
 
 /// Which setting the icon toggle in a toolbar pill enables/disables.
-#[derive(Component, Clone, Copy)]
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub(super) enum SnapToggle {
     Translate,
     Rotate,
@@ -158,6 +158,51 @@ pub(super) fn smart_snap_2d_toggle(commands: &mut Commands, fonts: &EmberFonts) 
     )
 }
 
+use renzora_scene_api::grid::GridShape;
+
+/// The grid shapes the dropdown offers, in its order.
+const GRID_SHAPES: [GridShape; 4] = [GridShape::Square, GridShape::Isometric, GridShape::HexPointy, GridShape::HexFlat];
+
+/// The 2D **grid shape** dropdown: square, isometric, pointy hex or flat hex,
+/// bound to `ViewportSettings::grid_shape_2d`. A dropdown rather than a button
+/// that steps through them: with four shapes, a click-to-cycle button made
+/// reaching the one before the current shape take three clicks, and its icon
+/// could not say which hex was meant.
+pub(super) fn grid_shape_2d_dropdown(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    let labels = [
+        renzora_lang_api::t_or("viewport.grid_square", "Square"),
+        renzora_lang_api::t_or("viewport.grid_iso", "Isometric"),
+        renzora_lang_api::t_or("viewport.grid_hex_pointy", "Hex (pointy)"),
+        renzora_lang_api::t_or("viewport.grid_hex_flat", "Hex (flat)"),
+    ];
+    let refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
+    let dd = dropdown_compact(commands, fonts, &refs, 0, 92.0);
+    commands.entity(dd).insert((
+        renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or(
+            "viewport.grid_shape",
+            "Grid shape (the 2D grid's cells; snapped moves land on them)",
+        )),
+        Name::new("vp-grid-shape-2d"),
+    ));
+    bind_2way(
+        commands,
+        dd,
+        |w: &Rx| {
+            w.get_resource::<ViewportSettings>()
+                .and_then(|s| GRID_SHAPES.iter().position(|g| *g == s.grid_shape_2d))
+                .unwrap_or(0)
+        },
+        |w: &mut World, i: &usize| {
+            if let (Some(mut s), Some(shape)) = (w.get_resource_mut::<ViewportSettings>(), GRID_SHAPES.get(*i).copied()) {
+                if s.grid_shape_2d != shape {
+                    s.grid_shape_2d = shape;
+                }
+            }
+        },
+    );
+    dd
+}
+
 /// An icon-only toolbar toggle bound to a [`SnapToggle`], which gives it the
 /// snap pills' click and lit-when-on handling.
 fn toggle_button_2d(
@@ -285,8 +330,7 @@ pub(super) fn update_snap_toggles(
             SnapToggle::Scale => settings.snap.scale_enabled,
             SnapToggle::Grid2d => settings.show_grid_2d,
             SnapToggle::PixelSnap2d => settings.pixel_snap_2d,
-            SnapToggle::SmartSnap2d => settings.smart_snap_2d,
-        };
+            SnapToggle::SmartSnap2d => settings.smart_snap_2d,        };
         // The whole pill fills accent when the snap is on, so the widget reads as
         // one cohesive filled background (not a bright box beside the number).
         let want = if enabled { accent } else { inactive };

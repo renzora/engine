@@ -87,9 +87,12 @@ fn compute_draw_order(
     mut commands: Commands,
 ) {
     let mut back_to_front: Vec<Entity> = Vec::new();
-    for root in roots_top_to_bottom(&roots).into_iter().rev() {
-        emit(root, &children, &ysorted, &mut back_to_front);
-    }
+    // The roots are siblings like any others, so their y-sorted ones sort
+    // together too. Only children did before, and furniture dropped into a
+    // level lands at the root: a nightstand beside a bed's headboard drew on
+    // top of the bed whatever its Y Sort said.
+    let roots_back_to_front: Vec<Entity> = roots_top_to_bottom(&roots).into_iter().rev().collect();
+    emit_siblings(&roots_back_to_front, &children, &ysorted, &mut back_to_front);
     let mut rank = 0.0f32;
     for e in back_to_front {
         if !drawable.contains(e) {
@@ -122,10 +125,20 @@ fn emit(
     out.push(entity);
     let Ok(kids) = children.get(entity) else { return };
     let back_to_front: Vec<Entity> = kids.iter().rev().collect();
+    emit_siblings(&back_to_front, children, ysorted, out);
+}
+
+/// One parent's children (or the scene's roots), given back to front.
+fn emit_siblings(
+    back_to_front: &[Entity],
+    children: &Query<&Children>,
+    ysorted: &Query<(&YSort, &GlobalTransform)>,
+    out: &mut Vec<Entity>,
+) {
     let sort_height = |e: Entity| ysorted.get(e).ok().map(|(y, gt)| gt.translation().y + y.offset);
     let block: Vec<(Entity, f32)> = back_to_front.iter().filter_map(|&e| sort_height(e).map(|h| (e, h))).collect();
     let block_at = block.last().map(|(e, _)| *e);
-    for &kid in &back_to_front {
+    for &kid in back_to_front {
         if sort_height(kid).is_none() {
             emit(kid, children, ysorted, out);
         } else if Some(kid) == block_at {
@@ -233,6 +246,22 @@ mod tests {
         app.world_mut().entity_mut(group).add_children(&[high, low]);
         pump(&mut app, 2);
         assert!(rank(&app, low) > rank(&app, high));
+    }
+
+    /// Furniture dropped into a level sits at the root; its Y Sort must still
+    /// order it against the other furniture there.
+    #[test]
+    fn y_sorted_roots_order_by_height_too() {
+        let mut app = app();
+        let nightstand = sprite(&mut app, "nightstand", Some(0));
+        let bed = sprite(&mut app, "bed", Some(1));
+        let floor = sprite(&mut app, "floor", Some(2));
+        for (e, y) in [(nightstand, 30.0), (bed, -20.0)] {
+            app.world_mut().entity_mut(e).insert((YSort::default(), GlobalTransform::from_xyz(0.0, y, 0.0)));
+        }
+        pump(&mut app, 2);
+        assert!(rank(&app, bed) > rank(&app, nightstand), "the nearer bed draws in front");
+        assert!(rank(&app, nightstand) > rank(&app, floor), "the block keeps its place above the floor");
     }
 
     #[test]

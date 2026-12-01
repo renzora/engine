@@ -26,6 +26,8 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use serde::{Deserialize, Serialize};
 
+pub use renzora_scene_api::grid::{GridShape, TileGrid};
+
 pub mod terrain;
 pub mod tile_shape;
 pub use terrain::{TerrainMode, TerrainTile, TileTerrain};
@@ -84,6 +86,64 @@ pub struct TilemapLayer {
     #[serde(default)]
     #[reflect(default)]
     pub layers_by_hierarchy: bool,
+    /// Square cells, or isometric diamonds or hexagons `tile_size` wide and
+    /// [`Self::tile_height`] tall (see `renzora::core::grid`). Painting, fills
+    /// and colliders work on all of them; terrain autotiling and the
+    /// half-cell and slope collision shapes are for square and diamond cells,
+    /// and a solid hex cell is always a whole hexagon.
+    #[serde(default)]
+    #[reflect(default)]
+    pub layout: GridShape,
+    /// Height of an isometric diamond or a hexagon in world units. 0 means the
+    /// layout's usual shape: half of `tile_size` for the 2:1 diamond almost
+    /// every isometric pack is drawn for, a regular hexagon for hex layouts.
+    /// Unused by a square layout.
+    #[serde(default)]
+    #[reflect(default)]
+    pub tile_height: f32,
+    /// Nudges every isometric tile's sprite by this much, for packs whose
+    /// images do not end exactly at the diamond's bottom point (a floor tile
+    /// with a few rows of transparent padding under it, or a thick block whose
+    /// sides hang below the top face). Unused by a square layout.
+    #[serde(default)]
+    #[reflect(default)]
+    pub tile_offset_x: f32,
+    #[serde(default)]
+    #[reflect(default)]
+    pub tile_offset_y: f32,
+    /// An **image-folder** palette: one image per palette cell, for packs that
+    /// ship every tile as its own file. Empty means `tileset_path` is a single
+    /// atlas. Saved as a list rather than read from the folder each time, so a
+    /// shipped game never has to list a directory (an archive cannot), and so
+    /// a palette index means the same image after files are added: a refresh
+    /// appends new images and never reorders, which is what keeps solid marks
+    /// keyed by index pointing at the right tile.
+    #[serde(default)]
+    #[reflect(default)]
+    pub tileset_images: Vec<String>,
+    /// Per-image nudges for an image-folder palette, keyed by palette index;
+    /// an image missing here sits where the layer's tile offset puts it.
+    ///
+    /// One offset per layer cannot place a whole pack: packs draw different
+    /// kinds of tile at different spots in the frame. TinyHouse's floors are
+    /// centred, while its walls stand 16 px lower with the left and right walls
+    /// shifted 4 px in opposite directions, so a wall either hung off the floor
+    /// or, painted one cell back, dipped into the floor cell in front and was
+    /// drawn over by it. The nudge moves only the picture: the tile still sorts
+    /// by its own cell.
+    #[serde(default)]
+    #[reflect(default)]
+    pub tileset_image_offsets: Vec<TileImageOffset>,
+}
+
+/// How far one palette image is moved from where its cell puts it, in world
+/// units (x right, y up). Plain fields, like [`TilemapTile`], for the
+/// reflection scene serializer.
+#[derive(Reflect, Default, Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TileImageOffset {
+    pub index: u32,
+    pub x: f32,
+    pub y: f32,
 }
 
 impl Default for TilemapLayer {
@@ -98,11 +158,157 @@ impl Default for TilemapLayer {
             terrains: Vec::new(),
             tile_collisions: Vec::new(),
             layers_by_hierarchy: true,
+            layout: GridShape::Square,
+            tile_height: 0.0,
+            tile_offset_x: 0.0,
+            tile_offset_y: 0.0,
+            tileset_images: Vec::new(),
+            tileset_image_offsets: Vec::new(),
         }
     }
 }
 
+/// Where a painted tile goes and how it sorts: its local translation, plus the
+/// `YSort` an isometric tile needs so nearer cells draw over further ones.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TilePlacement {
+    pub translation: Vec2,
+    pub y_sort: Option<renzora_scene_api::YSort>,
+}
+
+impl TilePlacement {
+    /// Move the picture by `offset` while keeping the point it sorts by, so a
+    /// nudged image still draws in its own cell's turn.
+    pub fn nudged(mut self, offset: Vec2) -> Self {
+        self.translation += offset;
+        if let Some(y) = self.y_sort.as_mut() {
+            y.offset -= offset.y;
+        }
+        self
+    }
+}
+
 impl TilemapLayer {
+    /// The grid this layer's cells live on, in the layer's local space.
+    pub fn grid(&self) -> TileGrid {
+        match self.layout {
+            GridShape::Square => TileGrid::square(self.tile_size),
+            shape => TileGrid::new(shape, self.tile_size, self.tile_height),
+        }
+    }
+
+    /// Whether the palette is a folder of images rather than one atlas.
+    pub fn is_image_folder(&self) -> bool {
+        !self.tileset_images.is_empty()
+    }
+
+    /// The palette index of an image in an image-folder palette.
+    pub fn image_index(&self, path: &str) -> Option<u32> {
+        self.tileset_images.iter().position(|p| p == path).map(|i| i as u32)
+    }
+
+    /// The nudge for palette image `index` (zero when it has none).
+    pub fn image_offset(&self, index: u32) -> Vec2 {
+        self.tileset_image_offsets
+            .iter()
+            .find(|o| o.index == index)
+            .map_or(Vec2::ZERO, |o| Vec2::new(o.x, o.y))
+    }
+
+    /// The nudge for the image a painted tile shows, by its path.
+    pub fn image_offset_for(&self, path: Option<&str>) -> Vec2 {
+        path.and_then(|p| self.image_index(p)).map_or(Vec2::ZERO, |i| self.image_offset(i))
+    }
+
+    /// Set palette image `index`'s nudge; zero removes the entry, so the saved
+    /// list only holds images that actually move.
+    pub fn set_image_offset(&mut self, index: u32, offset: Vec2) {
+        self.tileset_image_offsets.retain(|o| o.index != index);
+        if offset != Vec2::ZERO {
+            self.tileset_image_offsets.push(TileImageOffset { index, x: offset.x, y: offset.y });
+            self.tileset_image_offsets.sort_by_key(|o| o.index);
+        }
+    }
+
+    /// Palette images in the same family as `index`: the same file name up to
+    /// its last `_`, so `Wall_L_32_BlueLight` names every `Wall_L_32_*`. Packs
+    /// name a set of tiles drawn the same way like this, and they need the same
+    /// nudge. A numbered variant (`Wall_L_32_Japan_1`) drops its number first,
+    /// or it would make a family of its own and miss the offset.
+    pub fn image_family(&self, index: u32) -> Vec<u32> {
+        let stem = |p: &str| {
+            let name = p.rsplit('/').next().unwrap_or(p);
+            let mut name = name.rsplit_once('.').map_or(name, |(s, _)| s);
+            while let Some((head, tail)) = name.rsplit_once('_') {
+                let numbered = !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit());
+                name = head;
+                if !numbered {
+                    break;
+                }
+            }
+            name.to_string()
+        };
+        let Some(own) = self.tileset_images.get(index as usize).map(|p| stem(p)) else { return Vec::new() };
+        self.tileset_images
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| stem(p) == own)
+            .map(|(i, _)| i as u32)
+            .collect()
+    }
+
+    /// Fold a fresh folder listing into the palette: images already in it keep
+    /// their index, new ones go on the end, and images no longer on disk stay
+    /// listed (a tile painted with one still names it, and dropping it would
+    /// shift every index after it).
+    pub fn merge_images(&mut self, listing: impl IntoIterator<Item = String>) {
+        for path in listing {
+            if !self.tileset_images.contains(&path) {
+                self.tileset_images.push(path);
+            }
+        }
+    }
+
+    /// Where a tile (or a `w` by `h` object anchored at `cell`, growing right
+    /// and down the palette the way objects always have) is placed, given the
+    /// size its sprite draws at.
+    ///
+    /// Square: centred on its cells, unchanged from before layouts existed.
+    /// Isometric and hex: the sprite's bottom centre rests on the footprint's
+    /// lowest point plus the layer's tile offset, the usual rule for tiles
+    /// taller than their cell, and it sorts by the footprint's centre.
+    pub fn tile_placement(&self, cell: IVec2, footprint: (u32, u32), sprite_size: Vec2) -> TilePlacement {
+        let grid = self.grid();
+        let (w, h) = (footprint.0.max(1) as i32, footprint.1.max(1) as i32);
+        let min = IVec2::new(cell.x, cell.y - h + 1);
+        let max = IVec2::new(cell.x + w - 1, cell.y);
+        let centre = (grid.cell_center(min) + grid.cell_center(max)) * 0.5;
+        match self.layout {
+            // A single square tile does not sort; a multi-cell object sorts by
+            // its bottom edge, so a character walks behind a tree's canopy and
+            // in front of its trunk, as objects always have.
+            GridShape::Square => TilePlacement {
+                translation: centre,
+                y_sort: (footprint != (1, 1)).then_some(renzora_scene_api::YSort {
+                    z_base: 1.0,
+                    offset: -sprite_size.y * 0.5,
+                }),
+            },
+            GridShape::Isometric | GridShape::HexPointy | GridShape::HexFlat => {
+                let translation = grid.cell_bottom(min)
+                    + Vec2::new(self.tile_offset_x, self.tile_offset_y + sprite_size.y * 0.5);
+                TilePlacement {
+                    translation,
+                    y_sort: Some(renzora_scene_api::YSort { z_base: 1.0, offset: centre.y - translation.y }),
+                }
+            }
+        }
+    }
+
+    /// The cell under a point in the layer's local space.
+    pub fn cell_at(&self, local: Vec2) -> IVec2 {
+        self.grid().cell_at(local)
+    }
     /// Atlas columns actually in effect, given the loaded image width in pixels.
     pub fn effective_columns(&self, image_width_px: f32) -> u32 {
         if self.columns > 0 {
@@ -224,12 +430,96 @@ pub struct TilemapPaintLayer {
     pub opacity: f32,
     /// Editor-only meaning: a locked layer can't be painted or erased.
     pub locked: bool,
+    /// How many tiers tall every tile on this layer stands: 1 (or 0) is the
+    /// tile as painted, 3 stacks two more copies of it on top. For walls,
+    /// whose packs draw one block a tile tall when a room wants a wall three or
+    /// four tiles high (see [`TileTier`]).
+    #[serde(default)]
+    #[reflect(default)]
+    pub tiers: u32,
+    /// World units between one tier and the next: the height of the block's
+    /// upright face. 20 suits the TinyHouse 32 px walls.
+    #[serde(default)]
+    #[reflect(default)]
+    pub tier_step: f32,
 }
 
 impl Default for TilemapPaintLayer {
     fn default() -> Self {
-        Self { order: 0, opacity: 1.0, locked: false }
+        Self { order: 0, opacity: 1.0, locked: false, tiers: 0, tier_step: 0.0 }
     }
+}
+
+/// Runtime-only: one stacked copy of a painted tile, a child of it, `index`
+/// tiers above it (see [`TilemapPaintLayer::tiers`]).
+///
+/// A child rather than a tile on a second paint layer raised by hand, which is
+/// what stacking took before: a layer draws wholly above the layers under it,
+/// so the upper tiers of a back wall covered a bed standing in front of it. As
+/// children, the tiers draw straight after their own tile in its depth turn,
+/// so anything nearer still draws over the whole wall. Unnamed and hidden from
+/// the Hierarchy, so a scene never saves them; [`sync_tile_tiers`] rebuilds
+/// them from the layer's setting.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct TileTier(pub u32);
+
+/// Keep every tile on a stacked paint layer carrying its tier copies: the
+/// right number, the right height, and showing the tile's current picture.
+///
+/// Compared each frame rather than on change because a tile's picture changes
+/// through several components (a repaint swaps the image path, the sheet crop
+/// rewrites `rect`, a flip goes through the look); copying only what differs
+/// keeps an idle map from touching anything.
+#[allow(clippy::type_complexity)]
+fn sync_tile_tiers(
+    mut commands: Commands,
+    layers: Query<(&TilemapPaintLayer, &Children)>,
+    tiles: Query<(&Sprite, Option<&Children>), (With<TilemapTile>, Without<TileTier>)>,
+    mut tiers: Query<(&TileTier, &mut Sprite, &mut Transform), Without<TilemapTile>>,
+) {
+    for (layer, children) in &layers {
+        let wanted = layer.tiers.saturating_sub(1);
+        for tile in children.iter() {
+            let Ok((base, kids)) = tiles.get(tile) else { continue };
+            let mut have = 0;
+            for kid in kids.into_iter().flat_map(|k| k.iter()) {
+                let Ok((tier, mut sprite, mut transform)) = tiers.get_mut(kid) else { continue };
+                if tier.0 > wanted {
+                    commands.entity(kid).try_despawn();
+                    continue;
+                }
+                have = have.max(tier.0);
+                let y = layer.tier_step * tier.0 as f32;
+                if transform.translation.y != y {
+                    transform.translation.y = y;
+                }
+                if !same_picture(&sprite, base) {
+                    *sprite = base.clone();
+                }
+            }
+            // Highest first: the first child draws last, so each tier draws
+            // over the top face of the one below it.
+            for index in ((have + 1)..=wanted).rev() {
+                commands.spawn((
+                    TileTier(index),
+                    base.clone(),
+                    Transform::from_xyz(0.0, layer.tier_step * index as f32, 0.0),
+                    Visibility::default(),
+                    renzora_scene_api::HideInHierarchy,
+                    ChildOf(tile),
+                ));
+            }
+        }
+    }
+}
+
+fn same_picture(a: &Sprite, b: &Sprite) -> bool {
+    a.image == b.image
+        && a.rect == b.rect
+        && a.custom_size == b.custom_size
+        && a.flip_x == b.flip_x
+        && a.flip_y == b.flip_y
+        && a.color == b.color
 }
 
 /// Local Z per unit of [`TilemapPaintLayer::order`].
@@ -328,6 +618,101 @@ pub struct TilemapTile {
 pub struct TilesetHandle {
     pub path: String,
     pub image: Handle<Image>,
+}
+
+/// Runtime-only (not saved): the loaded images of an image-folder palette, in
+/// palette order, plus a hash of the list they were loaded from. Holding the
+/// handles keeps every palette image resident, so the first stroke with a new
+/// tile does not wait on a load, and gives the editor each image's size.
+#[derive(Component)]
+pub struct TilesetImages {
+    pub key: u64,
+    pub handles: Vec<Handle<Image>>,
+}
+
+fn images_key(paths: &[String]) -> u64 {
+    let mut h = DefaultHasher::new();
+    paths.hash(&mut h);
+    h.finish()
+}
+
+/// Runtime-only: the placement settings a layer's tiles were last laid out
+/// with (see [`relayout_tiles`]).
+#[derive(Component)]
+struct PlacementKey(u64);
+
+fn placement_key(layer: &TilemapLayer) -> u64 {
+    let mut h = DefaultHasher::new();
+    layer.layout.hash(&mut h);
+    let g = layer.grid();
+    (g.cell.x.to_bits(), g.cell.y.to_bits(), layer.tile_offset_x.to_bits(), layer.tile_offset_y.to_bits())
+        .hash(&mut h);
+    for o in &layer.tileset_image_offsets {
+        (o.index, o.x.to_bits(), o.y.to_bits()).hash(&mut h);
+    }
+    h.finish()
+}
+
+/// Move a layer's painted tiles when its layout, cell size or tile offset
+/// changes, so switching a map to isometric (or tuning the offset until a pack
+/// sits right) re-lays what is already painted instead of leaving it on the old
+/// grid. The first sighting of a layer only records its key: a loaded scene's
+/// tiles are already where they belong, and moving them would undo any by-hand
+/// nudge on every load.
+#[allow(clippy::type_complexity)]
+fn relayout_tiles(
+    mut commands: Commands,
+    layers: Query<(Entity, &TilemapLayer, Option<&PlacementKey>, Option<&Children>), Changed<TilemapLayer>>,
+    paint_layers: Query<&Children, With<TilemapPaintLayer>>,
+    mut tiles: Query<(
+        &TilemapTile,
+        &mut Transform,
+        Option<&renzora_scene_api::SpriteCustomSize>,
+        Option<&renzora_scene_api::SpriteAtlasRegion>,
+        Option<&TileObject>,
+        Option<&renzora_scene_api::SpriteImagePath>,
+    )>,
+) {
+    for (entity, layer, key, children) in &layers {
+        let now = placement_key(layer);
+        let Some(key) = key else {
+            commands.entity(entity).insert(PlacementKey(now));
+            continue;
+        };
+        if key.0 == now {
+            continue;
+        }
+        commands.entity(entity).insert(PlacementKey(now));
+        // The root's own tiles, then each paint layer's.
+        let mut owned: Vec<Entity> = Vec::new();
+        for child in children.into_iter().flat_map(|c| c.iter()) {
+            match paint_layers.get(child) {
+                Ok(grand) => owned.extend(grand.iter()),
+                Err(_) => owned.push(child),
+            }
+        }
+        for e in owned {
+            let Ok((tile, mut transform, size, region, object, path)) = tiles.get_mut(e) else { continue };
+            let footprint = region.map(|r| (r.w, r.h)).or_else(|| object.map(|o| (o.w, o.h))).unwrap_or((1, 1));
+            let size = size.map(|s| s.0).unwrap_or(Vec2::splat(layer.tile_size));
+            let nudge = layer.image_offset_for(path.map(|p| p.0.as_str()));
+            let placed = layer.tile_placement(IVec2::new(tile.x, tile.y), footprint, size).nudged(nudge);
+            transform.translation.x = placed.translation.x;
+            transform.translation.y = placed.translation.y;
+            // Turned tiles only make sense on a square grid.
+            if layer.layout == GridShape::Isometric {
+                transform.rotation = Quat::IDENTITY;
+            }
+            match placed.y_sort {
+                Some(y) => {
+                    commands.entity(e).insert(y);
+                }
+                None => {
+                    commands.entity(e).remove::<renzora_scene_api::YSort>();
+                }
+            }
+        }
+    }
 }
 
 /// A composite tilemap **object**: the set of atlas cells the user picked in
@@ -484,17 +869,23 @@ impl Plugin for TilemapPlugin {
             .register_type::<TerrainTile>()
             .register_type::<TerrainMode>()
             .register_type::<TileCollision>()
-            .register_type::<TileShape>();
+            .register_type::<TileImageOffset>()
+            .register_type::<TileShape>()
+            .register_type::<GridShape>();
         app.add_systems(
             Update,
-            (sync_tilesets, force_nearest_tileset_sampler).chain(),
+            (sync_tilesets, sync_tileset_images, force_nearest_tileset_sampler).chain(),
         );
+        // Re-lay painted tiles when a layer's grid or tile offset changes.
+        app.add_systems(Update, relayout_tiles);
         // Bake picked-cell objects into single sprites (editor + shipped game).
         app.add_systems(Update, build_tile_object_sprites);
         // Merged static colliders for solid-marked tiles (editor + shipped game).
         app.add_systems(Update, rebuild_tile_colliders);
         // Paint-layer opacity → tiles (editor + shipped game).
         app.add_systems(Update, apply_paint_layer_visuals);
+        // Tall walls: stacked tier copies of each tile (editor + shipped game).
+        app.add_systems(Update, sync_tile_tiers.after(apply_paint_layer_visuals));
         // Older scenes: stack their layers by the old order numbers, once.
         app.add_systems(Update, stack_layers_by_hierarchy);
     }
@@ -527,6 +918,7 @@ struct TileColliderKey(u64);
 /// whether to look at all, then a content hash of the layer's solid-cell set
 /// decides whether the colliders actually need rebuilding (a repaint that
 /// swaps grass for other grass hashes identically and is skipped).
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn rebuild_tile_colliders(
     mut commands: Commands,
     dirty_layers: Query<(), Changed<TilemapLayer>>,
@@ -557,6 +949,7 @@ fn rebuild_tile_colliders(
         &ChildOf,
         Option<&renzora_scene_api::SpriteLook>,
         &Transform,
+        Option<&renzora_scene_api::SpriteImagePath>,
     )>,
     shapes: Query<(Entity, &ChildOf), With<TilemapColliderShape>>,
 ) {
@@ -588,16 +981,27 @@ fn rebuild_tile_colliders(
         let mut acc: u64 = {
             let mut h = DefaultHasher::new();
             layer.tile_size.to_bits().hash(&mut h);
+            layer.layout.hash(&mut h);
+            layer.grid().cell.y.to_bits().hash(&mut h);
             let mut sorted: Vec<u32> = layer.solid_tiles.clone();
             sorted.sort_unstable();
             sorted.hash(&mut h);
             h.finish()
         };
-        for (tile, sheet, child_of, look, transform) in &tiles {
+        for (tile, sheet, child_of, look, transform, image) in &tiles {
             if child_of.parent() != owner {
                 continue;
             }
-            let idx = sheet.frame % (sheet.hframes.max(1) * sheet.vframes.max(1));
+            // An image-folder tile's palette index is its image's place in the
+            // list; an atlas tile's is its frame.
+            let idx = if layer.is_image_folder() {
+                match image.and_then(|p| layer.image_index(&p.0)) {
+                    Some(i) => i,
+                    None => continue,
+                }
+            } else {
+                sheet.frame % (sheet.hframes.max(1) * sheet.vframes.max(1))
+            };
             if !solid.contains(&idx) {
                 continue;
             }
@@ -622,8 +1026,54 @@ fn rebuild_tile_colliders(
             }
         }
         let ts = layer.tile_size;
+        let grid = layer.grid();
         for ((shape, one_way), cells) in groups {
+            // Hexagons do not merge into larger convex shapes, and a half or
+            // slope of a hexagon is not a shape anyone draws, so each solid hex
+            // cell is its own hexagon.
+            if layer.layout.is_hex() {
+                for cell in cells {
+                    let (center, collider) = polygon_collider(grid.cell_polygon(cell), ts, one_way);
+                    commands.spawn((
+                        Name::new(format!("Tile Collider ({}, {})", cell.x, cell.y)),
+                        renzora_scene_api::HideInHierarchy,
+                        renzora_physics::Physics2d,
+                        renzora_physics::auto_fit::SkipAutoFit,
+                        collider,
+                        Transform::from_translation(center.extend(0.0)),
+                        TilemapColliderShape,
+                        ChildOf(owner),
+                    ));
+                }
+                continue;
+            }
             for (min, max) in merge_cells(&cells, shape.merge()) {
+                // On a diamond grid every collider is a polygon: the same
+                // cell-space outline the square grid uses, with each point
+                // carried through the grid. A merged block of cells is still
+                // one collider, just a parallelogram instead of a box.
+                if layer.layout == GridShape::Isometric {
+                    let outline: Vec<Vec2> = match shape.rect() {
+                        Some((lo, hi)) => {
+                            let (a, b) = (min.as_vec2() + lo, max.as_vec2() + hi);
+                            vec![a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)]
+                        }
+                        None => shape.outline().into_iter().map(|p| min.as_vec2() + p).collect(),
+                    };
+                    let points = outline.iter().map(|&p| grid.corner(p)).collect();
+                    let (center, collider) = polygon_collider(points, ts, one_way);
+                    commands.spawn((
+                        Name::new(format!("Tile Collider ({}..{}, {}..{})", min.x, max.x, min.y, max.y)),
+                        renzora_scene_api::HideInHierarchy,
+                        renzora_physics::Physics2d,
+                        renzora_physics::auto_fit::SkipAutoFit,
+                        collider,
+                        Transform::from_translation(center.extend(0.0)),
+                        TilemapColliderShape,
+                        ChildOf(owner),
+                    ));
+                    continue;
+                }
                 let data = match shape.rect() {
                     // A run of cells covering the shape's part of each: from
                     // the first cell's low corner to the last one's high.
@@ -667,6 +1117,24 @@ fn rebuild_tile_colliders(
         }
         commands.entity(owner).insert(TileColliderKey(acc));
     }
+}
+
+/// A polygon collider through `points` (layer space), centred on their
+/// average so the entity's transform sits in the middle of the shape: an
+/// isometric block carried through the grid, or one hexagon.
+fn polygon_collider(points: Vec<Vec2>, ts: f32, one_way: bool) -> (Vec2, renzora_physics::CollisionShapeData) {
+    let center = points.iter().copied().sum::<Vec2>() / points.len().max(1) as f32;
+    let half = points.iter().fold(Vec2::ZERO, |m, p| m.max((*p - center).abs()));
+    (
+        center,
+        renzora_physics::CollisionShapeData {
+            shape_type: renzora_physics::CollisionShapeType::Polygon,
+            points: points.into_iter().map(|p| p - center).collect(),
+            half_extents: half.extend(ts * 0.5),
+            one_way,
+            ..Default::default()
+        },
+    )
 }
 
 /// Join cells of one shape into as few colliders as the shape allows: full
@@ -744,13 +1212,41 @@ fn sync_tilesets(
 ) {
     for (entity, layer, existing) in &changed {
         let path_changed = existing.map(|h| h.path != layer.tileset_path).unwrap_or(true);
-        if path_changed && !layer.tileset_path.is_empty() {
+        // An image-folder palette has no atlas: its `tileset_path` is the
+        // folder, which the asset server cannot load as an image.
+        if path_changed && !layer.tileset_path.is_empty() && !layer.is_image_folder() {
             let image = load_tileset_nearest(&asset_server, layer.tileset_path.clone());
             commands.entity(entity).insert(TilesetHandle {
                 path: layer.tileset_path.clone(),
                 image,
             });
         }
+    }
+}
+
+/// Load an image-folder palette's images, again only when its list changed.
+fn sync_tileset_images(
+    mut commands: Commands,
+    asset_server: Res<AssetServer>,
+    changed: Query<(Entity, &TilemapLayer, Option<&TilesetImages>), Changed<TilemapLayer>>,
+) {
+    for (entity, layer, existing) in &changed {
+        if !layer.is_image_folder() {
+            if existing.is_some() {
+                commands.entity(entity).remove::<TilesetImages>();
+            }
+            continue;
+        }
+        let key = images_key(&layer.tileset_images);
+        if existing.is_some_and(|e| e.key == key) {
+            continue;
+        }
+        let handles = layer
+            .tileset_images
+            .iter()
+            .map(|p| load_tileset_nearest(&asset_server, p.clone()))
+            .collect();
+        commands.entity(entity).insert(TilesetImages { key, handles });
     }
 }
 
@@ -767,13 +1263,15 @@ fn sync_tilesets(
 /// load-order-proof and applies to every user of the image.
 fn force_nearest_tileset_sampler(
     tilesets: Query<&TilesetHandle>,
+    folders: Query<&TilesetImages>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    for tileset in &tilesets {
+    let handles = tilesets.iter().map(|t| &t.image).chain(folders.iter().flat_map(|f| f.handles.iter()));
+    for handle in handles {
         // Read first, mutate only when needed — `get_mut` marks the asset
         // changed (GPU re-upload), which must not happen every frame.
         let needs_fix = images
-            .get(&tileset.image)
+            .get(handle)
             .is_some_and(|img| !matches!(
                 &img.sampler,
                 ImageSampler::Descriptor(d)
@@ -781,7 +1279,7 @@ fn force_nearest_tileset_sampler(
                         && d.mag_filter == ImageFilterMode::Nearest
             ));
         if needs_fix {
-            if let Some(mut img) = images.get_mut(&tileset.image) {
+            if let Some(mut img) = images.get_mut(handle) {
                 img.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor::nearest());
             }
         }
@@ -1071,6 +1569,33 @@ mod tests {
         assert_eq!(app.world().get::<Sprite>(tile).unwrap().color.alpha(), 0.25);
     }
 
+    fn tiers_of(app: &mut App, tile: Entity) -> Vec<(u32, f32)> {
+        let mut q = app.world_mut().query::<(&TileTier, &Transform, &ChildOf)>();
+        let mut v: Vec<(u32, f32)> =
+            q.iter(app.world()).filter(|(_, _, c)| c.parent() == tile).map(|(t, tr, _)| (t.0, tr.translation.y)).collect();
+        v.sort_by_key(|t| t.0);
+        v
+    }
+
+    /// A wall layer three tiers tall stacks two copies on every tile, and
+    /// lowering it takes them away again.
+    #[test]
+    fn a_tall_layer_stacks_tier_copies_on_its_tiles() {
+        let mut app = minimal_app();
+        app.add_systems(Update, sync_tile_tiers);
+        let tile = app.world_mut().spawn((TilemapTile::default(), Sprite::default())).id();
+        let layer = app
+            .world_mut()
+            .spawn((TilemapPaintLayer { tiers: 3, tier_step: 20.0, ..default() }, Transform::default()))
+            .add_child(tile)
+            .id();
+        pump(&mut app, 2);
+        assert_eq!(tiers_of(&mut app, tile), vec![(1, 20.0), (2, 40.0)]);
+        app.world_mut().get_mut::<TilemapPaintLayer>(layer).unwrap().tiers = 2;
+        pump(&mut app, 2);
+        assert_eq!(tiers_of(&mut app, tile), vec![(1, 20.0)]);
+    }
+
     /// An authored opacity outside 0..1 would otherwise reach the renderer as an
     /// alpha it clips unpredictably.
     #[test]
@@ -1174,6 +1699,186 @@ mod tests {
     #[test]
     fn a_new_tilemap_needs_no_restacking() {
         assert!(TilemapLayer::default().layers_by_hierarchy);
+    }
+
+    // ── isometric layout ─────────────────────────────────────────────────────
+
+    fn iso_layer() -> TilemapLayer {
+        TilemapLayer { tile_size: 32.0, layout: GridShape::Isometric, ..default() }
+    }
+
+    /// A square layer must keep placing tiles exactly where it always did.
+    #[test]
+    fn a_square_layer_places_tiles_where_it_always_did() {
+        let layer = TilemapLayer { tile_size: 16.0, ..default() };
+        let p = layer.tile_placement(IVec2::new(2, -1), (1, 1), Vec2::splat(16.0));
+        assert_eq!(p.translation, Vec2::new(40.0, -8.0));
+        assert!(p.y_sort.is_none());
+        // Objects: anchored top-left, growing right and down.
+        let o = layer.tile_placement(IVec2::new(0, 0), (2, 3), Vec2::new(32.0, 48.0));
+        assert_eq!(o.translation, Vec2::new(16.0, -8.0));
+    }
+
+    #[test]
+    fn an_isometric_tile_stands_on_its_diamonds_bottom_point() {
+        let layer = iso_layer();
+        assert_eq!(layer.grid().cell, Vec2::new(32.0, 16.0), "height defaults to half the width");
+        let sprite = Vec2::new(32.0, 32.0);
+        let p = layer.tile_placement(IVec2::new(3, 1), (1, 1), sprite);
+        let bottom = layer.grid().cell_bottom(IVec2::new(3, 1));
+        assert_eq!(p.translation - Vec2::new(0.0, sprite.y * 0.5), bottom);
+        // It sorts by the cell's centre, wherever the sprite's own centre is.
+        let ys = p.y_sort.expect("isometric tiles sort by depth");
+        assert_eq!(p.translation.y + ys.offset, layer.grid().cell_center(IVec2::new(3, 1)).y);
+    }
+
+    #[test]
+    fn the_tile_offset_moves_the_sprite_but_not_its_sort_point() {
+        let mut layer = iso_layer();
+        let plain = layer.tile_placement(IVec2::ZERO, (1, 1), Vec2::splat(32.0));
+        layer.tile_offset_y = -11.0;
+        let moved = layer.tile_placement(IVec2::ZERO, (1, 1), Vec2::splat(32.0));
+        assert_eq!(moved.translation.y, plain.translation.y - 11.0);
+        let sort = |p: TilePlacement| p.translation.y + p.y_sort.unwrap().offset;
+        assert_eq!(sort(moved), sort(plain));
+    }
+
+    /// Nearer cells (lower on screen) must sort in front, which `YSort` does
+    /// by drawing lower sort points later.
+    #[test]
+    fn a_nearer_isometric_cell_sorts_lower() {
+        let layer = iso_layer();
+        let sort = |c: IVec2| {
+            let p = layer.tile_placement(c, (1, 1), Vec2::splat(32.0));
+            p.translation.y + p.y_sort.unwrap().offset
+        };
+        assert!(sort(IVec2::new(0, 0)) < sort(IVec2::new(1, 0)));
+        assert!(sort(IVec2::new(0, 0)) < sort(IVec2::new(0, 1)));
+    }
+
+    #[test]
+    fn refreshing_an_image_folder_keeps_every_index() {
+        let mut layer = TilemapLayer::default();
+        layer.merge_images(["a.png".to_string(), "c.png".to_string()]);
+        // A refresh finds a new file that sorts between the two.
+        layer.merge_images(["a.png".to_string(), "b.png".to_string(), "c.png".to_string()]);
+        assert_eq!(layer.image_index("a.png"), Some(0));
+        assert_eq!(layer.image_index("c.png"), Some(1));
+        assert_eq!(layer.image_index("b.png"), Some(2));
+        // A file gone from disk stays listed, so nothing after it shifts.
+        layer.merge_images(["b.png".to_string()]);
+        assert_eq!(layer.tileset_images.len(), 3);
+        assert!(layer.is_image_folder());
+    }
+
+    /// A per-image nudge moves the picture and leaves the cell it sorts by, so
+    /// a wall nudged down into the floor's row still draws in its own turn.
+    #[test]
+    fn an_image_offset_moves_only_that_images_picture() {
+        let mut layer = iso_layer();
+        layer.merge_images(["t/Floor_32_Red.png".to_string(), "t/Wall_L_32_Red.png".to_string()]);
+        layer.set_image_offset(1, Vec2::new(-4.0, 16.0));
+        assert_eq!(layer.image_offset(0), Vec2::ZERO);
+        assert_eq!(layer.image_offset_for(Some("t/Wall_L_32_Red.png")), Vec2::new(-4.0, 16.0));
+        let plain = layer.tile_placement(IVec2::ZERO, (1, 1), Vec2::splat(32.0));
+        let wall = plain.nudged(layer.image_offset(1));
+        assert_eq!(wall.translation, plain.translation + Vec2::new(-4.0, 16.0));
+        let sort = |p: TilePlacement| p.translation.y + p.y_sort.unwrap().offset;
+        assert_eq!(sort(wall), sort(plain));
+        // Zero clears the entry, so the saved list holds only moved images.
+        layer.set_image_offset(1, Vec2::ZERO);
+        assert!(layer.tileset_image_offsets.is_empty());
+    }
+
+    #[test]
+    fn an_image_family_is_every_image_named_alike() {
+        let mut layer = TilemapLayer::default();
+        layer.merge_images(
+            ["Wall_L_32_Red.png", "Wall_R_32_Red.png", "Wall_L_32_Blue.png", "Floor_32_Red.png", "Wall_L_32_Japan_1.png"]
+                .map(String::from),
+        );
+        assert_eq!(layer.image_family(0), vec![0, 2, 4]);
+        assert_eq!(layer.image_family(1), vec![1]);
+    }
+
+    #[test]
+    fn isometric_solid_cells_build_diamond_polygons() {
+        let mut app = minimal_app();
+        app.add_systems(Update, rebuild_tile_colliders);
+        let mut layer = iso_layer();
+        layer.solid_tiles = vec![0];
+        let root = app.world_mut().spawn((layer, Transform::default())).id();
+        for x in 0..2 {
+            app.world_mut().spawn((
+                TilemapTile { x, y: 0 },
+                renzora_scene_api::SpriteSheet { hframes: 1, vframes: 1, frame: 0 },
+                Transform::default(),
+                ChildOf(root),
+            ));
+        }
+        pump(&mut app, 2);
+        let mut q = app.world_mut().query::<(&renzora_physics::CollisionShapeData, &Transform, &ChildOf)>();
+        let shapes: Vec<_> = q.iter(app.world()).filter(|(_, _, c)| c.parent() == root).collect();
+        assert_eq!(shapes.len(), 1, "two touching cells merge into one collider");
+        let (data, transform, _) = shapes[0];
+        assert_eq!(data.shape_type, CollisionShapeType::Polygon);
+        let world: Vec<Vec2> = data.points.iter().map(|p| *p + transform.translation.truncate()).collect();
+        let grid = TilemapLayer { tile_size: 32.0, layout: GridShape::Isometric, ..default() }.grid();
+        assert_eq!(world, grid.cell_outline(IVec2::new(0, 0), IVec2::new(1, 0)).to_vec());
+    }
+
+    #[test]
+    fn a_hex_tile_stands_on_its_hexagons_bottom_and_sorts_by_its_centre() {
+        let layer = TilemapLayer { tile_size: 32.0, layout: GridShape::HexPointy, ..default() };
+        let grid = layer.grid();
+        assert!((grid.cell.y - 32.0 * 2.0 / 3f32.sqrt()).abs() < 1e-4, "height defaults to a regular hexagon");
+        let cell = IVec2::new(2, -3);
+        let p = layer.tile_placement(cell, (1, 1), Vec2::splat(40.0));
+        assert!((p.translation - Vec2::new(0.0, 20.0) - grid.cell_bottom(cell)).length() < 1e-4);
+        let ys = p.y_sort.expect("hex tiles sort by depth");
+        assert!((p.translation.y + ys.offset - grid.cell_center(cell).y).abs() < 1e-4);
+    }
+
+    /// Each solid hex cell is its own hexagon collider: hexagons do not merge
+    /// into one convex shape the way squares and diamonds do.
+    #[test]
+    fn hex_solid_cells_build_one_hexagon_each() {
+        let mut app = minimal_app();
+        app.add_systems(Update, rebuild_tile_colliders);
+        let mut layer = TilemapLayer { tile_size: 32.0, layout: GridShape::HexFlat, ..default() };
+        layer.solid_tiles = vec![0];
+        let grid = layer.grid();
+        let root = app.world_mut().spawn((layer, Transform::default())).id();
+        for x in 0..2 {
+            app.world_mut().spawn((
+                TilemapTile { x, y: 0 },
+                renzora_scene_api::SpriteSheet { hframes: 1, vframes: 1, frame: 0 },
+                Transform::default(),
+                ChildOf(root),
+            ));
+        }
+        pump(&mut app, 2);
+        let mut q = app.world_mut().query::<(&renzora_physics::CollisionShapeData, &Transform, &ChildOf)>();
+        let shapes: Vec<_> = q.iter(app.world()).filter(|(_, _, c)| c.parent() == root).collect();
+        assert_eq!(shapes.len(), 2);
+        for (data, transform, _) in shapes {
+            assert_eq!(data.shape_type, CollisionShapeType::Polygon);
+            let world: Vec<Vec2> = data.points.iter().map(|p| *p + transform.translation.truncate()).collect();
+            let cell = grid.cell_at(transform.translation.truncate());
+            let want = grid.cell_polygon(cell);
+            assert!(world.iter().zip(&want).all(|(a, b)| a.distance(*b) < 1e-3), "cell {cell}");
+        }
+    }
+
+    /// A scene saved before layouts existed has none of the new fields, and
+    /// must load as the square atlas tilemap it was.
+    #[test]
+    fn an_older_scene_loads_as_a_square_atlas_tilemap() {
+        let json = r#"{"tileset_path":"t.png","tile_size":16.0,"atlas_tile_px":16,"columns":0}"#;
+        let layer: TilemapLayer = serde_json::from_str(json).expect("old layer deserialises");
+        assert_eq!(layer.layout, GridShape::Square);
+        assert!(!layer.is_image_folder());
+        assert_eq!(layer.grid(), TileGrid::square(16.0));
     }
 
     #[test]

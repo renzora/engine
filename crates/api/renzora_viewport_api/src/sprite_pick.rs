@@ -24,6 +24,27 @@ pub fn sprite_size(sprite: &Sprite, images: &Assets<Image>) -> Option<Vec2> {
     Some(image.size_f32())
 }
 
+/// Whether a sprite is pixel art: its image is sampled nearest-pixel, which is
+/// how a project with the Nearest 2D image filter (the default) loads every
+/// sprite. Pixel art only looks right at whole-pixel scales and the same scale
+/// on both axes, so the 2D selection handles scale such a sprite evenly instead
+/// of stretching it.
+pub fn is_pixel_art(sprite: &Sprite, images: &Assets<Image>) -> bool {
+    use bevy::image::{ImageFilterMode, ImageSampler};
+    images.get(&sprite.image).is_some_and(|image| {
+        matches!(&image.sampler, ImageSampler::Descriptor(d) if d.mag_filter == ImageFilterMode::Nearest)
+    })
+}
+
+/// The size of the picture a sprite shows, in pixels: its `rect`, else its
+/// whole image. `None` while the image is loading.
+pub fn native_size(sprite: &Sprite, images: &Assets<Image>) -> Option<Vec2> {
+    if let Some(rect) = sprite.rect {
+        return Some(rect.size());
+    }
+    images.get(&sprite.image).map(|i| i.size_f32())
+}
+
 /// The sprite's alpha at `local`, a point relative to the sprite's centre and
 /// already rotated into its frame. `None` when the image is not loaded (the
 /// caller should then trust the box alone) or the point is outside the sprite.

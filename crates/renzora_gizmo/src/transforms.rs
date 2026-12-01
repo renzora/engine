@@ -80,7 +80,14 @@ pub(crate) fn update_gizmo_transforms(
     // picking. `ActiveTool` decides who owns the mouse; this decides who owns
     // the handles, and they are not the same question.
     let borrow = target.as_deref().copied().filter(|t| t.engaged());
-    let mode = borrow.map_or(*mode, |t| t.mode);
+    // The 2D view has its own selection chrome (frame, resize and rotate
+    // handles, see `picker_2d`). The 3D handles drawn there as well put the
+    // rotate tool's Z ring, which faces the 2D camera, round the sprite as a
+    // large blue circle that flickered in and out with every click.
+    let in_2d = viewport_settings
+        .as_ref()
+        .is_some_and(|s| s.viewport_view == renzora_viewport_api::ViewportView::Two);
+    let mode = borrow.map_or(if in_2d { GizmoMode::Select } else { *mode }, |t| t.mode);
     // Hide mesh gizmos during modal transform and when NOT in Translate mode
     // (rotate/scale are drawn via immediate line gizmos).
     let show_meshes = (selected.is_some() || borrow.is_some())

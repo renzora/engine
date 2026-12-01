@@ -12,7 +12,8 @@
 //!
 //! Spacing comes from `ViewportSettings.grid_size_2d` (the number input next
 //! to the toolbar's Grid switch) — its own setting, independent of the snap
-//! step. Visibility is the 2D-only `ViewportSettings.show_grid_2d`, toggled by
+//! step. `grid_shape_2d` picks square cells, 2:1 isometric diamonds, or
+//! regular pointy- or flat-topped hexagons that wide. Visibility is the 2D-only `ViewportSettings.show_grid_2d`, toggled by
 //! the toolbar's grid pill: on by default, and deliberately independent of the 3D
 //! `show_grid` so hiding one view's grid doesn't blank the other's. The camera boundary stays a gizmo
 //! (drawing over sprites is *desired* for a frame marker) and shows whenever
@@ -27,6 +28,7 @@ use bevy::sprite_render::{AlphaMode2d, ColorMaterial};
 use renzora_viewport_api::{
     ViewportSettings, ViewportView, Viewports, VIEWPORT_2D_GRID_LAYER_BASE, VIEWPORT_COUNT,
 };
+use renzora_scene_api::grid::{GridShape, TileGrid};
 use renzora_scene_api::ViewportCamera2d;
 use renzora_project_api::PlayModeState;
 
@@ -63,6 +65,16 @@ pub(crate) struct GridKey {
     minor: GridPass,
     major: GridPass,
     color: [u8; 3],
+    /// The cell shape. For anything but squares a pass's `start` and `cells`
+    /// are in cell units (see `renzora::core::grid`) rather than world units,
+    /// so the key still only changes when the view crosses a whole cell.
+    shape: GridShape,
+}
+
+/// The grid of one non-square pass: 2:1 diamonds or regular hexagons
+/// `spacing` wide.
+fn shaped_grid(shape: GridShape, spacing: f32) -> TileGrid {
+    TileGrid::new(shape, spacing, 0.0)
 }
 
 /// Bevy system: maintain a 2D editor grid mesh *per viewport* + draw the camera
@@ -241,14 +253,17 @@ fn compute_grid_key(
     if !base_px.is_finite() || base_px <= 0.0 {
         return None;
     }
-    let level = if base_px >= MIN_CELL_PX {
+    // Hexagons twice the size do not line up with the ones under them, so a
+    // hex grid never coarsens and has no section lines: it fades out instead.
+    let hex = settings.grid_shape_2d.is_hex();
+    let level = if base_px >= MIN_CELL_PX || hex {
         0
     } else {
         ((MIN_CELL_PX / base_px).log2().ceil() as i32).clamp(0, 32)
     };
     let minor_span = tile * 2f32.powi(level);
 
-    let major_step = if settings.show_subgrid { 8 } else { 1 };
+    let major_step = if settings.show_subgrid && !hex { 8 } else { 1 };
     let major_span = minor_span * major_step as f32;
 
     // Each pass's first line sits on the multiple of ITS OWN spacing at (or
@@ -285,20 +300,40 @@ fn compute_grid_key(
     // were 2x, which made every eighth line the first thing you saw.
     let major_alpha = ((a_base as f32 * 1.6).min(255.0) * fade(major_span)) as u8;
 
-    let key = GridKey {
-        minor: GridPass {
-            start: start_for(tile),
-            spacing: tile,
-            cells: cells_for(tile),
-            alpha: if settings.show_subgrid { minor_alpha } else { 0 },
-        },
-        major: GridPass {
-            start: start_for(major_span),
-            spacing: major_span,
-            cells: cells_for(major_span),
-            alpha: major_alpha,
-        },
-        color: [r, g, b],
+    // A diamond or hex grid's cells run along its two cell axes, so the range
+    // to draw is the view's four corners in cell units, widened to whole cells.
+    let shape = settings.grid_shape_2d;
+    let iso = shape != GridShape::Square;
+    let iso_range = |span: f32| -> (Vec2, UVec2) {
+        let grid = shaped_grid(shape, span);
+        let corners = [view_min, Vec2::new(view_max.x, view_min.y), view_max, Vec2::new(view_min.x, view_max.y)]
+            .map(|p| grid.to_cell_space(p));
+        let lo = corners.iter().fold(Vec2::splat(f32::MAX), |m, c| m.min(*c)).floor() - Vec2::ONE;
+        let hi = corners.iter().fold(Vec2::splat(f32::MIN), |m, c| m.max(*c)).ceil() + Vec2::ONE;
+        let cells = (hi - lo).max(Vec2::ONE).min(Vec2::splat(1024.0));
+        (lo, cells.as_uvec2())
+    };
+    let pass = |span: f32, alpha: u8| -> GridPass {
+        let (start, cells) = if iso { iso_range(span) } else { (start_for(span), cells_for(span)) };
+        GridPass { start, spacing: span, cells, alpha }
+    };
+
+    let key = if hex {
+        // One pass at the configured size, at full section-line strength
+        // since there is nothing coarser to carry the structure.
+        GridKey {
+            minor: pass(tile, 0),
+            major: pass(tile, major_alpha),
+            color: [r, g, b],
+            shape,
+        }
+    } else {
+        GridKey {
+            minor: pass(tile, if settings.show_subgrid { minor_alpha } else { 0 }),
+            major: pass(major_span, major_alpha),
+            color: [r, g, b],
+            shape,
+        }
     };
 
     if key.minor.alpha == 0 && key.major.alpha == 0 {
@@ -322,6 +357,41 @@ fn build_grid_mesh(key: &GridKey) -> Mesh {
         let color = Color::srgba_u8(key.color[0], key.color[1], key.color[2], pass.alpha)
             .to_linear()
             .to_f32_array();
+        if key.shape.is_hex() {
+            // Each hexagon's own three edges, so shared edges are drawn once.
+            // `start` is in cell units here.
+            let grid = shaped_grid(key.shape, pass.spacing);
+            let lo = pass.start.floor().as_ivec2();
+            let hi = lo + pass.cells.as_ivec2();
+            for [a, b] in grid.grid_edges(lo, hi) {
+                for p in [a, b] {
+                    positions.push([p.x, p.y, 0.0]);
+                    colors.push(color);
+                }
+            }
+            continue;
+        }
+        if key.shape == GridShape::Isometric {
+            // One line per whole cell along each axis, the full height of the
+            // range along the other. `start` is in cell units here.
+            let grid = shaped_grid(key.shape, pass.spacing);
+            let (lo, n) = (pass.start, pass.cells.as_vec2());
+            for i in 0..=pass.cells.x {
+                let a = lo.x + i as f32;
+                for p in [grid.corner(Vec2::new(a, lo.y)), grid.corner(Vec2::new(a, lo.y + n.y))] {
+                    positions.push([p.x, p.y, 0.0]);
+                    colors.push(color);
+                }
+            }
+            for j in 0..=pass.cells.y {
+                let b = lo.y + j as f32;
+                for p in [grid.corner(Vec2::new(lo.x, b)), grid.corner(Vec2::new(lo.x + n.x, b))] {
+                    positions.push([p.x, p.y, 0.0]);
+                    colors.push(color);
+                }
+            }
+            continue;
+        }
         // `start` is a multiple of the spacing on both axes, so every line
         // below lands on an exact spacing multiple — flush with tile edges.
         let len = Vec2::new(

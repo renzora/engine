@@ -29,10 +29,12 @@ mod drag;
 mod entity_labels;
 mod grid_2d;
 mod hover;
+mod iso_turn;
 mod light_gizmo;
 mod lines;
 mod material;
 mod meshes;
+mod modal_2d;
 pub mod modal_transform;
 mod pick_list;
 mod picker_2d;
@@ -341,12 +343,16 @@ impl Plugin for GizmoPlugin {
         // click selects an entity *and* captures its drag offset in the
         // same frame.
         app.init_resource::<picker_2d::Drag2dState>();
+        app.init_resource::<iso_turn::IsoTurnRequest>();
+        app.init_resource::<renzora_viewport_api::outline::SpriteOutlines>();
         app.init_resource::<renzora_viewport_api::ViewportCursorRequest>();
         app.init_resource::<renzora_viewport_api::ViewportBoxSelect2d>();
         app.add_systems(
             Update,
             (
+                modal_2d::start_modal_grab_2d,
                 picker_2d::pick_2d_system,
+                iso_turn::apply_iso_turn,
                 picker_2d::box_select_2d_system,
                 picker_2d::draw_lasso_2d,
                 picker_2d::drag_move_2d_system,

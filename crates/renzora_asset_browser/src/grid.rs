@@ -101,21 +101,40 @@ pub(crate) fn list_entries(w: &Rx) -> std::sync::Arc<Vec<Entry>> {
 pub(crate) fn mark_listing_stale(
     mut changes: MessageReader<renzora_project_api::project_files::ProjectFileChanged>,
     mut state: ResMut<NativeAssets>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
 ) {
-    let Some(current) = state.current.clone() else {
+    // `current` is `None` while the panel shows the project root, which is
+    // where it opens. Returning early on `None` meant a folder copied into a
+    // fresh project never appeared until the user clicked into another folder
+    // and back. Fall back to the root exactly as `refresh_listing` does.
+    let Some(current) = state
+        .current
+        .clone()
+        .or_else(|| project.as_ref().map(|p| p.path.clone()))
+    else {
         changes.clear();
         return;
     };
-    // `bypass_change_detection` so a burst that touches nothing on screen does
-    // not mark `NativeAssets` changed and wake every reactive panel bound to it.
+    // Plain reads go through `Deref`, so a burst that touches nothing on screen
+    // does not mark `NativeAssets` changed and wake every reactive panel bound
+    // to it; only an actual hit below writes.
     let mut stale = false;
+    let mut tree_changed = false;
     for change in changes.read() {
         if change.path.parent() == Some(current.as_path()) {
             stale = true;
         }
+        // The tree lists folders (and, in the narrow layout, files), so any
+        // folder appearing or going away reshapes it wherever it is.
+        if change.is_dir || state.narrow {
+            tree_changed = true;
+        }
     }
     if stale {
         state.listing_dirty = true;
+    }
+    if tree_changed {
+        state.tree_generation = state.tree_generation.wrapping_add(1);
     }
 }
 

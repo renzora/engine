@@ -213,6 +213,41 @@ match ctx.world().call("inventory.add_item", BusValue::map().with("id", "sword")
 
 The list is rebuilt from nothing every frame, so draw your whole picture each time and never remove anything. Use the `Draw` hook, which hands you the surface's real size.
 
+## Grids
+
+`renzora::core::grid::TileGrid` does the maths for square, isometric and hexagonal grids, the same maths the tilemap and the 2D view's grid use. Use it to turn a mouse position into a tile, or a tile into a position.
+
+```rust
+use bevy::prelude::*;
+use renzora::core::grid::TileGrid;
+
+// Diamonds 32 wide and 16 tall.
+let grid = TileGrid::isometric(32.0, 16.0);
+let cell = grid.cell_at(Vec2::new(40.0, 25.0)); // which diamond a point is in
+let centre = grid.cell_center(cell);            // the middle of that diamond
+let bottom = grid.cell_bottom(cell);            // its lowest point, where a sprite stands
+let outline = grid.cell_outline(cell, cell);    // its four corners, for drawing it
+```
+
+| Method | Returns |
+|---|---|
+| `TileGrid::square(size)` / `TileGrid::isometric(width, height)` | A grid |
+| `TileGrid::new(shape, width, height)` | A grid of any `GridShape` (`Square`, `Isometric`, `HexPointy`, `HexFlat`); a height of `0` picks the shape's usual one |
+| `cell_at(p)` | The cell a position is in. For diamonds and hexagons, the cell itself, not its bounding box |
+| `cell_center(cell)` / `cell_bottom(cell)` | A cell's centre, or its lowest point |
+| `cell_polygon(cell)` | A cell's corners: four, or six for a hexagon |
+| `neighbours(cell)` | The cells sharing an edge with it: four, or six on a hex grid |
+| `cell_outline(min, max)` | The four corners round a block of square or diamond cells |
+| `region_edges(min, max)` | The outline of a block of cells as line segments, for any shape |
+| `snap(p, half_steps)` | The nearest cell corner, or with `half_steps` the nearest corner, centre or edge midpoint. On a hex grid, the nearest centre, or with `half_steps` the nearest centre or hexagon corner |
+| `corner(c)` / `to_cell_space(p)` | Between positions and fractional cell coordinates |
+
+On an isometric grid, cell `x` runs right and up the screen and cell `y` runs left and up. A cell with a smaller `x + y` is lower on the screen and nearer the viewer, so give isometric sprites a `YSort` and they draw in the right order.
+
+A hex grid uses axial cells: on a pointy-top grid `x` steps one hexagon right and `y` one row up and half a hexagon right; on a flat-top grid `x` steps one column right and half a hexagon up, `y` one hexagon up. Cell `(0, 0)` stands on the origin.
+
+To match a tilemap, build the grid from its **Tile Size** and **Tile Height** (a height of `0` there means half the size). Positions are local to whatever the grid belongs to, so subtract the tilemap's position first.
+
 ## Requirements
 
 A Rust script is compiled on the machine that opens the project, so that machine needs a compiler.

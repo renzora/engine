@@ -176,6 +176,9 @@ pub(crate) fn header_groups(
     commands.entity(pixel_snap_2d).insert(TwoDOnly);
     let smart_snap_2d = snap::smart_snap_2d_toggle(commands, fonts);
     commands.entity(smart_snap_2d).insert(TwoDOnly);
+    // Square, isometric or hex: the grid's lines and what a snapped move lands on.
+    let iso_grid_2d = snap::grid_shape_2d_dropdown(commands, fonts);
+    commands.entity(iso_grid_2d).insert(TwoDOnly);
     let zoom_2d = camera::build_zoom_2d_menu(commands, fonts);
     commands.entity(zoom_2d).insert(TwoDOnly);
 
@@ -233,7 +236,7 @@ pub(crate) fn header_groups(
         // with the 4px spacers they used to carry between each pill: move,
         // rotate and scale snap are one setting read three ways, so they should
         // sit as tight together as `3D` and `Select` do.
-        (group(commands, "hdr-snaps", 2.0, &[translate, rotate, scale, pixel_snap_2d, smart_snap_2d, grid_2d]), "snaps"),
+        (group(commands, "hdr-snaps", 2.0, &[translate, rotate, scale, pixel_snap_2d, smart_snap_2d, grid_2d, iso_grid_2d]), "snaps"),
         (group(commands, "hdr-display", 2.0, &[options_dd]), "display"),
         (group(commands, "hdr-overlay-2d", 2.0, &[overlay_2d_dd, zoom_2d]), "overlay_2d"),
     ]

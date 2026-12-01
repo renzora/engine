@@ -238,6 +238,8 @@ pub fn load_scene_from_string(world: &mut World, ron: &str) {
                 world.entity_mut(child).remove::<ChildOf>();
                 world.entity_mut(child).insert(ChildOf(parent));
             }
+            let loaded: Vec<Entity> = entity_map.values().copied().collect();
+            super::sibling_order::restore_sibling_order(world, &loaded);
         }
         Err(e) => {
             error!("Failed to write scene from string to world: {}", e);
@@ -554,6 +556,8 @@ pub fn load_scene(world: &mut World, path: &Path) {
                 world.entity_mut(child).remove::<ChildOf>();
                 world.entity_mut(child).insert(ChildOf(parent));
             }
+            let loaded: Vec<Entity> = entity_map.values().copied().collect();
+            super::sibling_order::restore_sibling_order(world, &loaded);
 
             // Expand nested scene instances referenced from the host scene.
             expand_scene_instances(world);

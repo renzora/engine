@@ -314,7 +314,16 @@ pub(crate) fn register(app: &mut App) {
             select_tiles_from_atlas,
             resize_selection,
             // Grouped: a system tuple holds at most 20.
-            (tool_row_clicks, tool_row_highlight),
+            (
+                tool_row_clicks,
+                tool_row_highlight,
+                crate::palette_images::pick_image,
+                crate::palette_images::highlight_picked,
+                crate::palette_images::refresh_clicked,
+                crate::palette_images::scroll_folder_palette,
+                crate::palette_images::family_offset_clicked,
+                crate::palette_images::fit_palette_columns,
+            ),
         )
             .run_if(in_state(SplashState::Editor)),
     );
@@ -581,7 +590,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .id();
     let drop_hint = commands
         .spawn((
-            Text::new("Drop tileset to import"),
+            Text::new("Drop a tileset image or a folder of tiles to import"),
             ui_font(&fonts.ui, 13.0),
             TextColor(rgb(text_primary())),
             bevy::picking::Pickable::IGNORE,
@@ -607,7 +616,7 @@ fn tileset_drop_indicator(
     let want = payload.as_ref().is_some_and(|p| {
         p.is_detached
             && root.iter().any(|r| r.cursor_over)
-            && p.paths.iter().any(|path| crate::is_tileset(path))
+            && p.paths.iter().any(|path| crate::is_tileset(path) || path.is_dir())
     });
     for mut node in &mut overlays {
         let display = if want { Display::Flex } else { Display::None };
@@ -703,13 +712,28 @@ fn mirror_paint_layer_list(
             });
         }
         rows.sort_by_key(|r| r.entity.map_or(usize::MAX, position));
-        rows.push(PaintLayerRowData {
-            entity: None,
-            name: "Base".to_string(),
-            order: i32::MIN,
-            visible: true,
-            locked: false,
-        });
+        // Base sits where the root's first own tile is, so the list shows the
+        // real draw order; listing it last always claimed every layer was in
+        // front of the floor even when it was drawn behind it.
+        let base_at = kids
+            .get(root)
+            .ok()
+            .and_then(|c| c.iter().position(|k| !layers.contains(k)))
+            .unwrap_or(usize::MAX);
+        let insert_at = rows
+            .iter()
+            .position(|r| r.entity.map_or(usize::MAX, position) > base_at)
+            .unwrap_or(rows.len());
+        rows.insert(
+            insert_at,
+            PaintLayerRowData {
+                entity: None,
+                name: "Base".to_string(),
+                order: i32::MIN,
+                visible: true,
+                locked: false,
+            },
+        );
     }
     if let Some(sel) = active_layer.0 {
         if !rows.iter().any(|r| r.entity == Some(sel)) {
@@ -926,23 +950,46 @@ fn paint_layer_clicks(
     }
 }
 
-/// Swap a paint layer with the next layer above (`up`) or below it among its
-/// tilemap's children, which is the Hierarchy and so the draw order. Tiles and
-/// other children keep their places. One undo step, restoring the order.
+/// Move a paint layer one step up or down the stack of its tilemap's children,
+/// which is the Hierarchy and so the draw order. One undo step.
+///
+/// The root's own tiles (the Base row) count as one step, placed where the
+/// first of them sits. Swapping only with other layers left a tilemap with a
+/// single layer unable to move it past its base tiles at all, so a layer that
+/// a reload had put behind the floor stayed there whatever the arrows said.
+/// Gathering the base tiles into one block also tidies a stack whose tiles
+/// ended up scattered between layers.
 fn move_layer(world: &mut World, layer: Entity, up: bool) {
     let Some(root) = world.get::<ChildOf>(layer).map(|c| c.parent()) else { return };
     let Some(before) = world.get::<Children>(root).map(|c| c.iter().collect::<Vec<_>>()) else { return };
     let is_layer = |e: Entity| world.get::<TilemapPaintLayer>(e).is_some();
-    let Some(at) = before.iter().position(|&e| e == layer) else { return };
-    // The neighbouring layer in that direction; up is towards the first child.
-    let other = if up {
-        before[..at].iter().rposition(|&e| is_layer(e))
-    } else {
-        before[at + 1..].iter().position(|&e| is_layer(e)).map(|i| at + 1 + i)
-    };
+    // `None` stands for the base block.
+    let mut units: Vec<Option<Entity>> = Vec::new();
+    let mut base: Vec<Entity> = Vec::new();
+    for &e in &before {
+        if is_layer(e) {
+            units.push(Some(e));
+        } else {
+            if base.is_empty() {
+                units.push(None);
+            }
+            base.push(e);
+        }
+    }
+    let Some(at) = units.iter().position(|u| *u == Some(layer)) else { return };
+    let other = if up { at.checked_sub(1) } else { Some(at + 1).filter(|&i| i < units.len()) };
     let Some(other) = other else { return };
-    let mut after = before.clone();
-    after.swap(at, other);
+    units.swap(at, other);
+    let after: Vec<Entity> = units
+        .iter()
+        .flat_map(|u| match u {
+            Some(e) => vec![*e],
+            None => base.clone(),
+        })
+        .collect();
+    if after == before {
+        return;
+    }
     world.entity_mut(root).replace_children(&after);
     record_child_order(world, root, before, after, "Reorder layer");
 }
@@ -1023,6 +1070,10 @@ fn atlas_snapshot(world: &Rx) -> KeyedSnapshot {
     let mut data: Option<(Handle<Image>, Vec2)> = None;
 
     let active = world.get_resource::<ActiveTilemap>().and_then(|a| a.0);
+    // An image-folder tilemap shows its images as thumbnails instead.
+    if let Some(folder) = active.and_then(|e| crate::palette_images::snapshot(world, e)) {
+        return folder;
+    }
     if let Some(e) = active {
         if let Some(tileset) = world.get::<TilesetHandle>(e) {
             let px = world
@@ -1056,7 +1107,7 @@ fn atlas_snapshot(world: &Rx) -> KeyedSnapshot {
     {
         "Select a tilemap above to pick a brush"
     } else {
-        "Drop a tileset image here to create a tilemap"
+        "Drop a tileset image, or a folder of tile images, here to create a tilemap"
     };
 
     KeyedSnapshot {
@@ -1468,12 +1519,15 @@ fn toggle_solid_cells(
         return;
     }
     let Some(e) = active.0 else { return };
-    let Ok(tileset) = tilesets.get(e) else { return };
     let Ok(mut layer) = layers.get_mut(e) else { return };
-    let Some(img) = images.get(&tileset.image) else {
-        return;
+    // The palette's column count turns a pick into tile indices: a folder is
+    // one long row, an atlas has to have loaded to know its width.
+    let cols = if layer.is_image_folder() {
+        (layer.tileset_images.len() as u32).max(1)
+    } else {
+        let Some(img) = tilesets.get(e).ok().and_then(|t| images.get(&t.image)) else { return };
+        layer.effective_columns(img.size_f32().x).max(1)
     };
-    let cols = layer.effective_columns(img.size_f32().x).max(1);
     // Both branches below always change the layer, so the undo step is queued
     // up front; it reads the edited layer when it runs, after this system.
     let before = layer.clone();

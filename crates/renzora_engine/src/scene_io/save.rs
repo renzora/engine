@@ -165,7 +165,23 @@ pub fn extract_authored(
         });
     }
     drop(registry);
+    stamp_sibling_indices(world, &mut scene);
     scene
+}
+
+/// Write each child's place among its parent's children into the scene data
+/// as a [`SiblingIndex`](renzora_scene_api::SiblingIndex), so a load can put
+/// the children back in this order. Into the scene only: the live entities
+/// never carry it.
+fn stamp_sibling_indices(world: &World, scene: &mut renzora_bsn::DynamicScene) {
+    for entity in &mut scene.entities {
+        let id = entity.entity;
+        let Some(parent) = world.get::<ChildOf>(id).map(|c| c.parent()) else { continue };
+        let Some(at) = world.get::<Children>(parent).and_then(|kids| kids.iter().position(|k| k == id)) else {
+            continue;
+        };
+        entity.components.push(Box::new(renzora_scene_api::SiblingIndex(at as u32)));
+    }
 }
 
 /// Components the engine puts on a camera from settings saved elsewhere:

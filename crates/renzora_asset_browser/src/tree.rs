@@ -239,6 +239,7 @@ pub(crate) fn tree_token(world: &Rx) -> u64 {
         st.tree_search.hash(&mut h);
         st.renaming.hash(&mut h);
         st.rename_surface.hash(&mut h);
+        st.tree_generation.hash(&mut h);
     }
     if let Some(root) = project_root(world) {
         root.hash(&mut h);

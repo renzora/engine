@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32};
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
+pub mod outline;
 pub mod sprite_pick;
 
 const DEFAULT_WIDTH: u32 = 1280;
@@ -1120,6 +1121,10 @@ pub struct ViewportSettings {
     /// with the default 16-unit tiles. Editable inline next to the Grid
     /// switch (2D view only).
     pub grid_size_2d: f32,
+    /// Square cells, or 2:1 isometric diamonds `grid_size_2d` wide. Decides
+    /// both the 2D grid's lines and what a snapped move lands on. Toolbar
+    /// toggle next to the grid size (2D view only).
+    pub grid_shape_2d: renzora_scene_api::grid::GridShape,
     /// The 2D view's ruler bars (+ tick labels and the cursor marker ticks).
     /// On by default — they're the coordinate reference for the whole 2D
     /// editor — but toggleable for a chrome-free view. Toolbar switch
@@ -1266,6 +1271,7 @@ impl Default for ViewportSettings {
             smart_snap_2d: true,
             // Matches the default tilemap tile size (16 units = 16 px art).
             grid_size_2d: 16.0,
+            grid_shape_2d: renzora_scene_api::grid::GridShape::Square,
             show_rulers_2d: true,
             show_cursor_coords_2d: true,
             grid_color_2d: DEFAULT_GRID_COLOR_2D,
@@ -1364,6 +1370,9 @@ pub struct PersistedViewportSettings {
     /// convention) for projects saved before the field existed.
     #[serde(default = "default_grid_size_2d")]
     pub grid_size_2d: f32,
+    /// 2D grid shape. Square for projects saved before isometric grids.
+    #[serde(default)]
+    pub grid_shape_2d: renzora_scene_api::grid::GridShape,
     /// 2D-view ruler toggle. Defaults on — rulers pre-date the switch, so
     /// older projects keep looking the way they did.
     #[serde(default = "default_true")]
@@ -1486,6 +1495,7 @@ impl PersistedViewportSettings {
             show_guides_2d: s.show_guides_2d,
             smart_snap_2d: s.smart_snap_2d,
             grid_size_2d: s.grid_size_2d,
+            grid_shape_2d: s.grid_shape_2d,
             show_rulers_2d: s.show_rulers_2d,
             show_cursor_coords_2d: s.show_cursor_coords_2d,
             grid_color_2d: s.grid_color_2d,
@@ -1570,6 +1580,7 @@ impl PersistedViewportSettings {
         s.grid_divisions = self.grid_divisions.clamp(1, 64);
         s.show_subgrid = self.show_subgrid;
         s.grid_size_2d = self.grid_size_2d;
+        s.grid_shape_2d = self.grid_shape_2d;
         s.lasso_select_2d = self.lasso_select_2d;
         s.pixel_snap_2d = self.pixel_snap_2d;
         s.show_guides_2d = self.show_guides_2d;
@@ -1748,6 +1759,7 @@ mod tests {
             show_guides_2d: false,
             smart_snap_2d: false,
             grid_size_2d: 32.0,
+            grid_shape_2d: renzora_scene_api::grid::GridShape::Isometric,
             show_rulers_2d: false,
             show_cursor_coords_2d: false,
             grid_color_2d: [128, 200, 255, 60],
@@ -1833,6 +1845,7 @@ mod tests {
         assert_eq!(original.show_guides_2d, restored.show_guides_2d);
         assert_eq!(original.smart_snap_2d, restored.smart_snap_2d);
         assert_eq!(original.grid_size_2d, restored.grid_size_2d);
+        assert_eq!(original.grid_shape_2d, restored.grid_shape_2d);
         assert_eq!(original.show_rulers_2d, restored.show_rulers_2d);
         assert_eq!(original.show_cursor_coords_2d, restored.show_cursor_coords_2d);
         assert_eq!(original.show_gizmos_2d, restored.show_gizmos_2d);

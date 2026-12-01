@@ -28,7 +28,7 @@ use bevy::window::PrimaryWindow;
 
 use renzora_project_api::{InputFocusState, PlayModeState, SplashState};
 use renzora_scene_api::EditorCamera2d;
-use renzora_tilemap::{TilemapLayer, TilemapPaintLayer, TilemapTile};
+use renzora_tilemap::{TileGrid, TilemapLayer, TilemapPaintLayer, TilemapTile};
 use renzora_viewport_api::{ViewportSettings, ViewportState, ViewportView};
 
 use crate::{
@@ -113,11 +113,11 @@ fn target_layer(world: &World) -> Option<Entity> {
     Some(layer)
 }
 
-/// The cell under the cursor and the tile size, by the tilemap's grid.
-fn pointer_cell(world: &mut World) -> Option<(IVec2, f32, Vec2)> {
+/// The cell under the cursor and the tilemap's grid.
+fn pointer_cell(world: &mut World) -> Option<(IVec2, TileGrid, Vec2)> {
     let tilemap = world.get_resource::<ActiveTilemap>().and_then(|a| a.0)?;
-    let ts = world.get::<TilemapLayer>(tilemap)?.tile_size;
-    if ts <= 0.0 {
+    let grid = world.get::<TilemapLayer>(tilemap)?.grid();
+    if !grid.is_valid() {
         return None;
     }
     let origin = world.get::<GlobalTransform>(tilemap)?.translation().truncate();
@@ -129,7 +129,7 @@ fn pointer_cell(world: &mut World) -> Option<(IVec2, f32, Vec2)> {
     };
     let vs = world.get_resource::<ViewportState>()?;
     let p = cursor_to_world(cursor, vs, &camera, &cam_gt)? - origin;
-    Some((IVec2::new((p.x / ts).floor() as i32, (p.y / ts).floor() as i32), ts, origin))
+    Some((grid.cell_at(p), grid, origin))
 }
 
 /// Tiles on `layer` whose cell is inside the box.
@@ -193,7 +193,7 @@ fn clear_cells(world: &mut World, label: &str) {
 }
 
 /// Stamp the copy with its top-left at `at`, replacing what is under it.
-fn stamp(world: &mut World, layer: Entity, at: IVec2, ts: f32) {
+fn stamp(world: &mut World, layer: Entity, at: IVec2, grid: TileGrid) {
     let (tiles, origin) = {
         let c = world.resource::<TileClipboard>();
         (c.tiles.clone(), c.origin)
@@ -230,7 +230,7 @@ fn stamp(world: &mut World, layer: Entity, at: IVec2, ts: f32) {
     }
 
     for t in &tiles {
-        spawn_tile(world, layer, &placed(t, at, origin, ts));
+        spawn_tile(world, layer, &placed(t, at, origin, grid));
     }
     record(world, layer, before, "Paste tiles");
 }
@@ -239,11 +239,13 @@ fn stamp(world: &mut World, layer: Entity, at: IVec2, ts: f32) {
 /// `at`: its cell, name and position. Moved by whole cells from where it was
 /// copied, so its place within its cell (an object's centre, a tile's) is kept
 /// exactly. `t.tile` is relative to the copy's box, but the position is the
-/// copied one, so the move is from the copied top-left `origin` to `at`.
-fn placed(t: &TileSnap, at: IVec2, origin: IVec2, ts: f32) -> TileSnap {
+/// copied one, so the move is from the copied top-left `origin` to `at`. On
+/// either grid shape a whole-cell move is the same offset for every cell, the
+/// distance between the two cells' corners.
+fn placed(t: &TileSnap, at: IVec2, origin: IVec2, grid: TileGrid) -> TileSnap {
     let cell = at + IVec2::new(t.tile.x, t.tile.y);
     let mut out = t.clone();
-    out.transform.translation += ((at - origin).as_vec2() * ts).extend(0.0);
+    out.transform.translation += (grid.corner(at.as_vec2()) - grid.corner(origin.as_vec2())).extend(0.0);
     out.tile = TilemapTile { x: cell.x, y: cell.y };
     out.name = if t.object.is_some() || t.atlas_region.is_some() {
         format!("Object ({}, {})", cell.x, cell.y)
@@ -278,11 +280,36 @@ mod tests {
             ysort: None,
             collider: None,
         };
-        let p = placed(&copied, IVec2::new(2, 5), IVec2::new(9, -2), 16.0);
+        let p = placed(&copied, IVec2::new(2, 5), IVec2::new(9, -2), TileGrid::square(16.0));
         assert_eq!((p.tile.x, p.tile.y), (3, 4));
         // Cell (3, 4)'s centre, exactly as painting puts a tile there.
         assert_eq!(p.transform.translation.truncate(), Vec2::new(3.0 * 16.0 + 8.0, 4.0 * 16.0 + 8.0));
         assert_eq!(p.name, "Tile (3, 4)");
+    }
+
+    /// On an isometric grid the paste must land where painting would put the
+    /// tile at its new cell, not move by a square-grid distance.
+    #[test]
+    fn an_isometric_paste_lands_on_its_new_diamond() {
+        let layer = TilemapLayer { tile_size: 32.0, layout: renzora_tilemap::GridShape::Isometric, ..default() };
+        let grid = layer.grid();
+        let size = Vec2::splat(32.0);
+        let at_cell = |c: IVec2| layer.tile_placement(c, (1, 1), size).translation;
+        let copied = TileSnap {
+            tile: TilemapTile { x: 0, y: 0 },
+            transform: Transform::from_translation(at_cell(IVec2::new(4, 1)).extend(0.0)),
+            name: "Tile (4, 1)".into(),
+            image_path: None,
+            custom_size: None,
+            sheet: None,
+            atlas_region: None,
+            object: None,
+            look: None,
+            ysort: None,
+            collider: None,
+        };
+        let p = placed(&copied, IVec2::new(-2, 3), IVec2::new(4, 1), grid);
+        assert_eq!(p.transform.translation.truncate(), at_cell(IVec2::new(-2, 3)));
     }
 }
 
@@ -356,7 +383,7 @@ fn select_pointer(world: &mut World) {
     let mouse = world.resource::<ButtonInput<MouseButton>>();
     let (pressed, just) = (mouse.pressed(MouseButton::Left), mouse.just_pressed(MouseButton::Left));
     let over_view = world.get_resource::<ViewportState>().is_some_and(|v| v.hovered);
-    let Some((cell, ts, _)) = pointer_cell(world) else {
+    let Some((cell, grid, _)) = pointer_cell(world) else {
         if !pressed {
             world.resource_mut::<TileSelection>().dragging = false;
         }
@@ -366,7 +393,7 @@ fn select_pointer(world: &mut World) {
     if world.resource::<TilePasting>().0 {
         if just && over_view {
             if let Some(layer) = target_layer(world) {
-                stamp(world, layer, cell, ts);
+                stamp(world, layer, cell, grid);
             }
         }
         return;
@@ -404,14 +431,16 @@ fn draw_selection(
         return;
     }
     let Some((layer, gt)) = active.0.and_then(|e| layers.get(e).ok()) else { return };
-    let (ts, origin) = (layer.tile_size, gt.translation().truncate());
-    if ts <= 0.0 {
+    let (grid, origin) = (layer.grid(), gt.translation().truncate());
+    if !grid.is_valid() {
         return;
     }
+    // A rectangle on a square grid, a diamond-shaped block on an isometric
+    // one, the stepped edge of the block on a hex one.
     let mut outline = |min: IVec2, max: IVec2, color: Color| {
-        let lo = origin + min.as_vec2() * ts;
-        let hi = origin + (max + IVec2::ONE).as_vec2() * ts;
-        gizmos.rect_2d(Isometry2d::from_translation((lo + hi) * 0.5), hi - lo, color);
+        for [a, b] in grid.region_edges(min, max) {
+            gizmos.line_2d(a + origin, b + origin, color);
+        }
     };
     if let Some((_, min, max)) = selection.rect() {
         outline(min, max, MARQUEE);
@@ -424,7 +453,7 @@ fn draw_selection(
         let cursor = windows.single().ok()?.cursor_position()?;
         let (camera, cam_gt) = cameras.single().ok()?;
         let p = cursor_to_world(cursor, vs, camera, cam_gt)? - origin;
-        Some(IVec2::new((p.x / ts).floor() as i32, (p.y / ts).floor() as i32))
+        Some(grid.cell_at(p))
     })();
     if let Some(cell) = cell {
         let size = clipboard.size;

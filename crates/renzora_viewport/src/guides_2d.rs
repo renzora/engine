@@ -129,8 +129,11 @@ fn drag_guides(
     let per_px = to_world(cursor + Vec2::X).map_or(1.0, |w| (w.x - world.x).abs().max(1e-4));
     let local = cursor - vs.screen_position;
     let inside = local.cmpge(Vec2::ZERO).all() && local.cmplt(vs.screen_size).all();
-    let on_top_ruler = settings.show_rulers_2d && inside && local.y < RULER;
-    let on_left_ruler = settings.show_rulers_2d && inside && local.x < RULER;
+    // No rulers are drawn while the grid is isometric (see `overlay_2d`), so
+    // there is nothing there to pull a guide out of.
+    let rulers = settings.show_rulers_2d && settings.grid_shape_2d != renzora_scene_api::grid::GridShape::Isometric;
+    let on_top_ruler = rulers && inside && local.y < RULER;
+    let on_left_ruler = rulers && inside && local.x < RULER;
 
     if let Some(d) = *dragging {
         let snap = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);

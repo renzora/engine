@@ -1,6 +1,6 @@
 # Tilemaps
 
-Paint 2D tile maps from tileset atlas images. The **Tilemap** panel owns the whole workflow: importing tilesets, switching between the scene's tilemaps, and picking the brush you paint with.
+Paint 2D tile maps from a tileset atlas image or from a folder of tile images, on a square, isometric or hexagonal grid. The **Tilemap** panel owns the whole workflow: importing tilesets, switching between the scene's tilemaps, and picking the brush you paint with.
 
 <!-- screenshot: tilemap_panel.png - the Tilemap panel with a tileset atlas, the layer list and the tab strip -->
 
@@ -8,9 +8,19 @@ Every painted tile is a real sprite entity. Tiles show in the Hierarchy, and the
 
 ## Importing a tileset
 
-Drag a tileset image from the **Assets** panel onto the Tilemap panel. A "Drop tileset to import" overlay confirms the target, and releasing creates one tilemap per dropped image, named after the file.
+Drag a tileset image from the **Assets** panel onto the Tilemap panel. An overlay confirms the target, and releasing creates one tilemap per dropped image, named after the file.
 
 Accepted formats: `png`, `jpg`, `jpeg`, `webp`, `ktx2`, `rmip`.
+
+### A folder of tile images
+
+Many packs, isometric ones especially, ship every tile as its own file instead of one atlas. Drag the **folder** onto the Tilemap panel instead. The tilemap's palette becomes every image in that folder and its subfolders, sorted by path, shown as a grid of thumbnails that fills the panel's width, so a wider panel shows more per row. Click one to make it the brush. The new tilemap's **Tile Size** is the width most of the folder's images share, and its **Layout** is the 2D view's grid shape at the time, so switch the view to isometric or hex before dropping a folder drawn for that grid.
+
+Each image paints at its own size, so a pack can mix flat floor tiles with taller walls.
+
+The list of images is saved with the tilemap, so a shipped game never has to read the folder. Click **Refresh** above the thumbnails after adding files to the folder. New images go on the end, and every tile already painted keeps its image.
+
+A folder palette paints one image at a time. Brush, Line, Rectangle, Fill, Picker, Select and tile collision all work with it. Multi-tile objects, terrains and tile shapes need an atlas.
 
 Tileset atlases are pinned to nearest filtering, even if another system loaded the same image with linear filtering first, so pixel art stays crisp and tile seams never bleed neighbouring cells.
 
@@ -28,6 +38,55 @@ Each tilemap is an ordinary entity. Rename it, move its Transform to offset the 
 
 Per-tilemap settings live on the **Tilemap Layer** component: **Tile Size**, **Atlas Tile Px** and **Columns**. The defaults are 16 pixel atlas cells at 16 world units per tile.
 
+## Isometric tilemaps
+
+Set **Layout** on the Tilemap Layer component to **Isometric** and the tilemap paints diamonds instead of squares. Everything else works the same: the brush ghost, every tool, copy and paste, Randomise, and tile collision.
+
+| Setting | What it does |
+|---|---|
+| **Tile Size** | The width of one diamond |
+| **Tile Height** | The height of one diamond. `0` means half the width, the 2:1 shape almost every isometric pack is drawn for |
+| **Tile Offset X / Y** | Nudges every tile's image, for packs whose images do not end exactly at the diamond's bottom point |
+
+A tile's image stands with its bottom centre on its diamond's lowest point, so a tile taller than its diamond (a wall, or a floor tile drawn as a thick block) rises above it. Changing the layout, size or offset moves the tiles already painted.
+
+**Dropped folders line up on their own.** When you drop a folder of images on the Tilemap panel while the 2D grid is isometric or hex, the tilemap reads where the pack's art stands from the images themselves:
+
+- **Floors** (images that span the full cell width) are usually drawn as a slab whose bottom tip sits some way above the bottom of the image. The most common gap becomes the tilemap's **Tile Offset Y**, so the bottom of each slab sits on the grid and the top face rises above it by the slab's thickness.
+- **Walls** (panels whose bottom edge runs along an isometric slope) are usually drawn centred in their image. Each one gets an offset that slides it along its slope until its face runs exactly along one cell edge, standing on the floors' top face. A panel rising to the right stands on its cell's front-right edge; one rising to the left stands on its cell's front-left edge.
+
+So a back-left wall is painted in the row of cells just behind the floor's back-left edge, and a back-right wall in the column just behind its back-right edge, with no offsets to set by hand. The values land in the same **Tile Offset** and per-image offset fields described here, so you can still change them. A folder of a pack drawn some other way can be adjusted with them as below.
+
+Tiles nearer the viewer draw in front of the ones behind them. Each isometric tile carries a **Y Sort** that sorts it by its diamond's centre, so a character with Y Sort walks behind a wall and in front of the floor in front of it.
+
+Packs draw different kinds of tile at different places in their image: a floor centred, a wall lower down and to one side. One **Tile Offset** cannot suit both, so an image-folder palette also has an offset per image. A folder drop fills these in for walls (above); to change one by hand:
+
+1. Click the image in the palette.
+2. Set **Offset X / Y** in the row above the thumbnails. Every tile painted with that image moves, and so does the brush ghost.
+3. Click the copy button beside the fields to give the same offset to the whole family: every image named the same up to its last `_`, so `Wall_L_32_Brick` sets every `Wall_L_32_*`.
+
+The offset moves only the picture. The tile still sorts by its own cell, so it draws in the same turn as before. Offsets are saved with the tilemap and used by the exported game.
+
+Paint the walls in the cells just behind the floor: a back-left wall in the row behind the floor's back-left edge, a back-right wall in the column behind its back-right edge. Each wall has a cell of its own, so where two runs meet both are painted and the corner closes, and each wall sorts behind the floor it stands on.
+
+For a room like the TinyHouse sample scenes, use the pack's 128 px folder (`Floor_Wall_Tiles_128`): one `Wall_L_128` or `Wall_R_128` panel is a full-height wall with its skirting board, and one floor tile is a 4 by 4 patch of the small tiles. The 32 px folder's walls are low blocks meant for raised edges, not room walls.
+
+**Tall walls.** A pack's wall block is usually one tier tall. To raise a wall, paint it on its own paint layer and set that layer's **Tiers** in the Inspector (the Tilemap Paint Layer component): `3` stacks two more copies of every tile on top of it, **Tier Step** world units apart (`20` for the TinyHouse 32 px walls). The extra tiers belong to their tile, so they draw in its depth turn: furniture in front of a tall back wall still draws over all of it. They are rebuilt from the setting rather than saved, and the exported game shows them too.
+
+Solid isometric tiles get diamond-shaped colliders, and touching solid cells merge into one collider as on a square grid.
+
+Switching the 2D view's grid to isometric (see [The 2D view](/docs/r1-alpha8/editor/2d-view)) makes the grid lines match. Set the grid size to the tilemap's tile size. An image dropped into the view while the grid is isometric gets a **Y Sort** at the bottom of its picture, so furniture placed side by side draws nearest-in-front: a nightstand behind a bed's headboard draws behind the bed. To fix a sprite placed before this, add **Y Sort** in the Inspector with **Offset** set to minus half the image's height.
+
+## Hex tilemaps
+
+Set **Layout** to **Hex Pointy** (hexagons with a point at the top, in rows) or **Hex Flat** (a flat top, in columns) to paint hexagons. **Tile Size** is the hexagon's width and **Tile Height** its height point to point (pointy) or flat to flat (flat); `0` means a regular hexagon. Pixel-art hexes are often not regular, so set the height to your tiles' drawn height.
+
+As on an isometric map, a tile's image stands with its bottom centre on the bottom of its hexagon, plus the tile offset and any per-image offset, and each tile sorts by its hexagon's centre so nearer rows draw in front.
+
+Painting, the line and rectangle tools, Fill (which spreads to all six neighbours), Select with copy and paste, and the brush ghost all work on hexagons. A rectangle on a hex map is a slanted block of hexagons, the shape the cells' rows and columns make. Each solid hex cell gets its own hexagonal collider; hexagons do not merge, and the half-cell and slope collision shapes are for square and diamond cells. Terrain autotiling is square and isometric only.
+
+Switch the 2D view's grid to the matching hex shape and set its size to the tile width to see the cells while you paint (the view's grid draws regular hexagons).
+
 ## Paint layers
 
 Under the tab strip is the layer list, with the top row drawing on top. Every tilemap starts with just **Base**. Click **Add Layer** to stack more.
@@ -38,7 +97,7 @@ The Hierarchy's **New Tile Layer** button (at the bottom of the panel, in the 2D
 - **Or select it in the Hierarchy.** Selecting a paint layer there makes it the target, selecting the tilemap targets its Base, and selecting a painted tile targets the layer that tile is on.
 - While painting, the status bar shows where strokes go, such as **Painting: Level / Base**.
 - The **eye** toggles visibility, and the **lock** protects a layer from painting and erasing.
-- The **carets** move a layer up or down the stack. Each move is one undo step.
+- The **carets** move a layer up or down the stack, past other layers and past **Base** (the tilemap's own tiles, which move as one block). Each move is one undo step.
 
 Layers are ordinary child entities of the tilemap, listed under it in the Hierarchy in the same order as here, and that order is the [draw order](/docs/r1-alpha8/editor/2d-view#draw-order): dragging a layer in the Hierarchy reorders it here too. They share the tilemap's tileset and settings, and each keeps its own tiles. Y-sorted props sort among themselves within their own layer, so an overhead layer above them always draws over them.
 
@@ -80,6 +139,8 @@ Erasing is deliberately not on right-drag, which stays free for the 2D camera pa
 
 There is also a dedicated **Erase** mode in the Mode dropdown, where every left-drag erases and `Shift` and drag rectangle-erases without needing `Alt`.
 
+In Erase mode the cursor outlines in red exactly what a click removes: the outer edge of the picture of the tile under it on the active paint layer, which for a tall wall or a slab reaches well outside its cell. Over an empty cell it outlines the cell.
+
 ### Tools
 
 The row of buttons under the panel's header picks what a left-drag does. The same tools are on the viewport toolbar whenever the 2D view has a tilemap, plus an **Erase** button that switches to Erase mode, so you can change tool without leaving the view. Picking one switches the viewport to Paint mode. `Shift` still makes any drag a rectangle and `Alt` still erases, whatever the tool. While painting, `B` picks the Brush and `I` the Picker.
@@ -89,7 +150,7 @@ The row of buttons under the panel's header picks what a left-drag does. The sam
 | Brush | Paint where you drag (the table above). |
 | Line | Drag from one cell to another; release paints the straight line between them. The ghost shows the line as you drag. With `Alt`, it erases along the line. |
 | Rectangle | Drag a box; release fills it, the same as `Shift` and drag. |
-| Fill | Click a tile to replace every connected tile of the same kind with the brush. Click an empty cell inside the painted area to fill the connected empty cells, such as the floor inside a room's walls. Objects act as walls. An empty cell outside the painted area has no edge to stop at, so that fill is refused with a Console line. Fills are capped like rectangles. |
+| Fill | Click a tile to replace every connected tile of the same kind with the brush. Click an empty cell inside the painted area to fill the connected empty cells, such as the floor inside a room's walls. Objects act as walls. An empty cell outside the painted area has no edge to stop at, so that fill is refused with a Console line. Fills are capped like rectangles. In Erase mode, or with `Alt` held, the click clears the connected tiles instead. |
 | Picker | Click a painted tile, or an object, to make it the brush. The tool then goes back to Brush. |
 | Select | Drag a box of cells on the layer you are painting, then copy, cut, paste or delete them (below). |
 | Terrain | Paint the picked terrain; edges and corners pick themselves. See [Terrains](#terrains-autotile). |

@@ -603,6 +603,21 @@ pub struct EntityLabelColor(pub [u8; 3]);
 #[type_path = "renzora::core::components"]
 pub struct HierarchyOrder(pub u32);
 
+/// A child's place among its parent's children, as saved in a scene file.
+///
+/// The child order is the draw order in 2D (the first child draws in front)
+/// and the order a person arranged in the Hierarchy, but a scene file does
+/// not keep `Children`: a load rebuilds it from each child's `ChildOf`, in
+/// whatever order the loader happens to meet them, which was hash order. A
+/// tilemap's wall layer came back behind its floor that way. The saver writes
+/// this into the file for every child (never onto the live entity), and the
+/// loader sorts each parent's children by it and then removes it, so it never
+/// outlives the load.
+#[derive(Component, Reflect, Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+#[reflect(Component, Default)]
+#[type_path = "renzora::core::components"]
+pub struct SiblingIndex(pub u32);
+
 /// Marker component: an entity whose children are its own machinery, so a
 /// viewport click on any of them selects this entity. Put there by the code
 /// that builds the entity (a terrain and its chunks), never chosen by the user,

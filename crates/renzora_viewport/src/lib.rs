@@ -245,6 +245,7 @@ impl Plugin for ViewportPlugin {
                         drop_target::commit_viewport_drop,
                     )
                         .chain(),
+                    sprite_drop::sort_dropped_sprites_at_feet,
                 ),
                 shape_drop::handle_shape_spawn.run_if(|s: Res<renzora_ui::ShapeDragState>| s.pending_drop.is_some()),
                 handle_view_shortcuts,

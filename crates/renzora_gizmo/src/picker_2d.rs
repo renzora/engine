@@ -56,6 +56,92 @@ pub(crate) const HANDLE_HIT_RADIUS: f32 = 8.0;
 /// Distance of the rotate handle above the selection's top-center handle,
 /// in panel pixels. Matches the overlay drawing in `native_overlay_2d`.
 pub const ROTATE_HANDLE_OFFSET_PX: f32 = 22.0;
+/// Grab radius of the rotate button, which the overlay draws 28 px across.
+const ROTATE_BUTTON_RADIUS: f32 = 15.0;
+
+/// Where a selected sprite's handles are, matching the overlay
+/// (`overlay_2d`), so handles are grabbed where they are drawn.
+pub(crate) struct HandleBox {
+    /// The box the body test and (without a cube) the handles use, in world
+    /// space: its centre, and half extents unrotated about it.
+    pub center: Vec2,
+    pub half: Vec2,
+    /// Pixel art's tight box round what it draws, in the sprite's local
+    /// frame; `None` for a smoothly filtered sprite, which keeps its bounds.
+    pub tight: Option<(Vec2, Vec2)>,
+    /// On an isometric grid, the box in the room the pixel art is framed by
+    /// (see `IsoCube`), in the sprite's local frame; its corners are the
+    /// handles.
+    pub cube: Option<renzora_viewport_api::outline::IsoCube>,
+}
+
+/// The handle box for `sprite` at `translation`, turned by `angle`. Pixel art
+/// uses the tight box round what it draws, not out in its transparent margin,
+/// and on an isometric grid the isometric box round it.
+pub(crate) fn handle_box(
+    sprite: &Sprite,
+    images: &Assets<Image>,
+    outlines: Option<&renzora_viewport_api::outline::SpriteOutlines>,
+    translation: Vec2,
+    angle: f32,
+    iso: bool,
+) -> Option<HandleBox> {
+    let size = sprite_size_from_query(sprite, images)?;
+    if !renzora_viewport_api::sprite_pick::is_pixel_art(sprite, images) {
+        return Some(HandleBox { center: translation, half: size * 0.5, tight: None, cube: None });
+    }
+    let (lo, hi) = outlines.map_or((-size * 0.5, size * 0.5), |o| o.local_bounds(sprite, images, size));
+    let cube = if iso { outlines.and_then(|o| o.local_cube(sprite, images, size)) } else { None };
+    Some(HandleBox {
+        center: translation + Rot2::radians(angle) * ((lo + hi) * 0.5),
+        half: (hi - lo) * 0.5,
+        tight: Some((lo, hi)),
+        cube,
+    })
+}
+
+/// An isometric frame's handle points in world space: the four scale
+/// handles (top-left, top-right, bottom-left, bottom-right) and the highest
+/// corner the rotate button floats above.
+#[derive(Clone, Copy)]
+pub(crate) struct CubeHandles {
+    pub corners: [Vec2; 4],
+    pub crown: Vec2,
+}
+
+impl CubeHandles {
+    /// `cube` (in the sprite's local frame) placed at `translation`, turned
+    /// by `angle`.
+    pub(crate) fn place(cube: &renzora_viewport_api::outline::IsoCube, translation: Vec2, angle: f32) -> Self {
+        let rot = Rot2::radians(angle);
+        Self {
+            corners: cube.handle_corners().map(|p| translation + rot * p),
+            crown: translation + rot * cube.crown(),
+        }
+    }
+}
+
+/// The grabbed and the anchoring (opposite) point of a pixel-art corner
+/// handle, in the sprite's local frame: the cube's corners when it has one,
+/// else the tight box's.
+pub(crate) fn corner_pair(
+    handle: ResizeHandle,
+    tight: (Vec2, Vec2),
+    cube: Option<&renzora_viewport_api::outline::IsoCube>,
+) -> Option<(Vec2, Vec2)> {
+    let (lo, hi) = tight;
+    let [nw, ne, sw, se] = match cube {
+        Some(c) => c.handle_corners(),
+        None => [Vec2::new(lo.x, hi.y), hi, lo, Vec2::new(hi.x, lo.y)],
+    };
+    match handle {
+        ResizeHandle::NW => Some((nw, se)),
+        ResizeHandle::NE => Some((ne, sw)),
+        ResizeHandle::SW => Some((sw, ne)),
+        ResizeHandle::SE => Some((se, nw)),
+        _ => None,
+    }
+}
 
 /// Half-extent (world units) of the clickable / draggable box for a spriteless
 /// 2D node — Point Light 2D, Occluder 2D, an empty `Node2d` group. These carry
@@ -135,6 +221,11 @@ impl ResizeHandle {
         (translation, size)
     }
 
+    /// A corner handle, which can scale both axes together.
+    pub(crate) fn is_corner(self) -> bool {
+        matches!(self, ResizeHandle::NW | ResizeHandle::NE | ResizeHandle::SW | ResizeHandle::SE)
+    }
+
     /// The handle's outward direction in the entity's LOCAL frame (N = +Y).
     fn local_dir(self) -> Vec2 {
         match self {
@@ -168,6 +259,20 @@ impl ResizeHandle {
             SystemCursorIcon::NwseResize
         }
     }
+}
+
+/// A pixel-art corner drag's captured state, in the sprite's local frame at
+/// drag start.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PixelArtResize {
+    /// The picture's own pixel size.
+    pub native: Vec2,
+    /// The sprite's drawn size when the drag started.
+    pub start_size: Vec2,
+    /// The grabbed corner (of the tight box, or of the isometric cube).
+    pub grab: Vec2,
+    /// The opposite corner, which stays put.
+    pub anchor: Vec2,
 }
 
 /// What the active drag is doing, plus enough captured state to do it
@@ -208,6 +313,11 @@ pub enum DragMode {
         init_max: Vec2,
         center: Vec2,
         angle: f32,
+        /// Set for pixel art, whose resize is an even scale about the
+        /// opposite corner, settling on whole multiples of the picture (or
+        /// halves and quarters below 1x), so no pixel is drawn wider than its
+        /// neighbour.
+        pixel_art: Option<PixelArtResize>,
     },
     /// Rotate via the handle above the selection. `start_angle` is the
     /// entity's z rotation and `grab_angle` the cursor's polar angle around
@@ -237,6 +347,46 @@ pub struct Drag2dState {
     /// What was under the press that started a lasso, so a press that never
     /// travels is a click on it rather than a lasso around nothing.
     pub click_hit: Option<Entity>,
+    /// The grid axis a Move drag is held to, toggled with `X` and `Y` while
+    /// dragging (see [`MoveAxis`]). `None` moves freely.
+    pub axis_lock: Option<MoveAxis>,
+    /// A keyboard grab (`G`, see `modal_2d`): the Move follows the cursor
+    /// with no button held, a left click places it, and `Esc` or a right
+    /// click puts everything back.
+    pub modal: bool,
+}
+
+/// A grid axis a 2D move can be held to, like the 3D grab's `X`/`Y`. On an
+/// isometric grid these are the diamond's axes, the directions a tile row and
+/// a tile column run, so a prop slides along a wall instead of across the
+/// floor; elsewhere they are screen x and y.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MoveAxis {
+    X,
+    Y,
+}
+
+impl MoveAxis {
+    /// The axis's unit direction in world space on a grid of `shape`.
+    pub(crate) fn dir(self, shape: renzora_scene_api::grid::GridShape) -> Vec2 {
+        use renzora_scene_api::grid::GridShape;
+        match (self, shape) {
+            (MoveAxis::X, GridShape::Isometric) => Vec2::new(1.0, 0.5).normalize(),
+            (MoveAxis::Y, GridShape::Isometric) => Vec2::new(-1.0, 0.5).normalize(),
+            (MoveAxis::X, _) => Vec2::X,
+            (MoveAxis::Y, _) => Vec2::Y,
+        }
+    }
+
+    /// Distance along the axis between snap points for a grid `step` wide:
+    /// one cell on a square grid, half a cell's edge on a diamond (the
+    /// half-cell lattice the free isometric snap uses).
+    fn snap_length(self, shape: renzora_scene_api::grid::GridShape, step: f32) -> f32 {
+        match shape {
+            renzora_scene_api::grid::GridShape::Isometric => Vec2::new(step / 4.0, step / 8.0).length(),
+            _ => step,
+        }
+    }
 }
 
 impl Drag2dState {
@@ -247,6 +397,8 @@ impl Drag2dState {
         self.lasso.clear();
         self.click_hit = None;
         self.starts.clear();
+        self.axis_lock = None;
+        self.modal = false;
     }
 }
 
@@ -266,22 +418,27 @@ impl renzora_undo::UndoCommand for Sprite2dTransformCmd {
         "Transform"
     }
     fn execute(&mut self, world: &mut World) {
-        apply_2d_transform(world, self.entity, self.new_transform, self.new_size);
+        let resized = self.old_size != self.new_size;
+        apply_2d_transform(world, self.entity, self.new_transform, resized.then_some(self.new_size));
     }
     fn undo(&mut self, world: &mut World) {
-        apply_2d_transform(world, self.entity, self.old_transform, self.old_size);
+        let resized = self.old_size != self.new_size;
+        apply_2d_transform(world, self.entity, self.old_transform, resized.then_some(self.old_size));
     }
 }
 
-fn apply_2d_transform(world: &mut World, entity: Entity, tf: Transform, size: Option<Vec2>) {
+/// Put a gesture's transform back, and its sprite's `custom_size` when the
+/// gesture changed it (`Some`, holding the size to restore, which is `None`
+/// for a sprite sized by its image). A move or rotate passes `None` and
+/// leaves the size alone. Restoring only sizes that were set used to leave a
+/// resized image-sized sprite at its new size after the undo.
+fn apply_2d_transform(world: &mut World, entity: Entity, tf: Transform, size: Option<Option<Vec2>>) {
     if let Some(mut t) = world.get_mut::<Transform>(entity) {
         *t = tf;
     }
-    // Only touch `custom_size` when the gesture actually captured one (a resize);
-    // for move/rotate it's `None` on both sides and left alone.
-    if let Some(sz) = size {
+    if let Some(size) = size {
         if let Some(mut s) = world.get_mut::<Sprite>(entity) {
-            s.custom_size = Some(sz);
+            s.custom_size = size;
         }
     }
 }
@@ -464,16 +621,19 @@ pub fn sprite_size_from_query(sprite: &Sprite, images: &Assets<Image>) -> Option
     renzora_viewport_api::sprite_pick::sprite_size(sprite, images)
 }
 
-/// All eight handle positions for the entity's (possibly rotated) box, in
-/// world space.
+/// The resize handles for the entity's (possibly rotated) box, in world
+/// space: all eight, or for pixel art only the four corners. A pixel-art
+/// sprite scales evenly (see [`resize_step`]), and an edge handle can only
+/// stretch one axis, so it has none; its top-centre spot is the rotate handle.
 fn handle_world_positions(
     translation: Vec2,
     half: Vec2,
     angle: f32,
-) -> [(ResizeHandle, Vec2); 8] {
+    pixel_art: bool,
+) -> Vec<(ResizeHandle, Vec2)> {
     let rot = Rot2::radians(angle);
     let at = |x: f32, y: f32| translation + rot * Vec2::new(x, y);
-    [
+    let all = [
         (ResizeHandle::NW, at(-half.x, half.y)),
         (ResizeHandle::N, at(0.0, half.y)),
         (ResizeHandle::NE, at(half.x, half.y)),
@@ -482,13 +642,14 @@ fn handle_world_positions(
         (ResizeHandle::SW, at(-half.x, -half.y)),
         (ResizeHandle::S, at(0.0, -half.y)),
         (ResizeHandle::SE, at(half.x, -half.y)),
-    ]
+    ];
+    all.into_iter().filter(|(h, _)| !pixel_art || h.is_corner()).collect()
 }
 
-/// Panel-space position of the rotate handle: [`ROTATE_HANDLE_OFFSET_PX`]
-/// pixels beyond the top-center resize handle, along the box's (rotated)
-/// local up direction. Computed in panel space so the offset is a constant
-/// on-screen distance at any zoom.
+/// Panel-space position of the rotate button: [`ROTATE_HANDLE_OFFSET_PX`]
+/// pixels beyond the handle box's top-centre, along its (rotated) local up
+/// direction. Computed in panel space so the offset is a constant on-screen
+/// distance at any zoom.
 fn rotate_handle_panel_pos(
     center: Vec2,
     half: Vec2,
@@ -524,16 +685,22 @@ fn hit_test_handles(
     translation: Vec3,
     half: Vec2,
     angle: f32,
+    pixel_art: bool,
+    cube: Option<CubeHandles>,
     cursor_panel: Vec2,
     viewport: &ViewportState,
     camera: &Camera,
     cam_gt: &GlobalTransform,
 ) -> Option<HandleHit> {
     let center = translation.truncate();
-    if let Some(pos) =
-        rotate_handle_panel_pos(center, half, angle, translation.z, viewport, camera, cam_gt)
-    {
-        if (pos - cursor_panel).length() <= HANDLE_HIT_RADIUS {
+    let rotate_at = match cube {
+        // Straight up on screen from the cube's highest corner.
+        Some(c) => world_to_panel(c.crown.extend(translation.z), viewport, camera, cam_gt)
+            .map(|p| p - Vec2::Y * ROTATE_HANDLE_OFFSET_PX),
+        None => rotate_handle_panel_pos(center, half, angle, translation.z, viewport, camera, cam_gt),
+    };
+    if let Some(pos) = rotate_at {
+        if (pos - cursor_panel).length() <= HANDLE_HIT_RADIUS.max(ROTATE_BUTTON_RADIUS) {
             return Some(HandleHit::Rotate);
         }
     }
@@ -559,7 +726,14 @@ fn hit_test_handles(
             }
         }
     }
-    for (handle, world_pos) in handle_world_positions(center, half, angle) {
+    let positions = match cube {
+        Some(c) => {
+            let [nw, ne, sw, se] = c.corners;
+            vec![(ResizeHandle::NW, nw), (ResizeHandle::NE, ne), (ResizeHandle::SW, sw), (ResizeHandle::SE, se)]
+        }
+        None => handle_world_positions(center, half, angle, pixel_art),
+    };
+    for (handle, world_pos) in positions {
         let Some(panel_pos) = world_to_panel(
             Vec3::new(world_pos.x, world_pos.y, translation.z),
             viewport,
@@ -574,6 +748,16 @@ fn hit_test_handles(
     }
     None
 }
+
+/// The picker's view settings, the guide and overlay hovers that own a press,
+/// the isometric turn it can ask for, and the traced pictures handles sit on.
+type PickExtras<'w> = (
+    Option<Res<'w, ViewportSettings>>,
+    Option<Res<'w, renzora_viewport_api::GuideHover2d>>,
+    Option<Res<'w, renzora_viewport_api::OverlayHover2d>>,
+    ResMut<'w, crate::iso_turn::IsoTurnRequest>,
+    Option<Res<'w, renzora_viewport_api::outline::SpriteOutlines>>,
+);
 
 /// On left-click, resolve what the user grabbed: the rotate handle or a
 /// resize handle of the currently-selected entity, the body of any sprite
@@ -601,15 +785,16 @@ pub fn pick_2d_system(
     // Tupled: the system is at the 16-parameter cap. A press on a ruler or a
     // guide belongs to the guides (`renzora_viewport`'s `guides_2d`).
     // An overlay handle (a camera's limits edge) likewise belongs to its owner.
-    (settings, guide_hover, overlay_hover): (
-        Option<Res<ViewportSettings>>,
-        Option<Res<renzora_viewport_api::GuideHover2d>>,
-        Option<Res<renzora_viewport_api::OverlayHover2d>>,
-    ),
+    (settings, guide_hover, overlay_hover, mut iso_turn, outlines): PickExtras,
     // What is locked, by the same rule as 3D: an entity or anything above it.
     resolver: crate::picking::PickResolver,
 ) {
     if play_mode.is_some_and(|pm| pm.is_in_play_mode()) {
+        return;
+    }
+    // During a keyboard grab the click places the selection
+    // (`drag_move_2d_system`); it must not also pick.
+    if drag.modal {
         return;
     }
     // The press that grabs a dock divider or the bottom panel's grip lands
@@ -666,23 +851,40 @@ pub fn pick_2d_system(
     let single = selection.get_all().len() == 1;
     if let (Some(entity), false, true) = (selection.get(), ctrl, single) {
         let tr = transforms.get(entity).ok();
-        let half = sprites
-            .get(entity)
-            .ok()
-            .and_then(|(_, s, _, _)| sprite_size_from_query(s, &images))
-            .map(|s| s * 0.5);
-        if let (Some(tr), Some(half)) = (tr, half) {
+        let sprite = sprites.get(entity).ok().map(|(_, s, _, _)| s);
+        let iso = settings
+            .as_ref()
+            .is_some_and(|s| s.grid_shape_2d == renzora_scene_api::grid::GridShape::Isometric);
+        let boxed = tr.zip(sprite).and_then(|(tr, s)| {
+            handle_box(s, &images, outlines.as_deref(), tr.translation.truncate(), rotation_z(tr.rotation), iso)
+        });
+        if let (Some(tr), Some(sprite), Some(hb)) = (tr, sprite, boxed) {
             let angle = rotation_z(tr.rotation);
             let translation = tr.translation.truncate();
+            let half = hb.half;
+            let tight = hb.tight;
+            let cube = hb.cube.as_ref().map(|c| CubeHandles::place(c, translation, angle));
             match hit_test_handles(
-                tr.translation,
+                hb.center.extend(tr.translation.z),
                 half,
                 angle,
+                tight.is_some(),
+                cube,
                 cursor_panel,
                 &viewport,
                 camera,
                 cam_gt,
             ) {
+                // On an isometric grid the handle turns the object to its
+                // next drawn facing (see `iso_turn`) instead of tilting it.
+                Some(HandleHit::Rotate)
+                    if settings.as_ref().is_some_and(|s| {
+                        s.grid_shape_2d == renzora_scene_api::grid::GridShape::Isometric
+                    }) =>
+                {
+                    iso_turn.0 = Some(entity);
+                    return;
+                }
                 Some(HandleHit::Rotate) => {
                     drag.entity = Some(entity);
                     drag.mode = DragMode::Rotate {
@@ -693,12 +895,25 @@ pub fn pick_2d_system(
                 }
                 Some(HandleHit::Resize(handle)) => {
                     drag.entity = Some(entity);
+                    // The handle box relative to the sprite's centre: the
+                    // whole sprite, or pixel art's tight box.
+                    let (init_min, init_max) = tight.unwrap_or((-half, half));
+                    // Pixel art resizes by an even scale of its picture about
+                    // the opposite corner (see `resize_step`), which needs its
+                    // native and current sizes and the two corners.
+                    let pixel_art = tight.and_then(|t| {
+                        let native = renzora_viewport_api::sprite_pick::native_size(sprite, &images)?;
+                        let size = sprite_size_from_query(sprite, &images)?;
+                        let (grab, anchor) = corner_pair(handle, t, hb.cube.as_ref())?;
+                        Some(PixelArtResize { native, start_size: size, grab, anchor })
+                    });
                     drag.mode = DragMode::Resize {
                         handle,
-                        init_min: -half,
-                        init_max: half,
+                        init_min,
+                        init_max,
                         center: translation,
                         angle,
+                        pixel_art,
                     };
                     return;
                 }
@@ -799,13 +1014,14 @@ pub fn pick_2d_system(
             drag.cancel();
             return;
         }
-        if shift {
-            // Shift+click: add to the selection (no-op if already in it).
-            if !selection.is_selected(entity) {
-                let mut all = selection.get_all();
-                all.push(entity);
-                selection.set_multiple(all);
-            }
+        // Shift+click on something not yet selected adds it. On something
+        // already selected there is nothing to add, so it grabs the selection
+        // instead: Shift held through a move keeps it on one grid axis (see
+        // `MoveAxis`), and the drag can start with Shift already down.
+        if shift && !selection.is_selected(entity) {
+            let mut all = selection.get_all();
+            all.push(entity);
+            selection.set_multiple(all);
             drag.cancel();
             return;
         }
@@ -893,6 +1109,7 @@ pub fn drag_move_2d_system(
     mut commands: Commands,
     collider_edit: Option<Res<renzora_physics::ColliderEditMode>>,
     images: Res<Assets<Image>>,
+    mut gizmos: Gizmos,
 ) {
     if play_mode.is_some_and(|pm| pm.is_in_play_mode()) {
         drag.cancel();
@@ -910,7 +1127,24 @@ pub fn drag_move_2d_system(
     if matches!(drag.mode, DragMode::BoxSelect { .. }) {
         return;
     }
-    if !mouse.pressed(MouseButton::Left) {
+    if drag.modal {
+        // A keyboard grab: a left click places it as one undo step; `Esc` or
+        // a right click puts every moved entity back where it started.
+        if mouse.just_pressed(MouseButton::Left) {
+            record_2d_drag(&drag, &transforms, &sprites, &mut commands);
+            drag.cancel();
+            return;
+        }
+        if keys.just_pressed(KeyCode::Escape) || mouse.just_pressed(MouseButton::Right) {
+            for (e, start, _) in drag.starts.clone() {
+                if let Ok(mut tr) = transforms.get_mut(e) {
+                    *tr = start;
+                }
+            }
+            drag.cancel();
+            return;
+        }
+    } else if !mouse.pressed(MouseButton::Left) {
         // Gesture ended — record one undo step for whatever actually moved.
         record_2d_drag(&drag, &transforms, &sprites, &mut commands);
         drag.cancel();
@@ -965,11 +1199,53 @@ pub fn drag_move_2d_system(
             // off the grid: it moved in whole steps and stayed off by the
             // same amount.
             let mut delta = cursor_world - grab_world;
-            if let Some(grid) = settings
+            let snap = settings
                 .as_deref()
                 .filter(|s| s.snap.translate_enabled && s.snap.translate_snap > 0.0)
-                .map(|s| s.snap.translate_snap)
-            {
+                .map(|s| (s.snap.translate_snap, s.grid_shape_2d));
+            let shape = settings.as_deref().map(|s| s.grid_shape_2d).unwrap_or_default();
+            // `X` / `Y` hold the move to a grid axis (press again to free it);
+            // `Shift` holds it to whichever axis the drag is mostly along.
+            for (key, axis) in [(KeyCode::KeyX, MoveAxis::X), (KeyCode::KeyY, MoveAxis::Y)] {
+                if keys.just_pressed(key) {
+                    drag.axis_lock = if drag.axis_lock == Some(axis) { None } else { Some(axis) };
+                }
+            }
+            let lock = drag.axis_lock.or_else(|| {
+                shift.then(|| {
+                    let along = |a: MoveAxis| delta.dot(a.dir(shape)).abs();
+                    if along(MoveAxis::X) >= along(MoveAxis::Y) { MoveAxis::X } else { MoveAxis::Y }
+                })
+            });
+            if let Some(axis) = lock {
+                let dir = axis.dir(shape);
+                let mut t = delta.dot(dir);
+                // Snap along the axis only, so the move stays on its line.
+                if let Some((step, _)) = snap {
+                    let l = axis.snap_length(shape, step);
+                    t = (t / l).round() * l;
+                }
+                delta = dir * t;
+                if let Some((_, offset)) = drag.move_set.iter().find(|(m, _)| *m == entity).copied() {
+                    let at = grab_world + offset;
+                    let color = match axis {
+                        MoveAxis::X => Color::srgb(1.0, 0.3, 0.3),
+                        MoveAxis::Y => Color::srgb(0.3, 1.0, 0.4),
+                    };
+                    gizmos.line_2d(at - dir * 100_000.0, at + dir * 100_000.0, color);
+                }
+            } else if let Some((step, shape)) = snap.filter(|(_, s)| *s != renzora_scene_api::grid::GridShape::Square) {
+                // On a diamond or hex grid there is no corner to line up: the
+                // grabbed entity's position goes to the nearest point of the
+                // half-cell lattice (cell centres, corners, and a diamond's edge
+                // midpoints), so a prop can stand in the middle of a tile or on
+                // its seam, and the rest of the selection keeps its offset.
+                let grid = renzora_scene_api::grid::TileGrid::new(shape, step, 0.0);
+                if let Some((_, offset)) = drag.move_set.iter().find(|(m, _)| *m == entity).copied() {
+                    let pos = grab_world + offset + delta;
+                    delta += grid.snap(pos, true) - pos;
+                }
+            } else if let Some((grid, _)) = snap {
                 let grabbed = drag.move_set.iter().find(|(m, _)| *m == entity).copied();
                 match grabbed {
                     Some((e, offset)) => {
@@ -1011,6 +1287,7 @@ pub fn drag_move_2d_system(
             init_max,
             center,
             angle,
+            pixel_art,
         } => resize_step(
             handle,
             init_min,
@@ -1018,6 +1295,7 @@ pub fn drag_move_2d_system(
             center,
             angle,
             shift,
+            pixel_art,
             entity,
             cursor_world,
             &mut transforms,
@@ -1285,6 +1563,46 @@ pub fn draw_lasso_2d(
 mod lasso_tests {
     use super::{pixel_align, point_in_polygon};
     use bevy::prelude::Vec2;
+    use super::{pixel_art_scale, pixel_scale, ResizeHandle};
+
+    /// A 64 px sprite at 1x whose picture fills its lower-left quarter-ish:
+    /// dragging the tight box's NE corner twice as far from the SW anchor
+    /// doubles the sprite and keeps the anchor where it was.
+    #[test]
+    fn a_pixel_art_corner_drag_scales_evenly_about_the_opposite_corner() {
+        let (lo, hi) = (Vec2::new(-20.0, -32.0), Vec2::new(10.0, 0.0));
+        let native = Vec2::splat(64.0);
+        let cursor = lo + (hi - lo) * 2.0;
+        let (grab, anchor) = super::corner_pair(ResizeHandle::NE, (lo, hi), None).unwrap();
+        let r = super::PixelArtResize { native, start_size: native, grab, anchor };
+        let (centre, size) = pixel_art_scale(cursor, r).unwrap();
+        assert_eq!(size, Vec2::splat(128.0));
+        // The anchor corner, in the new frame, is still at `lo`.
+        assert_eq!(centre + lo * 2.0, lo);
+    }
+
+    /// On an isometric grid the move axes run along the diamond's edges
+    /// (slope one half), and one snap step along X is half a cell's edge.
+    #[test]
+    fn isometric_move_axes_run_along_the_diamond() {
+        use super::MoveAxis;
+        use renzora_scene_api::grid::GridShape;
+        let x = MoveAxis::X.dir(GridShape::Isometric);
+        let y = MoveAxis::Y.dir(GridShape::Isometric);
+        assert!((x.y / x.x - 0.5).abs() < 1e-5);
+        assert!((y.y / y.x + 0.5).abs() < 1e-5);
+        assert_eq!(MoveAxis::X.dir(GridShape::Square), Vec2::X);
+        let l = MoveAxis::X.snap_length(GridShape::Isometric, 128.0);
+        assert!((l - Vec2::new(32.0, 16.0).length()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn pixel_art_settles_on_whole_scales() {
+        assert_eq!(pixel_scale(1.4), 1.0);
+        assert_eq!(pixel_scale(1.6), 2.0);
+        assert_eq!(pixel_scale(0.6), 0.5);
+        assert_eq!(pixel_scale(0.1), 0.25);
+    }
 
     #[test]
     fn pixel_snap_puts_edges_on_whole_pixels() {
@@ -1318,6 +1636,40 @@ mod lasso_tests {
     }
 }
 
+/// The nearest scale pixel art stays crisp at: a whole number from 1x up, and
+/// a half or a quarter below it. Anything between draws some source pixels a
+/// screen pixel wider than others.
+pub(crate) fn pixel_scale(raw: f32) -> f32 {
+    if raw >= 0.75 {
+        raw.round().max(1.0)
+    } else if raw >= 0.375 {
+        0.5
+    } else {
+        0.25
+    }
+}
+
+/// Pixel art's corner drag: an even scale about the opposite corner, by how
+/// far the cursor has carried the grabbed corner along the line between them,
+/// settled on a [`pixel_scale`] of the picture. Everything is in the sprite's
+/// local frame about its centre at drag start. Returns the sprite's new local
+/// centre and size, or `None` for a degenerate pair.
+pub(crate) fn pixel_art_scale(local_cursor: Vec2, r: PixelArtResize) -> Option<(Vec2, Vec2)> {
+    let PixelArtResize { native, start_size, grab, anchor } = r;
+    let diagonal = grab - anchor;
+    let length_sq = diagonal.length_squared();
+    if length_sq <= f32::EPSILON || native.x <= 0.0 || start_size.x <= 0.0 {
+        return None;
+    }
+    // The cursor projected onto the diagonal, as a multiple of it.
+    let k = ((local_cursor - anchor).dot(diagonal) / length_sq).max(0.0);
+    let start_scale = start_size.x / native.x;
+    let k = pixel_scale(start_scale * k) / start_scale;
+    // Scaling about the anchor moves the sprite's centre (the local origin)
+    // to `anchor + (0 - anchor) * k`.
+    Some((anchor * (1.0 - k), start_size * k))
+}
+
 #[allow(clippy::too_many_arguments)]
 fn resize_step(
     handle: ResizeHandle,
@@ -1326,6 +1678,7 @@ fn resize_step(
     center: Vec2,
     angle: f32,
     aspect_lock: bool,
+    pixel_art: Option<PixelArtResize>,
     entity: Entity,
     cursor_world: Vec2,
     transforms: &mut Query<&mut Transform>,
@@ -1334,16 +1687,27 @@ fn resize_step(
     // Map the cursor into the sprite's local frame captured at drag start;
     // all the box math below is rotation-free.
     let local_cursor = Rot2::radians(-angle) * (cursor_world - center);
+
+    if let Some(r) = pixel_art {
+        if let Some((translation, size)) = pixel_art_scale(local_cursor, r) {
+            let world_translation = center + Rot2::radians(angle) * translation;
+            if let Ok(mut tr) = transforms.get_mut(entity) {
+                tr.translation.x = world_translation.x;
+                tr.translation.y = world_translation.y;
+            }
+            if let Ok(mut sprite) = sprites.get_mut(entity) {
+                sprite.custom_size = Some(size);
+            }
+        }
+        return;
+    }
+
     let (mut new_translation, mut new_size) = handle.resize(local_cursor, init_min, init_max);
 
     // Shift+drag on a corner handle locks the aspect ratio to the
     // initial size's. Edge handles are 1D resizes — aspect lock isn't
     // meaningful, so we leave them alone.
-    let is_corner = matches!(
-        handle,
-        ResizeHandle::NW | ResizeHandle::NE | ResizeHandle::SW | ResizeHandle::SE
-    );
-    if aspect_lock && is_corner {
+    if aspect_lock && handle.is_corner() {
         let initial = init_max - init_min;
         if initial.x > f32::EPSILON && initial.y > f32::EPSILON {
             let aspect = initial.x / initial.y;
@@ -1405,6 +1769,7 @@ pub fn update_cursor_2d(
     nodes_2d: Query<Option<&PickBounds2d>, (With<Node2d>, Without<Sprite>)>,
     transforms: Query<&Transform>,
     collider_edit: Option<Res<renzora_physics::ColliderEditMode>>,
+    outlines: Option<Res<renzora_viewport_api::outline::SpriteOutlines>>,
 ) {
     // Collider edit mode publishes its own cursor (`collider_edit_2d`); two
     // writers would fight over the request, so this one stands down entirely —
@@ -1416,6 +1781,9 @@ pub fn update_cursor_2d(
     // Deferred assignment (rather than early returns) so every bail-out path
     // still clears a stale request.
     'resolve: {
+        let iso = settings
+            .as_ref()
+            .is_some_and(|s| s.grid_shape_2d == renzora_scene_api::grid::GridShape::Isometric);
         let in_2d = settings.map(|s| s.viewport_view == ViewportView::Two).unwrap_or(false);
         let editing = !play_mode.is_some_and(|pm| pm.is_in_play_mode());
         if !in_2d || !editing {
@@ -1469,16 +1837,25 @@ pub fn update_cursor_2d(
         // Resize/rotate handles are drawn for the PRIMARY only, so hit-test
         // them there first — a handle grab wins over a plain move.
         if let Some(entity) = sel.get() {
-            if let (Ok(tr), Some(size)) = (
-                transforms.get(entity),
-                sprites
-                    .get(entity)
-                    .ok()
-                    .and_then(|(s, _)| sprite_size_from_query(s, &images)),
-            ) {
-                let half = size * 0.5;
+            let boxed = transforms.get(entity).ok().and_then(|tr| {
+                let (s, _) = sprites.get(entity).ok()?;
+                let b = handle_box(s, &images, outlines.as_deref(), tr.translation.truncate(), rotation_z(tr.rotation), iso)?;
+                Some((tr, b))
+            });
+            if let Some((tr, hb)) = boxed {
                 let angle = rotation_z(tr.rotation);
-                match hit_test_handles(tr.translation, half, angle, cursor_panel, &vs, camera, cam_gt)
+                let cube = hb.cube.as_ref().map(|c| CubeHandles::place(c, tr.translation.truncate(), angle));
+                match hit_test_handles(
+                    hb.center.extend(tr.translation.z),
+                    hb.half,
+                    angle,
+                    hb.tight.is_some(),
+                    cube,
+                    cursor_panel,
+                    &vs,
+                    camera,
+                    cam_gt,
+                )
                 {
                     Some(HandleHit::Rotate) => {
                         cursor_icon = Some(SystemCursorIcon::Grab);

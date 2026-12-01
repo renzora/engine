@@ -344,6 +344,9 @@ impl Plugin for RuntimePlugin {
             // The hierarchy's root order, saved so a scene reopens in the
             // order it was left in.
             .register_type::<renzora_scene_api::HierarchyOrder>()
+            // A child's place among its siblings, written into scene files
+            // and consumed by the load; see `scene_io::sibling_order`.
+            .register_type::<renzora_scene_api::SiblingIndex>()
             // The editor's "select as one object" choice. Saved with the scene,
             // so registered by the host for the same reason as the two above.
             .register_type::<renzora_scene_api::PickAsUnit>()
@@ -445,6 +448,9 @@ impl Plugin for RuntimePlugin {
             // serializable `SpriteCustomSize` so it survives scene save/load
             // (bevy's `Sprite` itself is dropped by the save filter).
             app.add_systems(Update, scene_io::mirror_sprite_custom_size);
+            // A path written into an existing `SpriteImagePath` (not
+            // inserted) still loads its image.
+            app.add_systems(Update, scene_io::rebind_changed_sprite_image_paths);
             // Sprite-sheet cropping: derive `Sprite.rect` from the persisted
             // `SpriteSheet` grid + loaded image size. Runs in both editor and
             // runtime so a frame animated by the animation panel plays back

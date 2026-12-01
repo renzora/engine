@@ -81,6 +81,31 @@ pub fn on_sprite_inserted_apply_image_path(
     apply_sprite_image_path(entity, &path.0, persisted, &mut sprites_mut, &asset_server, filter);
 }
 
+/// Rebind a sprite whose [`renzora_scene_api::SpriteImagePath`] was changed in
+/// place rather than inserted.
+///
+/// The observers above only see inserts. Anything that adds the component
+/// empty and then writes the path (the reflection `add_component` path an
+/// editor tool or a script takes), or edits the field where it is, left the
+/// sprite as the blue placeholder for good. [`apply_sprite_image_path`]
+/// compares handles first, so the inserts the observers already handled cost
+/// nothing here.
+#[cfg(feature = "render_2d")]
+pub fn rebind_changed_sprite_image_paths(
+    changed: Query<
+        (Entity, &renzora_scene_api::SpriteImagePath, Option<&renzora_scene_api::SpriteCustomSize>),
+        Changed<renzora_scene_api::SpriteImagePath>,
+    >,
+    mut sprites_mut: Query<&mut bevy::sprite::Sprite>,
+    asset_server: Res<AssetServer>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
+) {
+    let filter = sprite_filter(project.as_deref());
+    for (entity, path, size) in &changed {
+        apply_sprite_image_path(entity, &path.0, size.map(|s| s.0), &mut sprites_mut, &asset_server, filter);
+    }
+}
+
 /// Editor-side persistence bridge for sprite size: mirror `Sprite.custom_size`
 /// (runtime truth, set by the 2D resize handles / inspector) into the
 /// serializable [`renzora_scene_api::SpriteCustomSize`] so scene save keeps it —
@@ -93,7 +118,12 @@ pub fn mirror_sprite_custom_size(
     editor_camera: Query<(), With<EditorCamera>>,
     play_mode: Option<Res<PlayModeState>>,
     changed: Query<
-        (Entity, &bevy::sprite::Sprite, Option<&renzora_scene_api::SpriteCustomSize>),
+        (
+            Entity,
+            &bevy::sprite::Sprite,
+            Option<&renzora_scene_api::SpriteCustomSize>,
+            Option<&renzora_scene_api::SpriteImagePath>,
+        ),
         Changed<bevy::sprite::Sprite>,
     >,
     mut commands: Commands,
@@ -101,7 +131,17 @@ pub fn mirror_sprite_custom_size(
     if editor_camera.is_empty() || play_mode.as_ref().is_some_and(|pm| pm.is_in_play_mode()) {
         return;
     }
-    for (entity, sprite, mirrored) in &changed {
+    for (entity, sprite, mirrored, path) in &changed {
+        // A placeholder whose image path is already written is about to be
+        // bound, and its 100-unit size is not the user's. Mirroring it here
+        // queued a `SpriteCustomSize(100)` that landed after the bind, and the
+        // size observer then squashed the real image back to 100x100 (every
+        // sprite an editor tool added empty and then gave a path).
+        let image_pending = sprite.image == Handle::<Image>::default()
+            && path.is_some_and(|p| !p.0.is_empty());
+        if image_pending {
+            continue;
+        }
         match (sprite.custom_size, mirrored) {
             (Some(size), Some(m)) if m.0 == size => {}
             (Some(size), _) => {
@@ -401,6 +441,12 @@ fn apply_sprite_image_path(
             "[sprite] {:?} bound image \"{}\" (replaced handle, filter={:?})",
             entity, path, filter
         );
+        // A placeholder's size is not the user's choice: it draws at 100 units
+        // and that gets mirrored into `SpriteCustomSize`, so by the time an
+        // image arrives (a tool adding the path empty and then writing it,
+        // which re-inserts the component) the persisted size is just the
+        // placeholder's. Keeping it squashed every such sprite to 100x100.
+        let was_placeholder = sprite.image == Handle::<Image>::default();
         sprite.image = expected;
         sprite.color = Color::WHITE;
         // A saved `SpriteCustomSize` (user resized the sprite) wins;
@@ -408,7 +454,7 @@ fn apply_sprite_image_path(
         // Forcing a fixed size here would silently squash a 1024×1024
         // source into 100 world units, blowing away most of the
         // pixel-art detail.
-        sprite.custom_size = persisted_size;
+        sprite.custom_size = if was_placeholder { None } else { persisted_size };
     } else if sprite.color == placeholder_blue {
         sprite.color = Color::WHITE;
         sprite.custom_size = persisted_size;

@@ -16,6 +16,8 @@ renzora_physics = { path = "../renzora_physics", default-features = false }
 
 [dev-dependencies]
 renzora_test_harness = { path = "../renzora_test_harness" }
+# Old-scene deserialisation test: a layer saved before layouts existed.
+serde_json = "1"
 
 [lints]
 workspace = true

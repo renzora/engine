@@ -1,5 +1,78 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-01 07:34
+- feat(2d): `G` grabs the selection in the 2D view, with snapping and `X` / `Y` axis locks; click places it, `Esc` or right-click cancels
+- fix(2d): no screen-aligned group frame round a multi-selection on an isometric grid, and the rotate button is a white icon on an orange disc
+
+## 2026-12-01 07:21
+- feat(2d): on an isometric grid a selected pixel-art object is framed by an isometric cube fitted to its picture, with scale handles on its outer corners
+
+## 2026-12-01 07:11
+- fix(2d): a selected pixel-art sprite is framed by a box round its picture with a corner handle each side, and the rotate icon is larger and lights up under the cursor
+- fix(2d): undoing a resize of a sprite sized by its image puts its size back
+- fix(2d): Shift-dragging an already selected sprite moves it along one grid axis
+
+## 2026-12-01 07:01
+- feat(2d): `X` and `Y` hold a drag to one grid axis (the diamond's axes on an isometric grid), and `Shift` to the nearer one
+- feat(2d): smart snap lines objects up along an isometric grid's axes by their visible picture
+- fix(2d): pixel-art handles sit on the picture's own edge, the rotate handle is an icon button, and the selection outline is thicker
+- fix(2d): the y-sort line shows only while dragging
+
+## 2026-12-01 06:04
+- fix(2d): a selected sprite's outline follows the outer edge of its picture instead of bridging its dips
+- feat(2d): pixel-art sprites scale evenly from four corner handles to whole-pixel sizes, and their top-centre circle is the rotate handle
+- fix(2d): the 3D rotate gizmo's blue ring no longer flickers round the selection in the 2D view
+- feat(tilemap): the eraser outlines the picture of the tile it will remove
+
+## 2026-12-01 05:29
+- fix(tilemap): an isometric folder dropped on the Tilemap panel sits its floors and walls on the grid by itself, read from the images
+
+## 2026-12-01 03:54
+- fix(tilemap): a folder palette fits as many thumbnails per row as the panel is wide, on tiles one shade lighter than the panel
+
+## 2026-12-01 03:40
+- feat(2d): the 2D view's grid can be pointy- or flat-topped hexagons, picked from a grid shape dropdown, and moves and drops snap to them
+- feat(tilemap): tilemaps can paint hexagons, with hex fill, outlines, sorting and colliders
+- fix(tilemap): a folder dropped on the Tilemap panel takes its tile size from its images and its layout from the view's grid
+
+## 2026-12-01 03:24
+- fix(2d): a sprite given its image after it was added draws at the image's size instead of 100x100
+
+## 2026-11-30 16:04
+- feat(tilemap): images in a folder palette can each have their own offset, set for one image or a whole family
+- fix(viewport): an image dropped on an isometric grid sorts by its base, so furniture next to furniture draws in the right order
+- fix(2d): Y Sort works on top-level entities, not only on children of a group
+- fix(2d): a sprite's image loads when its image path is edited in place, not only when the component is added
+- feat(tilemap): a paint layer can stack its tiles several tiers tall, for walls taller than one block
+- feat(2d): a selected sprite's outline traces its picture instead of its bounding rectangle
+- feat(2d): on an isometric grid the rotate handle turns an object to its next drawn facing, or mirrors it
+- feat(2d): the rulers hide while the grid is isometric
+
+## 2026-11-30 15:46
+- fix(tilemap): the layer arrows move a paint layer past the Base tiles, and the list shows Base where it really draws
+
+## 2026-11-30 14:23
+- fix(tilemap): the mouse wheel scrolls a folder palette, and its thumbnails fit the panel
+- fix(tilemap): the brush ghost follows a paint layer that has been moved, so it previews where the tile will land
+- fix(tilemap): Fill in Erase mode clears the connected tiles instead of painting them
+- fix(scene): children reopen in the order they were saved in, so 2D layers and tilemap paint layers keep their stacking
+
+## 2026-11-30 11:06
+- fix(physics): a collider stripped and given its shape back (a terrain chunk streaming back in) collides again
+- feat(physics): a shared conformance suite and benchmark scenes that every physics backend runs
+
+## 2026-11-30 10:29
+- feat(tilemap): tilemaps can be isometric, painting diamonds with every tool, with tiles sorted front to back
+- feat(tilemap): a folder of tile images can be a tilemap's palette, for packs that ship every tile as its own file
+- feat(editor): the 2D view's grid and translate snap can be isometric
+- feat(scripting): `renzora::core::grid::TileGrid` turns positions into square or isometric cells and back
+- fix(editor): an image dropped into the 2D view lands on the snap grid, is selected, and can be undone
+- fix(editor): the Assets panel shows files copied into the project root while it is open
+- fix(tilemap): Randomise moves tiles on a paint layer, not only the tilemap's own
+
+## 2026-11-30 02:55
+- feat(plugin): a native plugin can accept files dragged from the Assets panel
+
 ## 2026-11-30 01:33
 - fix(update): updating the engine keeps the plugins you installed
 

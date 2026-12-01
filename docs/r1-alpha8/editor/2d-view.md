@@ -24,11 +24,37 @@ The grid draws behind your sprites so it never obscures the art, and it coarsens
 
 Its cell size is deliberately separate from the translate-snap step, so tuning snap never restyles the grid.
 
+### Grid shape
+
+The **grid shape** dropdown beside the grid pill picks one of four shapes.
+
+| Shape | Cells |
+|---|---|
+| **Square** | Squares the grid's cell size across |
+| **Isometric** | Diamonds the cell size wide and half that tall, the 2:1 shape isometric pixel art is drawn for |
+| **Hex, pointy top** | Regular hexagons the cell size wide, in rows, each row shifted half a hex |
+| **Hex, flat top** | Regular hexagons the cell size wide, in columns, each column shifted half a hex |
+
+Set the cell size to your tiles' width so the lines fall on their edges. A hex grid does not coarsen as you zoom out, since bigger hexagons would not line up with the ones under them; it fades out instead, and has no section lines.
+
+The shape also changes what translate snap does (see below). For painting on these grids, see [Isometric tilemaps](/docs/r1-alpha8/editor/tilemap#isometric-tilemaps) and [Hex tilemaps](/docs/r1-alpha8/editor/tilemap#hex-tilemaps).
+
+### Isometric grid
+
+While the grid is isometric:
+
+- The rulers are hidden, since an isometric map's axes run diagonally and screen-aligned world units do not say which tile is where. Guides cannot be pulled out without them.
+- The rotate handle **turns** the selected object instead of spinning it. Isometric packs draw each facing as its own image, named with a letter for the view (`Chair_3_A_Tile.png` to `Chair_3_D_Tile.png`), and a click on the handle switches to the next facing in the same folder, round in order. The editor finds the facings by name alone: it takes the selected sprite's file name, swaps its standalone facing letter (`_A_`, `_B_`, or `_A` at the end) for the next letter, and uses that file if it exists beside the current one, skipping letters the pack did not draw. An object drawn from only one side is mirrored instead. Each turn is one undo step.
+
 ## Working with sprites
 
-Drop an image from the **Assets** panel into the viewport to create a sprite at the cursor.
+Drop an image from the **Assets** panel into the viewport to create a sprite at the cursor. With translate snap on, it lands on the snap grid. The new sprite is selected, and Ctrl+Z takes the drop back.
 
-Selecting a sprite shows a frame with eight resize handles that follow the sprite's rotation, plus a rotate handle floating above the top edge. The cursor tells you what a drag will do.
+Selecting a sprite outlines its picture: the outline follows the outer edge of the image's visible pixels, dips and notches included, so a chair, a bed drawn at an angle or an isometric block is outlined by its own shape rather than a rectangle of mostly empty corners. Pixel art's stair-stepped diagonals are drawn as straight lines through the outermost pixel corners, so the line touches every step without crossing one. Holes inside a picture are not outlined, and separate pieces of one image each get their own outline. Images too large to trace (over a megapixel), ones drawn nine-sliced or tiled, and ones whose pixels are not loaded on the CPU keep a rectangle. The cursor tells you what a drag will do.
+
+**Pixel art** (a sprite whose image is drawn with nearest-pixel filtering, the default for a project's 2D images) is framed by a box round what it draws, not out in its image's transparent margin, with a handle on each corner; its edge is not traced. While the grid is isometric the frame is a cube instead: the box in the room the object fills, fitted to its picture (the base's front corner under its lowest point, the sides at its left and right edges, the height whatever rises above the base), with the three edges behind the object drawn faintly. The scale handles sit on the cube's four outer corners, and the rotate icon floats straight above its highest corner. Dragging a corner scales the sprite evenly about the opposite corner and settles on whole multiples of its picture's size (1x, 2x, 3x, or a half or a quarter below 1x), so every source pixel stays the same size on screen. Smoothly filtered sprites keep eight handles round their whole image, which stretch freely. Either way the rotate button, a white icon on an orange disc, floats above the top edge and lights up when the cursor is over it.
+
+A y-sorted sprite shows its sort line (cyan) while the left button is held, so dragging it past a neighbour, or dragging its Sort Offset in the Inspector, shows where the two swap draw order.
 
 - Drag the body to move, the handles to resize. `Shift` on a corner keeps the aspect ratio.
 - Drag the rotate handle to spin. `Shift` snaps to 15 degree steps.
@@ -43,9 +69,13 @@ A click picks the sprite drawn on top under the cursor, skipping its transparent
 
 Locked entities (the lock icon in the Hierarchy) and everything inside a locked parent can't be clicked, boxed, lassoed or dropped onto in the 2D view; the click or drop reaches whatever is behind them. Locking a tilemap layer is how you work on the objects standing on a floor without grabbing floor tiles.
 
-Dragging any sprite in a multi-selection moves the whole group rigidly, and arrow-key nudges move all of them. A multi-selection shows one frame round all of it, with each member outlined faintly inside; resize and rotate handles show for a single selection only.
+Dragging any sprite in a multi-selection moves the whole group rigidly, and arrow-key nudges move all of them. A multi-selection shows one frame round all of it, with each member outlined faintly inside (on an isometric grid, just each member's faint cube); resize and rotate handles show for a single selection only.
 
 With translate snap on, a drag puts the dragged sprite's bottom-left corner on the snap grid and moves the rest of the selection by the same amount. A sprite that started off the grid lands on it, and a tile already on its cell stays on its cell.
+
+With the isometric grid on, there is no corner to line up. The dragged sprite's position snaps to the nearest diamond centre, diamond corner or edge midpoint, on diamonds the translate snap step wide, so a prop can stand in the middle of a tile or on its seam.
+
+On a hex grid the dragged sprite snaps to the nearest hexagon centre or corner, on hexagons the translate snap step wide. An image dropped into the view lands the same way, and on an isometric or hex grid it gets a **Y Sort** at the bottom of its picture.
 
 **Right-click** the view for a menu acting on the selection: **Rename** (one entity), **Duplicate**, **Group** and **Delete**, the same as in the Hierarchy. Right-clicking a sprite that is not selected selects it first. Group keeps the new group where its members were in the Hierarchy, so the [draw order](#draw-order) does not change. A right-drag still pans, and in Paint mode a right-click still puts the brush down.
 
@@ -56,6 +86,16 @@ With translate snap on, a drag puts the dragged sprite's bottom-left corner on t
 Drag from the top ruler into the view for a horizontal guide, or from the left ruler for a vertical one. Drag a guide to move it, holding `Shift` to snap it to the grid, and drag it back onto a ruler to remove it. **Overlays > Guides** shows or hides them and **Overlays > Clear Guides** removes them all. Guides are saved for the project.
 
 A sprite being moved snaps to a guide when one of its edges or its centre comes within a few pixels of it. With **smart snap** (the magnet button) on, it also lines up with other objects' edges and centres, and a pink line shows what it lined up with. Painted tiles are not snap targets; the grid snap covers them. Move the cursor a little further to break away from a snap.
+
+While the grid is isometric, smart snap lines objects up along the diamond's two axes instead of across the screen, so a rug's edge meets a sofa's edge the way the room's tiles run, and the pink line follows that axis. Objects are measured by their visible picture, not their image's empty margin. Guides, which are screen-aligned, do not snap then.
+
+### Grabbing with G
+
+Press `G` (the Modal Grab shortcut) with the cursor over the view and the selection follows the cursor with no button held, as in 3D. Click to place it, or press `Esc` or right-click to put it back. Grid snap, smart snap and the axis keys below all work while grabbing, and the placed move is one undo step. It works in the view's Scene mode; while the tilemap's Paint mode is on, the keys belong to the brush.
+
+### Moving along one axis
+
+While dragging, press `X` or `Y` to hold the move to that axis, as with the 3D grab; press the same key again to free it. On an isometric grid the axes are the diamond's, the directions a tile row and a tile column run, so a prop slides straight along a wall; elsewhere they are the screen's x and y. A red (X) or green (Y) line shows the axis. Holding `Shift` while dragging holds the move to whichever axis it is mostly along. With snap on, a held move steps along its axis by the grid (half a cell's edge on a diamond grid), and smart snap stands aside so the move stays on its line.
 
 ## Measuring
 
@@ -135,13 +175,15 @@ What draws in front of what follows the **Hierarchy**, as layers do in an image 
 
 `Transform` Z does nothing to 2D draw order. Clicking in the view picks the frontmost thing under the cursor by the same order.
 
+The order of every group's children is saved with the scene, so a scene reopens stacked exactly as it was left. Scenes saved before the order was written reopen with each group's children in the order the load meets them; drag them back once and save.
+
 Scenes saved before this keep their look as long as their Hierarchy order agrees with the Z they had; a tilemap's paint layers are put in their old order automatically the first time the scene opens.
 
 ## Y-sorting
 
 For top-down scenes where a character should walk behind a tree when above it and in front when below it, switch on **Y Sort** on the Sprite Image component.
 
-Inside a group, entities with Y Sort are ordered by height on screen instead of by their place in the Hierarchy: lower on screen draws in front, recomputed every frame. Together they take the place of the topmost of them in the group, so a character stays above the floor and the background whichever way they walk. Put the player and the trees in the same group (the tilemap layer the trees are stamped on, or one group holding both) for them to sort against each other.
+Among siblings, entities with Y Sort are ordered by height on screen instead of by their place in the Hierarchy: lower on screen draws in front, recomputed every frame. Together they take the place of the topmost of them, so a character stays above the floor and the background whichever way they walk. Siblings means the children of one group, or the entities at the top level of the scene. Put the player and the trees in the same group (the tilemap layer the trees are stamped on, one group holding both, or both at the top level) for them to sort against each other.
 
 **Y Sort** is a group in the Sprite Image card: its switch is in the group's row, and this setting is inside it once it is on.
 

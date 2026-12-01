@@ -12,12 +12,67 @@
 //! `ViewportSettings::smart_snap_2d`. Painted tiles are not snap targets:
 //! every tile edge is a grid line, which the grid snap already covers, and
 //! thousands of them would make everything stick to the floor.
+//!
+//! While the 2D grid is isometric the two snap axes are the grid's diagonals
+//! instead of screen x and y. Lining up a rug's left with a sofa's left on
+//! screen puts them nowhere in particular on an isometric floor; lining up
+//! their edges along the diamond's axes sets them side by side the way the
+//! room is laid out. Each object's extent is measured from its traced picture
+//! (an isometric prop's silhouette corners are its footprint's corners), so
+//! two props line up by what they draw, not by their images' empty margins.
+//! Guides stay screen-aligned and are not used then.
 
 use bevy::prelude::*;
 
 use renzora_editor_framework::HideInHierarchy;
 use renzora_scene_api::PaintedTile;
+use renzora_viewport_api::outline::SpriteOutlines;
 use renzora_viewport_api::{Guides2d, ViewportSettings, ViewportState};
+
+/// The two axes objects line up along, as a change of basis from world space.
+#[derive(Clone, Copy)]
+enum Axes {
+    /// Screen x and y.
+    Square,
+    /// The isometric grid's diagonals, `u = (1, 1/2)` and `v = (-1, 1/2)`
+    /// (a 2:1 diamond): a world point is `a * u + b * v`.
+    Isometric,
+}
+
+impl Axes {
+    fn to_snap(self, p: Vec2) -> Vec2 {
+        match self {
+            Axes::Square => p,
+            Axes::Isometric => Vec2::new(p.x * 0.5 + p.y, p.y - p.x * 0.5),
+        }
+    }
+    fn to_world(self, s: Vec2) -> Vec2 {
+        match self {
+            Axes::Square => s,
+            Axes::Isometric => Vec2::new(s.x - s.y, (s.x + s.y) * 0.5),
+        }
+    }
+}
+
+/// An object's corners in world space: its traced picture's outline points
+/// when there is one, else its box. Rotation and scale come from `gt`.
+fn object_points(
+    sprite: &Sprite,
+    images: &Assets<Image>,
+    outlines: Option<&SpriteOutlines>,
+    gt: &GlobalTransform,
+) -> Option<Vec<Vec2>> {
+    let size = sprite_size_from_query(sprite, images)?;
+    let flip = Vec2::new(if sprite.flip_x { -1.0 } else { 1.0 }, if sprite.flip_y { -1.0 } else { 1.0 });
+    let local: Vec<Vec2> = match outlines.and_then(|o| o.traced(sprite, images)) {
+        Some(t) => t.loops.iter().flatten().map(|p| *p * flip * size).collect(),
+        None => {
+            let h = size * 0.5;
+            vec![Vec2::new(-h.x, -h.y), Vec2::new(h.x, -h.y), Vec2::new(h.x, h.y), Vec2::new(-h.x, h.y)]
+        }
+    };
+    Some(local.into_iter().map(|p| gt.transform_point(p.extend(0.0)).truncate()).collect())
+}
 
 use crate::picker_2d::{sprite_size_from_query, Drag2dState, DragMode};
 
@@ -69,12 +124,28 @@ pub fn smart_snap_2d(
     parent_gts: Query<&GlobalTransform>,
     mut transforms: Query<&mut Transform>,
     mut gizmos: Gizmos,
+    outlines: Option<Res<SpriteOutlines>>,
+    keys: Res<ButtonInput<KeyCode>>,
 ) {
-    if !matches!(drag.mode, DragMode::Move { .. }) || !mouse.pressed(MouseButton::Left) || drag.move_set.is_empty() {
+    // A keyboard grab (`G`) moves with no button held.
+    let moving = mouse.pressed(MouseButton::Left) || drag.modal;
+    if !matches!(drag.mode, DragMode::Move { .. }) || !moving || drag.move_set.is_empty() {
+        return;
+    }
+    // A move held to one axis (`X`, `Y` or `Shift`, see `MoveAxis`) stays on
+    // its line; lining up with a neighbour would pull it off.
+    if drag.axis_lock.is_some() || keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight) {
         return;
     }
     let Some(settings) = settings else { return };
-    let use_guides = settings.show_guides_2d && guides.as_ref().is_some_and(|g| !g.vertical.is_empty() || !g.horizontal.is_empty());
+    let axes = if settings.grid_shape_2d == renzora_scene_api::grid::GridShape::Isometric {
+        Axes::Isometric
+    } else {
+        Axes::Square
+    };
+    let use_guides = matches!(axes, Axes::Square)
+        && settings.show_guides_2d
+        && guides.as_ref().is_some_and(|g| !g.vertical.is_empty() || !g.horizontal.is_empty());
     if !settings.smart_snap_2d && !use_guides {
         return;
     }
@@ -97,22 +168,28 @@ pub fn smart_snap_2d(
     // Where each moving entity is now, in world space. Its `Transform` was just
     // written by the drag; its parent's `GlobalTransform` is current, since the
     // parent is not moving.
-    let world_of = |e: Entity, local: Vec3| -> Vec3 {
+    let global_of = |e: Entity, tr: &Transform| -> GlobalTransform {
         match parents.get(e).ok().and_then(|c| parent_gts.get(c.parent()).ok()) {
-            Some(pgt) => pgt.transform_point(local),
-            None => local,
+            Some(pgt) => pgt.mul_transform(*tr),
+            None => GlobalTransform::from(*tr),
         }
+    };
+    // An object's box in snap space (see `Axes`), from its corner points.
+    let snap_bounds = |points: &[Vec2]| -> Option<Bounds> {
+        let mut it = points.iter().map(|p| axes.to_snap(*p));
+        let first = it.next()?;
+        Some(it.fold(Bounds { min: first, max: first }, |b, p| Bounds { min: b.min.min(p), max: b.max.max(p) }))
     };
     let mut moving: Option<Bounds> = None;
     for (e, _) in &drag.move_set {
         let Ok(tr) = transforms.get(*e) else { continue };
-        let center = world_of(*e, tr.translation).truncate();
-        let half = sizes
+        let gt = global_of(*e, tr);
+        let points = sizes
             .get(*e)
             .ok()
-            .and_then(|s| sprite_size_from_query(s, &images))
-            .map_or(Vec2::ZERO, |s| s * tr.scale.truncate().abs() * 0.5);
-        let bx = Bounds { min: center - half, max: center + half };
+            .and_then(|s| object_points(s, &images, outlines.as_deref(), &gt))
+            .unwrap_or_else(|| vec![gt.translation().truncate()]);
+        let Some(bx) = snap_bounds(&points) else { continue };
         moving = Some(match moving {
             Some(m) => Bounds { min: m.min.min(bx.min), max: m.max.max(bx.max) },
             None => bx,
@@ -137,10 +214,8 @@ pub fn smart_snap_2d(
             if drag.move_set.iter().any(|(m, _)| *m == e) {
                 continue;
             }
-            let Some(size) = sprite_size_from_query(sprite, &images) else { continue };
-            let c = gt.translation().truncate();
-            let half = size * gt.scale().truncate().abs() * 0.5;
-            let ob = Bounds { min: c - half, max: c + half };
+            let Some(points) = object_points(sprite, &images, outlines.as_deref(), gt) else { continue };
+            let Some(ob) = snap_bounds(&points) else { continue };
             if ob.max.x < reach.min.x || ob.min.x > reach.max.x || ob.max.y < reach.min.y || ob.min.y > reach.max.y {
                 continue;
             }
@@ -163,10 +238,13 @@ pub fn smart_snap_2d(
     };
     let snap_x = best(moving.xs(), &xs);
     let snap_y = best(moving.ys(), &ys);
-    let offset = Vec2::new(snap_x.map_or(0.0, |s| s.0), snap_y.map_or(0.0, |s| s.0));
-    if offset == Vec2::ZERO && snap_x.is_none() && snap_y.is_none() {
+    let snap_offset = Vec2::new(snap_x.map_or(0.0, |s| s.0), snap_y.map_or(0.0, |s| s.0));
+    if snap_x.is_none() && snap_y.is_none() {
         return;
     }
+    // Back to world space: the change of basis is linear, so an offset maps
+    // like a point.
+    let offset = axes.to_world(snap_offset);
 
     for (e, _) in &drag.move_set {
         // The offset is in world space; a child moves by it in its parent's.
@@ -181,17 +259,35 @@ pub fn smart_snap_2d(
 
     // Alignment lines, spanning the moving box and what it lined up with (or
     // a stretch of the guide).
-    let moved = Bounds { min: moving.min + offset, max: moving.max + offset };
+    // In snap space, then mapped to world, so on an isometric grid the lines
+    // run along the diamond's axes.
+    let moved = Bounds { min: moving.min + snap_offset, max: moving.max + snap_offset };
+    let line = |gizmos: &mut Gizmos, a: Vec2, b: Vec2| gizmos.line_2d(axes.to_world(a), axes.to_world(b), LINE);
     if let Some((_, x, from)) = snap_x {
         let (lo, hi) = from.map_or((moved.min.y - 40.0 * per_px, moved.max.y + 40.0 * per_px), |o| {
             (moved.min.y.min(o.min.y), moved.max.y.max(o.max.y))
         });
-        gizmos.line_2d(Vec2::new(x, lo), Vec2::new(x, hi), LINE);
+        line(&mut gizmos, Vec2::new(x, lo), Vec2::new(x, hi));
     }
     if let Some((_, y, from)) = snap_y {
         let (lo, hi) = from.map_or((moved.min.x - 40.0 * per_px, moved.max.x + 40.0 * per_px), |o| {
             (moved.min.x.min(o.min.x), moved.max.x.max(o.max.x))
         });
-        gizmos.line_2d(Vec2::new(lo, y), Vec2::new(hi, y), LINE);
+        line(&mut gizmos, Vec2::new(lo, y), Vec2::new(hi, y));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Isometric snap space round-trips, and a step along the grid's x axis
+    /// (`u`) moves only the first snap coordinate.
+    #[test]
+    fn isometric_axes_follow_the_diamond() {
+        let p = Vec2::new(37.0, -12.5);
+        assert!((Axes::Isometric.to_world(Axes::Isometric.to_snap(p)) - p).length() < 1e-4);
+        let along_u = Axes::Isometric.to_snap(Vec2::new(64.0, 32.0));
+        assert!(along_u.y.abs() < 1e-4 && along_u.x > 0.0);
     }
 }

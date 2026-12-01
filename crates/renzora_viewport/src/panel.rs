@@ -27,7 +27,7 @@ use crate::ViewportResizeRequest;
 pub(crate) const PANEL_IDS: [&str; 4] = ["viewport", "viewport-2", "viewport-3", "viewport-4"];
 
 #[derive(Component)]
-struct NativeViewport(usize);
+pub(crate) struct NativeViewport(pub(crate) usize);
 
 /// The `ImageNode` showing the slot's rendered scene. Marked so
 /// [`round_scene_corners`] can round it: it covers the content area exactly, and

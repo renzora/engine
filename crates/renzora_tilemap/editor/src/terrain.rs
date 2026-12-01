@@ -25,7 +25,7 @@ use renzora_viewport_api::{ViewportSettings, ViewportState, ViewportView};
 
 use crate::{
     cursor_to_world, entity_footprint, line_cells, object_covers, ActivePaintLayer, ActiveTilemap,
-    TilemapPaintMode, TilemapTool,
+    BrushTransform, TilemapPaintMode, TilemapTool,
 };
 
 /// Which of the active tilemap's terrains the Terrain tool paints, by index
@@ -83,7 +83,8 @@ fn keep_active_terrain_valid(
 struct Target {
     root: Entity,
     cell: IVec2,
-    tile_size: f32,
+    /// The tilemap's config, which places each tile on its grid.
+    layer: TilemapLayer,
     cols: u32,
     rows: u32,
     image: Handle<Image>,
@@ -107,8 +108,7 @@ fn resolve_target(world: &mut World, tilemap: Entity) -> Option<Target> {
     let mut state: SystemState<Params> = SystemState::new(world);
     let (vs, windows, cameras, layers, images, active_layer, paint_layers) = state.get(world).ok()?;
     let (layer, tileset, gt) = layers.get(tilemap).ok()?;
-    let ts = layer.tile_size;
-    if ts <= 0.0 {
+    if !layer.grid().is_valid() {
         return None;
     }
     let cursor = windows.single().ok()?.cursor_position()?;
@@ -123,8 +123,8 @@ fn resolve_target(world: &mut World, tilemap: Entity) -> Option<Target> {
     };
     Some(Target {
         root,
-        cell: IVec2::new((local.x / ts).floor() as i32, (local.y / ts).floor() as i32),
-        tile_size: ts,
+        cell: layer.cell_at(local),
+        layer: layer.clone(),
         cols: layer.effective_columns(img.x).max(1),
         rows: ((img.y / atlas_px).floor() as u32).max(1),
         image: tileset.image.clone(),
@@ -260,7 +260,7 @@ fn apply(world: &mut World, target: &Target, terrain: &renzora_tilemap::TileTerr
             dirty.insert(c + offset);
         }
     }
-    let ts = target.tile_size;
+    let ts = target.layer.tile_size;
     for c in dirty {
         if !members.contains(&c) {
             continue;
@@ -268,7 +268,8 @@ fn apply(world: &mut World, target: &Target, terrain: &renzora_tilemap::TileTerr
         let mask = neighbour_mask(c, |n| members.contains(&n));
         let Some(frame) = terrain.choose(mask, cell_salt(c)) else { continue };
         let sheet = SpriteSheet { hframes: target.cols, vframes: target.rows, frame };
-        let transform = Transform::from_xyz(c.x as f32 * ts + ts * 0.5, c.y as f32 * ts + ts * 0.5, 0.0);
+        // No turn: autotiled tiles are drawn as authored.
+        let (transform, y_sort) = crate::tile_transform(&target.layer, c, Vec2::splat(ts), Vec2::ZERO, BrushTransform::default());
         match singles.get(&c) {
             Some(&(e, current)) => {
                 // Autotiled tiles are drawn as authored, so a turn or flip
@@ -293,20 +294,28 @@ fn apply(world: &mut World, target: &Target, terrain: &renzora_tilemap::TileTerr
                 if let Some(look) = look {
                     entity.insert(look);
                 }
+                if let Some(y) = y_sort {
+                    entity.insert(y);
+                }
             }
             None => {
-                world.spawn((
-                    Name::new(format!("Tile ({}, {})", c.x, c.y)),
-                    Node2d,
-                    TilemapTile { x: c.x, y: c.y },
-                    transform,
-                    Visibility::default(),
-                    Sprite { image: target.image.clone(), custom_size: Some(Vec2::splat(ts)), ..default() },
-                    SpriteImagePath(target.path.clone()),
-                    SpriteCustomSize(Vec2::splat(ts)),
-                    sheet,
-                    ChildOf(target.root),
-                ));
+                let e = world
+                    .spawn((
+                        Name::new(format!("Tile ({}, {})", c.x, c.y)),
+                        Node2d,
+                        TilemapTile { x: c.x, y: c.y },
+                        transform,
+                        Visibility::default(),
+                        Sprite { image: target.image.clone(), custom_size: Some(Vec2::splat(ts)), ..default() },
+                        SpriteImagePath(target.path.clone()),
+                        SpriteCustomSize(Vec2::splat(ts)),
+                        sheet,
+                        ChildOf(target.root),
+                    ))
+                    .id();
+                if let Some(y) = y_sort {
+                    world.entity_mut(e).insert(y);
+                }
             }
         }
     }
@@ -335,18 +344,18 @@ fn draw_terrain_cursor(
     }
     let Some(vs) = viewport.filter(|v| v.hovered) else { return };
     let Some((layer, gt)) = tilemap.0.and_then(|e| layers.get(e).ok()) else { return };
-    let ts = layer.tile_size;
-    if ts <= 0.0 {
+    let grid = layer.grid();
+    if !grid.is_valid() {
         return;
     }
     let Some(cursor) = windows.single().ok().and_then(|w| w.cursor_position()) else { return };
     let Ok((camera, cam_gt)) = cameras.single() else { return };
     let Some(world) = cursor_to_world(cursor, &vs, camera, cam_gt) else { return };
     let origin = gt.translation().truncate();
-    let local = world - origin;
-    let cell = Vec2::new((local.x / ts).floor(), (local.y / ts).floor());
-    let center = origin + (cell + Vec2::splat(0.5)) * ts;
+    let cell = grid.cell_at(world - origin);
     let erase = paint.erase || keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
     let color = if erase { Color::srgb(1.0, 0.3, 0.3) } else { Color::srgb(0.35, 0.9, 0.45) };
-    gizmos.rect_2d(Isometry2d::from_translation(center), Vec2::splat(ts), color);
+    for [a, b] in grid.region_edges(cell, cell) {
+        gizmos.line_2d(a + origin, b + origin, color);
+    }
 }

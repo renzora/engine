@@ -131,21 +131,102 @@ pub(crate) fn commit_sprite_drop(
             .file_stem()
             .map(|s| s.to_string_lossy().to_string())
             .unwrap_or_else(|| "Sprite".to_string());
-        let world_pos = Vec3::new(world_pos_2d.x, world_pos_2d.y, 0.0);
+        let snapped = drop_position(world_pos_2d, world.get_resource::<renzora_viewport_api::ViewportSettings>());
+        let world_pos = Vec3::new(snapped.x, snapped.y, 0.0);
         // `custom_size: None` → Bevy uses the source image's native
         // pixel dimensions for the sprite's world-space size. The
         // observer in `scene_io::on_sprite_image_path_inserted` also
         // sets this on path bind, so this is mostly defensive.
-        world.spawn((
-            Name::new(name),
-            Transform::from_translation(world_pos),
-            Sprite {
-                color: Color::WHITE,
-                custom_size: None,
-                ..default()
-            },
-            SpriteImagePath(path_str),
-        ));
+        let spawned = world
+            .spawn((
+                Name::new(name),
+                Transform::from_translation(world_pos),
+                Sprite {
+                    color: Color::WHITE,
+                    custom_size: None,
+                    ..default()
+                },
+                SpriteImagePath(path_str),
+            ))
+            .id();
+        // A drop is an edit like any other: one undo step, and the new sprite
+        // is what the Inspector shows next. Neither happened before, so a
+        // dropped sprite could not be taken back with Ctrl+Z and left the old
+        // selection in the Inspector.
+        renzora_undo::record_spawned(world, &[spawned], "Drop image");
+        if let Some(selection) = world.get_resource::<renzora_editor_api::EditorSelection>() {
+            selection.set(Some(spawned));
+        }
+        // On an isometric or hex grid every placed object needs depth: without
+        // a YSort, loose sprites drew in Hierarchy order, so a nightstand
+        // dropped beside a bed's headboard drew on top of the bed. The sort
+        // point goes at the sprite's feet once its image size is known.
+        let isometric = world
+            .get_resource::<renzora_viewport_api::ViewportSettings>()
+            .is_some_and(|s| s.grid_shape_2d != renzora_scene_api::grid::GridShape::Square);
+        if isometric {
+            world.entity_mut(spawned).insert((renzora_scene_api::YSort { z_base: 1.0, offset: 0.0 }, SortAtFeetPending));
+        }
+    }
+}
+
+/// Runtime-only: a dropped sprite whose [`YSort`](renzora_scene_api::YSort)
+/// still needs its sort point moved to its feet, waiting on its image to load.
+#[derive(Component)]
+pub(crate) struct SortAtFeetPending;
+
+/// Move a freshly dropped sprite's sort point to the bottom of its image, once
+/// the image has loaded and its height is known. The bottom edge is where an
+/// isometric object meets the floor, which is what decides what is in front.
+pub(crate) fn sort_dropped_sprites_at_feet(
+    mut commands: Commands,
+    images: Res<Assets<Image>>,
+    mut pending: Query<(Entity, &Sprite, &mut renzora_scene_api::YSort), With<SortAtFeetPending>>,
+) {
+    for (entity, sprite, mut y_sort) in &mut pending {
+        let Some(image) = images.get(&sprite.image) else { continue };
+        let size = image.size_f32();
+        let drawn = sprite.custom_size.unwrap_or(size);
+        // Packs pad their images, often with a dozen empty rows under the
+        // object; the sort point goes where the picture actually ends.
+        let padding = empty_rows_at_bottom(image) as f32 * drawn.y / size.y.max(1.0);
+        y_sort.offset = -drawn.y * 0.5 + padding;
+        commands.entity(entity).remove::<SortAtFeetPending>();
+    }
+}
+
+/// Fully transparent rows under an image's content; 0 when the pixels are
+/// not readable on the CPU.
+fn empty_rows_at_bottom(image: &Image) -> u32 {
+    let (w, h) = (image.width(), image.height());
+    for row in (0..h).rev() {
+        let opaque = (0..w).any(|x| image.get_color_at(x, row).is_ok_and(|c| c.alpha() > 0.0));
+        if opaque {
+            return h - 1 - row;
+        }
+        // An unreadable image reports every pixel as an error; treat it as
+        // having no padding rather than as wholly empty.
+        if row == h - 1 && image.get_color_at(0, row).is_err() {
+            return 0;
+        }
+    }
+    0
+}
+
+/// Where a dropped image lands: on the drop point, or with move snapping on,
+/// on the snap grid the same way a dragged sprite does. Square snapping puts
+/// the sprite's position on a multiple of the step (its size is not known yet:
+/// the image is still loading); isometric snapping puts it on the half-cell
+/// diamond lattice, and hex snapping on a hexagon's centre or corner.
+fn drop_position(point: Vec2, settings: Option<&renzora_viewport_api::ViewportSettings>) -> Vec2 {
+    use renzora_scene_api::grid::{GridShape, TileGrid};
+    let Some(s) = settings.filter(|s| s.snap.translate_enabled && s.snap.translate_snap > 0.0) else {
+        return point;
+    };
+    let step = s.snap.translate_snap;
+    match s.grid_shape_2d {
+        GridShape::Square => TileGrid::square(step).snap(point, false),
+        shape => TileGrid::new(shape, step, 0.0).snap(point, true),
     }
 }
 
@@ -208,6 +289,24 @@ mod tests {
         let layer = world.spawn(EditorLocked).id();
         world.entity_mut(crate_sprite).insert(ChildOf(layer));
         assert_eq!(sprite_at(&mut world, Vec2::new(141.0, -126.0), false), Some(tile));
+    }
+
+    #[test]
+    fn a_drop_lands_on_the_snap_grid_when_snapping_is_on() {
+        use renzora_scene_api::grid::{GridShape, TileGrid};
+        let mut s = renzora_viewport_api::ViewportSettings::default();
+        let p = Vec2::new(636.2, -350.58);
+        s.snap.translate_enabled = false;
+        assert_eq!(drop_position(p, Some(&s)), p, "snapping off leaves the drop alone");
+        s.snap.translate_enabled = true;
+        s.snap.translate_snap = 16.0;
+        assert_eq!(drop_position(p, Some(&s)), Vec2::new(640.0, -352.0));
+        s.grid_shape_2d = GridShape::Isometric;
+        let snapped = drop_position(p, Some(&s));
+        let grid = TileGrid::isometric(16.0, 8.0);
+        let c = grid.to_cell_space(snapped) * 2.0;
+        assert!((c - c.round()).length() < 1e-3, "on the half-cell diamond lattice");
+        assert!(snapped.distance(p) < 8.0);
     }
 
     /// Image drops skip painted tiles, so dropping a character onto a floor

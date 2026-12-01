@@ -117,19 +117,51 @@ const TICK_TARGET_PX: f32 = 80.0;
 /// `HANDLE_HIT_RADIUS` the picker uses so what you see is what you can grab.
 const HANDLE_PX: f32 = 9.0;
 
-/// Z-band for the 2D overlay chrome. Must sit above the dock content (the
-/// rendered viewport image) but BELOW every popup/menu in the editor — ember
-/// popovers/menus and the viewport header's dropdowns live at 500-700, so an
-/// open toolbar dropdown must paint over the rulers, not under them.
+/// Z-band for the 2D overlay chrome, *relative to the container the viewport
+/// is docked in* (see [`viewport_z_base`]). Must sit above the dock content
+/// (the rendered viewport image, node-graph parts at 0-10) but BELOW the global
+/// bottom panel (100) when that panel overlays the workspace, and below every
+/// popup/menu (500-700), so an open toolbar dropdown paints over the rulers.
+///
+/// The rulers used to be absolute at 100-102: a tie with the bottom panel that
+/// they won on tree order, so in Overlay mode the left ruler and its labels
+/// painted straight down over the Terminal/Assets panel covering the viewport.
+///
 /// Selection chrome sits BELOW the ruler bars: the outline of a selection
 /// near the panel edge slides *under* the rulers instead of striping across
 /// them (the rulers are frame chrome; nothing in-world may paint over them).
 /// Within the selection-chrome container, handles stack above outlines by
 /// child order (they're spawned after).
-const Z_SELECTION: i32 = 90;
-const Z_RULER_BAR: i32 = 100;
-const Z_RULER_TICK: i32 = 101;
-const Z_RULER_LABEL: i32 = 102;
+const Z_SELECTION: i32 = 50;
+const Z_RULER_BAR: i32 = 60;
+const Z_RULER_TICK: i32 = 61;
+const Z_RULER_LABEL: i32 = 62;
+
+/// Stacking base for one viewport slot's chrome: the highest `GlobalZIndex`
+/// claimed by the viewport node or any ancestor. The chrome is spawned at the
+/// window root (it is positioned in window coordinates), so it can't inherit
+/// its host's depth the way the viewport image does. 0 in the main dock; the
+/// bottom panel's tier when the viewport is docked inside it, a floating dock
+/// window's when torn off. Same walk as ember's `z_tier_rebase`.
+fn viewport_z_base(
+    slot: usize,
+    vp_nodes: &Query<(Entity, &crate::panel::NativeViewport)>,
+    parents: &Query<&ChildOf>,
+    depths: &Query<&GlobalZIndex, Without<Overlay2dPart>>,
+) -> i32 {
+    let Some((node, _)) = vp_nodes.iter().find(|(_, v)| v.0 == slot) else {
+        return 0;
+    };
+    let mut base = depths.get(node).map(|z| z.0).unwrap_or(0).max(0);
+    let mut cur = node;
+    while let Ok(c) = parents.get(cur) {
+        cur = c.parent();
+        if let Ok(z) = depths.get(cur) {
+            base = base.max(z.0);
+        }
+    }
+    base
+}
 
 /// Distance of the rotate handle above the selection's top-center handle, in
 /// window pixels. Matches `picker_2d::ROTATE_HANDLE_OFFSET_PX` so the drawn
@@ -138,6 +170,16 @@ const ROTATE_HANDLE_OFFSET_PX: f32 = 22.0;
 
 /// Accent colour for selection chrome (matches the 3D outline orange).
 const ACCENT: Color = Color::srgb(1.0, 0.6, 0.1);
+/// [`ACCENT`] lightened, for the rotate button under the cursor.
+const ACCENT_HOVER: Color = Color::srgb(1.0, 0.75, 0.35);
+/// Diameter of the rotate button, in window pixels: big enough to read its
+/// icon at a glance, matching the picker's grab radius round it
+/// (`picker_2d::ROTATE_BUTTON_RADIUS`).
+const ROTATE_BUTTON_PX: f32 = 28.0;
+/// The selection outline's thickness, in window pixels: one selected object,
+/// and each member of a multi-selection (drawn fainter inside the group frame).
+const OUTLINE_PX: f32 = 2.5;
+const OUTLINE_MULTI_PX: f32 = 1.5;
 
 pub(crate) fn register(app: &mut App) {
     use renzora_shell_api::RenzoraShellExt;
@@ -146,6 +188,7 @@ pub(crate) fn register(app: &mut App) {
     // last frame's rulers/handles linger in the 3D/UI/play views). It draws only
     // while actually in 2D edit mode — see the guard inside.
     app.init_resource::<Cursor2dReadout>();
+    app.init_resource::<renzora_viewport_api::outline::SpriteOutlines>();
     app.init_resource::<Zoom2dReadout>();
     // In `Update`, after the 2D camera has moved this frame. It once ran in
     // `PostUpdate` to read fresh `GlobalTransform`s, and the chrome it rebuilds
@@ -304,12 +347,16 @@ fn render_overlay_2d(
     sprites: Query<(&GlobalTransform, &Sprite)>,
     node2ds: Query<(&GlobalTransform, Option<&PickBounds2d>), With<Node2d>>,
     // Tupled: the system sits at bevy's 16-param cap, so the collider-edit and
-    // y-sort chrome inputs share one slot.
-    (collider_edit, shapes, ysorts): (
+    // y-sort chrome inputs share one slot, as do the stacking-base lookups.
+    (collider_edit, shapes, ysorts, vp_nodes, parents, depths): (
         Option<Res<renzora_physics::ColliderEditMode>>,
         Query<&renzora_physics::CollisionShapeData>,
         Query<&renzora_scene_api::YSort>,
+        Query<(Entity, &crate::panel::NativeViewport)>,
+        Query<&ChildOf>,
+        Query<&GlobalZIndex, Without<Overlay2dPart>>,
     ),
+    (outlines, mouse): (Res<renzora_viewport_api::outline::SpriteOutlines>, Res<ButtonInput<MouseButton>>),
 ) {
     // Clear last frame's overlay first — unconditionally, so switching away from
     // 2D (or entering play) removes the rulers/handles instead of leaving them
@@ -330,12 +377,19 @@ fn render_overlay_2d(
         .map(|s| s.gizmos_all_viewports)
         .unwrap_or(false);
 
+    // Pixel art on an isometric grid is framed by a cube (see `IsoCube`).
+    let iso_grid = settings
+        .as_ref()
+        .is_some_and(|s| s.grid_shape_2d == renzora_scene_api::grid::GridShape::Isometric);
     // Draw only in 2D view + edit mode.
     let (in_2d, show_rulers, show_coords, ruler_grid) = settings
         .map(|s| {
             (
                 s.viewport_view == ViewportView::Two,
-                s.show_rulers_2d,
+                // An isometric map's axes run diagonally, so rulers counting
+                // screen-aligned world units say nothing about which tile is
+                // where; they only take space while the grid is isometric.
+                s.show_rulers_2d && s.grid_shape_2d != renzora_scene_api::grid::GridShape::Isometric,
                 s.show_cursor_coords_2d,
                 // While the grid is shown, ruler ticks align to it.
                 (s.show_grid_2d && s.grid_size_2d > 0.0).then_some(s.grid_size_2d),
@@ -400,6 +454,7 @@ fn render_overlay_2d(
         // top edge, so the ruler chrome starts below it on all slots.
         // No toolbar offset: the bar is above the scene now, not over it.
         let top_offset = 0.0;
+        let z_base = viewport_z_base(i, &vp_nodes, &parents, &depths);
 
         if show_rulers {
             draw_rulers(
@@ -412,6 +467,7 @@ fn render_overlay_2d(
                 top_offset,
                 ruler_grid,
                 font.as_ref(),
+                z_base,
             );
         }
 
@@ -433,8 +489,17 @@ fn render_overlay_2d(
                             1.0,
                             RULER,
                             ACCENT,
+                            z_base,
                         );
-                        spawn_tick(&mut commands, origin.x, cursor.y - 0.5, RULER, 1.0, ACCENT);
+                        spawn_tick(
+                            &mut commands,
+                            origin.x,
+                            cursor.y - 0.5,
+                            RULER,
+                            1.0,
+                            ACCENT,
+                            z_base,
+                        );
                     }
                     // Coordinates go to the status bar (left side), not a
                     // floating label chasing the pointer. Settings-toggleable
@@ -505,7 +570,7 @@ fn render_overlay_2d(
                     ..default()
                 },
                 BackgroundColor(Color::NONE),
-                GlobalZIndex(Z_SELECTION),
+                GlobalZIndex(viewport_z_base(i, &vp_nodes, &parents, &depths) + Z_SELECTION),
                 bevy::picking::Pickable::IGNORE,
                 // See the ruler spawns below: named chrome is saved unless it
                 // opts out.
@@ -547,7 +612,23 @@ fn render_overlay_2d(
         // Resolve the entity's centre + half-size in world units, plus its z
         // rotation. Sprites use their effective render size; bare Node2d
         // groups get a small fixed box so empty groups still show feedback.
+        // The traced outline of a sprite's picture, in its local space at its
+        // drawn size; the frame follows it instead of the bounding rectangle.
+        let mut traced: Option<Vec<Vec<Vec2>>> = None;
+        // Pixel art scales evenly from its corners and has no edge handles;
+        // its top-centre spot is the rotate handle (`picker_2d` hit-tests the
+        // same layout).
+        let mut pixel_art = false;
+        // The box the handles sit on, as (centre offset in local space, half
+        // extents): the sprite's bounds, or for pixel art the tight box round
+        // what it draws, so the corners sit on the picture rather than out in
+        // its transparent margin.
+        let mut handle_box: Option<(Vec2, Vec2)> = None;
+        // On an isometric grid, the cube pixel art is framed by, in its local
+        // space; its corners are the handles (`picker_2d` hit-tests the same).
+        let mut cube: Option<renzora_viewport_api::outline::IsoCube> = None;
         let (center, half, angle) = if let Ok((gt, sprite)) = sprites.get(entity) {
+            pixel_art = renzora_viewport_api::sprite_pick::is_pixel_art(sprite, &images);
             let Some(s) = sprite_size(sprite, &images) else {
                 continue;
             };
@@ -555,6 +636,17 @@ fn render_overlay_2d(
                 continue;
             }
             let angle = gt.rotation().to_euler(EulerRot::XYZ).2;
+            if let Some(t) = outlines.traced(sprite, &images) {
+                let flip = Vec2::new(if sprite.flip_x { -1.0 } else { 1.0 }, if sprite.flip_y { -1.0 } else { 1.0 });
+                traced = Some(t.loops.iter().map(|l| l.iter().map(|p| *p * flip * s).collect()).collect());
+            }
+            if pixel_art {
+                let (lo, hi) = outlines.local_bounds(sprite, &images, s);
+                handle_box = Some(((lo + hi) * 0.5, (hi - lo) * 0.5));
+                if iso_grid {
+                    cube = outlines.local_cube(sprite, &images, s);
+                }
+            }
             (gt.translation().truncate(), s * 0.5, angle)
         } else if let Ok((gt, bounds)) = node2ds.get(entity) {
             let angle = gt.rotation().to_euler(EulerRot::XYZ).2;
@@ -572,13 +664,16 @@ fn render_overlay_2d(
         };
 
         // Y-sort line: the world-space height this entity sorts from
-        // (`y + offset` — see `apply_y_sort`). Drawn for every selected
-        // y-sorted entity, in both normal and collider-edit chrome, so tuning
-        // Sort Offset in the inspector gives immediate on-canvas feedback:
-        // two entities swap draw order exactly when their cyan lines cross.
-        if let Ok(ysort) = ysorts.get(entity) {
+        // (`y + offset` — see `apply_y_sort`). Drawn for selected y-sorted
+        // entities while the left button is held: dragging the sprite past a
+        // neighbour, or dragging Sort Offset in the Inspector, shows where the
+        // two swap draw order (when their cyan lines cross). Shown all the
+        // time it ran through the bottom handles of every selected prop and
+        // read as part of the frame.
+        if let (Ok(ysort), true) = (ysorts.get(entity), mouse.pressed(MouseButton::Left)) {
+            let reach = handle_box.map_or(half, |(_, h)| h);
             draw_y_sort_line_2d(
-                &mut commands, chrome_root, camera, cam_gt, &panel, origin, center, half,
+                &mut commands, chrome_root, camera, cam_gt, &panel, origin, center, reach,
                 ysort.offset,
             );
         }
@@ -639,7 +734,50 @@ fn render_overlay_2d(
         }
 
         // Outline: lighter when it is one of several, so the group frame reads
-        // as the selection.
+        // as the selection. The traced picture when there is one, else the
+        // rectangle.
+        let outline_color = if multi { ACCENT.with_alpha(0.45) } else { ACCENT };
+        if let Some(cube) = &cube {
+            // Isometric pixel art: the box in the room the object fills, its
+            // three back edges faint since the object stands in front of them.
+            let thickness = if multi { OUTLINE_MULTI_PX } else { OUTLINE_PX };
+            for ([a, b], hidden) in cube.edges() {
+                let (Some(a), Some(b)) = (
+                    world_to_window(camera, cam_gt, &panel, center + rot * a),
+                    world_to_window(camera, cam_gt, &panel, center + rot * b),
+                ) else {
+                    continue;
+                };
+                let color = if hidden { outline_color.with_alpha(outline_color.alpha() * 0.35) } else { outline_color };
+                draw_segment(&mut commands, chrome_root, a - origin, b - origin, color, if hidden { 1.0 } else { thickness });
+            }
+        } else if let Some((box_offset, bh)) = handle_box {
+            // Pixel art: a box round what the sprite draws, with the corner
+            // handles on it. A traced edge round every stair-step read as
+            // noise on a busy isometric room; the box says "this object" and
+            // is where the handles are.
+            let c = center + rot * box_offset;
+            let corners = [Vec2::new(-bh.x, bh.y), Vec2::new(bh.x, bh.y), Vec2::new(bh.x, -bh.y), Vec2::new(-bh.x, -bh.y)];
+            let window: Vec<Vec2> = corners
+                .iter()
+                .filter_map(|p| world_to_window(camera, cam_gt, &panel, c + rot * *p))
+                .map(|w| w - origin)
+                .collect();
+            if window.len() == 4 {
+                draw_closed_outline(&mut commands, chrome_root, &window, outline_color, if multi { OUTLINE_MULTI_PX } else { OUTLINE_PX });
+            }
+        } else if let Some(loops) = &traced {
+            for points in loops {
+                let window: Vec<Vec2> = points
+                    .iter()
+                    .filter_map(|p| world_to_window(camera, cam_gt, &panel, center + rot * *p))
+                    .map(|w| w - origin)
+                    .collect();
+                if window.len() == points.len() {
+                    draw_closed_outline(&mut commands, chrome_root, &window, outline_color, if multi { OUTLINE_MULTI_PX } else { OUTLINE_PX });
+                }
+            }
+        } else {
         commands.spawn((
             Node {
                 position_type: PositionType::Absolute,
@@ -647,37 +785,50 @@ fn render_overlay_2d(
                 top: Val::Px(center_panel.y - rect.y * 0.5),
                 width: Val::Px(rect.x),
                 height: Val::Px(rect.y),
-                border: UiRect::all(Val::Px(if multi { 1.0 } else { 1.5 })),
+                border: UiRect::all(Val::Px(if multi { OUTLINE_MULTI_PX } else { OUTLINE_PX })),
                 ..default()
             },
             bevy::ui::UiTransform::from_rotation(screen_rot),
             BackgroundColor(Color::NONE),
-            BorderColor::all(if multi { ACCENT.with_alpha(0.45) } else { ACCENT }),
+            BorderColor::all(outline_color),
             bevy::picking::Pickable::IGNORE,
             ChildOf(chrome_root),
             Name::new("selection-outline-2d"),
         ));
+        }
 
         if primary != Some(entity) || multi {
             continue;
         }
 
-        // Eight resize handles at the (rotated) corners + edge midpoints, each
-        // rotated with the frame so corner squares stay flush with the
-        // outline. Spawned after the outline so they stack above it within
-        // the chrome container.
-        let local_offsets = [
-            Vec2::new(-half.x, half.y),
-            Vec2::new(0.0, half.y),
-            Vec2::new(half.x, half.y),
-            Vec2::new(-half.x, 0.0),
-            Vec2::new(half.x, 0.0),
-            Vec2::new(-half.x, -half.y),
-            Vec2::new(0.0, -half.y),
-            Vec2::new(half.x, -half.y),
-        ];
-        for offset in local_offsets {
-            let Some(pos) = world_to_window(camera, cam_gt, &panel, center + rot * offset) else {
+        // Resize handles at the (rotated) corners + edge midpoints of the
+        // handle box, each rotated with the frame so corner squares stay flush
+        // with it; pixel art has the corners only. Spawned after the outline
+        // so they stack above it within the chrome container.
+        let (box_offset, bh) = handle_box.unwrap_or((Vec2::ZERO, half));
+        let box_center = center + rot * box_offset;
+        // World positions of the resize handles: the cube's four outer
+        // corners, or the box's corners (and, for smooth sprites, its edge
+        // midpoints).
+        let handle_points: Vec<Vec2> = match &cube {
+            Some(c) => c.handle_corners().iter().map(|p| center + rot * *p).collect(),
+            None => [
+                Vec2::new(-bh.x, bh.y),
+                Vec2::new(0.0, bh.y),
+                Vec2::new(bh.x, bh.y),
+                Vec2::new(-bh.x, 0.0),
+                Vec2::new(bh.x, 0.0),
+                Vec2::new(-bh.x, -bh.y),
+                Vec2::new(0.0, -bh.y),
+                Vec2::new(bh.x, -bh.y),
+            ]
+            .into_iter()
+            .filter(|o| !pixel_art || (o.x != 0.0 && o.y != 0.0))
+            .map(|o| box_center + rot * o)
+            .collect(),
+        };
+        for world_point in handle_points {
+            let Some(pos) = world_to_window(camera, cam_gt, &panel, world_point) else {
                 continue;
             };
             let pos = pos - origin;
@@ -700,19 +851,26 @@ fn render_overlay_2d(
             ));
         }
 
-        // Rotate handle: a circle floating above the top-center handle along
-        // the box's local up, at a constant on-screen offset. The picker
-        // hit-tests the same spot (`picker_2d::ROTATE_HANDLE_OFFSET_PX`).
-        if let Some(top_center) =
-            world_to_window(camera, cam_gt, &panel, center + rot * Vec2::new(0.0, half.y))
-        {
-            let dir = (top_center - center_win).normalize_or_zero();
+        // Rotate handle: a round button with the rotate icon, floating above
+        // the handle box's top edge along its local up, at a constant
+        // on-screen offset. The picker hit-tests the same spot
+        // (`picker_2d::ROTATE_HANDLE_OFFSET_PX`).
+        // A cube's sits straight up on screen from its highest corner.
+        let box_center_win = world_to_window(camera, cam_gt, &panel, box_center).unwrap_or(center_win);
+        let rotate_from = match &cube {
+            Some(c) => world_to_window(camera, cam_gt, &panel, center + rot * c.crown()).map(|t| (t, -Vec2::Y)),
+            None => world_to_window(camera, cam_gt, &panel, box_center + rot * Vec2::new(0.0, bh.y))
+                .map(|t| (t, (t - box_center_win).normalize_or_zero())),
+        };
+        if let Some((top_center, dir)) = rotate_from {
             if dir != Vec2::ZERO {
                 let pos = top_center + dir * ROTATE_HANDLE_OFFSET_PX - origin;
-                // Connector stem from the outline to the handle, so the circle
-                // reads as attached to the selection.
+                // Connector stem from the frame to the button, so it reads as
+                // attached to the selection. Pixel art has no top-centre
+                // handle for it to start from, so it stands free.
                 let stem_len = ROTATE_HANDLE_OFFSET_PX - HANDLE_PX * 0.5;
                 let stem_center = top_center + dir * (stem_len * 0.5) - origin;
+                if !pixel_art {
                 commands.spawn((
                     Node {
                         position_type: PositionType::Absolute,
@@ -732,29 +890,53 @@ fn render_overlay_2d(
                     ChildOf(chrome_root),
                     Name::new("rotate-stem-2d"),
                 ));
-                let d = HANDLE_PX + 2.0;
-                commands.spawn((
-                    Node {
-                        position_type: PositionType::Absolute,
-                        left: Val::Px(pos.x - d * 0.5),
-                        top: Val::Px(pos.y - d * 0.5),
-                        width: Val::Px(d),
-                        height: Val::Px(d),
-                        border: UiRect::all(Val::Px(1.5)),
-                        border_radius: BorderRadius::all(Val::Px(d * 0.5)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::WHITE),
-                    BorderColor::all(ACCENT),
-                    bevy::picking::Pickable::IGNORE,
-                    ChildOf(chrome_root),
-                    Name::new("rotate-handle-2d"),
-                ));
+                }
+                // A white rotate icon on a solid accent disc, ringed in dark
+                // so it stands out on a light wall and a dark floor alike (a
+                // bare orange icon was lost on wood). Under the cursor the disc
+                // brightens, so it reads as the thing a click will act on. No
+                // white rim: a white circle round it looked like a stray handle.
+                let d = ROTATE_BUTTON_PX;
+                let hovered = cursor_win.is_some_and(|c| (c - origin - pos).length() <= d * 0.5 + 2.0);
+                let button = commands
+                    .spawn((
+                        Node {
+                            position_type: PositionType::Absolute,
+                            left: Val::Px(pos.x - d * 0.5),
+                            top: Val::Px(pos.y - d * 0.5),
+                            width: Val::Px(d),
+                            height: Val::Px(d),
+                            border: UiRect::all(Val::Px(1.5)),
+                            border_radius: BorderRadius::all(Val::Px(d * 0.5)),
+                            justify_content: JustifyContent::Center,
+                            align_items: AlignItems::Center,
+                            ..default()
+                        },
+                        BackgroundColor(if hovered { ACCENT_HOVER } else { ACCENT }),
+                        BorderColor::all(Color::srgba(0.0, 0.0, 0.0, 0.6)),
+                        bevy::picking::Pickable::IGNORE,
+                        ChildOf(chrome_root),
+                        Name::new("rotate-handle-2d"),
+                    ))
+                    .id();
+                if let Some(fonts) = fonts.as_ref() {
+                    let icon = renzora_ember::font::icon_text(
+                        &mut commands,
+                        &fonts.phosphor,
+                        "arrow-clockwise",
+                        (255, 255, 255),
+                        d - 10.0,
+                    );
+                    commands.entity(icon).insert((bevy::picking::Pickable::IGNORE, ChildOf(button)));
+                }
             }
         }
         }
-        // One frame round the whole selection when there are several.
-        if let (true, Some((lo, hi))) = (multi, group_box) {
+        // One frame round the whole selection when there are several. Not on
+        // an isometric grid: each object has its own cube there, and a
+        // screen-aligned rectangle round them all cut across the room as if
+        // it were part of it.
+        if let (true, false, Some((lo, hi))) = (multi, iso_grid, group_box) {
             let size = hi - lo;
             commands.spawn((
                 Node {
@@ -774,6 +956,40 @@ fn render_overlay_2d(
             ));
         }
     }
+}
+
+/// A closed polyline through `points` (panel space), one thin rotated node per
+/// edge: the traced selection outline.
+fn draw_closed_outline(commands: &mut Commands, chrome_root: Entity, points: &[Vec2], color: Color, thickness: f32) {
+    for i in 0..points.len() {
+        draw_segment(commands, chrome_root, points[i], points[(i + 1) % points.len()], color, thickness);
+    }
+}
+
+/// One line from `a` to `b` (panel space): a thin node rotated onto it.
+fn draw_segment(commands: &mut Commands, chrome_root: Entity, a: Vec2, b: Vec2, color: Color, thickness: f32) {
+    let d = b - a;
+    let len = d.length();
+    if len < 0.5 {
+        return;
+    }
+    let mid = (a + b) * 0.5;
+    commands.spawn((
+        Node {
+            position_type: PositionType::Absolute,
+            // Half a thickness longer at each end so the joins close.
+            left: Val::Px(mid.x - (len + thickness) * 0.5),
+            top: Val::Px(mid.y - thickness * 0.5),
+            width: Val::Px(len + thickness),
+            height: Val::Px(thickness),
+            ..default()
+        },
+        bevy::ui::UiTransform::from_rotation(Rot2::radians(d.to_angle())),
+        BackgroundColor(color),
+        bevy::picking::Pickable::IGNORE,
+        ChildOf(chrome_root),
+        Name::new("selection-outline-2d"),
+    ));
 }
 
 /// Green tint for the collider-edit frame — clearly not the orange sprite
@@ -1070,6 +1286,8 @@ fn draw_rulers(
     top_offset: f32,
     ruler_grid: Option<f32>,
     font: Option<&FontSource>,
+    // Stacking base of the container this viewport is docked in.
+    z_base: i32,
 ) {
     let bar = Color::srgba(0.10, 0.11, 0.13, 0.92);
     let tick_col = Color::srgba(1.0, 1.0, 1.0, 0.35);
@@ -1079,7 +1297,7 @@ fn draw_rulers(
     commands.spawn((
         overlay_node(origin.x, bar_top, size.x, RULER),
         BackgroundColor(bar),
-        GlobalZIndex(Z_RULER_BAR),
+        GlobalZIndex(z_base + Z_RULER_BAR),
         bevy::picking::Pickable::IGNORE,
         // Editor chrome, not scene content. Without this the scene *saver*
         // bakes it in: it serializes `With<Name>`, and these carry a `Name` so
@@ -1095,7 +1313,7 @@ fn draw_rulers(
     commands.spawn((
         overlay_node(origin.x, bar_top, RULER, size.y - top_offset),
         BackgroundColor(bar),
-        GlobalZIndex(Z_RULER_BAR),
+        GlobalZIndex(z_base + Z_RULER_BAR),
         bevy::picking::Pickable::IGNORE,
         // Editor chrome, not scene content. Without this the scene *saver*
         // bakes it in: it serializes `With<Name>`, and these carry a `Name` so
@@ -1134,10 +1352,10 @@ fn draw_rulers(
         guard += 1;
         if let Some(win) = world_to_window(camera, cam_gt, panel, Vec2::new(x, world_top)) {
             if win.x >= origin.x + RULER {
-                spawn_tick(commands, win.x - 0.5, bar_top, 1.0, RULER, tick_col);
+                spawn_tick(commands, win.x - 0.5, bar_top, 1.0, RULER, tick_col, z_base);
                 // Likewise a label runs right of its tick, past the right edge.
                 if let Some(f) = font.filter(|_| win.x + LABEL_W <= origin.x + size.x) {
-                    spawn_label(commands, f, &fmt_coord(x, step_x), win.x + 2.0, bar_top + 2.0);
+                    spawn_label(commands, f, &fmt_coord(x, step_x), win.x + 2.0, bar_top + 2.0, z_base);
                 }
             }
         }
@@ -1151,11 +1369,11 @@ fn draw_rulers(
         guard += 1;
         if let Some(win) = world_to_window(camera, cam_gt, panel, Vec2::new(world_left, y)) {
             if win.y >= bar_top + RULER {
-                spawn_tick(commands, origin.x, win.y - 0.5, RULER, 1.0, tick_col);
+                spawn_tick(commands, origin.x, win.y - 0.5, RULER, 1.0, tick_col, z_base);
                 // A label hangs below its tick, so the last one could reach past
                 // the view's bottom edge onto the panel tabs under it.
                 if let Some(f) = font.filter(|_| win.y + LABEL_H <= origin.y + size.y) {
-                    spawn_label(commands, f, &fmt_coord(y, step_y), origin.x + 2.0, win.y);
+                    spawn_label(commands, f, &fmt_coord(y, step_y), origin.x + 2.0, win.y, z_base);
                 }
             }
         }
@@ -1184,11 +1402,19 @@ fn overlay_node(left: f32, top: f32, width: f32, height: f32) -> Node {
 }
 
 /// Spawn a thin tick line (used for ruler ticks and the cursor marker).
-fn spawn_tick(commands: &mut Commands, left: f32, top: f32, width: f32, height: f32, color: Color) {
+fn spawn_tick(
+    commands: &mut Commands,
+    left: f32,
+    top: f32,
+    width: f32,
+    height: f32,
+    color: Color,
+    z_base: i32,
+) {
     commands.spawn((
         overlay_node(left, top, width, height),
         BackgroundColor(color),
-        GlobalZIndex(Z_RULER_TICK),
+        GlobalZIndex(z_base + Z_RULER_TICK),
         bevy::picking::Pickable::IGNORE,
         // Editor chrome, not scene content. Without this the scene *saver*
         // bakes it in: it serializes `With<Name>`, and these carry a `Name` so
@@ -1209,13 +1435,20 @@ fn spawn_tick(commands: &mut Commands, left: f32, top: f32, width: f32, height: 
 const LABEL_H: f32 = 12.0;
 const LABEL_W: f32 = 28.0;
 
-fn spawn_label(commands: &mut Commands, font: &FontSource, text: &str, left: f32, top: f32) {
+fn spawn_label(
+    commands: &mut Commands,
+    font: &FontSource,
+    text: &str,
+    left: f32,
+    top: f32,
+    z_base: i32,
+) {
     commands.spawn((
         Text::new(text.to_string()),
         ui_font(font, 9.0),
         TextColor(Color::srgba(1.0, 1.0, 1.0, 0.75)),
         overlay_node(left, top, 0.0, 0.0),
-        GlobalZIndex(Z_RULER_LABEL),
+        GlobalZIndex(z_base + Z_RULER_LABEL),
         bevy::picking::Pickable::IGNORE,
         // Editor chrome, not scene content. Without this the scene *saver*
         // bakes it in: it serializes `With<Name>`, and these carry a `Name` so

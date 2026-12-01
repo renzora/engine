@@ -28,7 +28,10 @@
 //! Registered via `renzora::add!(TilemapEditorPlugin, Editor)` and linked only by
 //! the editor bundle.
 
+mod footing;
 mod hierarchy_footer;
+mod palette;
+mod palette_images;
 mod panel;
 mod preview;
 mod select;
@@ -51,10 +54,32 @@ use renzora_project_api::{CurrentProject, PlayModeState, ViewportBrushActive};
 use renzora_editor_api::{AppEditorExt, EditorSelection, ToolEntry, ToolSection};
 use renzora_project_api::SplashState;
 use renzora_tilemap::{
-    TileObject, TileObjectCell, TileObjectCollider, TilemapLayer, TilemapPaintLayer, TilemapTile,
-    TilesetHandle,
+    GridShape, TileObject, TileObjectCell, TileObjectCollider, TilemapLayer, TilemapPaintLayer, TilemapTile,
+    TilesetHandle, TilesetImages,
 };
 use renzora_ui::AssetDragPayload;
+
+use footing::{most_common_floor_lift, read_tile_footing, TileFooting};
+use palette::Palette;
+
+/// A single tile's transform and sort on `layer` at `cell`, for a sprite of
+/// `size`, moved by the image's own `nudge`. Square tiles take the brush's
+/// quarter turns; an isometric diamond turned a quarter is no longer a
+/// diamond, so isometric tiles only flip.
+pub(crate) fn tile_transform(
+    layer: &TilemapLayer,
+    cell: IVec2,
+    size: Vec2,
+    nudge: Vec2,
+    xf: BrushTransform,
+) -> (Transform, Option<renzora_scene_api::YSort>) {
+    let placed = layer.tile_placement(cell, (1, 1), size).nudged(nudge);
+    let mut transform = Transform::from_translation(placed.translation.extend(0.0));
+    if layer.layout == GridShape::Square {
+        transform = transform.with_rotation(xf.rotation());
+    }
+    (transform, placed.y_sort)
+}
 
 /// Shared read query over a layer's painted children: each carries its grid
 /// cell, and either nothing (a single tile), a [`SpriteAtlasRegion`] (a
@@ -310,7 +335,8 @@ impl Plugin for TilemapEditorPlugin {
             .init_resource::<RandomizeState>()
             .init_resource::<TileStrokeSnapshot>()
             .init_resource::<TilemapTool>()
-            .init_resource::<BrushTransform>();
+            .init_resource::<BrushTransform>()
+            .init_resource::<preview::GhostOutline>();
 
         panel::register(app);
         toolbar::register(app);
@@ -367,6 +393,7 @@ impl Plugin for TilemapEditorPlugin {
                     bevy::input::common_conditions::input_just_released(MouseButton::Left),
                 ),
                 preview::update_brush_preview,
+                preview::draw_ghost_outline,
                 arm_tileset_drop,
                 commit_tileset_drop,
             )
@@ -658,23 +685,21 @@ struct RandomizeSnapshot {
 struct RandomTile {
     entity: Entity,
     footprint: Option<(u32, u32)>,
-    tile_size: f32,
+    /// The tilemap whose grid the tile is on (the root's config, even for a
+    /// tile on one of its paint layers).
+    layer: TilemapLayer,
+    /// The size the tile's sprite draws at, which places an isometric tile.
+    size: Vec2,
 }
 
-/// The on-grid local position (layer space) a painted tile/object sits at,
-/// mirroring the stamp formulas in [`paint_tiles`]: a single tile centres on its
-/// cell; a composite object (footprint `w × h`) anchors at its top-left cell and
-/// extends right (+x) and up (−y from the anchor).
-fn grid_base_local(cell: IVec2, footprint: Option<(u32, u32)>, ts: f32) -> Vec2 {
-    if let Some((w, h)) = footprint {
-        let (w, h) = (w.max(1) as f32, h.max(1) as f32);
-        Vec2::new(
-            cell.x as f32 * ts + w * ts * 0.5,
-            (cell.y as f32 - h + 1.0) * ts + h * ts * 0.5,
-        )
-    } else {
-        Vec2::new(cell.x as f32 * ts + ts * 0.5, cell.y as f32 * ts + ts * 0.5)
-    }
+/// The tilemap config a painted tile answers to: its parent's, or, for a tile
+/// on a paint layer, the tilemap above that.
+fn owning_tilemap(world: &World, tile: Entity) -> Option<TilemapLayer> {
+    let parent = world.get::<ChildOf>(tile)?.parent();
+    world
+        .get::<TilemapLayer>(parent)
+        .or_else(|| world.get::<ChildOf>(parent).and_then(|p| world.get::<TilemapLayer>(p.parent())))
+        .cloned()
 }
 
 /// Order-independent hash of a set of tile entities — the [`RandomizeState`] key
@@ -770,35 +795,23 @@ fn randomize_selection_inner(world: &mut World) {
                 continue;
             }
         };
-        let layer_e = match world.get::<ChildOf>(e) {
-            Some(c) => c.parent(),
-            None => {
+        // Tiles on a paint layer answer to the tilemap above it. Looking only
+        // at the direct parent left every paint-layer tile out of the shuffle.
+        let layer = match owning_tilemap(world, e) {
+            Some(l) if l.tile_size > 0.0 => l,
+            _ => {
                 others.push(e);
                 continue;
             }
         };
-        let ts = match world.get::<TilemapLayer>(layer_e) {
-            Some(l) => l.tile_size,
-            None => {
-                others.push(e);
-                continue;
-            }
-        };
-        if ts <= 0.0 {
-            others.push(e);
-            continue;
-        }
         let footprint = world
             .get::<SpriteAtlasRegion>(e)
             .map(|r| (r.w, r.h))
             .or_else(|| world.get::<TileObject>(e).map(|o| (o.w, o.h)));
         min = min.min(cell);
         max = max.max(cell);
-        tiles.push(RandomTile {
-            entity: e,
-            footprint,
-            tile_size: ts,
-        });
+        let size = world.get::<SpriteCustomSize>(e).map_or(Vec2::splat(layer.tile_size), |s| s.0);
+        tiles.push(RandomTile { entity: e, footprint, layer, size });
     }
     if tiles.is_empty() {
         return;
@@ -859,10 +872,14 @@ fn randomize_selection_inner(world: &mut World) {
             occupied.insert((chosen.x, chosen.y));
             chosen
         };
-        let g = grid_base_local(cell, t.footprint, t.tile_size);
+        let placed = t.layer.tile_placement(cell, t.footprint.unwrap_or((1, 1)), t.size);
         if let Some(mut tf) = world.get_mut::<Transform>(t.entity) {
-            tf.translation.x = g.x;
-            tf.translation.y = g.y;
+            tf.translation.x = placed.translation.x;
+            tf.translation.y = placed.translation.y;
+        }
+        // An isometric tile's sort point is measured from where it now stands.
+        if let Some(y) = placed.y_sort {
+            world.entity_mut(t.entity).insert(y);
         }
         if let Some(mut tile) = world.get_mut::<TilemapTile>(t.entity) {
             tile.x = cell.x;
@@ -1160,7 +1177,7 @@ fn paint_tiles(
     images: Res<Assets<Image>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras_2d: Query<(&Camera, &GlobalTransform), With<EditorCamera2d>>,
-    layers: Query<(&TilemapLayer, &TilesetHandle, &GlobalTransform)>,
+    layers: Query<(&TilemapLayer, Option<&TilesetHandle>, Option<&TilesetImages>, &GlobalTransform)>,
     // Tupled with the tile query (the 16-param cap): each tile's current image
     // path, so a repaint can put the tileset back on a tile showing another.
     (tiles, image_paths, looks): (TileQuery, Query<&SpriteImagePath>, Query<&SpriteLook>),
@@ -1205,12 +1222,12 @@ fn paint_tiles(
         rect_drag.0 = None;
         return;
     };
-    let Ok((layer, tileset, gt)) = layers.get(layer_entity) else {
+    let Ok((layer, tileset, folder, gt)) = layers.get(layer_entity) else {
         rect_drag.0 = None;
         return;
     };
     let ts = layer.tile_size;
-    if ts <= 0.0 {
+    if ts <= 0.0 || !layer.grid().is_valid() {
         return;
     }
     // Strokes write into the active PAINT LAYER when it belongs to this
@@ -1226,20 +1243,22 @@ fn paint_tiles(
         }
         _ => layer_entity,
     };
-    // The atlas grid — needed to size the tile's `SpriteSheet`. Wait for the
-    // image so a half-loaded atlas doesn't bake a wrong hframes/vframes.
-    let Some(img_size) = images.get(&tileset.image).map(|i| i.size_f32()) else {
+    // What each palette index paints. Waits for an atlas to load so a
+    // half-loaded one doesn't bake a wrong hframes/vframes.
+    let Some(palette) = Palette::new(layer, tileset, folder, &images) else {
         return;
     };
-    let atlas_px = layer.atlas_tile_px.max(1) as f32;
     let tile_px = layer.atlas_tile_px.max(1);
-    let cols = layer.effective_columns(img_size.x).max(1);
-    let rows = ((img_size.y / atlas_px).floor() as u32).max(1);
+    // The atlas image and path an object is cut from (objects are atlas-only).
+    let (atlas_image, atlas_path) = match &palette {
+        Palette::Atlas { image, path, .. } => (image.clone(), path.clone()),
+        Palette::Folder { .. } => (Handle::default(), layer.tileset_path.clone()),
+    };
     // More than one picked cell paints a single composite "object" sprite (a
     // tree/house) rather than one sprite per cell. A solid-rectangle pick uses
     // the cheap atlas-crop object (`stamp_object`); a non-rectangular pick bakes
     // a texture (`stamp_tile_object`). One cell → ordinary per-cell tiling.
-    let object_brush = brush.selected.len() > 1;
+    let object_brush = brush.selected.len() > 1 && palette.supports_objects();
     // The palette-authored collision box for this pick (if the user set one
     // via the panel's wall button) — stamped objects carry it as an entity
     // collider so they block 2D bodies out of the box.
@@ -1251,12 +1270,9 @@ fn paint_tiles(
     fn stamp_cell(
         tc: IVec2,
         idx: u32,
-        cols: u32,
-        rows: u32,
-        ts: f32,
+        layer: &TilemapLayer,
+        palette: &Palette,
         layer_entity: Entity,
-        image: &Handle<Image>,
-        path: &str,
         tiles: &TileQuery,
         image_paths: &Query<&SpriteImagePath>,
         looks: &Query<&SpriteLook>,
@@ -1264,11 +1280,11 @@ fn paint_tiles(
         sheets: &mut Query<&mut SpriteSheet>,
         commands: &mut Commands,
     ) {
-        // Sprites are centre-anchored; the cell's min corner is at
-        // cell * tile_size in the layer's local space. Square, so a quarter
-        // turn about the centre stays in the cell.
-        let transform = Transform::from_xyz(tc.x as f32 * ts + ts * 0.5, tc.y as f32 * ts + ts * 0.5, 0.0)
-            .with_rotation(xf.rotation());
+        // An index past the palette, or a folder image still loading: nothing
+        // to paint yet (its size decides where an isometric tile stands).
+        let Some(art) = palette.art(idx) else { return };
+        let (transform, y_sort) = tile_transform(layer, tc, art.size, art.offset, xf);
+        let (cols, rows, path) = (art.sheet.hframes, art.sheet.vframes, art.path.as_str());
         // Only a *single* tile (no composite object) at this cell is the replace
         // target — an object here is left for the object paths.
         let existing = tiles
@@ -1285,12 +1301,8 @@ fn paint_tiles(
             // Re-painting a cell just swaps the frame — cheaper than a
             // despawn/respawn and keeps any user tweaks on the entity.
             if let Ok(mut sheet) = sheets.get_mut(existing) {
-                if sheet.hframes != cols || sheet.vframes != rows || sheet.frame != idx {
-                    *sheet = SpriteSheet {
-                        hframes: cols,
-                        vframes: rows,
-                        frame: idx,
-                    };
+                if sheet.hframes != cols || sheet.vframes != rows || sheet.frame != art.sheet.frame {
+                    *sheet = art.sheet;
                 }
                 // A tile showing some other image (one retargeted in the
                 // Inspector, or by an image drop before drops skipped tiles)
@@ -1306,7 +1318,17 @@ fn paint_tiles(
                 // than removed, since `Sprite` would otherwise keep its flip).
                 let had = looks.get(existing).ok().copied();
                 let look = xf.apply_to(had);
-                commands.entity(existing).try_insert(transform);
+                // Folder images differ in size, and the size decides where an
+                // isometric tile stands, so both follow the new tile.
+                commands.entity(existing).try_insert((transform, SpriteCustomSize(art.size)));
+                match y_sort {
+                    Some(y) => {
+                        commands.entity(existing).try_insert(y);
+                    }
+                    None => {
+                        commands.entity(existing).try_remove::<renzora_scene_api::YSort>();
+                    }
+                }
                 if had.is_some() || look != SpriteLook::default() {
                     commands.entity(existing).try_insert(look);
                 }
@@ -1322,20 +1344,19 @@ fn paint_tiles(
             transform,
             Visibility::default(),
             Sprite {
-                image: image.clone(),
-                custom_size: Some(Vec2::splat(ts)),
+                image: art.image.clone(),
+                custom_size: Some(art.size),
                 ..default()
             },
-            SpriteImagePath(path.to_string()),
-            SpriteCustomSize(Vec2::splat(ts)),
-            SpriteSheet {
-                hframes: cols,
-                vframes: rows,
-                frame: idx,
-            },
+            SpriteImagePath(art.path.clone()),
+            SpriteCustomSize(art.size),
+            art.sheet,
             ChildOf(layer_entity),
         ))
         .id();
+        if let Some(y) = y_sort {
+            commands.entity(spawned).insert(y);
+        }
         if xf.flips() {
             commands.entity(spawned).insert(xf.apply_to(None));
         }
@@ -1394,6 +1415,7 @@ fn paint_tiles(
         brush: &TilemapBrush,
         tile_px: u32,
         ts: f32,
+        layer: &TilemapLayer,
         layer_entity: Entity,
         image: &Handle<Image>,
         path: &str,
@@ -1409,8 +1431,10 @@ fn paint_tiles(
         let ch = h as f32 * ts;
         // `c` is the block's TOP-LEFT cell (palette orientation): it extends
         // right (+x) and down (−y in world), matching the per-tile paint below.
-        let center_x = c.x as f32 * ts + cw * 0.5;
-        let center_y = (c.y as f32 - h as f32 + 1.0) * ts + ch * 0.5;
+        // On a square grid it sits centred on its cells and sorts by its
+        // bottom edge; on an isometric one it stands on the footprint's lowest
+        // point.
+        let placed = layer.tile_placement(c, (w, h), Vec2::new(cw, ch));
         let px = tile_px.max(1) as f32;
         // Same edge inset the engine's crop uses, so a fractional zoom can't
         // bleed the neighbouring atlas cell across the block's outer edge.
@@ -1425,16 +1449,13 @@ fn paint_tiles(
             Name::new(format!("Object ({}, {})", c.x, c.y)),
             Node2d,
             TilemapTile { x: c.x, y: c.y },
-            Transform::from_xyz(center_x, center_y, 0.0),
+            Transform::from_translation(placed.translation.extend(0.0)),
             Visibility::default(),
-            // Objects y-sort out of the box, pivoting at their BOTTOM edge —
-            // a tree sorts by its base, so a character above it draws behind
-            // the canopy and one below draws in front. Toggleable per entity
-            // in the inspector's Sprite Image card.
-            renzora_scene_api::YSort {
-                offset: -ch * 0.5,
-                ..Default::default()
-            },
+            // Objects y-sort out of the box (see `tile_placement`): a tree
+            // sorts by its base, so a character above it draws behind the
+            // canopy and one below draws in front. Toggleable per entity in
+            // the inspector's Sprite Image card.
+            placed.y_sort.unwrap_or_default(),
             Sprite {
                 image: image.clone(),
                 custom_size: Some(Vec2::new(cw, ch)),
@@ -1476,6 +1497,7 @@ fn paint_tiles(
         brush: &TilemapBrush,
         tile_px: u32,
         ts: f32,
+        layer: &TilemapLayer,
         layer_entity: Entity,
         path: &str,
         collider: Option<TileObjectCollider>,
@@ -1498,20 +1520,16 @@ fn paint_tiles(
             .collect();
         let cw = w as f32 * ts;
         let ch = h as f32 * ts;
-        let center_x = c.x as f32 * ts + cw * 0.5;
-        let center_y = (c.y as f32 - h as f32 + 1.0) * ts + ch * 0.5;
+        let placed = layer.tile_placement(c, (w, h), Vec2::new(cw, ch));
         let spawned = commands
             .spawn((
                 Name::new(format!("Object ({}, {})", c.x, c.y)),
                 Node2d,
                 TilemapTile { x: c.x, y: c.y },
-                Transform::from_xyz(center_x, center_y, 0.0),
+                Transform::from_translation(placed.translation.extend(0.0)),
                 Visibility::default(),
-                // Bottom-edge y-sort, same as the atlas-crop object path.
-                renzora_scene_api::YSort {
-                    offset: -ch * 0.5,
-                    ..Default::default()
-                },
+                // Same y-sort as the atlas-crop object path.
+                placed.y_sort.unwrap_or_default(),
                 SpriteCustomSize(Vec2::new(cw, ch)),
                 TileObject {
                     tileset_path: path.to_string(),
@@ -1539,6 +1557,7 @@ fn paint_tiles(
         brush: &TilemapBrush,
         tile_px: u32,
         ts: f32,
+        layer: &TilemapLayer,
         layer_entity: Entity,
         image: &Handle<Image>,
         path: &str,
@@ -1549,11 +1568,11 @@ fn paint_tiles(
     ) {
         if brush.is_solid_rect() {
             stamp_object(
-                c, brush, tile_px, ts, layer_entity, image, path, collider, xf, tiles, commands,
+                c, brush, tile_px, ts, layer, layer_entity, image, path, collider, xf, tiles, commands,
             );
         } else {
             stamp_tile_object(
-                c, brush, tile_px, ts, layer_entity, path, collider, xf, tiles, commands,
+                c, brush, tile_px, ts, layer, layer_entity, path, collider, xf, tiles, commands,
             );
         }
     }
@@ -1588,17 +1607,16 @@ fn paint_tiles(
                     } else if object_brush {
                         if last_anchor.is_none_or(|p| !object_covers(p, brush.w, brush.h, c)) {
                             stamp_auto(
-                                c, &brush, tile_px, ts, paint_root, &tileset.image,
-                                &layer.tileset_path, obj_collider, xf, &tiles, &mut commands,
+                                c, &brush, tile_px, ts, layer, paint_root, &atlas_image,
+                                &atlas_path, obj_collider, xf, &tiles, &mut commands,
                             );
                             last_anchor = Some(c);
                         }
                     } else {
                         for (dx, dy, idx) in brush.cells() {
                             stamp_cell(
-                                IVec2::new(c.x + dx, c.y - dy), idx, cols, rows, ts, paint_root,
-                                &tileset.image, &layer.tileset_path, &tiles, &image_paths, &looks, xf,
-                                &mut sheets, &mut commands,
+                                IVec2::new(c.x + dx, c.y - dy), idx, layer, &palette, paint_root,
+                                &tiles, &image_paths, &looks, xf, &mut sheets, &mut commands,
                             );
                         }
                     }
@@ -1620,8 +1638,8 @@ fn paint_tiles(
                     let mut x = min.x;
                     while x <= max.x {
                         stamp_auto(
-                            IVec2::new(x, y), &brush, tile_px, ts, paint_root,
-                            &tileset.image, &layer.tileset_path, obj_collider, xf, &tiles,
+                            IVec2::new(x, y), &brush, tile_px, ts, layer, paint_root,
+                            &atlas_image, &atlas_path, obj_collider, xf, &tiles,
                             &mut commands,
                         );
                         x += bw;
@@ -1637,9 +1655,8 @@ fn paint_tiles(
                         let dy = (max.y - y).rem_euclid(bh) as u32;
                         let idx = (brush.row + dy) * bcols + (brush.col + dx);
                         stamp_cell(
-                            IVec2::new(x, y), idx, cols, rows, ts, paint_root, &tileset.image,
-                            &layer.tileset_path, &tiles, &image_paths, &looks, xf, &mut sheets,
-                            &mut commands,
+                            IVec2::new(x, y), idx, layer, &palette, paint_root, &tiles,
+                            &image_paths, &looks, xf, &mut sheets, &mut commands,
                         );
                     }
                 }
@@ -1678,7 +1695,7 @@ fn paint_tiles(
     };
     let origin = gt.translation().truncate();
     let local = world - origin;
-    let cell = IVec2::new((local.x / ts).floor() as i32, (local.y / ts).floor() as i32);
+    let cell = layer.cell_at(local);
 
     // Shift at press anchors a rectangle; the drag only sizes it (commit is
     // on release, above). Erase intent is captured at press so toggling Alt
@@ -1714,8 +1731,8 @@ fn paint_tiles(
         // stroke.
         if last_object.is_none_or(|a| !object_covers(a, brush.w, brush.h, cell)) {
             stamp_auto(
-                cell, &brush, tile_px, ts, paint_root, &tileset.image,
-                &layer.tileset_path, obj_collider, xf, &tiles, &mut commands,
+                cell, &brush, tile_px, ts, layer, paint_root, &atlas_image,
+                &atlas_path, obj_collider, xf, &tiles, &mut commands,
             );
             *last_object = Some(cell);
         }
@@ -1728,9 +1745,8 @@ fn paint_tiles(
             for (dx, dy, idx) in brush.cells() {
                 let tc = IVec2::new(c.x + dx, c.y - dy);
                 stamp_cell(
-                    tc, idx, cols, rows, ts, paint_root, &tileset.image,
-                    &layer.tileset_path, &tiles, &image_paths, &looks, xf, &mut sheets,
-                    &mut commands,
+                    tc, idx, layer, &palette, paint_root, &tiles, &image_paths, &looks, xf,
+                    &mut sheets, &mut commands,
                 );
             }
         }
@@ -1766,7 +1782,16 @@ fn fill_and_pick_tiles(world: &mut World) {
         Query<'w, 's, (&'static Camera, &'static GlobalTransform), With<EditorCamera2d>>,
     );
     type Layers<'w, 's> = (
-        Query<'w, 's, (&'static TilemapLayer, &'static TilesetHandle, &'static GlobalTransform)>,
+        Query<
+            'w,
+            's,
+            (
+                &'static TilemapLayer,
+                Option<&'static TilesetHandle>,
+                Option<&'static TilesetImages>,
+                &'static GlobalTransform,
+            ),
+        >,
         Res<'w, Assets<Image>>,
         Res<'w, ActivePaintLayer>,
         Query<'w, 's, (&'static TilemapPaintLayer, &'static ChildOf)>,
@@ -1777,27 +1802,27 @@ fn fill_and_pick_tiles(world: &mut World) {
             return;
         };
         (|| {
-            let (layer, tileset, gt) = layers.get(layer_entity).ok()?;
-            let ts = layer.tile_size;
+            let (layer, tileset, folder, gt) = layers.get(layer_entity).ok()?;
+            if !layer.grid().is_valid() {
+                return None;
+            }
             let cursor = windows.single().ok()?.cursor_position()?;
             let (camera, cam_gt) = cameras.single().ok()?;
             let world_pos = cursor_to_world(cursor, &vs, camera, cam_gt)?;
             let local = world_pos - gt.translation().truncate();
-            let cell = IVec2::new((local.x / ts).floor() as i32, (local.y / ts).floor() as i32);
-            let img = images.get(&tileset.image)?.size_f32();
-            let atlas_px = layer.atlas_tile_px.max(1) as f32;
-            let cols = layer.effective_columns(img.x).max(1);
-            let rows = ((img.y / atlas_px).floor() as u32).max(1);
+            let cell = layer.cell_at(local);
+            let palette = Palette::new(layer, tileset, folder, &images)?;
             // Same layer rule as painting: a locked paint layer takes nothing.
             let root = match active_layer.0.and_then(|e| paint_layers.get(e).ok().map(|p| (e, p))) {
                 Some((_, (pl, _))) if pl.locked => return None,
                 Some((e, (_, child_of))) if child_of.parent() == layer_entity => e,
                 _ => layer_entity,
             };
-            Some((cell, ts, cols, rows, root, tileset.image.clone(), layer.tileset_path.clone()))
+            Some((cell, root, palette, layer.clone()))
         })()
     };
-    let Some((cell, ts, cols, rows, root, image, path)) = found else { return };
+    let Some((cell, root, palette, layer)) = found else { return };
+    let cols = palette.cols();
 
     // What is painted on this layer: single tiles by cell, and the cells the
     // multi-tile objects cover, which a fill treats as walls.
@@ -1810,8 +1835,9 @@ fn fill_and_pick_tiles(world: &mut World) {
         Option<&SpriteSheet>,
         Option<&SpriteAtlasRegion>,
         Option<&TileObject>,
+        Option<&SpriteImagePath>,
     )>();
-    for (e, t, parent, sheet, region, object) in q.iter(world) {
+    for (e, t, parent, sheet, region, object, image) in q.iter(world) {
         if parent.parent() != root {
             continue;
         }
@@ -1819,7 +1845,10 @@ fn fill_and_pick_tiles(world: &mut World) {
         match entity_footprint(region, object) {
             Some((w, h)) => covered.push((at, w, h, region.copied())),
             None => {
-                singles.insert(at, (e, sheet.map_or(0, |s| s.frame)));
+                // A folder tile whose image left the palette matches nothing,
+                // so a fill stops at it like a wall.
+                let idx = Palette::index_of(&layer, sheet, image.map(|p| p.0.as_str())).unwrap_or(u32::MAX);
+                singles.insert(at, (e, idx));
             }
         }
     }
@@ -1827,7 +1856,7 @@ fn fill_and_pick_tiles(world: &mut World) {
 
     if tool == TilemapTool::Pick {
         let mut brush = world.resource_mut::<TilemapBrush>();
-        if let Some((_, frame)) = singles.get(&cell) {
+        if let Some((_, frame)) = singles.get(&cell).filter(|(_, f)| *f != u32::MAX) {
             let (c, r) = (frame % cols, frame / cols);
             brush.set_rect(c, r, c, r, cols);
         } else if let Some((_, _, _, Some(region))) =
@@ -1866,13 +1895,32 @@ fn fill_and_pick_tiles(world: &mut World) {
             );
             return;
         }
-        for n in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y].map(|d| c + d) {
+        // The grid's own neighbours: six on a hex grid, where the four square
+        // steps leave two of each hexagon's sides unvisited.
+        for n in layer.grid().neighbours(c) {
             let in_bounds = n.cmpge(min).all() && n.cmple(max).all();
             let same = singles.get(&n).map(|(_, f)| *f) == target;
             if in_bounds && same && !is_covered(n) && seen.insert(n) {
                 queue.push_back(n);
             }
         }
+    }
+
+    // In Erase mode (or with Alt held, the momentary eraser) a fill clears
+    // the connected area instead. Without this the viewport's Erase button
+    // left the Fill tool painting the brush, the opposite of what the lit
+    // eraser said a click would do.
+    let keys = world.resource::<ButtonInput<KeyCode>>();
+    let erasing = world.get_resource::<TilemapPaintMode>().is_some_and(|p| p.erase)
+        || keys.pressed(KeyCode::AltLeft)
+        || keys.pressed(KeyCode::AltRight);
+    if erasing {
+        for c in region {
+            if let Some((e, _)) = singles.get(&c) {
+                world.entity_mut(*e).despawn();
+            }
+        }
+        return;
     }
 
     // The brush pattern, anchored on the clicked cell, so a multi-tile brush
@@ -1884,18 +1932,24 @@ fn fill_and_pick_tiles(world: &mut World) {
     for c in region {
         let key = ((c.x - cell.x).rem_euclid(bw), (cell.y - c.y).rem_euclid(bh));
         let Some(&idx) = pattern.get(&key) else { continue };
-        let transform = Transform::from_xyz(c.x as f32 * ts + ts * 0.5, c.y as f32 * ts + ts * 0.5, 0.0)
-            .with_rotation(xf.rotation());
-        let sheet = SpriteSheet { hframes: cols, vframes: rows, frame: idx };
-        match singles.get(&c) {
+        let Some(art) = palette.art(idx) else { continue };
+        let (transform, y_sort) = tile_transform(&layer, c, art.size, art.offset, xf);
+        let e = match singles.get(&c) {
             Some((e, _)) => {
                 let had = world.get::<SpriteLook>(*e).copied();
                 let look = xf.apply_to(had);
+                let same_path = world.get::<SpriteImagePath>(*e).is_some_and(|p| p.0 == art.path);
                 let mut entity = world.entity_mut(*e);
-                entity.insert((sheet, transform));
+                entity.insert((art.sheet, transform, SpriteCustomSize(art.size)));
+                // Inserted only on a change, so the image observer rebinds
+                // the sprite when a folder tile becomes another image.
+                if !same_path {
+                    entity.insert(SpriteImagePath(art.path.clone()));
+                }
                 if had.is_some() || look != SpriteLook::default() {
                     entity.insert(look);
                 }
+                *e
             }
             None => {
                 let e = world
@@ -1905,16 +1959,25 @@ fn fill_and_pick_tiles(world: &mut World) {
                         TilemapTile { x: c.x, y: c.y },
                         transform,
                         Visibility::default(),
-                        Sprite { image: image.clone(), custom_size: Some(Vec2::splat(ts)), ..default() },
-                        SpriteImagePath(path.clone()),
-                        SpriteCustomSize(Vec2::splat(ts)),
-                        sheet,
+                        Sprite { image: art.image.clone(), custom_size: Some(art.size), ..default() },
+                        SpriteImagePath(art.path.clone()),
+                        SpriteCustomSize(art.size),
+                        art.sheet,
                         ChildOf(root),
                     ))
                     .id();
                 if xf.flips() {
                     world.entity_mut(e).insert(xf.apply_to(None));
                 }
+                e
+            }
+        };
+        match y_sort {
+            Some(y) => {
+                world.entity_mut(e).insert(y);
+            }
+            None => {
+                world.entity_mut(e).remove::<renzora_scene_api::YSort>();
             }
         }
     }
@@ -2018,14 +2081,41 @@ fn arm_tileset_drop(
         armed.0 = None;
         return;
     }
-    // A multi-select drag imports every image in it (non-images are skipped).
+    // A multi-select drag imports every image in it (non-images are skipped),
+    // and a folder becomes an image-folder palette.
     let images: Vec<std::path::PathBuf> = payload
         .paths
         .iter()
-        .filter(|p| is_tileset(p))
+        .filter(|p| is_tileset(p) || p.is_dir())
         .cloned()
         .collect();
     armed.0 = (!images.is_empty()).then_some(images);
+}
+
+/// The width most of these PNGs share, read from their headers rather than
+/// decoded, so a folder of hundreds of tiles costs a few bytes each. A pack
+/// mixes in the odd larger image (a preview sheet, a two-cell piece), so the
+/// most common width is the tile, not the first or the largest.
+fn most_common_png_width(paths: impl Iterator<Item = std::path::PathBuf>) -> Option<u32> {
+    let mut counts: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
+    for path in paths {
+        if let Some(w) = png_width(&path) {
+            *counts.entry(w).or_default() += 1;
+        }
+    }
+    counts.into_iter().max_by_key(|(w, n)| (*n, std::cmp::Reverse(*w))).map(|(w, _)| w)
+}
+
+/// A PNG's width from its header, or `None` for anything else.
+fn png_width(path: &std::path::Path) -> Option<u32> {
+    use std::io::Read;
+    let mut head = [0u8; 24];
+    std::fs::File::open(path).ok()?.read_exact(&mut head).ok()?;
+    if head[..8] != *b"\x89PNG\r\n\x1a\n" || head[12..16] != *b"IHDR" {
+        return None;
+    }
+    let w = u32::from_be_bytes([head[16], head[17], head[18], head[19]]);
+    (w > 0).then_some(w)
 }
 
 /// On the release edge, import the armed tileset(s): every dropped image
@@ -2035,6 +2125,7 @@ fn arm_tileset_drop(
 fn commit_tileset_drop(
     mouse: Res<ButtonInput<MouseButton>>,
     project: Option<Res<CurrentProject>>,
+    view: Option<Res<renzora_viewport_api::ViewportSettings>>,
     layers: Query<(Entity, &TilemapLayer)>,
     mut armed: ResMut<ArmedTilesetDrop>,
     mut active: ResMut<ActiveTilemap>,
@@ -2060,17 +2151,52 @@ fn commit_tileset_drop(
             .and_then(|s| s.to_str())
             .unwrap_or("Tilemap")
             .to_string();
+        let mut layer = TilemapLayer { tileset_path: path, ..default() };
+        if abs.is_dir() {
+            let listing = palette_images::list_folder_images(abs, project.as_deref());
+            if listing.is_empty() {
+                renzora_log_api::console_warn("Tilemap", format!("{name} has no images to paint with."));
+                continue;
+            }
+            // A folder of tiles is almost always drawn for the grid the view
+            // is showing, and its images' width is the tile size. Starting at
+            // the atlas defaults (16, square) meant every isometric or hex
+            // folder needed both fixed in the Inspector before the first tile
+            // went down where it belonged.
+            let resolve = |rel: &str| project.as_ref().map_or_else(|| std::path::PathBuf::from(rel), |p| p.resolve_path(rel));
+            if let Some(width) = most_common_png_width(listing.iter().map(|rel| resolve(rel))) {
+                layer.tile_size = width as f32;
+            }
+            if let Some(view) = view.as_ref() {
+                layer.layout = view.grid_shape_2d;
+            }
+            // Isometric and hex art draws each floor as a slab whose bottom
+            // tip sits somewhere above the image's bottom edge, and each wall
+            // as a panel centred in its image. Standing every image's bottom
+            // edge on its cell left floors floating above the grid and walls
+            // straddling two cells until someone found the offsets by eye, so
+            // both are read from the images themselves.
+            let footings: Vec<Option<TileFooting>> = if layer.layout == GridShape::Square {
+                Vec::new()
+            } else {
+                listing.iter().map(|rel| read_tile_footing(&resolve(rel))).collect()
+            };
+            if let Some(lift) = most_common_floor_lift(&footings) {
+                layer.tile_offset_y = -(lift as f32);
+            }
+            // A fresh layer lists the folder in order, so an image's index is
+            // its place in the listing.
+            layer.merge_images(listing);
+            if layer.layout == GridShape::Isometric {
+                for (index, footing) in footings.iter().enumerate() {
+                    if let Some(TileFooting::Wall { slide }) = footing {
+                        layer.set_image_offset(index as u32, *slide);
+                    }
+                }
+            }
+        }
         let id = commands
-            .spawn((
-                Name::new(name),
-                Transform::default(),
-                Visibility::default(),
-                Node2d,
-                TilemapLayer {
-                    tileset_path: path,
-                    ..default()
-                },
-            ))
+            .spawn((Name::new(name), Transform::default(), Visibility::default(), Node2d, layer))
             .id();
         active.0 = Some(id);
         commands.queue(move |w: &mut World| renzora_undo::record_spawned(w, &[id], "Add tilemap"));

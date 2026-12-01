@@ -2,8 +2,9 @@
 //! plugin agrees on. Selection (`EditorSelection`), the inspector registry and
 //! field definitions (`FieldDef`, the `*_field!` macros, the `Inspectable`
 //! derive), the toolbar, hierarchy footer, spawn, shortcut and GPU-pass
-//! registries, gizmo targets, the timeline bridge, and `AppEditorExt`, which
-//! registers into all of them.
+//! registries, gizmo targets, the timeline bridge, the asset browser's drag
+//! payload (`AssetDragPayload`), and `AppEditorExt`, which registers into all
+//! of them.
 //!
 //! A layer of the contract hierarchy, moved out of `renzora`'s `editor_contract`.
 //! Editor-only by linking rather than by a feature: a crate that ships in a game
@@ -15,6 +16,7 @@
 //! `renzora::FieldDef`, `renzora::float_field!`, `renzora::Inspectable`) through
 //! `renzora`'s `editor` feature.
 
+mod asset_drag;
 mod ext;
 mod gizmo_target;
 mod gpu_pass_registry;
@@ -28,6 +30,7 @@ mod toolbar_registry;
 mod tools;
 mod types;
 
+pub use asset_drag::*;
 pub use ext::*;
 pub use gizmo_target::*;
 pub use gpu_pass_registry::*;

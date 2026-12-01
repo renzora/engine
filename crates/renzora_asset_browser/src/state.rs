@@ -133,6 +133,12 @@ pub(crate) struct NativeAssets {
     /// second regardless, to catch edits made outside the editor. That is the
     /// watcher's job now, and a folder nobody is touching costs nothing.
     pub(crate) listing_dirty: bool,
+    /// Bumped by `mark_listing_stale` when the watcher reports a folder added or
+    /// removed anywhere in the project. Folded into `tree_token` so the tree
+    /// re-walks on the change itself; the one-second time bucket alone only
+    /// fired when something else happened to repaint the panel, which left the
+    /// tree one change behind.
+    pub(crate) tree_generation: u64,
     /// True while a tile is being dragged out (drives the cursor ghost).
     pub(crate) dragging: bool,
     /// Entry sort order + direction.
@@ -231,6 +237,7 @@ impl Default for NativeAssets {
             listing: std::sync::Arc::new(Vec::new()),
             listing_sig: 0,
             listing_dirty: false,
+            tree_generation: 0,
             dragging: false,
             sort: SortMode::Name,
             sort_desc: false,

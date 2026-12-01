@@ -7705,11 +7705,10 @@ dependencies = [
  "avian2d",
  "avian3d",
  "bevy",
- "renzora_parkour",
  "renzora_physics",
  "renzora_physics_api",
+ "renzora_physics_conformance",
  "renzora_scene_api",
- "renzora_scripting_api",
 ]
 
 [[package]]
@@ -8983,6 +8982,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "renzora_physics_conformance"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "renzora_parkour",
+ "renzora_physics",
+ "renzora_physics_api",
+ "renzora_scripting_api",
+]
+
+[[package]]
 name = "renzora_physics_editor"
 version = "0.1.0"
 dependencies = [
@@ -9859,6 +9869,7 @@ dependencies = [
  "renzora_scene_api",
  "renzora_test_harness",
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -9922,6 +9933,7 @@ name = "renzora_ui"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "renzora_editor_api",
  "serde",
 ]
 
