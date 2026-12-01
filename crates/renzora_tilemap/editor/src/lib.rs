@@ -1180,7 +1180,12 @@ fn paint_tiles(
     layers: Query<(&TilemapLayer, Option<&TilesetHandle>, Option<&TilesetImages>, &GlobalTransform)>,
     // Tupled with the tile query (the 16-param cap): each tile's current image
     // path, so a repaint can put the tileset back on a tile showing another.
-    (tiles, image_paths, looks): (TileQuery, Query<&SpriteImagePath>, Query<&SpriteLook>),
+    (tiles, image_paths, looks, pictures): (
+        TileQuery,
+        Query<&SpriteImagePath>,
+        Query<&SpriteLook>,
+        preview::TileSprites,
+    ),
     mut sheets: Query<&mut SpriteSheet>,
     mut rect_drag: ResMut<PaintRectDrag>,
     mut commands: Commands,
@@ -1696,6 +1701,20 @@ fn paint_tiles(
     let origin = gt.translation().truncate();
     let local = world - origin;
     let cell = layer.cell_at(local);
+    // A brush erase removes the tile with a visible pixel under the cursor,
+    // which for a wall drawn high above its cell is not the tile in the cell
+    // under the cursor; over nothing drawn it removes nothing. The eraser's
+    // outline (`preview`) shows the same tile. No stroke interpolation: the
+    // cells between two pictures are not what the cursor passed over.
+    if erasing && rect_drag.0.is_none() && !(shift || matches!(*tool, TilemapTool::Line | TilemapTool::Rect)) {
+        if let Some(hit) = preview::tile_cell_under(world, paint_root, &pictures, &images) {
+            if *last_cell != Some(hit) {
+                erase_cell(hit, paint_root, &tiles, &mut commands);
+                *last_cell = Some(hit);
+            }
+        }
+        return;
+    }
 
     // Shift at press anchors a rectangle; the drag only sizes it (commit is
     // on release, above). Erase intent is captured at press so toggling Alt

@@ -537,6 +537,7 @@ fn compute_viewport_render_resolution(
 /// Per-frame resolver: applies each slot's pending resize, tracks dock
 /// membership + hover, picks the focused slot, and mirrors it into the
 /// singleton [`ViewportState`] that the gizmo / picking / overlay stack reads.
+#[allow(clippy::too_many_arguments)]
 fn resolve_viewport_slots(
     resize_req: Res<ViewportResizeRequest>,
     ember_dock: Option<Res<renzora_ember::dock::Dock>>,
@@ -551,6 +552,7 @@ fn resolve_viewport_slots(
     play_mode: Option<Res<renzora_project_api::PlayModeState>>,
     mut hidden_frames: Local<[u32; renzora_viewport_api::VIEWPORT_COUNT]>,
     mut cameras: Query<(&bevy::camera::RenderTarget, &mut Projection), With<Camera>>,
+    settings: Option<Res<renzora_viewport_api::ViewportSettings>>,
 ) {
     use renzora_viewport_api::VIEWPORT_COUNT;
     let mut resized: Vec<AssetId<Image>> = Vec::new();
@@ -559,8 +561,14 @@ fn resolve_viewport_slots(
     // through used to resize the target, and DLSS starts over at every new
     // size (35 to 40 ms each), so a drag ran at 15 fps. The target now keeps
     // its size until the button comes up; the panel stretches the last image
-    // meanwhile, which is what it already does for the render scale.
-    let resizing = renzora_platform_api::resize::resize_in_flight(&resize_busy);
+    // meanwhile, which is what it already does for the render scale (the
+    // panel's image nodes are set to stretch).
+    // Only in the 3D view: the 2D view has no DLSS and resizing its target is
+    // cheap, and the held image could not be shown well there either way
+    // (stretched it distorts the pixel art; fitted it left gaps at the sides
+    // and the selection frame no longer lined up), so it follows the drag.
+    let resizing = renzora_platform_api::resize::resize_in_flight(&resize_busy)
+        && settings.as_ref().is_none_or(|s| s.viewport_view != renzora_viewport_api::ViewportView::Two);
 
     // Render-resolution scale: the target is sized at this fraction of the
     // panel and upscaled on display. `screen_size` stays the full panel size so

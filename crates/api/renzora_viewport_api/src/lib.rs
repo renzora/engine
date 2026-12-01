@@ -14,6 +14,53 @@ use serde::{Deserialize, Serialize};
 pub mod outline;
 pub mod sprite_pick;
 
+/// The centred part of an `image`-sized picture with the shape of `panel`: a
+/// zoom-to-fill, for showing a viewport image whose render size lags its
+/// panel (a divider being dragged) without stretching it or leaving gaps.
+/// `None` when the two shapes already match, within half a percent so render
+/// scale rounding does not crop a pixel row on and off.
+pub fn cover_crop(image: Vec2, panel: Vec2) -> Option<Rect> {
+    if image.x <= 0.0 || image.y <= 0.0 || panel.x <= 0.0 || panel.y <= 0.0 {
+        return None;
+    }
+    let (image_aspect, panel_aspect) = (image.x / image.y, panel.x / panel.y);
+    if ((panel_aspect - image_aspect) / image_aspect).abs() < 0.005 {
+        return None;
+    }
+    let size = if panel_aspect > image_aspect {
+        // The panel is wider: all of the width, part of the height.
+        Vec2::new(image.x, image.x / panel_aspect)
+    } else {
+        Vec2::new(image.y * panel_aspect, image.y)
+    };
+    let min = (image - size) * 0.5;
+    Some(Rect::from_corners(min, min + size))
+}
+
+#[cfg(test)]
+mod cover_crop_tests {
+    use super::*;
+
+    #[test]
+    fn matching_shapes_are_not_cropped() {
+        assert_eq!(cover_crop(Vec2::new(1600.0, 900.0), Vec2::new(800.0, 450.0)), None);
+    }
+
+    /// A panel made shorter keeps the full width and the middle band of rows.
+    #[test]
+    fn a_shorter_panel_shows_the_middle_band() {
+        let r = cover_crop(Vec2::new(1000.0, 1000.0), Vec2::new(1000.0, 500.0)).unwrap();
+        assert_eq!(r, Rect::new(0.0, 250.0, 1000.0, 750.0));
+    }
+
+    /// A panel made narrower keeps the full height and the middle columns.
+    #[test]
+    fn a_narrower_panel_shows_the_middle_columns() {
+        let r = cover_crop(Vec2::new(1000.0, 500.0), Vec2::new(500.0, 500.0)).unwrap();
+        assert_eq!(r, Rect::new(250.0, 0.0, 750.0, 500.0));
+    }
+}
+
 const DEFAULT_WIDTH: u32 = 1280;
 const DEFAULT_HEIGHT: u32 = 720;
 

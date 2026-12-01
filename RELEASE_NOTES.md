@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-01 07:59
+- fix(editor): while a panel beside a viewport is resized, the 3D view zooms to fill its panel instead of shrinking with gaps at the sides, the 2D view resizes live, and the 2D selection frame stays on the object
+- fix(2d): clicking an object with snap on selects it without moving it; it only moves once dragged
+- fix(2d): the toolbar's Select button leaves a tile tool's Paint or Erase mode instead of staying lit beside it
+- fix(tilemap): the eraser highlights and removes the tile whose picture is under the cursor, so a wall drawn high above its cell can be erased by pointing at it, and nothing where no pixel is drawn
+
 ## 2026-12-01 07:34
 - feat(2d): `G` grabs the selection in the 2D view, with snapping and `X` / `Y` axis locks; click places it, `Esc` or right-click cancels
 - fix(2d): no screen-aligned group frame round a multi-selection on an isometric grid, and the rotate button is a white icon on an orange disc

@@ -134,6 +134,11 @@ pub fn smart_snap_2d(
     }
     // A move held to one axis (`X`, `Y` or `Shift`, see `MoveAxis`) stays on
     // its line; lining up with a neighbour would pull it off.
+    // A press that has not become a drag yet moves nothing, so there is
+    // nothing to line up (and snapping it would move a clicked object).
+    if drag.press_win.is_some() {
+        return;
+    }
     if drag.axis_lock.is_some() || keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight) {
         return;
     }

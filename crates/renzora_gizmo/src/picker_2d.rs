@@ -354,7 +354,16 @@ pub struct Drag2dState {
     /// with no button held, a left click places it, and `Esc` or a right
     /// click puts everything back.
     pub modal: bool,
+    /// Where (window pixels) the press that armed a Move landed, until the
+    /// cursor has travelled [`MOVE_START_PX`] from it. A click that never
+    /// travels only selects: applying the move from the first frame put the
+    /// grid snap to work on a plain click and jumped the object to the grid.
+    pub press_win: Option<Vec2>,
 }
+
+/// Window pixels the cursor must travel from the press before a body drag
+/// starts moving anything.
+const MOVE_START_PX: f32 = 4.0;
 
 /// A grid axis a 2D move can be held to, like the 3D grab's `X`/`Y`. On an
 /// isometric grid these are the diamond's axes, the directions a tile row and
@@ -399,6 +408,7 @@ impl Drag2dState {
         self.starts.clear();
         self.axis_lock = None;
         self.modal = false;
+        self.press_win = None;
     }
 }
 
@@ -542,15 +552,13 @@ pub(crate) fn cursor_to_world(
     {
         return None;
     }
-    let image_size = viewport.current_size.as_vec2();
-    if image_size.x <= 0.0 || image_size.y <= 0.0 {
-        return None;
-    }
-    let scaled = Vec2::new(
-        in_rect.x * image_size.x / viewport.screen_size.x,
-        in_rect.y * image_size.y / viewport.screen_size.y,
-    );
-    camera.viewport_to_world_2d(cam_gt, scaled).ok()
+    // Through normalized device coordinates from the panel rect, which the
+    // view's image always fills: right even while a dock divider is dragged
+    // and the render image has not caught up with `current_size` (matches the
+    // overlay's `world_to_window`, so handles are grabbed where drawn).
+    let uv = in_rect / viewport.screen_size;
+    let ndc = Vec3::new(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, 0.0);
+    camera.ndc_to_world(cam_gt, ndc).map(|w| w.truncate())
 }
 
 /// Project a world-space point to panel-rect-relative pixel coords.
@@ -561,14 +569,11 @@ pub(crate) fn world_to_panel(
     camera: &Camera,
     cam_gt: &GlobalTransform,
 ) -> Option<Vec2> {
-    let img = camera.world_to_viewport(cam_gt, world_pos).ok()?;
-    let image_size = viewport.current_size.as_vec2();
-    if image_size.x <= 0.0 || image_size.y <= 0.0 {
-        return None;
-    }
+    // NDC onto the panel rect, for the reason given in `cursor_to_world`.
+    let ndc = camera.world_to_ndc(cam_gt, world_pos)?;
     Some(Vec2::new(
-        img.x * viewport.screen_size.x / image_size.x,
-        img.y * viewport.screen_size.y / image_size.y,
+        (ndc.x + 1.0) * 0.5 * viewport.screen_size.x,
+        (1.0 - ndc.y) * 0.5 * viewport.screen_size.y,
     ))
 }
 
@@ -1046,6 +1051,7 @@ pub fn pick_2d_system(
         drag.mode = DragMode::Move {
             grab_world: cursor_world,
         };
+        drag.press_win = Some(cursor);
     } else {
         // Empty space: arm the rubber band. Selection is intentionally left
         // alone until release — a no-drag release clears it (plain click),
@@ -1187,6 +1193,14 @@ pub fn drag_move_2d_system(
     match drag.mode {
         DragMode::None | DragMode::BoxSelect { .. } => {}
         DragMode::Move { grab_world } => {
+            // Nothing moves until the press has become a drag (see
+            // `Drag2dState::press_win`).
+            if let Some(press) = drag.press_win {
+                if (cursor - press).length() < MOVE_START_PX {
+                    return;
+                }
+                drag.press_win = None;
+            }
             // Group move: every selected entity follows the cursor with the
             // offset it was grabbed at, so the formation stays rigid.
             //

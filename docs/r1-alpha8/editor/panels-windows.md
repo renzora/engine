@@ -62,6 +62,8 @@ Panels keep their size when you resize the editor window; the viewport, or whate
 
 On either side of a divider, the smaller panel is the one that keeps its size. It only shrinks once the window is so small that the two sides are equal; past that, both shrink together. Make the window bigger again and the panel goes back to the size you gave it. Dragging a divider sets that size.
 
+While you drag a divider or a window edge, the 3D view keeps rendering at its old size, since re-rendering at every size along the way would make the drag stutter. Meanwhile it shows the middle of that picture zoomed to fill the panel's new shape, never stretched and never with gaps, so only the edges are trimmed for the moment you are dragging; it renders at the new size when you let go. The 2D view resizes as you drag.
+
 ## The scene switcher
 
 The left of the top bar names your project and the document you are in, with an icon in its type's colour: `test / main` for a scene, `test / gold.material` for a material. Whether that document is **Saved** or **Unsaved** shows in the status bar, beside **Ready**. Click the switcher for a menu of:

@@ -139,11 +139,11 @@ Erasing is deliberately not on right-drag, which stays free for the 2D camera pa
 
 There is also a dedicated **Erase** mode in the Mode dropdown, where every left-drag erases and `Shift` and drag rectangle-erases without needing `Alt`.
 
-In Erase mode the cursor outlines in red exactly what a click removes: the outer edge of the picture of the tile under it on the active paint layer, which for a tall wall or a slab reaches well outside its cell. Over an empty cell it outlines the cell.
+In Erase mode the cursor outlines in red exactly what a click removes: the outer edge of the picture of the tile under it on the active paint layer, which for a tall wall or a slab reaches well outside its cell. It goes by the picture, not the cell, so pointing anywhere on a wall panel, even one drawn high above its cell, erases that panel; where several overlap, the one in front. Only a tile with a visible pixel under the cursor counts, so over nothing drawn on the active layer nothing is outlined and a click erases nothing; switch the paint layer to erase a tile on another one. Rectangle and line erases still go by cells.
 
 ### Tools
 
-The row of buttons under the panel's header picks what a left-drag does. The same tools are on the viewport toolbar whenever the 2D view has a tilemap, plus an **Erase** button that switches to Erase mode, so you can change tool without leaving the view. Picking one switches the viewport to Paint mode. `Shift` still makes any drag a rectangle and `Alt` still erases, whatever the tool. While painting, `B` picks the Brush and `I` the Picker.
+The row of buttons under the panel's header picks what a left-drag does. The same tools are on the viewport toolbar whenever the 2D view has a tilemap, plus an **Erase** button that switches to Erase mode, so you can change tool without leaving the view. Picking one switches the viewport to Paint mode, and the toolbar's **Select** button switches it back to selecting. `Shift` still makes any drag a rectangle and `Alt` still erases, whatever the tool. While painting, `B` picks the Brush and `I` the Picker.
 
 | Tool | What it does |
 |---|---|

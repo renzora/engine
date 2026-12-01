@@ -806,6 +806,14 @@ fn visible_when_not_2d(w: &World) -> bool {
         .unwrap_or(true)
 }
 
+/// The 2D view is in a tile tool's Paint or Erase mode.
+fn painting_in_2d(w: &World) -> bool {
+    use renzora_viewport_api::{ViewportMode, ViewportSettings, ViewportView};
+    w.get_resource::<ViewportSettings>().is_some_and(|s| {
+        s.viewport_view == ViewportView::Two && matches!(s.viewport_mode, ViewportMode::Paint | ViewportMode::Erase)
+    })
+}
+
 /// Hide in the mesh Edit/Sculpt modes only — for Select, which unlike the
 /// gizmo tools stays useful in the 2D view.
 fn visible_outside_mesh_modes(w: &World) -> bool {
@@ -847,9 +855,20 @@ fn register_builtin_tools(registry: &mut ToolbarRegistry) {
         .active_if(|w| {
             w.get_resource::<ActiveTool>()
                 .copied() == Some(ActiveTool::Select)
+                && !painting_in_2d(w)
         })
         .on_activate(|w| {
             w.insert_resource(ActiveTool::Select);
+            // In the 2D view a tilemap tool puts the view in Paint or Erase
+            // mode and leaves the gizmo tool on Select, so this button was
+            // already "Select" and clicking it changed nothing: the tile tool
+            // stayed live and both buttons stayed lit. Picking Select hands
+            // the view back to selecting.
+            if painting_in_2d(w) {
+                if let Some(mut s) = w.get_resource_mut::<renzora_viewport_api::ViewportSettings>() {
+                    s.viewport_mode = renzora_viewport_api::ViewportMode::Scene;
+                }
+            }
         }),
     );
     registry.register(

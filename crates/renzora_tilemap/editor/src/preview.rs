@@ -61,7 +61,7 @@ type OutlineCache = bevy::platform::collections::HashMap<
 >;
 
 /// Painted tiles with their cell, layer, picture and placement.
-type TileSprites<'w, 's> = Query<
+pub(crate) type TileSprites<'w, 's> = Query<
     'w,
     's,
     (&'static renzora_tilemap::TilemapTile, &'static ChildOf, &'static Sprite, &'static GlobalTransform),
@@ -75,6 +75,27 @@ type PaintLayerPlaces<'w, 's> = Query<
     (&'static Transform, &'static ChildOf),
     (With<renzora_tilemap::TilemapPaintLayer>, Without<BrushPreview>),
 >;
+
+/// The cell of the frontmost tile on `paint_root` whose picture is under
+/// `world`, if any. The eraser works on what the cursor is over, not on the
+/// cell under it: a wall tile's panel stands well above its cell (an upper
+/// row of wall is lifted a whole wall height by its image offset), so going
+/// by the cell meant pointing at the floor below a wall to reach it.
+pub(crate) fn tile_cell_under(
+    world: Vec2,
+    paint_root: Entity,
+    tiles: &TileSprites,
+    images: &Assets<Image>,
+) -> Option<IVec2> {
+    tiles
+        .iter()
+        .filter(|(_, parent, sprite, gt)| {
+            parent.parent() == paint_root && renzora_viewport_api::sprite_pick::sprite_hit(sprite, gt, images, world)
+        })
+        // Drawn last is in front: the highest z after y-sorting.
+        .max_by(|a, b| a.3.translation().z.total_cmp(&b.3.translation().z))
+        .map(|(t, _, _, _)| IVec2::new(t.x, t.y))
+}
 
 /// The world-space outline of the painted tile in `cell` on `paint_root`: the
 /// edge of its picture, so the eraser shows exactly what a click removes
@@ -126,6 +147,8 @@ struct Target {
     line: Option<(Vec<IVec2>, bool)>,
     /// Erase mode: the cursor ghost is a red cell, not the brush block.
     erase: bool,
+    /// The cursor in world space, when the ghost follows it (not mid-drag).
+    cursor: Option<Vec2>,
 }
 
 /// Position (and when the brush/tileset/pending-rect changed, rebuild) the
@@ -196,6 +219,7 @@ pub(crate) fn update_brush_preview(
                 rect: line.is_none().then_some((max.x - min.x + 1, max.y - min.y + 1, erase)),
                 line,
                 erase: paint.erase,
+                cursor: None,
             });
         }
 
@@ -219,6 +243,7 @@ pub(crate) fn update_brush_preview(
             rect: None,
             line: None,
             erase: paint.erase,
+            cursor: Some(world),
         })
     };
 
@@ -267,8 +292,17 @@ pub(crate) fn update_brush_preview(
         )),
         // The eraser over a painted tile outlines that tile's picture; over an
         // empty cell, the cell (an isometric one cannot be a plain sprite).
+        // Only a tile with a visible pixel under the cursor: falling back to
+        // the tile in the cell under it outlined a wall drawn far above that
+        // cell while the cursor was on something else.
         (None, true) if target.line.is_none() => paint_root
-            .and_then(|root| tile_picture_outline(target.anchor, root, &tile_sprites, &images, &mut outline_cache))
+            .and_then(|root| {
+                let cell = match target.cursor {
+                    Some(w) => tile_cell_under(w, root, &tile_sprites, &images)?,
+                    None => target.anchor,
+                };
+                tile_picture_outline(cell, root, &tile_sprites, &images, &mut outline_cache)
+            })
             .or_else(|| iso.then(|| local_outline(IVec2::ZERO, IVec2::ZERO)))
             .map(|edges| (edges, ERASE_COLOR.with_alpha(0.9))),
         _ => None,

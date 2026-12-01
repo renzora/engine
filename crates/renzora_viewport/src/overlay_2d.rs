@@ -226,7 +226,6 @@ pub(crate) fn register(app: &mut App) {
 struct Panel2d {
     screen_position: Vec2,
     screen_size: Vec2,
-    current_size: UVec2,
 }
 
 /// Project a world-space point to window pixels through the 2D camera + panel
@@ -237,15 +236,17 @@ fn world_to_window(
     panel: &Panel2d,
     world: Vec2,
 ) -> Option<Vec2> {
-    let img = camera.world_to_viewport(cam_gt, world.extend(0.0)).ok()?;
-    let image_size = panel.current_size.as_vec2();
-    if image_size.x <= 0.0 || image_size.y <= 0.0 {
+    // Through normalized device coordinates straight onto the panel rect: the
+    // view's image always fills that rect, so this is right at any image
+    // size. Scaling viewport pixels by `screen_size / current_size` went wrong
+    // while a dock divider was being dragged, when the render image (which the
+    // camera projects into) had not caught up with `current_size` yet, and
+    // the selection box slid off the object until the drag stopped.
+    if panel.screen_size.x <= 0.0 || panel.screen_size.y <= 0.0 {
         return None;
     }
-    let p = Vec2::new(
-        img.x * panel.screen_size.x / image_size.x,
-        img.y * panel.screen_size.y / image_size.y,
-    );
+    let ndc = camera.world_to_ndc(cam_gt, world.extend(0.0))?;
+    let p = Vec2::new((ndc.x + 1.0) * 0.5 * panel.screen_size.x, (1.0 - ndc.y) * 0.5 * panel.screen_size.y);
     Some(p + panel.screen_position)
 }
 
@@ -256,16 +257,12 @@ fn window_to_world(
     panel: &Panel2d,
     win: Vec2,
 ) -> Option<Vec2> {
-    let image_size = panel.current_size.as_vec2();
     if panel.screen_size.x <= 0.0 || panel.screen_size.y <= 0.0 {
         return None;
     }
-    let in_rect = win - panel.screen_position;
-    let scaled = Vec2::new(
-        in_rect.x * image_size.x / panel.screen_size.x,
-        in_rect.y * image_size.y / panel.screen_size.y,
-    );
-    camera.viewport_to_world_2d(cam_gt, scaled).ok()
+    let in_rect = (win - panel.screen_position) / panel.screen_size;
+    let ndc = Vec3::new(in_rect.x * 2.0 - 1.0, 1.0 - in_rect.y * 2.0, 0.0);
+    camera.ndc_to_world(cam_gt, ndc).map(|w| w.truncate())
 }
 
 /// Ruler tick step: normally the 1-2-5 "nice" spacing, but while the 2D grid
@@ -446,7 +443,6 @@ fn render_overlay_2d(
         let panel = Panel2d {
             screen_position: slot.screen_position,
             screen_size: slot.screen_size,
-            current_size: slot.current_size,
         };
         let origin = slot.screen_position;
         let size = slot.screen_size;
@@ -536,7 +532,6 @@ fn render_overlay_2d(
         let panel = Panel2d {
             screen_position: slot.screen_position,
             screen_size: slot.screen_size,
-            current_size: slot.current_size,
         };
         let origin = slot.screen_position;
         let size = slot.screen_size;

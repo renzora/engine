@@ -56,7 +56,7 @@ Selecting a sprite outlines its picture: the outline follows the outer edge of t
 
 A y-sorted sprite shows its sort line (cyan) while the left button is held, so dragging it past a neighbour, or dragging its Sort Offset in the Inspector, shows where the two swap draw order.
 
-- Drag the body to move, the handles to resize. `Shift` on a corner keeps the aspect ratio.
+- Drag the body to move, the handles to resize. A click that does not travel a few pixels only selects, so with snap on a click never jumps an object to the grid. `Shift` on a corner keeps the aspect ratio.
 - Drag the rotate handle to spin. `Shift` snaps to 15 degree steps.
 - `Shift+Click` adds to the selection, `Ctrl+Click` toggles, and dragging from empty space rubber-bands. On a selected sprite's handles `Shift` still grabs the handle, so a Shift drag resizes or rotates rather than selecting.
 - The **lasso** button in the toolbar switches to the lasso tool: drag anywhere, over sprites and tiles too, and draw round what you want. It selects everything whose centre is inside the outline, which is how you pick an irregular patch of a painted floor, where there is no empty space to start a box. A click without dragging still selects what is under it, the selection's handles still resize and rotate, and `Shift` and `Ctrl` add and toggle. A drag that starts on something already selected moves the selection, so you can lasso a patch of tiles and drag it straight away; a drag starting anywhere else draws a new lasso.

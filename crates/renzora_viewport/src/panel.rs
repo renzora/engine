@@ -44,7 +44,7 @@ pub fn register(app: &mut App) {
     // panel-systems-ungated: the 3D viewport itself; camera lifetime is managed by sync_viewport_camera_activation
     app.add_systems(
         Update,
-        (report_viewport_geometry, simulate_border, round_scene_corners)
+        (report_viewport_geometry, simulate_border, round_scene_corners, crop_held_images)
             .run_if(in_state(SplashState::Editor)),
     );
     crate::toolbar::register(app);
@@ -52,6 +52,37 @@ pub fn register(app: &mut App) {
     crate::shading::register(app);
     crate::height_ruler::register(app);
     crate::axis_gizmo::register(app);
+}
+
+/// A viewport's scene image or its overlay image.
+type ViewportImages = Or<(With<ViewportImage>, With<crate::overlay::ViewportOverlayImage>)>;
+
+/// Show each viewport image cropped to its panel's shape when the two differ,
+/// a zoom-to-fill: the middle of the picture, at its own proportions, filling
+/// the panel.
+///
+/// They differ while a divider or window edge is dragged, when the 3D view
+/// keeps rendering at its old size (see `resolve_viewport_slots`: a new size
+/// makes DLSS start over, which ran the drag at 15 fps). Stretching that held
+/// picture over the reshaped panel distorted it, and fitting it left gaps at
+/// the sides; cropping only trims the edges until the button comes up and the
+/// view renders at its new size. When the shapes match there is no crop.
+fn crop_held_images(
+    viewports: Res<Viewports>,
+    images: Res<Assets<Image>>,
+    panels: Query<&NativeViewport>,
+    mut nodes: Query<(&ChildOf, &mut ImageNode), ViewportImages>,
+) {
+    for (parent, mut node) in &mut nodes {
+        let Ok(panel) = panels.get(parent.parent()) else { continue };
+        let Some(slot) = viewports.slots.get(panel.0) else { continue };
+        let crop = images
+            .get(&node.image)
+            .and_then(|image| renzora_viewport_api::cover_crop(image.size_f32(), slot.screen_size));
+        if node.rect != crop {
+            node.rect = crop;
+        }
+    }
 }
 
 /// Paint the viewport panel border green while Simulate mode runs, and clear it
@@ -108,9 +139,15 @@ fn build_viewport(commands: &mut Commands, fonts: &EmberFonts, index: usize) -> 
         ))
         .id();
 
+    // Stretched to the panel, never fitted. The render target keeps its size
+    // while a divider is dragged (see `resolve_viewport_slots`), and the
+    // default image mode kept that stale image's aspect, centring it with
+    // gaps at the sides until the button came up; every pointer and overlay
+    // mapping (cursor picking, drops, the 2D selection frame) assumes the
+    // image fills the panel, so the selection frame slid off the object too.
     let img = commands
         .spawn((
-            ImageNode::default(),
+            ImageNode { image_mode: bevy::ui::widget::NodeImageMode::Stretch, ..default() },
             Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Percent(0.0), width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
             ViewportImage,
             Name::new("native-viewport-image"),
@@ -143,7 +180,8 @@ fn build_viewport(commands: &mut Commands, fonts: &EmberFonts, index: usize) -> 
     // white square.
     let overlay_img = commands
         .spawn((
-            ImageNode::default(),
+            // Stretched like the scene image beneath it, so the two stay registered.
+            ImageNode { image_mode: bevy::ui::widget::NodeImageMode::Stretch, ..default() },
             Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Percent(0.0), width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
             Visibility::Hidden,
             crate::overlay::ViewportOverlayImage(index),
@@ -337,3 +375,4 @@ fn report_viewport_geometry(
         slot.screen_y.store(top_left.y.to_bits(), Ordering::Relaxed);
     }
 }
+
