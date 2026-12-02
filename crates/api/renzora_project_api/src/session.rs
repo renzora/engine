@@ -396,10 +396,6 @@ pub struct AssemblyWriteRequest {
 #[derive(Resource, Default)]
 pub struct PendingAssemblyWrites(pub Vec<AssemblyWriteRequest>);
 
-/// Marker resource requesting the tutorial overlay to start.
-#[derive(Resource)]
-pub struct TutorialRequested;
-
 /// Marker resource asking to convert the project's `.glb` models into `.rvg`
 /// models. Shows a confirmation first; nothing is changed until it is
 /// answered. Handled by the virtual geometry editor plugin, which owns the

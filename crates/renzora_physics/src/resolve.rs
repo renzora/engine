@@ -93,6 +93,10 @@ fn collider(shape: &CollisionShapeData, resolved: ResolvedShape, offset: Vec3) -
         restitution: shape.restitution,
         sensor: shape.is_sensor,
         layers: shape.layers(),
+        rolling_resistance: shape.rolling_resistance,
+        density: shape.density,
+        friction_combine: shape.friction_combine,
+        restitution_combine: shape.restitution_combine,
     }
 }
 

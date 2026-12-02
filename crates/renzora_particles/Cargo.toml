@@ -42,7 +42,7 @@ renzora_material_api = { path = "../api/renzora_material_api" }
 renzora_shader_api = { path = "../api/renzora_shader_api" }
 renzora_shader = { path = "../renzora_shader", optional = true }
 serde = { version = "1", features = ["derive"] }
-ron = "0.8"
+ron = "0.12"
 
 [dev-dependencies]
 # tests/shaders.rs compiles the particle WESL against Bevy's own shader

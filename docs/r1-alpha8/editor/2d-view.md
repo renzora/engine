@@ -220,7 +220,7 @@ Turn on **One-Way (2D)** on the card for a platform you can jump up through and 
 
 2D lights always draw a small sun glyph in their own colour with a faint range ring, so an unselected light is findable without the Hierarchy. They respect the **Scene Icons** display toggle.
 
-See [2D Lighting](/docs/r1-alpha8/rendering/2d-lighting).
+2D lights come from the 2D Lighting plugin on the Marketplace. See [2D Lighting](/docs/r1-alpha8/rendering/2d-lighting).
 
 ## Playing a 2D scene
 

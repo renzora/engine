@@ -1,6 +1,6 @@
 //! Script actions. The functions declared in `script_extension` (compiled
 //! only with `scripting`) arrive here as `renzora::ScriptAction`s, the same
-//! indirection `renzora_ragdoll` and `renzora_physics` use. The observer
+//! indirection `renzora_physics` and the ragdoll plugin use. The observer
 //! itself lives outside the `scripting` gate because `ScriptAction` is a
 //! contract type: anything can fire one, an engine crate as much as a script.
 //!

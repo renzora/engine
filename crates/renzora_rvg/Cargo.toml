@@ -31,8 +31,9 @@ thiserror = "2"
 # (on any platform, the web included) compiles no C. zrip rather than
 # ruzstd: it decodes faster on every platform, into a buffer sized from the
 # frame. No `ldm` (one-shot level 1 never uses it); `simd` picks AVX2/NEON
-# loops at run time on the desktop.
-zrip = { version = "0.8.31", default-features = false, features = ["std", "simd"] }
+# loops at run time on the desktop. Pinned exactly: it decodes files from the
+# marketplace, so a new release comes in by choice, never by `cargo update`.
+zrip = { version = "=0.8.33", default-features = false, features = ["std", "simd"] }
 gltf = { version = "1.4", optional = true }
 # The scene a model `.rvg` carries is edited as plain JSON (`scene.rs`), so
 # extensions and extras pass through untouched.

@@ -103,7 +103,7 @@ app.register_inspector(InspectorEntry {
 | `category` | Page | For |
 |---|---|---|
 | `"object"` | Object | Transform, and anything describing the entity itself |
-| `"rendering"` | Rendering | Meshes, materials, decals, LODs, text, splats, sprites |
+| `"rendering"` | Rendering | Meshes, materials, decals, LODs, text, sprites |
 | `"lighting"` | Lighting | Lights, light probes, ray-traced GI |
 | `"camera"` | Camera | The camera and its image effects: bloom, tonemapping, anti-aliasing, depth of field, motion blur |
 | `"environment"` | Environment | Sky, atmosphere, clouds, fog, water, wind, terrain |

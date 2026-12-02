@@ -4,12 +4,12 @@ Add rigid bodies, colliders, joints and forces to your game through the `renzora
 
 ## Physics engines
 
-Renzora's physics API lives in `renzora_physics`, and the simulation is a backend behind it. The engine's own backend, `renzora_avian_physics`, runs **[Avian](https://github.com/Jondolf/avian)**: the `avian3d` crate for the 3D world and `avian2d` for the 2D one. `PhysicsPlugin` is part of the engine's foundation (installed by `add_engine_plugins`), so physics is available in the editor, in a shipped game, and on the headless server. A build that leaves avian out (see [Physics backends](../extending/physics-backends.md)) keeps the API and simulates nothing until another engine is installed. The two worlds coexist in one app and never touch each other's bodies.
+Physics is one crate, `renzora_physics`: the API below and **Renzora Physics**, the engine's own physics engine, which simulates both the 3D world and the 2D one. `PhysicsPlugin` is part of the engine's foundation (installed by `add_engine_plugins`) and brings Renzora Physics with it, so physics is available in the editor, in a shipped game, and on the headless server. The two worlds coexist in one app and never touch each other's bodies.
 
 - In the **editor**, the companion `renzora_physics_editor` pauses the simulation at startup so your scene sits still until you press play (both worlds pause and resume together).
 - In a **shipped game** the simulation runs immediately.
 
-The engine's own physics engine is avian. Another engine can install as a plugin; pick one for each world in **Project Settings > Physics**. Everything on this page works the same on any engine, and the console says which one runs each world once the project has loaded (`3D physics: avian3d, 2D physics: avian2d`). Writing your own engine's backend is covered in [Physics backends](../extending/physics-backends.md).
+Another engine can install as a plugin; pick one for each world in **Project Settings > Physics**. Everything on this page works the same on any engine, and the console says which one runs each world once the project has loaded (`3D physics: renzora, 2D physics: renzora`). Avian, the engine's physics until 2026-12-01, was removed; a project that picked it runs on Renzora Physics. Writing your own engine's backend is covered in [Physics backends](../extending/physics-backends.md).
 
 ### Which world does an entity go to?
 
@@ -39,13 +39,21 @@ An entity can have either or both. A `RuntimePhysics` marker is added once it is
 
 | Field | Default | Meaning |
 |---|---|---|
-| `mass` | `1.0` | Heavier bodies push lighter ones. |
+| `mass` | `1.0` | Heavier bodies push lighter ones. `0` weighs the body by its colliders' volume times their `density`. |
 | `gravity_scale` | `1.0` | `0` = floats, `1` = normal, `2` = double gravity. |
 | `linear_damping` | `0.0` | Resists linear motion (drag). |
 | `angular_damping` | `0.05` | Resists spin. |
 | `lock_rotation_x/y/z` | `false` | Freeze rotation on an axis. |
 | `lock_translation_x/y/z` | `false` | Freeze movement on an axis. |
 | `ccd` | `false` | **Continuous (CCD)** in the inspector. Sweeps the body between steps so a fast one (a bullet, a thrown ball) can't pass through a thin wall in one step. Costs a little per step, so leave it off for ordinary bodies. |
+| `dominance` | `0` | **Dominance** in the inspector, from -127 to 127. When two moving bodies meet, the higher one is not pushed at all, as if infinitely heavy: a player at `1` walks through crates at `0` without slowing. Equal values are ordinary physics. Joints ignore it. |
+| `max_linear_speed` | `0` | **Max Speed**: the fastest the body may move, in units a second. `0` is no limit. |
+| `max_angular_speed` | `0` | **Max Spin**: the fastest it may turn, in radians a second. `0` is no limit. |
+| `never_sleep` | `false` | **Never Sleep**: keep the body (and whatever it rests on or is jointed to) awake when still. For a body a script reads every frame, or a trap that must react the moment something nears it. |
+| `center_of_mass` | none | **Custom Center** in the inspector: where the body balances, in its own frame, in place of the centre its colliders give. Low on a car, so it does not roll over in a turn. |
+| `inertia` | none | **Custom Inertia**: the principal moments of inertia about the centre of mass, along the body's own axes. Higher turns more sluggishly; a zero moment is left to the colliders. |
+
+A physics engine installed as a plugin may not support the last six; Renzora Physics does.
 
 ### Collider: `CollisionShapeData`
 
@@ -64,6 +72,10 @@ An entity can have either or both. A `RuntimePhysics` marker is added once it is
 | `rotation` | none | Turn of the shape about its offset point (shown in degrees in the inspector). A capsule lying along a bone, or a box set at an angle, without a child entity to hold the turn. Not used by Mesh shapes. |
 | `friction` | `0.5` | `0.0` (ice) to high (grippy). |
 | `restitution` | `0.0` | Bounciness: `0.0` (no bounce) to `1.0` (full bounce). |
+| `rolling_resistance` | `0.02` | **Rolling Resistance** in the inspector. How much the surface resists rolling, and a ball twisting in place on it (a spun coin): a ball on it slows by about this times gravity (divided by 1.4 for a solid ball), so the default `0.02` stops one rolling at 2 m/s in about fourteen seconds and `0.05` in about six. At `0.0` only damping slows a ball and it rolls far longer than a real one would, and one still rolling against a pile keeps the whole pile awake (and costing a full step). A pair uses the larger value of the two. Colliders saved before this default existed read as `0.0`, so old scenes behave as they did. A plugin's physics engine may ignore it. |
+| `density` | `1.0` | Mass per unit volume. Weighs a body whose `mass` is `0`; with a mass set, shares it between the body's colliders, so a hammer's dense head is the heavy end. |
+| `friction_combine` | Average | **Friction Combine**: how this collider's friction meets another's: Average, Geometric Mean, Min, Multiply or Max. When two colliders disagree the one later in that list wins, so ice set to Min stays slippery against anything. |
+| `restitution_combine` | Average | **Restitution Combine**: the same for bounce. A trampoline set to Max bounces whatever lands on it. |
 | `is_sensor` | `false` | Pass-through trigger: detects overlap without blocking. |
 | `one_way` | `false` | **One-Way (2D)** in the inspector. A platform you jump up through and land on: it only blocks what comes down onto it from the side its entity's up points to. Turn the entity to change that side. 2D only; a 3D collider ignores it. |
 | `collision_layers` | layer 0 | **Layers** in the inspector. The layers this collider is on, one bit per layer (32 of them). |
@@ -206,7 +218,7 @@ end
 
 Read held keys there, not `is_key_just_pressed`: input is sampled once per frame, so an edge can land in two steps or none. See [Every frame, or every fixed step](/docs/r1-alpha8/scripting/overview#every-frame-or-every-fixed-step).
 
-Moving 2D bodies are drawn interpolated between physics steps, so a sprite driven by velocity moves smoothly at any frame rate instead of stepping at the physics rate. Static bodies are not interpolated, since they never move.
+Bodies are drawn where the last physics step put them; they are not yet interpolated between steps, so on a display faster than the physics rate (60 Hz by default) fast motion can look slightly stepped.
 
 > **2D bodies:** the force and velocity functions route to the entity's own world automatically. On a 2D body they apply the X/Y of a linear vector and the Z of a spin, so the same script works on a sprite. `move_controller` is 3D-only for now; drive 2D characters with `set_velocity` (lock rotation on the body so collisions don't spin it).
 
@@ -256,7 +268,7 @@ Per-entity physics is mirrored into a reflect-readable `PhysicsReadState` compon
 
 | Read | Type | Meaning |
 |---|---|---|
-| `get("PhysicsReadState.grounded")` | bool | A downward sweep found ground this frame (within `max_slope`). |
+| `get("PhysicsReadState.grounded")` | bool | Standing on ground. For a kinematic body moved with `move_controller`: a downward sweep found ground this frame (within `max_slope`). For a rigid body: something is holding it up from below at 45° or flatter. |
 | `get("PhysicsReadState.velocity")` | vec3 | Linear velocity (world space). |
 | `get("PhysicsReadState.speed")` | float | Magnitude of `velocity`. |
 | `get("PhysicsReadState.ground_normal")` | vec3 | Contact normal of the last ground hit (`0,1,0` when airborne). |
@@ -273,7 +285,7 @@ end
 
 `CollisionReadState` (`entered`, `exited`, `entered_name`, `exited_name`, `colliding`) reports the frame a contact began or ended. A text script reads it like any other reflected component, for example `get("CollisionReadState.entered")`, and checks it each frame in `on_update`.
 
-> `grounded` and `ground_normal` are written by the kinematic slide, so they're meaningful for entities you drive with `move_controller`.
+> On a kinematic body `grounded` and `ground_normal` are written by the kinematic slide, so they change only for entities you drive with `move_controller`. On a rigid body they come from its contacts every frame, on any physics engine, and stay true while it sleeps on the floor.
 
 ### Collision events in Rust
 

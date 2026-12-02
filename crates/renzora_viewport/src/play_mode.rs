@@ -3,9 +3,14 @@
 //! There is one way to play. The editor used to offer four (in the viewport,
 //! in a window, in a VR headset, and a "Scripts" simulate mode), and three of
 //! them ran the game inside the editor's own world, where a slow game made a
-//! slow editor. Now the editor's `PlayModeState` stays `Editing` for good and
-//! the game lives in the child process `external_runtime` manages. The request
-//! flags on `PlayModeState` remain the way the Play button and shortcuts ask.
+//! slow editor. Now the game lives in the child process `external_runtime`
+//! manages, and the editor's `PlayModeState` stays `Editing` while it runs.
+//! The request flags on `PlayModeState` remain the way the Play button and
+//! shortcuts ask.
+//!
+//! Simulate is the one thing that runs in the editor's own world, and it is
+//! not the game: physics on the scene being edited, the editor still live
+//! around it, the scene put back on Stop. See [`start_simulate`].
 //!
 //! Where the game's window goes is the Embed Game in Editor setting: on, the
 //! game's real window is placed inside the editor's Game panel (`game_panel`);
@@ -47,10 +52,27 @@ pub fn handle_play_mode_transitions(world: &mut World) {
     };
     let requested_play = std::mem::take(&mut play_mode.request_play);
     let requested_stop = std::mem::take(&mut play_mode.request_stop);
+    let requested_simulate = std::mem::take(&mut play_mode.request_simulate);
     // "Play this scene": which scene to start in, when not the boot scene.
     let play_scene = play_mode.play_scene.take();
-    play_mode.request_simulate = false;
     play_mode.request_pause = false;
+    let simulating = play_mode.is_simulating();
+
+    // While simulating, every request means Stop, as it does while the game
+    // runs: the scene goes back to how it was when Simulate was pressed.
+    if simulating {
+        if requested_play || requested_stop || requested_simulate {
+            stop_simulate(world);
+        }
+        return;
+    }
+    if requested_simulate && !requested_stop {
+        let alive = world.get_resource::<ExternalRuntime>().is_some_and(|r| r.is_alive());
+        if !alive {
+            start_simulate(world);
+            return;
+        }
+    }
     if !requested_play && !requested_stop {
         return;
     }
@@ -192,6 +214,35 @@ pub fn handle_play_mode_transitions(world: &mut World) {
             Err(e) => console_error("PlayMode", format!("Failed to start test client {}: {e}", i + 1)),
         }
     }
+}
+
+/// Simulate: run physics (and the animation and scripts gated on the game
+/// running) inside the editor, on the scene being edited, with the editor
+/// camera, gizmos and inspector all still live.
+///
+/// Unlike Play this is not the game: no game camera, no boot scene, no
+/// separate process. It is for watching bodies fall, stack and settle where
+/// they were placed. The scene is snapshotted first, and Stop puts it back,
+/// so nothing a simulation moves is ever saved by accident.
+fn start_simulate(world: &mut World) {
+    world.trigger(renzora_shell_api::SnapshotSceneForSimulate);
+    // The snapshot is taken by a queued command; take it before anything moves.
+    world.flush();
+    if let Some(mut play_mode) = world.get_resource_mut::<PlayModeState>() {
+        play_mode.state = renzora_project_api::PlayState::Simulating;
+    }
+    world.trigger(renzora_shell_api::UnpausePhysics);
+    renzora_log_api::console_info("PlayMode", "Simulating: Stop restores the scene");
+}
+
+/// End Simulate: pause physics and restore the scene from the snapshot.
+fn stop_simulate(world: &mut World) {
+    world.trigger(renzora_shell_api::PausePhysics);
+    world.trigger(renzora_shell_api::RestoreSimulateSnapshot);
+    if let Some(mut play_mode) = world.get_resource_mut::<PlayModeState>() {
+        play_mode.state = renzora_project_api::PlayState::Editing;
+    }
+    renzora_log_api::console_info("PlayMode", "Simulation stopped; scene restored");
 }
 
 /// Bring the Game panel to the front, adding it beside the viewport when the

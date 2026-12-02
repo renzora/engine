@@ -590,7 +590,16 @@ const RESOLVE_BUDGET: std::time::Duration = std::time::Duration::from_millis(6);
 fn resolve_material_refs(
     mut commands: Commands,
     // Sprites wear a `SpriteMaterial`, resolved by `sprite_material`.
-    query: Query<(Entity, &MaterialRef), (Without<MaterialResolved>, Without<Sprite>)>,
+    // A mesh whose material its own system owns (a particle draw) is never
+    // given a second one: see `MaterialOwned`.
+    query: Query<
+        (Entity, &MaterialRef),
+        (
+            Without<MaterialResolved>,
+            Without<Sprite>,
+            Without<renzora_material_api::MaterialOwned>,
+        ),
+    >,
     mut cache: ResMut<MaterialCache>,
     mut perf: ResMut<super::perf::MaterialPerfStats>,
     mut problems: ResMut<renzora_diagnostics_api::content_problems::ContentProblems>,

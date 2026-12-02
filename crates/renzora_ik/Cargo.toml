@@ -5,7 +5,7 @@ edition = "2021"
 description = "Runtime procedural animation on skeletons: two-bone IK, aim/look-at, foot IK with ground alignment, rotation limits, copy constraints and spring (jiggle) bones, applied after the animation player every frame."
 
 # In-workspace plugin: an `rlib` whose plugin is declared in this manifest, same model as
-# `renzora_cloth` and `renzora_ragdoll`.
+# `renzora_oit`.
 [lib]
 crate-type = ["rlib"]
 

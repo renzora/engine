@@ -8,7 +8,12 @@
 
 pub mod animation; // .anim clip format + property keyframes
 pub mod bone_style; // how a skeleton is drawn, everywhere one is (not flattened)
+// Play/stop/pause/crossfade requests to the skeletal animator. Private, with
+// its types re-exported below: the SDK glob-exports this crate beside the
+// scripting contract, which has a `command` module of its own.
+mod command;
 pub mod sprite_anim; // multi-sheet sprites (SpriteImages) for 2D animation
 
 pub use animation::*;
+pub use command::{AnimationCommand, AnimationCommandQueue};
 pub use sprite_anim::*;

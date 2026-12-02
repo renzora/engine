@@ -294,21 +294,6 @@ fn run_pass(world: &mut World, pass: Pass) {
     // may have already pushed writes this frame. The queue is drained by
     // apply_script_commands in the CommandProcessing set.
 
-    // Build the entity lookup table. Entities are addressed by their unique,
-    // snake_case id — stored in `Name` (see `renzora::entity_id`). This is the
-    // single identifier scripts use in `get_on`/`set_on`/`{{ … }}`; the old
-    // separate `EntityTag` overlay is gone, so `id` is the only way in.
-    let mut entities_by_name: HashMap<String, u64> = HashMap::new();
-    let mut name_to_entity: HashMap<String, Entity> = HashMap::new();
-    {
-        let mut query = world.query::<(Entity, &Name)>();
-        for (e, n) in query.iter(world) {
-            let name = n.as_str().to_string();
-            entities_by_name.insert(name.clone(), e.to_bits());
-            name_to_entity.insert(name, e);
-        }
-    }
-
     // A real frame number, not a placeholder. This was hardcoded to 0 for as
     // long as nothing read it — and then the plugin bridge started using it to
     // decide when its cached frame context had gone stale, so a constant 0 meant
@@ -474,6 +459,26 @@ fn run_pass(world: &mut World, pass: Pass) {
                 parent: parent.map(|p| p.0),
                 children: children.map(|c| c.iter().collect()).unwrap_or_default(),
             });
+        }
+    }
+
+    // Build the entity lookup table. Entities are addressed by their unique,
+    // snake_case id — stored in `Name` (see `renzora::entity_id`). This is the
+    // single identifier scripts use in `get_on`/`set_on`/`{{ … }}`; the old
+    // separate `EntityTag` overlay is gone, so `id` is the only way in.
+    //
+    // Only when a script will run: it names every entity in the world, two
+    // strings each, and it used to be built on every pass whether or not any
+    // script existed. In a 1000-body physics scene with no scripts that was
+    // most of a millisecond per physics step, for nothing.
+    let mut entities_by_name: HashMap<String, u64> = HashMap::new();
+    let mut name_to_entity: HashMap<String, Entity> = HashMap::new();
+    if !script_entities.is_empty() {
+        let mut query = world.query::<(Entity, &Name)>();
+        for (e, n) in query.iter(world) {
+            let name = n.as_str().to_string();
+            entities_by_name.insert(name.clone(), e.to_bits());
+            name_to_entity.insert(name, e);
         }
     }
 

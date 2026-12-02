@@ -88,11 +88,6 @@ pub fn snapshot_entity_subtrees(world: &mut World, roots: &[Entity]) -> Option<S
             if !physics.keep(id, type_name) {
                 return false;
             }
-            // Gaussian-splat runtime components are resolved on load from the
-            // serializable renzora_scene_api::GaussianSplat — same filter as `save_scene`.
-            if type_name.starts_with("bevy_gaussian_splatting::") {
-                return false;
-            }
             let registry = type_registry.read();
             let serializer = bevy::reflect::serde::TypedReflectSerializer::new(
                 component.as_partial_reflect(),

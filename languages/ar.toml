@@ -2664,6 +2664,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "الهيكل العظمي"
 "viewport.gizmos.physics" = "الفيزياء"
 "viewport.gizmos.colliders" = "أجسام التصادم"
+"viewport.gizmos.physics_contacts" = "نقاط التلامس"
+"viewport.gizmos.physics_velocities" = "السرعات"
+"viewport.gizmos.physics_shapes" = "الأشكال المحاكاة"
+"viewport.gizmos.physics_sleep" = "الأجسام النائمة"
+"viewport.gizmos.physics_queries" = "الاستعلامات"
 
 # ─── inspector ───
 "inspector.add_short" = "إضافة"

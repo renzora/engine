@@ -310,6 +310,36 @@ fn a_healthy_material_reports_nothing() {
     );
 }
 
+/// A mesh whose material its own system owns (a particle effect's draw) is
+/// never given a resolved material, even with a `MaterialRef` on it. Putting a
+/// graph material on a group that held a particle effect gave the particle
+/// mesh two materials, and reloading the graph material then crashed the
+/// renderer with a draw that paired one material's pipeline with the other's
+/// bind group.
+#[test]
+fn an_owned_mesh_is_not_given_a_second_material() {
+    let mut f = Fixture::game("owned");
+    f.write(GOOD);
+    let rel = f.rel.clone();
+    let plain = f.app.world_mut().spawn(MaterialRef(rel.clone())).id();
+    let owned = f
+        .app
+        .world_mut()
+        .spawn((MaterialRef(rel), renzora_material_api::MaterialOwned))
+        .id();
+    f.pump();
+
+    let world = f.app.world();
+    assert!(world.get::<MaterialResolved>(plain).is_some(), "the plain mesh must resolve");
+    assert!(world.get::<MaterialResolved>(owned).is_none(), "the owned mesh must be left alone");
+    assert!(
+        world
+            .get::<MeshMaterial3d<renzora_shader::material::runtime::GraphMaterial>>(owned)
+            .is_none(),
+        "the owned mesh must not be given the graph material"
+    );
+}
+
 /// A Dithered material's shader carries its dither step, and the shader
 /// compiler accepts it: the step reads `in.position` and `globals`, which every
 /// pipeline the shader is built for has to provide.

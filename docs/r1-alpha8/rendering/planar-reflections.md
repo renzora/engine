@@ -129,4 +129,3 @@ Ways to keep it cheap:
   Solari on, the reflection does not carry ray-traced GI.
 - The sky in the reflection is the baked environment cubemap, as in the
   editor's secondary viewports, rather than the live atmosphere pass.
-- Gaussian splats do not appear in reflections.

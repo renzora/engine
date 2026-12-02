@@ -6,6 +6,6 @@
 //! resolves; the reflected type paths, which scenes store, are unchanged too.
 
 pub use renzora_physics_api::physics::{
-    CollisionShapeData, CollisionShapeType, Physics2d, PhysicsBodyData, PhysicsBodyType,
+    CoefficientCombine, CollisionShapeData, CollisionShapeType, Physics2d, PhysicsBodyData, PhysicsBodyType,
     RuntimeOnlyPhysics, RuntimePhysics, RuntimePhysics2d,
 };

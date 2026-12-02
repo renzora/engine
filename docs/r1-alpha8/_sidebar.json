@@ -180,7 +180,6 @@
             { "slug": "rendering/volumetric-fog", "title": "Volumetric Fog & Light Shafts" },
             { "slug": "rendering/particle-system", "title": "Particle System (.vfx)" },
             { "slug": "rendering/2d-lighting", "title": "2D Lighting" },
-            { "slug": "rendering/gaussian-splatting", "title": "Gaussian Splatting" },
             { "slug": "rendering/solari", "title": "Solari Ray-Traced GI" },
             { "slug": "rendering/ssil", "title": "Screen-Space Indirect Lighting" },
             { "slug": "rendering/dlss", "title": "DLSS" },

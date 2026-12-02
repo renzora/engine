@@ -36,7 +36,7 @@ The editor writes `project.toml` only when one of these settings changes (or a s
 
 **Project** names your game, sets its version, and picks the boot scene, which is the scene that loads when the game starts. **Hidden Objects Stay Hidden in Game** decides what the Hierarchy's eye means for the game: off (the default), an object you hide with the eye is hidden only while you edit; on, it is hidden in the game too. It is saved in `project.toml` as `editor_hidden_in_game` and read by the game when it starts. **Global Scenes** lists scenes that load before the boot scene and stay loaded across scene changes, which is where a persistent HUD or audio manager goes.
 
-**Physics** picks the physics engine for the 3D world and the 2D world separately. **Default** is the engine's own avian; a physics engine installed as a plugin appears beside it in whichever world it simulates. The editor moves the open scene onto the new engine straight away, and the game uses it from its next start. The Console says which engine runs each world once a project loads. See [Physics Backends](/docs/r1-alpha8/extending/physics-backends).
+**Physics** picks the physics engine for the 3D world and the 2D world separately. **Default** is Renzora Physics, the engine's own physics engine, and a physics engine installed as a plugin appears beside it in whichever world it simulates. The editor moves the open scene onto the new engine straight away, and the game uses it from its next start. The Console says which engine runs each world once a project loads. See [Physics Backends](/docs/r1-alpha8/extending/physics-backends).
 
 **Window** is the window your shipped game opens: its size, whether it is resizable, windowed, fullscreen or borderless, **VSync**, and the **Frame Rate Limit**. VSync follows the monitor (240 frames a second on a 240 Hz screen); the Frame Rate Limit holds the game to a chosen rate on any screen, such as a steady 30 or 60, and the two combine. The limit applies to the game and to Play, not to the editor's own window. See [Frame-rate limit](../rendering/pipeline.md#frame-rate-limit). A running game applies a change at once, so a settings menu in the game can offer these too; it changes only what was changed, so a player's resized window keeps its size when, say, VSync is switched. Played in a window of its own, the game gets all of this exactly as in an export. Inside the editor's Game panel the editor owns the window's size and shape, so there only VSync and the frame-rate limit apply. **Embed Game in Editor**, under Scripting, chooses between the two; see [Playing Your Game](/docs/r1-alpha8/editor/play-mode#where-the-game-shows).
 
@@ -119,9 +119,8 @@ New plugins are installed from the [Marketplace](/docs/r1-alpha8/marketplace/bro
 | Viewport | Camera speed, snapping, the grid, gizmos |
 | Keyboard shortcuts | Every shortcut back to its shipped key |
 | Plugin settings | Everything installed plugins have saved |
-| Tutorial progress | Which chapters are done, so the tutorial offers itself again |
 
-Plugin settings and Tutorial progress start unticked. The other four are on.
+Plugin settings starts unticked. The other four are on.
 
 Your language, which plugins are installed, and your projects are never touched. Everything takes effect immediately, with no restart.
 
@@ -133,7 +132,7 @@ Your preferences are in `~/.renzora/settings.toml`, in sections.
 
 | Section | Holds |
 |---|---|
-| `[app]` | Language, disabled plugins, update channel, tutorial progress, auto-save |
+| `[app]` | Language, disabled plugins, update channel, auto-save |
 | `[editor]` | Everything on the Settings pages above |
 | `[viewport]` | Camera sensitivities, the grid, gizmos and snapping |
 | `[keybindings]` | Only the shortcuts you have rebound |

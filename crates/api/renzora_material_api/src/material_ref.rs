@@ -100,6 +100,19 @@ pub struct MaterialResolved {
     pub source_path: String,
 }
 
+/// Marks a mesh whose material belongs to the system that spawned it (a
+/// particle effect's draw mesh), so a [`MaterialRef`] is never resolved onto
+/// it and tools that put a material on "every mesh under this" pass it by.
+///
+/// A mesh drawn with two materials at once crashes the renderer: Bevy keeps one
+/// material per entity for drawing but specializes a pipeline for each, so a
+/// draw can pair one material's pipeline with the other's bind group. Putting a
+/// graph material on a group that held a particle effect did exactly that, and
+/// the next reload of the graph material took the editor down with a wgpu
+/// validation error.
+#[derive(bevy::prelude::Component, Clone, Copy, Debug, Default)]
+pub struct MaterialOwned;
+
 /// Per-entity override of the alpha mode a resolved [`MaterialRef`] renders
 /// with.
 ///

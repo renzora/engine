@@ -26,6 +26,8 @@ A template is a whole project, already finished. You pick a template, you pick a
 
 Templates come from the Marketplace, so this page is a browse with search, thumbnails and descriptions. Free templates need no account. A paid one needs you signed in.
 
+While a template downloads, its card shows a progress bar and how many megabytes have arrived; the project opens as soon as it is written.
+
 A template brings its own `project.toml`, so it can start you with a resolution, a rendering mode or an audio bus layout already set. Only the project name changes, to the folder you chose.
 
 <!-- screenshot: dashboard_templates.png - the Templates page, template cards with thumbnails -->

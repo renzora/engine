@@ -324,10 +324,10 @@ impl Plugin for RuntimePlugin {
             .register_type::<renzora_scene_api::SceneInstance>()
             .register_type::<renzora_scene_api::WorldPartition>()
             .register_type::<renzora_scene_api::PartitionCell>()
-            // Registered by the HOST (not just the gaussian-splatting plugin)
-            // so scenes containing splats still load/save cleanly when the
-            // plugin is absent from plugins/ — the component rides along as
-            // inert data instead of failing type-path resolution.
+            // Registered by the HOST, not by whatever renders splats, so a
+            // scene containing one still loads and saves cleanly with no splat
+            // renderer installed: the component rides along as inert data
+            // instead of failing type-path resolution.
             .register_type::<renzora_scene_api::GaussianSplat>()
             .register_type::<renzora_scene_api::DefaultCamera>()
             .register_type::<renzora_scene_api::CameraRenderResolution>()

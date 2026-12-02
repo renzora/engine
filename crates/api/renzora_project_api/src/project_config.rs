@@ -251,12 +251,6 @@ mod wasm_prefs {
     pub fn save_plugin_update_reminders(_on: bool) -> std::io::Result<()> {
         Ok(())
     }
-    pub fn save_tutorial_completed(_completed: bool) -> std::io::Result<()> {
-        Ok(())
-    }
-    pub fn save_tutorial_chapters(_chapters: &[String]) -> std::io::Result<()> {
-        Ok(())
-    }
     pub fn save_stats_refresh(_settings: &StatsRefreshSettings) -> std::io::Result<()> {
         Ok(())
     }
@@ -299,7 +293,7 @@ fn parse_renderer_backend(value: Option<&str>) -> RendererBackend {
 /// that are neither `EditorSettings` nor anything a project owns.
 ///
 /// The language you read, the plugins you turned off, the update you dismissed,
-/// the tutorial you finished, the autosave interval, the stats refresh rates and
+/// the autosave interval, the stats refresh rates and
 /// the status-bar toggles. Things about *you*, in other words, rather than about
 /// the editor's configuration — which is why a reset leaves them alone.
 ///
@@ -395,20 +389,6 @@ struct EditorPrefFile {
     /// because you asked at that point.
     #[serde(default = "default_true")]
     plugin_update_reminders: bool,
-    /// Set once the onboarding tutorial has been completed or skipped. Per-user
-    /// rather than per-project: the tutorial teaches the *editor*, so a user who
-    /// has already sat through it doesn't want it again the next time they make
-    /// a project. It auto-launches exactly once, on the first editor run after
-    /// installing.
-    #[serde(default)]
-    tutorial_completed: bool,
-    /// Ids of the tutorial chapters (`renzora_tutorial`'s `Chapter::id`) the
-    /// user has finished. The picker ticks these off and uses them to unlock the
-    /// next chapter, so the list is progress, not just history. Separate from
-    /// `tutorial_completed`, which only gates the auto-launch and is also set by
-    /// skipping.
-    #[serde(default)]
-    tutorial_chapters: Vec<String>,
 }
 
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -457,8 +437,6 @@ impl Default for EditorPrefFile {
             update_channel: default_update_channel(),
             skipped_update: String::new(),
             plugin_update_reminders: true,
-            tutorial_completed: false,
-            tutorial_chapters: Vec::new(),
         }
     }
 }
@@ -491,7 +469,7 @@ fn editor_field(_key: &str) -> Option<toml::Value> {
 ///
 /// These are the preferences that are neither `EditorSettings` (the Settings
 /// panel's own contents) nor anything a project owns: the language, the
-/// disabled plugins, the update channel, the tutorial's progress, the autosave
+/// disabled plugins, the update channel, the autosave
 /// interval, the stats refresh rates and the status-bar toggles.
 ///
 /// They lived in `~/.renzora/editor.toml` behind thirty-eight hand-written
@@ -618,52 +596,6 @@ pub fn save_plugin_update_reminders(on: bool) -> std::io::Result<()> {
     save_app_prefs(&prefs)
 }
 
-/// Has the onboarding tutorial been engaged with (finished *or* skipped) by this
-/// user? `false` only until the first editor session that shows it, which is why
-/// the tutorial auto-launches once per install rather than once per project.
-pub fn load_tutorial_completed() -> bool {
-    #[cfg(target_arch = "wasm32")]
-    {
-        false
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        app_prefs().tutorial_completed
-    }
-}
-
-/// Record that the tutorial has been engaged with, so it never auto-launches
-/// again (read-modify-write so other prefs in the file survive).
-#[cfg(not(target_arch = "wasm32"))]
-pub fn save_tutorial_completed(completed: bool) -> std::io::Result<()> {
-
-    let mut prefs = app_prefs();
-    prefs.tutorial_completed = completed;
-    save_app_prefs(&prefs)
-}
-
-/// Which tutorial chapters this user has finished. Drives the picker's ticks and
-/// its unlock order.
-pub fn load_tutorial_chapters() -> Vec<String> {
-    #[cfg(target_arch = "wasm32")]
-    {
-        Vec::new()
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        app_prefs().tutorial_chapters
-    }
-}
-
-/// Persist the finished-chapter list (read-modify-write so other prefs survive).
-#[cfg(not(target_arch = "wasm32"))]
-pub fn save_tutorial_chapters(chapters: &[String]) -> std::io::Result<()> {
-
-    let mut prefs = app_prefs();
-    prefs.tutorial_chapters = chapters.to_vec();
-    save_app_prefs(&prefs)
-}
-
 /// Per-user refresh intervals (ms) for the editor's live stat readouts. Higher
 /// numbers = fewer updates = cheaper. Edited from Settings → Plugins → "Stats
 /// Refresh" and persisted in `~/.renzora/editor.toml`. The throttled stat
@@ -756,11 +688,11 @@ pub fn load_dev_mode() -> bool {
 /// to be written by hand, and that is the only reason it exists.
 ///
 /// **What it keeps, and why.** `language`, `update_channel`, `skipped_update`,
-/// `disabled_plugins`, `ui_toolbar_order`, `inspector_component_order` and the
-/// two tutorial fields are not settings in the sense the Settings panel means.
-/// They are what the user *is* and what they have already answered: the language
-/// they read, the plugins they chose to turn off, the update they dismissed, the
-/// tutorial they have done, the arrangements they dragged into place. Reset
+/// `disabled_plugins`, `ui_toolbar_order` and `inspector_component_order` are
+/// not settings in the sense the Settings panel means. They are what the user
+/// *is* and what they have already answered: the language they read, the
+/// plugins they chose to turn off, the update they dismissed, the arrangements
+/// they dragged into place. Reset
 /// should hand back a default editor, not a new user.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn reset_editor_settings_prefs() -> std::io::Result<()> {
@@ -776,8 +708,6 @@ pub fn reset_editor_settings_prefs() -> std::io::Result<()> {
         disabled_plugins: existing.disabled_plugins,
         ui_toolbar_order: existing.ui_toolbar_order,
         inspector_component_order: existing.inspector_component_order,
-        tutorial_completed: existing.tutorial_completed,
-        tutorial_chapters: existing.tutorial_chapters,
         ..EditorPrefFile::default()
     };
     save_app_prefs(&prefs)

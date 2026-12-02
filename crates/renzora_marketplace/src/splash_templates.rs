@@ -72,6 +72,10 @@ struct TemplateStore {
     /// no-op rather than a second copy landing in the same folder.
     creating: Vec<String>,
     jobs: Vec<Job>,
+    /// How far each in-flight creation has got, by asset id, copied from its
+    /// job's counters by [`poll_jobs`] only when it moves, so the card's bar
+    /// redraws as the download advances and not every frame.
+    progress: std::collections::HashMap<String, Progress>,
     /// The most recent attempt's outcome, shown as a banner under the toolbar.
     /// Success does not linger: it is replaced by the editor opening.
     notice: Option<Result<String, String>>,
@@ -80,6 +84,52 @@ struct TemplateStore {
 struct Job {
     asset_id: String,
     rx: Receiver<Result<CreatedProject, String>>,
+    counters: std::sync::Arc<JobCounters>,
+}
+
+/// Written by the download thread, read by [`poll_jobs`].
+#[derive(Default)]
+struct JobCounters {
+    bytes: std::sync::atomic::AtomicU64,
+    /// From the catalogue's file sizes; 0 while unknown.
+    total: std::sync::atomic::AtomicU64,
+    /// The download is done and the project is being written to disk.
+    writing: std::sync::atomic::AtomicBool,
+}
+
+/// One creation's progress, as the card shows it.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Progress {
+    bytes: u64,
+    total: u64,
+    writing: bool,
+}
+
+impl Progress {
+    /// 0..1 when the size is known.
+    fn fraction(&self) -> Option<f32> {
+        if self.writing {
+            return Some(1.0);
+        }
+        (self.total > 0).then(|| (self.bytes as f64 / self.total as f64).min(1.0) as f32)
+    }
+
+    fn label(&self) -> String {
+        const MB: f64 = 1024.0 * 1024.0;
+        if self.writing {
+            "Creating the project…".to_string()
+        } else if self.total > 0 {
+            format!(
+                "Downloading  {:.1} of {:.1} MB",
+                self.bytes as f64 / MB,
+                self.total as f64 / MB
+            )
+        } else if self.bytes > 0 {
+            format!("Downloading  {:.1} MB", self.bytes as f64 / MB)
+        } else {
+            "Starting download…".to_string()
+        }
+    }
 }
 
 /// A project this page just wrote to disk, on its way to being opened.
@@ -467,6 +517,10 @@ fn listing_card(
         ))
         .id();
     commands.entity(info).add_children(&[name, desc, by]);
+    if busy {
+        let progress = progress_row(commands, fonts, &asset.id);
+        commands.entity(info).add_child(progress);
+    }
 
     // One action, and it says what actually happens: you are not installing an
     // asset, you are getting a project.
@@ -486,6 +540,82 @@ fn listing_card(
 
     commands.entity(card).add_children(&[thumb, info, action]);
     card
+}
+
+/// The bar and its label under a card whose template is being created. Bound
+/// to [`TemplateStore::progress`], so it moves without the card being rebuilt.
+fn progress_row(commands: &mut Commands, fonts: &EmberFonts, asset_id: &str) -> Entity {
+    let row = commands
+        .spawn((
+            Node {
+                width: Val::Percent(100.0),
+                max_width: Val::Px(420.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(4.0),
+                margin: UiRect::top(Val::Px(4.0)),
+                ..default()
+            },
+            PASS_THROUGH,
+        ))
+        .id();
+    let track = commands
+        .spawn((
+            Node {
+                width: Val::Percent(100.0),
+                height: Val::Px(5.0),
+                border_radius: BorderRadius::all(Val::Px(3.0)),
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.08)),
+            PASS_THROUGH,
+        ))
+        .id();
+    let fill = commands
+        .spawn((
+            Node {
+                width: Val::Percent(0.0),
+                height: Val::Percent(100.0),
+                border_radius: BorderRadius::all(Val::Px(3.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgb(0.36, 0.55, 0.95)),
+            PASS_THROUGH,
+        ))
+        .id();
+    let label = commands
+        .spawn((
+            Text::new(Progress::default().label()),
+            ui_font(&fonts.ui, 10.5),
+            TextColor(muted()),
+            PASS_THROUGH,
+        ))
+        .id();
+    commands.entity(track).add_child(fill);
+    commands.entity(row).add_children(&[track, label]);
+
+    let id = asset_id.to_string();
+    let current = move |w: &Rx| {
+        w.get_resource::<TemplateStore>()
+            .and_then(|s| s.progress.get(&id).copied())
+            .unwrap_or_default()
+    };
+    let for_fill = current.clone();
+    // Percent in hundredths, so the binding compares integers and only fires
+    // when the bar would visibly move. Unknown size shows a quarter of a bar
+    // rather than an empty one, so the row still reads as working.
+    bind_with(
+        commands,
+        fill,
+        move |w: &Rx| (for_fill(w).fraction().unwrap_or(0.25) * 10_000.0) as u32,
+        |world, fill, hundredths: &u32| {
+            if let Some(mut node) = world.get_mut::<Node>(fill) {
+                node.width = Val::Percent(*hundredths as f32 / 100.0);
+            }
+        },
+    );
+    bind_text(commands, label, move |w: &Rx| current(w).label());
+    row
 }
 
 fn build_thumb(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummary) -> Entity {
@@ -672,8 +802,10 @@ fn use_click(
         store.creating.push(asset.id.clone());
         store.notice = None;
         let (tx, rx) = unbounded();
-        store.jobs.push(Job { asset_id: asset.id.clone(), rx });
-        spawn_create(session, asset, folder, tx);
+        let counters = std::sync::Arc::new(JobCounters::default());
+        store.progress.insert(asset.id.clone(), Progress::default());
+        store.jobs.push(Job { asset_id: asset.id.clone(), rx, counters: counters.clone() });
+        spawn_create(session, asset, folder, tx, counters);
     }
 }
 
@@ -695,11 +827,12 @@ fn spawn_create(
     asset: AssetSummary,
     folder: std::path::PathBuf,
     tx: crossbeam_channel::Sender<Result<CreatedProject, String>>,
+    counters: std::sync::Arc<JobCounters>,
 ) {
     std::thread::Builder::new()
         .name("renzora-splash-template".to_string())
         .spawn(move || {
-            let _ = tx.send(run_create(session.as_ref(), &asset, &folder));
+            let _ = tx.send(run_create(session.as_ref(), &asset, &folder, &counters));
         })
         .ok();
 }
@@ -710,35 +843,56 @@ fn spawn_create(
     _asset: AssetSummary,
     _folder: std::path::PathBuf,
     tx: crossbeam_channel::Sender<Result<CreatedProject, String>>,
+    _counters: std::sync::Arc<JobCounters>,
 ) {
     let _ = tx.send(Err("Creating from a template isn't supported in the browser yet".into()));
 }
 
-/// Download the template and write it into `folder` as a project.
+/// Download the template and write it into `folder` as a project, reporting
+/// progress through `counters`.
 ///
-/// The same two-door download the store's installer uses: the authenticated
-/// endpoint when there is a session (which is also what enforces ownership), and
-/// the public preview proxy for a free listing when there is not.
+/// The same download the store's installer uses: `/download` resolves the file
+/// list (and counts the install), for a free listing with no token at all, and
+/// the files then arrive as one zip when there are several of them.
 #[cfg(not(target_arch = "wasm32"))]
 fn run_create(
     session: Option<&AuthSession>,
     asset: &AssetSummary,
     folder: &std::path::Path,
+    counters: &JobCounters,
 ) -> Result<CreatedProject, String> {
     use crate::auth::marketplace as mk;
+    use std::sync::atomic::Ordering;
 
-    let mut ignore = |_: u64| {};
-    let bytes = if let Some(s) = session.filter(|s| s.is_signed_in()) {
-        let dl = mk::download_asset(s, &asset.id)?;
-        mk::download_file_progress(&dl.download_url, &mut ignore)?
-    } else if asset.price_credits == 0 {
-        // The counted endpoint, so a signed-out template install reaches the
-        // creator's download count like a signed-in one does.
-        mk::download_install_file(&asset.id, &mut ignore)?
-    } else {
+    let token = session.filter(|s| s.is_signed_in()).and_then(|s| s.access_token.as_deref());
+    if token.is_none() && asset.price_credits > 0 {
         return Err("Sign in to use this template".into());
+    }
+    let mut on_bytes = |n: u64| counters.bytes.store(n, Ordering::Relaxed);
+    let bytes = match mk::download_asset_with(token, &asset.id) {
+        Ok(dl) => {
+            // The catalogue's sizes are the bar's end. A zip of them comes out
+            // a little smaller after compression; the bar clamps at full.
+            let total: u64 = dl.files.iter().map(|f| f.file_size.max(0) as u64).sum();
+            counters.total.store(total, Ordering::Relaxed);
+            // A template uploaded as a zip the server unpacked is many files,
+            // and `download_url` is only the first of them: the README, which
+            // then failed as "Invalid zip archive". All of them come as one
+            // zip, with the folders they were uploaded in.
+            if dl.files.len() > 1 {
+                let url = mk::download_zip_url(&asset.id);
+                mk::download_file_progress_maybe_auth(token, &url, &mut on_bytes)?
+            } else {
+                mk::download_file_progress(&dl.download_url, &mut on_bytes)?
+            }
+        }
+        // A free template on a server that would not resolve it: the counted
+        // install endpoint still delivers the bytes, without a size.
+        Err(_) if token.is_none() => mk::download_install_file(&asset.id, &mut on_bytes)?,
+        Err(e) => return Err(e),
     };
 
+    counters.writing.store(true, Ordering::Relaxed);
     let path = crate::install::install_starter_project(folder, &bytes)?;
     Ok(CreatedProject { path, name: asset.name.clone() })
 }
@@ -749,7 +903,9 @@ fn run_create(
 /// project and now has one, and a success notice they have to act on again is a
 /// step that exists only because the code was easier to write that way.
 fn poll_jobs(world: &mut World) {
+    use std::sync::atomic::Ordering;
     let mut done: Vec<(String, Result<CreatedProject, String>)> = Vec::new();
+    let mut moved: Vec<(String, Progress)> = Vec::new();
     {
         let Some(store) = world.get_resource::<TemplateStore>() else {
             return;
@@ -757,6 +913,23 @@ fn poll_jobs(world: &mut World) {
         for job in &store.jobs {
             if let Ok(result) = job.rx.try_recv() {
                 done.push((job.asset_id.clone(), result));
+            }
+            let now = Progress {
+                bytes: job.counters.bytes.load(Ordering::Relaxed),
+                total: job.counters.total.load(Ordering::Relaxed),
+                writing: job.counters.writing.load(Ordering::Relaxed),
+            };
+            if store.progress.get(&job.asset_id) != Some(&now) {
+                moved.push((job.asset_id.clone(), now));
+            }
+        }
+    }
+    // Written only when it moved: taking the store mutably marks it changed,
+    // and every binding reading it would re-run each frame for nothing.
+    if !moved.is_empty() {
+        if let Some(mut store) = world.get_resource_mut::<TemplateStore>() {
+            for (id, progress) in moved {
+                store.progress.insert(id, progress);
             }
         }
     }
@@ -769,6 +942,7 @@ fn poll_jobs(world: &mut World) {
         for (id, result) in done {
             store.jobs.retain(|j| j.asset_id != id);
             store.creating.retain(|c| c != &id);
+            store.progress.remove(&id);
             match result {
                 Ok(created) => {
                     store.notice = None;

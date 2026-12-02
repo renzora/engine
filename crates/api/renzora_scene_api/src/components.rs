@@ -867,14 +867,13 @@ pub struct StreamedContent;
 /// Stores the project-relative *path* to the cloud file rather than an asset
 /// `Handle` — the same path-in-component / handle-at-runtime split models,
 /// audio, and particles use — so the component survives the reflection-driven
-/// scene serializer. The `renzora_gaussian_splatting` plugin
-/// watches for added/changed components and resolves `source` into the live
-/// `bevy_gaussian_splatting` cloud handle + `CloudSettings`; without that
-/// plugin in `plugins/` the component is inert data.
+/// scene serializer. A splat renderer (a native plugin) watches for
+/// added/changed components and resolves `source` into its live cloud; with no
+/// renderer installed the component is inert data, and still saves.
 ///
-/// Lives in the contract crate (not the plugin) because it crosses the dlopen
-/// boundary: the viewport drop handler and inspector run in the host while the
-/// sync system runs in the plugin, and both must agree on one `TypeId`.
+/// Lives in the contract crate (not the plugin) so a scene keeps its splats
+/// while no renderer is installed, and so a renderer and any editor tooling
+/// built separately agree on one `TypeId`.
 #[derive(Component, Clone, Debug, Reflect, Serialize, Deserialize)]
 #[reflect(Component, Serialize, Deserialize)]
 #[type_path = "renzora::core::components"]

@@ -210,9 +210,9 @@ pub const CAPABILITIES: &[Capability] = &[
         bevy_features: &["bevy_gizmos", "bevy_gizmos_render"],
         // Stripping the bevy features is only half of it: any crate that still
         // declares a `Gizmos` system param then fails to compile on a type that
-        // no longer exists. `renzora_runtime`'s `gizmos` forwards to the crates
-        // that draw them (`renzora_light2d`'s selection outlines today), so the
-        // code goes at the same moment the capability does.
+        // no longer exists. `renzora_runtime`'s `gizmos` forwards to any crate
+        // that draws them, so the code goes at the same moment the capability
+        // does.
         runtime_features: &["gizmos"],
         default_on: false,
         group: None,
@@ -452,56 +452,6 @@ pub const CAPABILITIES: &[Capability] = &[
         group: Some("postfx"),
     },
     Capability {
-        id: "cloth",
-        section: "simulation",
-        label: "Cloth simulation",
-        help: "Verlet cloth (bevy_silk).",
-        bevy_features: &[],
-        runtime_features: &["cloth"],
-        default_on: true,
-        group: None,
-    },
-    Capability {
-        id: "ragdoll",
-        section: "simulation",
-        label: "Ragdolls",
-        help: "Physics bodies per bone. Needs 3D physics.",
-        bevy_features: &[],
-        runtime_features: &["ragdoll"],
-        default_on: true,
-        group: None,
-    },
-    Capability {
-        id: "parkour",
-        section: "simulation",
-        label: "Parkour traversal",
-        help: "Vault/mantle/ledge-hang/ladder/wall-run/swing character controller. 3D only, and it pulls in 3D physics on its own.",
-        bevy_features: &[],
-        runtime_features: &["parkour"],
-        default_on: true,
-        group: None,
-    },
-    Capability {
-        id: "gaussian_splatting",
-        section: "render_3d",
-        label: "Gaussian splatting",
-        help: "The .ply/.sog splat renderer — sizeable; drop unless a scene uses one.",
-        bevy_features: &[],
-        runtime_features: &["gaussian_splatting"],
-        default_on: true,
-        group: None,
-    },
-    Capability {
-        id: "light2d",
-        section: "render_2d",
-        label: "2D lighting",
-        help: "The bevy_firefly 2D light and shadow renderer.",
-        bevy_features: &[],
-        runtime_features: &["light2d"],
-        default_on: true,
-        group: None,
-    },
-    Capability {
         id: "forward_decal",
         section: "render_3d",
         label: "Forward decals",
@@ -565,17 +515,17 @@ pub const CAPABILITIES: &[Capability] = &[
     // Physics is two capabilities because scenes are detected per world, and
     // because saved export settings name both. Turning both off strips
     // `renzora_physics` outright: the shared `physics` feature is enabled only
-    // by these, never listed in `default` on its own. The physics ENGINE is
-    // separate: avian is an engine crate (the `avian` capability below), any
-    // other ships like every installed plugin.
+    // by these, never listed in `default` on its own. Renzora Physics is part
+    // of `renzora_physics`, so it ships whenever physics does; another engine
+    // ships like every installed plugin.
     Capability {
         id: "physics_3d",
         section: "simulation",
         label: "3D physics (rigid bodies & collisions)",
-        help: "The physics API for 3D scenes: bodies, colliders, joints and queries. The \
-               engine that simulates them is Avian (below) or an installed physics plugin. \
-               Also powers water buoyancy and navmesh collider-obstacles, which strip with \
-               it. Drop for a 2D game, or one with no physics simulation.",
+        help: "Physics for 3D scenes: bodies, colliders, joints and queries, simulated by \
+               Renzora Physics or an installed physics plugin. Also powers water buoyancy and \
+               navmesh collider-obstacles, which strip with it. Drop for a 2D game, or one \
+               with no physics simulation.",
         bevy_features: &[],
         runtime_features: &["physics_3d"],
         default_on: true,
@@ -585,27 +535,11 @@ pub const CAPABILITIES: &[Capability] = &[
         id: "physics_2d",
         section: "simulation",
         label: "2D physics (rigid bodies & collisions)",
-        help: "The physics API for 2D scenes, a separate world from the 3D one: sprites, \
-               Node2d entities and tilemap colliders route here. The engine that simulates \
-               them is Avian (below) or an installed physics plugin. Drop for a pure-3D game.",
+        help: "Physics for 2D scenes, a separate world from the 3D one: sprites, Node2d \
+               entities and tilemap colliders route here. Simulated by Renzora Physics or an \
+               installed physics plugin. Drop for a pure-3D game.",
         bevy_features: &[],
         runtime_features: &["physics_2d"],
-        default_on: true,
-        group: None,
-    },
-    // The engine's own backend (`renzora_avian_physics`), as its own switch so a game
-    // set to another backend in Project Settings > Physics keeps the physics API
-    // and leaves avian behind. Two parents rather than a `group`, which takes
-    // one: [`enforce_dependencies`] turns it off when both physics toggles are.
-    Capability {
-        id: "avian",
-        section: "simulation",
-        label: "Avian physics engine",
-        help: "The physics engine the editor ships with, for both 3D and 2D. Drop it when \
-               the project simulates with another physics plugin (picked in Project \
-               Settings > Physics), which then ships like any installed plugin.",
-        bevy_features: &[],
-        runtime_features: &["avian"],
         default_on: true,
         group: None,
     },
@@ -843,7 +777,7 @@ pub const CAPABILITIES: &[Capability] = &[
                script vocabularies every subsystem declares. Auto-enabled when a scene \
                has scripts or the project contains script files of any installed \
                language plugin. Off strips it from the engine, ember, animation, physics, \
-               navmesh, ragdoll and localization at once. Game UI needs it, \
+               navmesh and localization at once. Game UI needs it, \
                so keeping it brings scripting back automatically.",
         bevy_features: &[],
         runtime_features: &["scripting"],
@@ -998,19 +932,19 @@ fn detection_extensions(id: &str) -> &'static [&'static str] {
 /// # Why substrings of type paths
 ///
 /// A `.bsn` scene names every component by its full Rust path —
-/// `renzora_terrain::data::TerrainData`, `bevy_firefly::lights::PointLight2d` —
+/// `renzora_terrain::data::TerrainData`, `renzora_particles::...` —
 /// so the defining crate is written out beside every single use. Matching
 /// `renzora_terrain::` therefore answers "does anything in this project have
 /// terrain on it" without this table having to know which of that crate's dozen
 /// components a scene happens to hold, and without going stale when one is
 /// renamed. Where a subsystem's serialized type lives in the contract crate
-/// instead (`SpriteSheet`, `GaussianSplat`), the bare type name is listed too.
+/// instead (`SpriteSheet`), the bare type name is listed too.
 ///
 /// # Script API names, and why they are here
 ///
 /// A scene is not the whole story: a game can spawn its world from a script, and
 /// then the only trace of a subsystem is the function the script calls. Lua's
-/// `play_sound`, `apply_impulse` and `parkour_jump` name no type at all. So the
+/// `play_sound`, `apply_impulse` and `nav_set_destination` name no type at all. So the
 /// scan reads scripts as well as scenes, and the entries below include the
 /// script-facing names for every subsystem that has one. Getting this wrong in
 /// the "keep it" direction costs a few hundred KB; getting it wrong the other
@@ -1049,7 +983,6 @@ fn detection_types(id: &str) -> &'static [&'static str] {
         ],
 
         // ── 2D subsystems ────────────────────────────────────────────────────
-        "light2d" => &["bevy_firefly::", "renzora_light2d::"],
         "tilemap" => &["renzora_tilemap::"],
         // `renzora_sprite_anim` serializes nothing of its own — a sprite
         // animation is a `.anim` clip (an extension, above) driving the contract
@@ -1058,14 +991,8 @@ fn detection_types(id: &str) -> &'static [&'static str] {
 
         // ── 3D subsystems ────────────────────────────────────────────────────
         "terrain" => &["renzora_terrain::"],
-        "gaussian_splatting" => &[
-            "bevy_gaussian_splatting::",
-            "renzora_gaussian_splatting::",
-            "GaussianSplat",
-        ],
         "forward_decal" => &["renzora_forward_decal::", "DecalSettings"],
         "planar_reflection" => &["renzora_planar_reflection::", "PlanarReflection"],
-        "cloth" => &["renzora_cloth::", "bevy_silk::"],
         // Its settings component is the only trace Solari leaves in a scene: a
         // lit scene looks the same either way, so nothing else can tell.
         "solari" => &["SolariGi", "bevy_solari::"],
@@ -1119,14 +1046,6 @@ fn detection_types(id: &str) -> &'static [&'static str] {
             "nav_set_destination",
             "nav_clear_destination",
             "nav_stop",
-        ],
-        "ragdoll" => &["renzora_ragdoll::", "enable_ragdoll"],
-        "parkour" => &[
-            "renzora_parkour::",
-            "parkour_move",
-            "parkour_sprint",
-            "parkour_jump",
-            "parkour_action",
         ],
         "animation" => &[
             "renzora_animation::",
@@ -1289,11 +1208,10 @@ fn detection_types(id: &str) -> &'static [&'static str] {
 
 /// Names that mean "this project uses physics", without saying which dimension.
 ///
-/// `renzora_physics` owns the serialized components for both backends
-/// (`PhysicsBodyData`, `CollisionShapeData`) and `auto_init_physics` picks
-/// avian2d or avian3d at runtime from whether the entity is a 2D one — so the
-/// scene genuinely does not record the answer. The avian paths are listed anyway
-/// for a scene that names one directly.
+/// `renzora_physics` owns the serialized components for both worlds
+/// (`PhysicsBodyData`, `CollisionShapeData`) and `auto_init_physics` routes an
+/// entity to the 2D or 3D world at runtime from whether it is a 2D one, so the
+/// scene genuinely does not record the answer.
 /// Something in the world for a camera to draw, other than UI.
 ///
 /// A camera alone proves nothing: every scene camera carries the effects the
@@ -1342,19 +1260,16 @@ fn has_world_content(scan: &ProjectScan, detected: &dyn Fn(&str) -> Option<bool>
     // A subsystem that draws something of its own: terrain, the sky set,
     // particles, tilemaps and the rest. Physics and navigation do not draw, and
     // the camera effects are exactly what this question is deciding.
-    const DRAWS: &[&str] = &["particles", "tilemap", "sprite_anim", "light2d", "solari"];
+    const DRAWS: &[&str] = &["particles", "tilemap", "sprite_anim", "solari"];
     RENDER_3D_DEPENDENTS
         .iter()
         .chain(DRAWS)
         .filter(|id| CAPABILITIES.iter().find(|c| c.id == **id).is_some_and(|c| !is_camera_effect(c)))
-        .filter(|id| !matches!(**id, "ragdoll" | "parkour"))
         .any(|id| detected(id).unwrap_or(false))
 }
 
 const PHYSICS_MARKERS: &[&str] = &[
     "renzora_physics::",
-    "avian2d::",
-    "avian3d::",
     "apply_force",
     "apply_impulse",
     "set_linear_velocity",
@@ -1412,12 +1327,6 @@ pub struct ProjectScan {
     /// inside those `.toml` files says what they are, and the folder name is the
     /// contract the loader itself goes by.
     dirs: std::collections::HashSet<String>,
-    /// `project.toml`'s `[physics] backend_3d` / `backend_2d`: the engine Project
-    /// Settings picked for each world, `None` for the default.
-    ///
-    /// The scenes cannot answer this, since every backend reads the same
-    /// components, and it is what decides whether avian ships.
-    physics_backends: [Option<String>; 2],
     /// `project.toml`'s `default_language`: the language the game starts in,
     /// `None` when the project leaves it to the player's system.
     default_language: Option<String>,
@@ -1470,7 +1379,6 @@ pub fn scan_project(root: &Path, extra: &[String]) -> ProjectScan {
         saw_scene: false,
         files: Vec::new(),
         dirs: Default::default(),
-        physics_backends: physics_backends(root),
         default_language: default_language(root),
     };
 
@@ -1529,27 +1437,9 @@ pub fn scan_project(root: &Path, extra: &[String]) -> ProjectScan {
     scan
 }
 
-/// The `[physics]` backend names from `project.toml`, 3D first.
-///
-/// Read as a bare table rather than through `ProjectConfig`, so a project.toml
-/// this build cannot fully parse (newer, or hand-edited) still answers the one
-/// question; anything unreadable is the default backend, which is avian.
-fn physics_backends(root: &Path) -> [Option<String>; 2] {
-    let table = std::fs::read_to_string(root.join("project.toml"))
-        .ok()
-        .and_then(|text| text.parse::<toml::Table>().ok());
-    let physics = table.as_ref().and_then(|t| t.get("physics")).and_then(|p| p.as_table());
-    let name = |key: &str| {
-        physics
-            .and_then(|p| p.get(key))
-            .and_then(|v| v.as_str())
-            .map(str::to_string)
-    };
-    [name("backend_3d"), name("backend_2d")]
-}
-
-/// `project.toml`'s `default_language`, read the same tolerant way as
-/// [`physics_backends`].
+/// `project.toml`'s `default_language`, read as a bare table rather than
+/// through `ProjectConfig`, so a project.toml this build cannot fully parse
+/// (newer, or hand-edited) still answers the one question.
 fn default_language(root: &Path) -> Option<String> {
     std::fs::read_to_string(root.join("project.toml"))
         .ok()?
@@ -1590,8 +1480,7 @@ fn default_language(root: &Path) -> Option<String> {
 ///   cannot draw. Both stay on.
 /// * **Physics** — the two backends share their serialized components and their
 ///   script API, so the scan can see *that* physics is used and never *which*.
-///   It follows the pipeline instead. Which ENGINE simulates it is not a scene
-///   question either; that comes from `project.toml` (see `physics_backends`).
+///   It follows the pipeline instead.
 pub fn defaults_from_scan(scan: Option<&ProjectScan>) -> HashMap<String, bool> {
     let Some(scan) = scan.filter(|s| s.saw_scene) else {
         // Nothing to go on: reproduce the pre-scan behaviour exactly.
@@ -1650,18 +1539,8 @@ pub fn defaults_from_scan(scan: Option<&ProjectScan>) -> HashMap<String, bool> {
                 // A named backend wins outright; otherwise physics rides the
                 // pipeline, because that is what `auto_init_physics` does at
                 // runtime when it picks a backend for an entity.
-                "physics_3d" => scan.saw("avian3d::") || (physics && three_d),
-                "physics_2d" => scan.saw("avian2d::") || (physics && two_d),
-                // Avian ships when a world that keeps physics simulates with it:
-                // its own name, or no name, since the default is the first
-                // backend registered and that is avian.
-                "avian" => {
-                    let [b3, b2] = &scan.physics_backends;
-                    let uses = |b: &Option<String>, own: &str| b.as_deref().is_none_or(|n| n == own);
-                    let p3 = scan.saw("avian3d::") || (physics && three_d);
-                    let p2 = scan.saw("avian2d::") || (physics && two_d);
-                    (p3 && uses(b3, "avian3d")) || (p2 && uses(b2, "avian2d"))
-                }
+                "physics_3d" => physics && three_d,
+                "physics_2d" => physics && two_d,
                 "script_http" => scan.saw("http_get") || scan.saw("http_post"),
                 // A project shipping its own packs wants the runtime that loads
                 // them, whether or not its own code calls `t()`; so does one
@@ -1810,10 +1689,6 @@ pub const RENDER_3D_DEPENDENTS: &[&str] = &[
     "oit",
     "antialiasing",
     // 3D-only extras that build on bevy_pbr
-    "cloth",
-    "ragdoll",
-    "parkour",
-    "gaussian_splatting",
     "forward_decal",
     "planar_reflection",
     // Hardware ray tracing is bevy_pbr's, so it cannot outlive it either.
@@ -1841,13 +1716,7 @@ pub fn enforce_dependencies(state: &mut HashMap<String, bool>) {
             state.insert((*id).to_string(), false);
         }
     }
-    // The `avian` runtime feature turns `physics` on, so left on by itself it
-    // would quietly put back the physics API both toggles just removed.
-    if !state.get("physics_3d").copied().unwrap_or(true)
-        && !state.get("physics_2d").copied().unwrap_or(true)
-    {
-        state.insert("avian".to_string(), false);
-    }    // After the cascade above, so a child of a parent this just turned off goes
+    // After the cascade above, so a child of a parent this just turned off goes
     // with it (`bloom` under `postfx`, for one).
     for c in CAPABILITIES {
         let Some(parent) = c.group else { continue };
@@ -2030,7 +1899,7 @@ mod tests {
         let s = p.state();
         assert!(s["render_2d"], "the scene is plainly 2D");
         assert!(!s["render_3d"]);
-        for id in ["terrain", "skybox", "atmosphere", "cloth", "gltf"] {
+        for id in ["terrain", "skybox", "atmosphere", "planar_reflection", "gltf"] {
             assert!(!s[id], "`{id}` has nothing in this project");
         }
     }
@@ -2053,7 +1922,7 @@ mod tests {
         let s = p.state();
         assert!(s["render_3d"]);
         assert!(s["terrain"]);
-        assert!(!s["cloth"], "one 3D subsystem must not imply the rest");
+        assert!(!s["planar_reflection"], "one 3D subsystem must not imply the rest");
     }
 
     /// A subsystem reached only from a script survives, because the scan reads
@@ -2133,41 +2002,6 @@ mod tests {
         );
         let s = p.state();
         assert!(!s["physics_2d"] && !s["physics_3d"]);
-        assert!(!s["avian"], "no physics means no physics engine either");
-    }
-
-    /// Avian ships by default, and stays behind when Project
-    /// Settings picks another engine for every world that has physics.
-    #[test]
-    fn avian_follows_the_selected_backend() {
-        let scene = (
-            "scenes/level.bsn",
-            "entity 1 {\n bevy_mesh::components::Mesh3d: (),\n renzora_physics::data::PhysicsBodyData: (),\n}\n",
-        );
-        let default = TempProject::new("avian_default", &[scene]);
-        assert!(default.state()["avian"]);
-
-        let rapier = TempProject::new(
-            "avian_rapier",
-            &[scene, ("project.toml", "[physics]\nbackend_3d = \"rapier3d\"\n")],
-        );
-        let s = rapier.state();
-        assert!(s["physics_3d"], "the physics API stays for the other engine");
-        assert!(!s["avian"]);
-    }
-
-    /// Turning both physics toggles off by hand must take avian too: its runtime
-    /// feature turns `physics` on, which would put the API straight back.
-    #[test]
-    fn avian_cannot_outlive_physics() {
-        let mut state: HashMap<String, bool> =
-            [("physics_3d", false), ("physics_2d", false), ("avian", true)]
-                .into_iter()
-                .map(|(k, v)| (k.to_string(), v))
-                .collect();
-        enforce_dependencies(&mut state);
-        assert!(!state["avian"]);
-        assert!(disabled_runtime_features(&state).contains(&"avian".to_string()));
     }
 
     /// A pure-UI project draws with neither pipeline: UI is its own pass, so it
@@ -2368,7 +2202,7 @@ mod tests {
             assert!(!state[*id], "`{id}` cannot outlive render_3d");
         }
         // …and only those: 2D and the systems layer are untouched.
-        assert!(state["render_2d"] && state["light2d"] && state["audio"]);
+        assert!(state["render_2d"] && state["tilemap"] && state["audio"]);
     }
 
     /// A child follows its parent, including a parent the render_3d cascade just

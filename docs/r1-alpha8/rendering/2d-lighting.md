@@ -1,11 +1,10 @@
 # 2D Lighting
 
-Renzora ships dynamic **2D lighting** — point lights, shadow-casting occluders,
-soft shadows, occlusion z-sorting, light banding, and normal maps — as the
-optional **`renzora_light2d`** plugin. It wraps the vendored
-[bevy_firefly](https://github.com/PVDoriginal/firefly) crate and integrates it
-with the editor: everything is authored as ordinary scene data and saved in the
-scene file like any other component.
+Dynamic **2D lighting** (point lights, shadow-casting occluders, soft shadows,
+occlusion z-sorting, light banding and normal maps) comes from the **2D
+Lighting** plugin on the Marketplace. Install it and everything is authored as
+ordinary scene data and saved in the scene file like any other component. The
+Export window ticks the plugin automatically for a project whose scenes use it.
 
 ## Quick start
 
@@ -86,11 +85,13 @@ flicker, or toggling `Occluder2dEnabled`. No dedicated script functions yet.
 
 ## Under the hood
 
-- **Plugin:** `crates/renzora_light2d`, a Runtime-scope `cdylib` in
-  `<exe>/plugins/` — delete the file and the feature is gone; the engine still
-  boots and scenes still load (unknown components are skipped).
-- **Vendored engine:** `vendor/bevy_firefly` (upstream `0.19.0`, pinned by
-  commit in its `Cargo.toml` header) with local patches:
+- **Plugin:** the `light2d` [native plugin](/docs/r1-alpha8/extending/native-plugins),
+  Runtime scope, so it ships with the game. Uninstall it and the feature is
+  gone; the engine still boots and scenes still load (unknown components are
+  skipped). Scenes saved while 2D lighting was built into the engine load
+  unchanged once it is installed.
+- **Renderer source:** [Firefly](https://github.com/PVDoriginal/firefly)
+  (upstream `0.19.0`), carried inside the plugin as source with local changes:
   `#[reflect(Component, Default)]` on the public components so the inspector
   and the reflection-driven scene serializer can see them, and a port to Bevy
   0.20 (upstream has no 0.20 release yet), including its shaders, now WESL.

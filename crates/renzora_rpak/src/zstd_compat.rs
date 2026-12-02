@@ -9,7 +9,7 @@
 //! already `cfg(not(target_arch = "wasm32"))` because export is a desktop
 //! operation. The web runtime only ever *reads* `.rpak` archives.
 //!
-//! `zrip` is not new weight for the tree either — `renzora_rvg` decodes model
+//! `zrip` is not new weight for the tree either: `renzora_rvg` decodes model
 //! bodies with it on every platform, so the wasm build links one copy that was
 //! going to be there regardless.
 

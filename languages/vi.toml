@@ -2664,6 +2664,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "Bộ xương"
 "viewport.gizmos.physics" = "Vật lý"
 "viewport.gizmos.colliders" = "Collider"
+"viewport.gizmos.physics_contacts" = "Tiếp xúc"
+"viewport.gizmos.physics_velocities" = "Vận tốc"
+"viewport.gizmos.physics_shapes" = "Hình dạng mô phỏng"
+"viewport.gizmos.physics_sleep" = "Vật thể đang ngủ"
+"viewport.gizmos.physics_queries" = "Truy vấn"
 
 # ─── inspector ───
 "inspector.add_short" = "Thêm"

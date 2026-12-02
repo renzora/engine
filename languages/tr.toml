@@ -2663,6 +2663,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "İskelet"
 "viewport.gizmos.physics" = "Fizik"
 "viewport.gizmos.colliders" = "Çarpıştırıcılar"
+"viewport.gizmos.physics_contacts" = "Temaslar"
+"viewport.gizmos.physics_velocities" = "Hızlar"
+"viewport.gizmos.physics_shapes" = "Simüle Edilen Şekiller"
+"viewport.gizmos.physics_sleep" = "Uyuyan Cisimler"
+"viewport.gizmos.physics_queries" = "Sorgular"
 
 # ─── inspector ───
 "inspector.add_short" = "Ekle"

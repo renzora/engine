@@ -33,7 +33,7 @@ features and needs an engine checkout; see [Building Plugins](plugins.md).
 
 Something that should ship *with the engine* is not a native plugin at all but
 an engine crate under `crates/`, which a game export can still leave out when
-the project does not use it. The engine's physics (`renzora_avian_physics`) and
+the project does not use it. The engine's physics (`renzora_physics`) and
 its volumetric clouds (`renzora_clouds`) are both crates for that reason.
 
 Where a native plugin cannot go:
@@ -518,6 +518,18 @@ pub struct MySettings { pub tint: Vec3 }
 
 The `#[serde(crate = ...)]` line is required: the derive emits absolute paths, and without it they point at a `serde` your plugin does not have. A plugin whose only third-party need was serde then declares **no** dependencies at all, so cargo is never invoked for it and the build stays offline and about a second long.
 
+**`bytemuck` and `indexmap` are the same kind of exception**, for GPU code. Bevy's buffer types are bounded on `bytemuck`'s traits (`RawBufferVec<T: NoUninit>`), and its sorted render phases take an `IndexMap` in a trait method you implement, so a copy of either from your own manifest is a different crate and nothing type-checks. Use the engine's copies instead, and point the derives at them:
+
+```rust
+use renzora::bytemuck::{Pod, Zeroable};
+use renzora::indexmap::IndexMap;
+
+#[repr(C)]
+#[derive(Clone, Copy, Pod, Zeroable)]
+#[bytemuck(crate = "renzora::bytemuck")]
+struct Instance { position: [f32; 4] }
+```
+
 Two things to know. Dependencies must be written **one per line** (`foo = { version = "1" }`); the `[dependencies.foo]` sub-table form is refused rather than silently ignored. And this is the one part of plugin building that needs a **network** — the SDK is otherwise entirely offline. A plugin that declares no third-party crates never invokes cargo at all and keeps the offline, one-second build.
 
 ## Things that will catch you once
@@ -566,7 +578,7 @@ Native plugins are distributed through the marketplace and built where they are 
 
 The engine's own crates are a good reference too: an in-workspace plugin under `crates/` is an ordinary Bevy plugin declared by a `[[package.metadata.renzora.plugin]]` table in its `Cargo.toml`, and everything inside it (the systems, the resources, the `&mut World` access, the contract-crate calls) is written exactly as a native plugin writes it. The only differences are that table in place of the `plugin!` line, and how it gets linked.
 
-- `crates/renzora_cloth` is a small, self-contained feature plugin.
+- The `cloth` plugin in the plugins repository carries a third-party Bevy crate (bevy_silk) as source, which is how a plugin uses one: a Bevy-based crate cannot be a dependency.
 - The built-in panels are the model for [panel code](panels.md); `crates/renzora_ember/src/widgets/gallery.rs` is the shortest complete example of building a large ember tree from one `build` function.
 - `crates/renzora_rust_script` is the same loading mechanism used a second way, if you want to see the host side.
 

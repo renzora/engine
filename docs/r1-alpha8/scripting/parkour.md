@@ -1,8 +1,14 @@
 # Parkour & Traversal
 
-Vaulting a rail, mantling onto a roof, hanging off a ledge and shimmying along it, climbing a ladder, running along a wall and kicking off it, swinging from a rope — provided by the `renzora_parkour` plugin.
+Vaulting a rail, mantling onto a roof, hanging off a ledge and shimmying along it, climbing a ladder, running along a wall and kicking off it, swinging from a rope: provided by the **Parkour** plugin from the Marketplace.
 
 Almost none of it needs authoring. Ledges, walls and their heights are found by casting rays at whatever collision geometry is already in the scene, so ordinary level meshes are vaultable and climbable the moment a character with a `Parkour Controller` runs at them. Only two things need a marker, because no cast can infer them: a **ladder** (a ladder and a fence are the same shape) and a **swing anchor** (a point in space with nothing to touch).
+
+## Installing
+
+Install **Parkour** from the Marketplace. It is a [native plugin](/docs/r1-alpha8/extending/native-plugins) with `Runtime` scope, so it runs in the editor viewport and ships with your game: the Export window ticks it automatically for a project whose scenes contain a parkour component. A game that only reaches the controller from a script needs it ticked by hand in the export's Plugins tab.
+
+Scenes saved while parkour was built into the engine load unchanged once the plugin is installed.
 
 ## The controller owns movement
 

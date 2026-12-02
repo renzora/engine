@@ -21,7 +21,7 @@ renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 bevy = { workspace = true }
 serde = { version = "1", features = ["derive"] }
-ron = "0.8"
+ron = "0.12"
 renzora_scripting_api = { path = "../api/renzora_scripting_api" }
 renzora_animation_api = { path = "../api/renzora_animation_api" }
 renzora_scripting = { path = "../renzora_scripting", default-features = false, optional = true }

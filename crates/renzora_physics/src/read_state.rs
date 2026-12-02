@@ -57,12 +57,24 @@ pub fn auto_init_physics_read_state(
     }
 }
 
+/// Steepest contact, in degrees from level, that still counts as ground for
+/// a rigid body: the same 45° the character controller defaults to.
+const GROUND_SLOPE_DEGREES: f32 = 45.0;
+
 /// Refreshes `PhysicsReadState` from the backend's `BodyVelocity`. A 2D body's
 /// velocity has `z = 0`, so scripts read one shape either way.
+///
+/// A rigid body's `grounded` and `ground_normal` come from its contacts:
+/// grounded while something holds it up from below at a walkable angle. They
+/// used to be written only by the kinematic slide, so a crate or a ball read
+/// `grounded = false` forever, resting on the floor or not. A kinematic body
+/// is left alone here; the slide (or parkour) still writes its own.
+#[allow(clippy::type_complexity)]
 pub fn update_physics_read_state(
-    mut q: Query<(&mut PhysicsReadState, Option<&BodyVelocity>)>,
+    mut q: Query<(&mut PhysicsReadState, Option<&BodyVelocity>, Option<&PhysicsBodyData>, Option<&PhysicsContacts>)>,
 ) {
-    for (mut rs, velocity) in &mut q {
+    let min_up = GROUND_SLOPE_DEGREES.to_radians().cos();
+    for (mut rs, velocity, data, contacts) in &mut q {
         let v = velocity.map(|v| v.linear).unwrap_or(Vec3::ZERO);
         // Only through `DerefMut` when the value moved: writing an identical
         // value still marks the component changed, and the viewport's
@@ -72,8 +84,25 @@ pub fn update_physics_read_state(
             rs.velocity = v;
             rs.speed = v.length();
         }
-        // `grounded` + `ground_normal` are written by the kinematic slide each
-        // time one runs.
+        let rigid = data.is_some_and(|d| d.body_type == crate::data::PhysicsBodyType::RigidBody);
+        if !rigid {
+            continue;
+        }
+        // The contact pushing it most nearly straight up; in 2D "up" is +Y too.
+        let ground = contacts
+            .into_iter()
+            .flat_map(|c| c.0.iter())
+            .map(|c| c.normal)
+            .filter(|n| n.y >= min_up)
+            .max_by(|a, b| a.y.total_cmp(&b.y));
+        let (grounded, normal) = match ground {
+            Some(n) => (true, n),
+            None => (false, Vec3::Y),
+        };
+        if rs.grounded != grounded || rs.ground_normal != normal {
+            rs.grounded = grounded;
+            rs.ground_normal = normal;
+        }
     }
 }
 
@@ -105,14 +134,27 @@ pub struct CollisionReadState {
 
 /// Auto-inserts `CollisionReadState`, and the `PhysicsContacts` the backend
 /// fills it from, on any entity with `PhysicsBodyData`.
+///
+/// Each is checked on its own, for the reason [`auto_init_physics_read_state`]
+/// gives: `CollisionReadState` is saved with the scene and `PhysicsContacts`
+/// is not, so keying both on the first left every body loaded from a saved
+/// scene without contacts. Such a body collided, but reported nothing:
+/// no `CollisionStarted`, no `colliding`, never `grounded`.
+#[allow(clippy::type_complexity)]
 pub fn auto_init_collision_read_state(
     mut commands: Commands,
-    q: Query<Entity, (With<PhysicsBodyData>, Without<CollisionReadState>)>,
+    q: Query<
+        (Entity, Has<CollisionReadState>, Has<PhysicsContacts>),
+        (With<PhysicsBodyData>, Or<(Without<CollisionReadState>, Without<PhysicsContacts>)>),
+    >,
 ) {
-    for entity in &q {
-        commands
-            .entity(entity)
-            .try_insert((CollisionReadState::default(), PhysicsContacts::default()));
+    for (entity, has_state, has_contacts) in &q {
+        if !has_state {
+            commands.entity(entity).try_insert(CollisionReadState::default());
+        }
+        if !has_contacts {
+            commands.entity(entity).try_insert(PhysicsContacts::default());
+        }
     }
 }
 

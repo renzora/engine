@@ -59,6 +59,11 @@ pub struct PlayingMotion {
     pub speed: f32,
     /// Its clips still need starting on the player.
     pub needs_start: bool,
+    /// Where to start them, when a seek arrived before they were started.
+    /// Starting a clip puts it at 0, so a crossfade followed by a seek in the
+    /// same frame (into a climb at its hands-on-the-lip moment, say) used to
+    /// lose the seek and play from the beginning.
+    pub start_at: Option<f32>,
 }
 
 #[derive(Clone, Debug)]
@@ -108,7 +113,7 @@ impl BaseController {
         }
         // A motion faded back in stops fading, or its fade ending would stop it.
         self.fading.retain(|f| f.motion != motion);
-        self.current = Some(PlayingMotion { motion, looping, speed, needs_start: true });
+        self.current = Some(PlayingMotion { motion, looping, speed, needs_start: true, start_at: None });
     }
 
     pub fn is_idle(&self) -> bool {
@@ -259,6 +264,9 @@ fn drive_base(state: &mut AnimatorState, player: &mut AnimationPlayer, clips: &A
         let start = |node: BlendNodeIndex, player: &mut AnimationPlayer| {
             let anim = if restart || !player.is_playing_animation(node) { player.start(node) } else { player.play(node) };
             anim.set_repeat(repeat_of(current.looping)).set_speed(current.speed);
+            if let Some(t) = current.start_at {
+                anim.seek_to(t);
+            }
         };
         for clip in current.motion.clips() {
             if let Some(&node) = state.layout.base.get(&clip) {

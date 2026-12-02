@@ -13,7 +13,7 @@ description = "Shared engine library for the Renzora binary — the runtime foun
 # `renzora_export::build` / `capabilities`). Core foundation crates
 # (engine/scripting/input/physics/globals/ember/lighting/postprocess/…) are not
 # optional: they're referenced directly and must always be present.
-default = ["crash_dialog", "shader_graph", "tonemapping_luts", "scripting", "ui", "gltf", "navmesh", "terrain", "audio", "particles", "animation", "morph_targets", "game_ui", "bloom", "auto_exposure", "ssao", "ssr", "ssil", "dof", "motion_blur", "distance_fog", "volumetric_fog", "oit", "antialiasing", "atmosphere", "environment_map", "skybox", "clouds", "solari", "virtual_geometry", "localization", "script_http", "physics_3d", "physics_2d", "avian", "render_3d", "render_2d", "tilemap", "sprite_anim", "cloth", "gaussian_splatting", "ragdoll", "parkour", "light2d", "forward_decal", "planar_reflection", "gizmos", "networking", "editor_tools", "svg", "remote_profiler", "system_names", "ui_node_graph", "ui_color_picker", "ui_curve_editor", "ui_gradient_editor", "ui_gauge", "ui_chart", "ui_waveform", "ui_code_editor", "ui_timeline", "ui_canvas", "ui_shape_circle", "ui_shape_arc", "ui_shape_radial_progress", "ui_shape_line", "ui_shape_triangle", "ui_shape_polygon", "ui_shape_rectangle", "ui_shape_wedge", "ui_shape_tri3"]
+default = ["crash_dialog", "shader_graph", "tonemapping_luts", "scripting", "ui", "gltf", "navmesh", "terrain", "audio", "particles", "animation", "morph_targets", "game_ui", "bloom", "auto_exposure", "ssao", "ssr", "ssil", "dof", "motion_blur", "distance_fog", "volumetric_fog", "oit", "antialiasing", "atmosphere", "environment_map", "skybox", "clouds", "solari", "virtual_geometry", "localization", "script_http", "physics_3d", "physics_2d", "render_3d", "render_2d", "tilemap", "sprite_anim", "forward_decal", "planar_reflection", "gizmos", "networking", "editor_tools", "svg", "remote_profiler", "system_names", "ui_node_graph", "ui_color_picker", "ui_curve_editor", "ui_gradient_editor", "ui_gauge", "ui_chart", "ui_waveform", "ui_code_editor", "ui_timeline", "ui_canvas", "ui_shape_circle", "ui_shape_arc", "ui_shape_radial_progress", "ui_shape_line", "ui_shape_triangle", "ui_shape_polygon", "ui_shape_rectangle", "ui_shape_wedge", "ui_shape_tri3"]
 # The native crash message box. Forwarded rather than inherited: this crate deps
 # `renzora_engine` with `default-features = false`, so without an explicit switch
 # the dialog would vanish from the editor too — and the whole point is to drop it
@@ -125,25 +125,18 @@ tonemapping_luts = ["renzora_tonemapping/tonemapping_luts"]
 # feature by the exporter, so the loader and the code that drives it strip
 # together. Auto-detected from `.gltf`/`.glb` files in the project.
 gltf = ["renzora_engine/gltf", "render_3d"]
-# Physics: the physics API crate and the crates that use physics through it (the
-# navmesh's collider obstacles; the `?` enables it only when navmesh is also
-# kept). Not selectable on its own; `physics_3d` / `physics_2d` turn it on, so
-# removing both from `default` strips physics entirely. The engine that
-# simulates is not part of it: see `avian` below.
+# Physics: `renzora_physics` (Renzora Physics and everything that connects it
+# to scenes) and the crates that use physics through it (the navmesh's collider
+# obstacles; the `?` enables it only when navmesh is also kept). Not selectable
+# on its own; `physics_3d` / `physics_2d` turn it on, so removing both from
+# `default` strips physics entirely.
 physics = [
     "dep:renzora_physics",
     "renzora_engine/physics",
     "renzora_navmesh?/physics",
 ]
-# The engine's physics backend, `renzora_avian_physics`, compiled in so a fresh
-# build simulates. Its own feature rather than part of `physics` so an export
-# can keep the physics API and ship another engine instead. It turns `physics`
-# on because simulating nothing is all it could do without it; the exporter
-# turns it off along with both physics capabilities.
-avian = ["dep:renzora_avian_physics", "physics"]
 # Kept as two names because the exporter's capability list and saved export
-# settings use them. Each once chose an avian crate; with the engine in one
-# plugin, both mean the same thing.
+# settings use them; both mean the same thing.
 physics_3d = ["physics"]
 physics_2d = ["physics"]
 # Scripting backends/capabilities, forwarded to `renzora_scripting` (which every
@@ -178,8 +171,6 @@ scripting = [
     "renzora_animation?/scripting",
     "renzora_physics?/scripting",
     "renzora_navmesh?/scripting",
-    "renzora_ragdoll?/scripting",
-    "renzora_parkour?/scripting",
     "renzora_lang?/scripting",
     "renzora_ik?/scripting",
 ]
@@ -205,13 +196,8 @@ virtual_geometry = ["dep:renzora_virtual_geometry"]
 # for before turning it on. Also inserts the `DlssProjectId` Bevy's DLSS plugin
 # requires before `DefaultPlugins`.
 dlss = ["solari", "renzora_solari/dlss", "bevy/dlss", "renzora_xr?/dlss", "renzora_antialiasing?/dlss"]
-cloth = ["dep:renzora_cloth"]
-gaussian_splatting = ["dep:renzora_gaussian_splatting"]
-ragdoll = ["dep:renzora_ragdoll"]
 # Traversal character controller (vault/mantle/hang/ladder/wall-run/swing). A
 # 3D feature, driven through the physics API, so a 2D game drops it.
-parkour = ["dep:renzora_parkour", "physics"]
-light2d = ["dep:renzora_light2d"]
 # Multiplayer: the UDP transport, replication and RPC, plus the dedicated/host
 # server startup in `src/server.rs`. Forwards `renzora_engine/networking`, which
 # is only there to keep replication bookkeeping out of saved scenes. A
@@ -220,9 +206,11 @@ light2d = ["dep:renzora_light2d"]
 networking = ["dep:renzora_network", "renzora_engine/networking"]
 # Code that draws with a `Gizmos` param. Paired with the exporter's Debug-gizmos
 # capability, which strips bevy's `bevy_gizmos` — every crate that draws one has
-# to disappear at the same moment or the build fails on a missing type. `?/` so
-# this never pulls an optional subsystem in on its own.
-gizmos = ["renzora_light2d?/gizmos"]
+# to disappear at the same moment or the build fails on a missing type. No crate
+# in the runtime draws one today, so it forwards nothing; it stays so the
+# exporter's capability has a feature to name when one does. Forward with `?/`,
+# so it never pulls an optional subsystem in on its own.
+gizmos = []
 forward_decal = ["dep:renzora_forward_decal"]
 # Mirrors. Its own capability, auto-detected from a `PlanarReflection` in a
 # scene; a game without one drops the mirrored-camera renderer.
@@ -336,15 +324,10 @@ renzora_project_api = { path = "../api/renzora_project_api" }
 #
 # Optional + in `default`, so behaviour is unchanged for a dev build while the
 # lean exporter can still drop any of them per game (see
-# `renzora_export::capabilities`) — which is what keeps a shipped title from
-# carrying cloth or gaussian splatting it never uses.
-renzora_cloth = { path = "../renzora_cloth", optional = true }
+# `renzora_export::capabilities`), which is what keeps a shipped title from
+# carrying ray tracing or virtual geometry it never uses.
 renzora_solari = { path = "../renzora_solari", optional = true }
 renzora_virtual_geometry = { path = "../renzora_virtual_geometry", optional = true }
-renzora_gaussian_splatting = { path = "../renzora_gaussian_splatting", optional = true }
-renzora_ragdoll = { path = "../renzora_ragdoll", optional = true }
-renzora_parkour = { path = "../renzora_parkour", optional = true }
-renzora_light2d = { path = "../renzora_light2d", optional = true }
 # The 2D camera follow. Ships with 2D rendering: without it there is no 2D
 # camera to follow anything.
 renzora_camera_2d = { path = "../renzora_camera_2d", optional = true }
@@ -413,7 +396,6 @@ renzora_input = { path = "../renzora_input" }
 # OpenXR/VR boot mode — desktop only, behind the `xr` feature (see [features]).
 renzora_xr = { path = "../renzora_xr", optional = true }
 renzora_physics = { path = "../renzora_physics", optional = true }
-renzora_avian_physics = { path = "../renzora_avian_physics", optional = true }
 renzora_terrain = { path = "../renzora_terrain", optional = true }
 renzora_lighting = { path = "../renzora_lighting" }
 renzora_animation = { path = "../renzora_animation", optional = true }

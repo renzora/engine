@@ -127,7 +127,7 @@ The editor never needs either: it always builds through the SDK. Only standalone
 
 ### Third-party crates
 
-Ordinary Rust crates (serde, rand, noise) work as normal. A crate built on Bevy (avian, bevy_egui) would bring a second Bevy, so it cannot come from crates.io. It either comes from the engine (avian already does, behind the `avian` feature) or is vendored into the engine first. `renzora_native_build::deps::reject_engine_crates` already catches this for plugins and names the crate, and the same check applies here.
+Ordinary Rust crates (serde, rand, noise) work as normal. A crate built on Bevy (bevy_egui, say) would bring a second Bevy, so it cannot come from crates.io. It either comes from the engine or is vendored into the engine first. `renzora_native_build::deps::reject_engine_crates` already catches this for plugins and names the crate, and the same check applies here.
 
 ## `RenzoraPlugin`
 

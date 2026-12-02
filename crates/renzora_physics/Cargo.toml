@@ -3,9 +3,15 @@ name = "renzora_physics"
 version = "0.1.0"
 edition = "2021"
 
+description = "Renzora's physics: the engine's own rigid-body physics engine (collision, a soft-step solver, joints, queries) and everything that connects it to scenes, scripts and vehicles."
+
+# One crate. `engine` is the physics engine itself, plain Rust over `glam` (at
+# the version Bevy's math is built on, so a `Vec3` there is a `Vec3` here); the
+# rest turns scene data into what it simulates and reads the results back.
+# Another engine can still be installed as a plugin through the backend trait
+# in `renzora_physics_api`, and picked per world in Project Settings.
+
 [features]
-# No physics engine here at all: avian and Rapier are native plugins, each
-# registering a backend when it loads.
 default = []
 # The script functions this crate declares (its `ScriptExtension`). Purely
 # declarative (no interpreter is linked either way), but the declaration itself
@@ -24,11 +30,24 @@ serde = { version = "1", features = ["derive"] }
 renzora_scripting_api = { path = "../api/renzora_scripting_api" }
 renzora_physics_api = { path = "../api/renzora_physics_api" }
 renzora_scripting = { path = "../renzora_scripting", default-features = false, optional = true }
+glam = { version = "0.34", default-features = false, features = ["std"] }
+# The physics worker threads (`engine::pool`): started once instead of every
+# step. Already in the build through the importer, so it adds no crates.
+rayon = "1.11"
 
 # Tests only: system/param names in ECS validation errors, so a failing
 # headless physics test says WHICH resource is missing.
 [dev-dependencies]
 bevy = { workspace = true, features = ["debug"] }
+renzora_scripting_api = { path = "../api/renzora_scripting_api" }
+
+# `cargo run --profile dist -p renzora_physics --example physics_bench [-- --stress]`
+[[example]]
+name = "physics_bench"
+
+# The engine alone, no Bevy app: `--example core_bench`.
+[[example]]
+name = "core_bench"
 
 [lints]
 workspace = true

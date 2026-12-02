@@ -509,11 +509,6 @@ pub fn save_prefab_source(
             if !physics.keep(id, type_name) {
                 return false;
             }
-            // Gaussian-splat runtime components are resolved on load from the
-            // serializable renzora_scene_api::GaussianSplat — same filter as `save_scene`.
-            if type_name.starts_with("bevy_gaussian_splatting::") {
-                return false;
-            }
             // Drop ChildOf components that reference the instance entity.
             if type_name.ends_with("::ChildOf") || type_name == "bevy_ecs::hierarchy::ChildOf" {
                 if let Some(reflect_any) = component.as_partial_reflect().try_as_reflect() {

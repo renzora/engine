@@ -12,7 +12,7 @@ bevy = { workspace = true }
 renzora_scripting_api = { path = "../renzora_scripting_api" }
 serde = { version = "1", features = ["derive"] }
 # `.anim` clips are RON.
-ron = "0.8"
+ron = "0.12"
 
 [lints]
 workspace = true

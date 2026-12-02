@@ -58,7 +58,6 @@ pub(crate) fn add_editor_plugins(app: &mut App) {
     app.add_plugins(renzora_navmesh_editor::NavMeshEditorPlugin::default());
     app.add_plugins(renzora_network_editor::NetworkEditorPlugin::default());
     app.add_plugins(renzora_oit_editor::OitEditorPlugin::default());
-    app.add_plugins(renzora_parkour_editor::ParkourEditorPlugin::default());
     app.add_plugins(renzora_particles_editor::ParticlesEditorPlugin::default());
     app.add_plugins(renzora_physics_editor::PhysicsEditorPlugin::default());
     app.add_plugins(renzora_planar_reflection_editor::PlanarReflectionEditorPlugin::default());
@@ -82,7 +81,6 @@ pub(crate) fn add_editor_plugins(app: &mut App) {
     app.add_plugins(renzora_theme_status::ThemeStatusPlugin::default());
     app.add_plugins(renzora_tilemap_editor::TilemapEditorPlugin::default());
     app.add_plugins(renzora_tonemapping_editor::TonemappingEditorPlugin::default());
-    app.add_plugins(renzora_tutorial::TutorialPlugin::default());
     app.add_plugins(renzora_undo::UndoPlugin::default());
     app.add_plugins(renzora_update::UpdatePlugin::default());
     app.add_plugins(renzora_viewport::ViewportPlugin::default());

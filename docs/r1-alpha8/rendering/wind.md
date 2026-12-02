@@ -96,7 +96,7 @@ anything with a long horizontal branch, which will swing as a rigid arm.
 
 ### Cloth
 
-Automatic. Cloth follows the instantaneous wind including gusts, so a flag snaps
+Automatic, with the **Cloth** plugin from the Marketplace installed. Cloth follows the instantaneous wind including gusts, so a flag snaps
 in the same gust that flattens the grass beneath it. The world wind occupies the
 first slot in the cloth wind list; any extra forces a scene pushes (a scripted
 downdraft, a fan) add on top rather than being overwritten.

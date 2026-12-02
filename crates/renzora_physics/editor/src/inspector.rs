@@ -9,7 +9,7 @@ use renzora_ember::UiInteraction;
 use renzora_editor_api::InspectorEntry;
 
 use renzora_physics::{
-    ColliderEditMode, CollisionShapeData, CollisionShapeType, PhysicsBodyData, PhysicsBodyType,
+    CoefficientCombine, ColliderEditMode, CollisionShapeData, CollisionShapeType, PhysicsBodyData, PhysicsBodyType,
 };
 
 /// Register all physics inspector entries, spawn presets, icons, and observers via `AppEditorExt`.
@@ -391,13 +391,13 @@ fn physics_body_native(world: &mut World, entity: Entity) -> Entity {
                 _ => 0,
             },
             move |w, v: &usize| {
-                if let Some(mut b) = w.get_mut::<PhysicsBodyData>(entity) {
-                    b.body_type = match v {
-                        1 => PhysicsBodyType::StaticBody,
-                        2 => PhysicsBodyType::KinematicBody,
-                        _ => PhysicsBodyType::RigidBody,
-                    };
-                }
+                let kind = match v {
+                    1 => PhysicsBodyType::StaticBody,
+                    2 => PhysicsBodyType::KinematicBody,
+                    _ => PhysicsBodyType::RigidBody,
+                };
+                edit_body(w, entity, |b| b.body_type = kind);
+                seal(w);
             },
         );
         rows.push(inspector_row(commands, &fonts.ui, "Body Type", dd));
@@ -411,11 +411,7 @@ fn physics_body_native(world: &mut World, entity: Entity) -> Entity {
                     commands,
                     dv,
                     move |w| w.get::<PhysicsBodyData>(entity).map(get).unwrap_or(0.0),
-                    move |w, v: &f32| {
-                        if let Some(mut b) = w.get_mut::<PhysicsBodyData>(entity) {
-                            set(&mut b, *v);
-                        }
-                    },
+                    move |w, v: &f32| edit_body(w, entity, |b| set(b, *v)),
                 );
                 inspector_row(commands, &fonts.ui, label, dv)
             };
@@ -432,12 +428,76 @@ fn physics_body_native(world: &mut World, entity: Entity) -> Entity {
             ccd,
             move |w| w.get::<PhysicsBodyData>(entity).map(|b| b.ccd).unwrap_or(false),
             move |w, v: &bool| {
-                if let Some(mut b) = w.get_mut::<PhysicsBodyData>(entity) {
-                    b.ccd = *v;
-                }
+                let v = *v;
+                edit_body(w, entity, |b| b.ccd = v);
+                seal(w);
             },
         );
         rows.push(inspector_row(commands, &fonts.ui, "Continuous (CCD)", ccd));
+
+        // Dominance is a small integer; the drag value rounds what it writes.
+        rows.push(float_row(commands, fonts, "Dominance", 0.0, 0.1, -127.0, 127.0, |b| b.dominance as f32, |b, v| {
+            b.dominance = v.round().clamp(-127.0, 127.0) as i8;
+        }));
+        // Zero is no limit, which is what a fresh body has.
+        rows.push(float_row(commands, fonts, "Max Speed", 0.0, 0.1, 0.0, f32::MAX, |b| b.max_linear_speed, |b, v| b.max_linear_speed = v));
+        rows.push(float_row(commands, fonts, "Max Spin", 0.0, 0.1, 0.0, f32::MAX, |b| b.max_angular_speed, |b, v| b.max_angular_speed = v));
+
+        let toggle_row = |commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, label: &'static str, get: fn(&PhysicsBodyData) -> bool, set: fn(&mut PhysicsBodyData, bool)| {
+            let t = renzora_ember::widgets::toggle_switch(commands, false);
+            bind_2way(
+                commands,
+                t,
+                move |w| w.get::<PhysicsBodyData>(entity).map(get).unwrap_or(false),
+                move |w, v: &bool| {
+                    let v = *v;
+                    edit_body(w, entity, |b| set(b, v));
+                    seal(w);
+                },
+            );
+            inspector_row(commands, &fonts.ui, label, t)
+        };
+        rows.push(toggle_row(commands, fonts, "Never Sleep", |b| b.never_sleep, |b, v| b.never_sleep = v));
+
+        // The mass overrides: a toggle to take over from the colliders, and
+        // the value itself shown only while it is on. Turning one on starts
+        // from a value that changes nothing visible (the middle, unit moments)
+        // rather than from zero, which for inertia would mean "the colliders'".
+        let vec3_row = |commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, label: &'static str, get: fn(&PhysicsBodyData) -> Option<Vec3>, set: fn(&mut PhysicsBodyData, Vec3)| {
+            const AXES: [(&str, (u8, u8, u8)); 3] = [("X", (230, 90, 90)), ("Y", (130, 200, 90)), ("Z", (90, 150, 230))];
+            let group = commands.spawn(Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(4.0), flex_grow: 1.0, min_width: Val::Px(0.0), ..default() }).id();
+            let mut kids = Vec::new();
+            for (i, (ax, axc)) in AXES.iter().enumerate() {
+                let dv = drag_value(commands, &fonts.ui, ax, *axc, 0.0, 0.01);
+                bind_2way(
+                    commands,
+                    dv,
+                    move |w| w.get::<PhysicsBodyData>(entity).and_then(get).map_or(0.0, |v| v[i]),
+                    move |w, v: &f32| {
+                        edit_body(w, entity, |b| {
+                            let mut cur = get(b).unwrap_or_default();
+                            cur[i] = *v;
+                            set(b, cur);
+                        })
+                    },
+                );
+                kids.push(dv);
+            }
+            commands.entity(group).add_children(&kids);
+            let row = inspector_row(commands, &fonts.ui, label, group);
+            renzora_ember::reactive::tracked::bind_display(commands, row, move |w| {
+                w.get::<PhysicsBodyData>(entity).and_then(get).is_some()
+            });
+            row
+        };
+        rows.push(toggle_row(commands, fonts, "Custom Center", |b| b.center_of_mass.is_some(), |b, on| {
+            b.center_of_mass = on.then_some(Vec3::ZERO);
+        }));
+        rows.push(vec3_row(commands, fonts, "Center of Mass", |b| b.center_of_mass, |b, v| b.center_of_mass = Some(v)));
+        rows.push(toggle_row(commands, fonts, "Custom Inertia", |b| b.inertia.is_some(), |b, on| {
+            b.inertia = on.then_some(Vec3::ONE);
+        }));
+        rows.push(vec3_row(commands, fonts, "Inertia", |b| b.inertia, |b, v| b.inertia = Some(v)));
 
         commands.entity(col).add_children(&rows);
 
@@ -516,7 +576,7 @@ fn read_lock(w: &Rx, e: Entity, rotation: bool, axis: usize) -> bool {
 }
 
 fn write_lock(w: &mut World, e: Entity, rotation: bool, axis: usize, v: bool) {
-    if let Some(mut b) = w.get_mut::<PhysicsBodyData>(e) {
+    edit_body(w, e, |b| {
         if rotation {
             match axis {
                 0 => b.lock_rotation_x = v,
@@ -530,7 +590,47 @@ fn write_lock(w: &mut World, e: Entity, rotation: bool, axis: usize, v: bool) {
                 _ => b.lock_translation_z = v,
             }
         }
+    });
+    seal(w);
+}
+
+/// Every edit the Physics Body card makes goes through here, as the Collision
+/// Shape card's do through [`edit_shape`], so each is one undo step: a scrub
+/// of one number shares a merge key and is one step, and a toggle or dropdown
+/// seals its own.
+fn edit_body(w: &mut World, entity: Entity, edit: impl FnOnce(&mut PhysicsBodyData)) {
+    let Some(before) = w.get::<PhysicsBodyData>(entity).cloned() else { return };
+    let mut after = before.clone();
+    edit(&mut after);
+    if after == before {
+        return;
     }
+    if let Some(mut b) = w.get_mut::<PhysicsBodyData>(entity) {
+        *b = after.clone();
+    }
+    fn restore(w: &mut World, snap: &(Entity, PhysicsBodyData)) {
+        if let Some(mut b) = w.get_mut::<PhysicsBodyData>(snap.0) {
+            *b = snap.1.clone();
+        }
+    }
+    let ctx = renzora_undo::active_context(w);
+    renzora_undo::record(
+        w,
+        ctx,
+        Box::new(renzora_undo::SnapshotCmd {
+            label: "Physics Body".to_string(),
+            before: (entity, before),
+            after: (entity, after),
+            restore,
+            merge_key: Some(format!("physics-body-{entity}")),
+        }),
+    );
+}
+
+/// End the current undo step, so a click is not merged into the next scrub.
+fn seal(w: &mut World) {
+    let ctx = renzora_undo::active_context(w);
+    renzora_undo::seal(w, &ctx);
 }
 
 // ── Collision Shape ─────────────────────────────────────────────────────────
@@ -806,6 +906,42 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
         bind_display(commands, r_rotation, move |w| !matches!(shape_of(w, entity), Some(CollisionShapeType::Mesh)));
         let r_friction = float_row(commands, fonts, "Friction", 0.01, 0.0, 2.0, |s| s.friction, |s, v| s.friction = v);
         let r_restitution = float_row(commands, fonts, "Restitution", 0.01, 0.0, 2.0, |s| s.restitution, |s, v| s.restitution = v);
+        let r_rolling = float_row(
+            commands,
+            fonts,
+            "Rolling Resistance",
+            0.005,
+            0.0,
+            1.0,
+            |s| s.rolling_resistance,
+            |s, v| s.rolling_resistance = v,
+        );
+        let r_density = float_row(commands, fonts, "Density", 0.01, 0.0, f32::MAX, |s| s.density, |s, v| s.density = v);
+
+        // How this collider's friction and restitution meet another's.
+        let combine_names: Vec<&str> = CoefficientCombine::ALL.iter().map(|c| c.label()).collect();
+        let combine_row = |commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, label: &'static str, get: fn(&CollisionShapeData) -> CoefficientCombine, set: fn(&mut CollisionShapeData, CoefficientCombine)| {
+            let dd = dropdown(commands, fonts, &combine_names, 0);
+            bind_2way(
+                commands,
+                dd,
+                move |w| {
+                    let rule = w.get::<CollisionShapeData>(entity).map(get).unwrap_or_default();
+                    CoefficientCombine::ALL.iter().position(|c| *c == rule).unwrap_or(0)
+                },
+                move |w, v: &usize| {
+                    let rule = CoefficientCombine::ALL.get(*v).copied().unwrap_or_default();
+                    edit_shape(w, entity, |s| set(s, rule));
+                    let ctx = renzora_undo::active_context(w);
+                    renzora_undo::seal(w, &ctx);
+                },
+            );
+            inspector_row(commands, &fonts.ui, label, dd)
+        };
+        let r_friction_combine =
+            combine_row(commands, fonts, "Friction Combine", |s| s.friction_combine, |s, v| s.friction_combine = v);
+        let r_restitution_combine =
+            combine_row(commands, fonts, "Restitution Combine", |s| s.restitution_combine, |s, v| s.restitution_combine = v);
 
         let sensor = toggle_switch(commands, false);
         bind_2way(
@@ -839,7 +975,7 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
         let r_layers = layer_row(commands, fonts, entity, "Layers", |s| s.collision_layers, |s, v| s.collision_layers = v);
         let r_collides = layer_row(commands, fonts, entity, "Collides With", |s| s.collides_with, |s, v| s.collides_with = v);
 
-        let rows = [r_edit, r_apply, r_shape, r_half_extents, r_radius, r_half_height, r_mesh, r_poly, r_offset, r_rotation, r_friction, r_restitution, r_sensor, r_one_way, r_layers, r_collides];
+        let rows = [r_edit, r_apply, r_shape, r_half_extents, r_radius, r_half_height, r_mesh, r_poly, r_offset, r_rotation, r_friction, r_restitution, r_friction_combine, r_restitution_combine, r_rolling, r_density, r_sensor, r_one_way, r_layers, r_collides];
         commands.entity(col).add_children(&rows);
         col
     })

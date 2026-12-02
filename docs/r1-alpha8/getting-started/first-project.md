@@ -23,18 +23,6 @@ my-game/
 
 You will add more folders as you go. The editor makes them when it needs them.
 
-### The walkthrough
-
-The first time you open the editor a small card appears in the corner and walks you through the basics: moving the camera, selecting, using the gizmo, then panels, Settings and themes.
-
-Each step asks you to actually do the thing, and the editor notices when you have. Steps that point at a button glow the target and float an arrow at it. Drag the card by its header if it is in the way.
-
-<!-- screenshot: tutorial_card.png - the tutorial card with a glowing target and green arrow pointing at a button -->
-
-There is more than one chapter. Finish the first and **Help > Getting Started Tutorial** reopens at the chapter list. Chapters unlock in order.
-
-**Skip** moves past one step. The **✕** closes the tutorial and counts as seen, so it will not open itself again.
-
 ## Add an object
 
 In the **Hierarchy** panel, click **+ Add Entity**. A search overlay opens with everything you can put in a scene: shapes, lights, cameras and more, sorted into categories.

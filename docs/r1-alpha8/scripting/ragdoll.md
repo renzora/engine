@@ -1,10 +1,16 @@
 # Ragdoll Physics
 
-Skeletal ragdoll physics, provided by the `renzora_ragdoll` plugin. It auto-builds a rigid body per bone from your skinned mesh's skeleton, plus a joint between every parent/child bone, and lets scripts toggle the whole skeleton between animated and physically-simulated with a single call.
+Skeletal ragdoll physics, provided by the **Ragdoll** plugin from the Marketplace. It auto-builds a rigid body per bone from your skinned mesh's skeleton, plus a joint between every parent/child bone, and lets scripts toggle the whole skeleton between animated and physically-simulated with a single call.
+
+## Installing
+
+Install **Ragdoll** from the Marketplace. It is a [native plugin](/docs/r1-alpha8/extending/native-plugins) with `Runtime` scope, so it runs in the editor viewport and ships with your game: the Export window ticks it automatically for a project whose scenes contain a `Ragdoll`. A game that only reaches the ragdoll from a script needs it ticked by hand in the export's Plugins tab.
+
+Scenes saved while ragdolls were built into the engine load unchanged once the plugin is installed.
 
 ## Physics engine
 
-`renzora_ragdoll` is an in-workspace plugin compiled into the engine. Its bones and joints are ordinary [physics API](/docs/r1-alpha8/scripting/physics) data (`PhysicsBodyData`, `CollisionShapeData` and spherical `PhysicsJoint`s), so a ragdoll runs on whichever engine simulates the project's 3D world: the bundled avian, or Rapier from its plugin. It is optional in the feature graph, so the lean exporter leaves it out of a game with no ragdolls in it.
+The ragdoll's bones and joints are ordinary [physics API](/docs/r1-alpha8/scripting/physics) data (`PhysicsBodyData`, `CollisionShapeData` and spherical `PhysicsJoint`s), so a ragdoll runs on whichever engine simulates the project's 3D world: Renzora Physics, or a plugin's engine.
 
 The bones' generated physics data is never saved with the scene: the ragdoll builds it again on load.
 

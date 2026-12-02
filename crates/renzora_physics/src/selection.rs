@@ -42,6 +42,7 @@ pub fn switch_backend(world: &mut World, dim: PhysicsDim, name: &str) -> bool {
 
     if let Some(old) = &old {
         old.detach(world, dim);
+        strip_runtime_components(world, old.runtime_type_prefixes());
     }
     world.resource_mut::<PhysicsBackends>().select(name, dim);
 
@@ -81,6 +82,64 @@ pub fn switch_backend(world: &mut World, dim: PhysicsDim, name: &str) -> bool {
     true
 }
 
+/// Remove every component whose type path starts with one of `prefixes` from
+/// every entity that has one.
+///
+/// A backend's `detach` removes what it inserted, but avian's bodies and
+/// colliders pull in a dozen required components of their own (`Position`,
+/// `ComputedMass`, `ColliderAabb`, ...) that outlive the bundle. Left behind
+/// they cost nothing at runtime yet fill the inspector with stale numbers from
+/// an engine that is no longer running, which reads as though it still is.
+/// The prefixes are the ones the backend already declares so its components
+/// never reach a saved scene, so this needs nothing new from a backend.
+///
+/// The path comes from the type registry, and from the component's own name
+/// for the few avian components that are not reflected; that name exists only
+/// in a build with Bevy's `debug` feature, and without it those few stay.
+fn strip_runtime_components(world: &mut World, prefixes: &[&str]) {
+    if prefixes.is_empty() {
+        return;
+    }
+    let registry = world.get_resource::<AppTypeRegistry>().map(|r| r.0.clone());
+    let ids: Vec<bevy::ecs::component::ComponentId> = {
+        let registry = registry.as_ref().map(|r| r.read());
+        world
+            .components()
+            .iter_registered()
+            .filter(|(_, info)| {
+                let reflected = info
+                    .type_id()
+                    .and_then(|id| registry.as_ref()?.get(id))
+                    .map(|r| r.type_info().type_path().to_string());
+                let path = reflected.or_else(|| {
+                    bevy::utils::DebugName::ENABLED.then(|| info.name().to_string())
+                });
+                path.is_some_and(|p| prefixes.iter().any(|prefix| p.starts_with(prefix)))
+            })
+            .map(|(id, _)| id)
+            .collect()
+    };
+    if ids.is_empty() {
+        return;
+    }
+    // Resources are entities too, and avian's (`PhysicsTransformConfig`,
+    // its solver settings) carry the same prefix. They belong to the plugin,
+    // not to a body, and avian's systems fail without them, so resource
+    // entities are left alone.
+    let resource_marker = bevy::ecs::component::IS_RESOURCE;
+    let entities: Vec<Entity> = world
+        .archetypes()
+        .iter()
+        .filter(|a| !a.contains(resource_marker) && ids.iter().any(|id| a.contains(*id)))
+        .flat_map(|a| a.entities().iter().map(|e| e.id()))
+        .collect();
+    for entity in entities {
+        if let Ok(mut e) = world.get_entity_mut(entity) {
+            e.remove_by_ids(&ids);
+        }
+    }
+}
+
 /// What the project asked for last time we looked, per world, so a missing
 /// backend is reported once rather than every frame.
 #[derive(Default)]
@@ -117,7 +176,15 @@ pub(crate) fn follow_project_backends(world: &mut World, mut last: Local<LastReq
         let target = match &wanted {
             Some(name) if backends.for_dim(dim).any(|b| b.name() == name) => name.clone(),
             Some(name) => {
-                if first_look {
+                if first_look && name.starts_with("avian") {
+                    // A project set up before avian was removed (2026-12-01)
+                    // names it. Not a fault to warn about: say where it went.
+                    let msg = format!(
+                        "this project picked `{name}`, which was removed from the engine; it runs on Renzora Physics instead (Project Settings > Physics)"
+                    );
+                    info!("[Physics] {msg}");
+                    renzora_log_api::console_info("Physics", msg);
+                } else if first_look {
                     let msg = format!(
                         "project.toml asks for physics backend `{name}`, which is not installed; using the default"
                     );
@@ -145,9 +212,10 @@ pub(crate) fn follow_project_backends(world: &mut World, mut last: Local<LastReq
 /// choice has been applied and again whenever it changes. The registration
 /// lines at boot cannot say this: the project is read a few frames later.
 ///
-/// The engine ships no physics engine of its own: avian and Rapier are both
-/// plugins. So "none" is a real state, and an easy one to miss, because every
-/// body and collider still loads and simply never moves. It is said as a warning.
+/// [`PhysicsPlugin`](crate::PhysicsPlugin) installs Renzora Physics, so "none"
+/// means an app that added the plugin's systems some other way. It is said as
+/// a warning, because every body and collider still loads and simply never
+/// moves, which is easy to miss.
 fn announce_running(world: &World, announced: &mut Option<(String, String)>) {
     let backends = world.get_resource::<PhysicsBackends>();
     let name = |dim| {
@@ -161,8 +229,7 @@ fn announce_running(world: &World, announced: &mut Option<(String, String)>) {
         warn!("[Physics] no physics engine is installed; bodies and colliders will not simulate");
         renzora_log_api::console_warn(
             "Physics",
-            "No physics engine is installed, so bodies and colliders will not move or collide. \
-             Install a physics plugin (Avian Physics or Rapier Physics) from the marketplace.",
+            "No physics engine is installed, so bodies and colliders will not move or collide.",
         );
     } else {
         info!("[Physics] running 3D on `{}`, 2D on `{}`", now.0, now.1);

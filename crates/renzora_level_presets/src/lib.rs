@@ -104,7 +104,7 @@ pub use renzora_scene_api::CameraEffectsSeeded;
 ///
 /// 2D cameras are excluded: the bucket is the *3D* image-quality set (TAA and
 /// auto-exposure need the 3D prepass/HDR path; bloom/tonemapping are tuned for
-/// it), and 2D lighting has its own per-camera config (`renzora_light2d`).
+/// it), and 2D lighting has its own per-camera config (the 2D Lighting plugin).
 fn seed_camera_effects(
     mut commands: Commands,
     cams: Query<Entity, (With<SceneCamera>, Without<CameraEffectsSeeded>, Without<Camera2d>)>,

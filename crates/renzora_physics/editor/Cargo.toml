@@ -13,6 +13,8 @@ bevy = { workspace = true }
 renzora_physics_api = { path = "../../api/renzora_physics_api" }
 renzora_physics = { path = ".." }
 renzora_ember = { path = "../../renzora_ember" }
+# The Physics Stats panel's entry in the Add-Panel picker.
+renzora_shell_api = { path = "../../api/renzora_shell_api" }
 # Collision Shape card edits are undo steps.
 renzora_undo = { path = "../../renzora_undo" }
 

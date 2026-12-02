@@ -2665,6 +2665,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "Kerangka"
 "viewport.gizmos.physics" = "Fisika"
 "viewport.gizmos.colliders" = "Collider"
+"viewport.gizmos.physics_contacts" = "Kontak"
+"viewport.gizmos.physics_velocities" = "Kecepatan"
+"viewport.gizmos.physics_shapes" = "Bentuk Simulasi"
+"viewport.gizmos.physics_sleep" = "Benda Tidur"
+"viewport.gizmos.physics_queries" = "Kueri"
 
 # ─── inspector ───
 "inspector.add_short" = "Tambah"

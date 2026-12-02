@@ -72,7 +72,9 @@ The left of the top bar names your project and the document you are in, with an 
 - **Project scenes**: every scene in your project's `scenes/` folder. The boot scene has a star. Hovering a scene shows a green play button that runs the game in that scene.
 - **New Scene**, **Open Scene File...**, and, while a scene is in front of you, **Set as Boot Scene**, which makes it the one the game starts on.
 
-**Play** is at the right of the top bar, beside the Marketplace. It starts the boot scene, as the shipped game does. The caret joined to it opens two choices: **Play Game**, the same as Play, and **Play Current Scene**, which starts the game in the scene you have open instead, without making it the boot scene. **Restart** replays whichever scene the game was started in.
+**Play** is at the right of the top bar, beside the Marketplace. It starts the boot scene, as the shipped game does. The caret joined to it opens three choices: **Play Game**, the same as Play, **Play Current Scene**, which starts the game in the scene you have open instead, without making it the boot scene, and **Simulate**. **Restart** replays whichever scene the game was started in.
+
+**Simulate** runs physics on the scene you are editing, inside the editor, so you can watch bodies fall, stack and settle where you placed them. It is not the game: there is no game camera and no separate window, and the editor camera, gizmos, selection and inspector all stay live, with an outline round the viewport while it runs. Animation, cloth and scripts run too. Play reads **Stop** while simulating, and Stop puts the scene back exactly as it was when you pressed Simulate, so nothing the simulation moved is saved. Edits you make during a simulation are undone with it.
 
 ## Open documents
 

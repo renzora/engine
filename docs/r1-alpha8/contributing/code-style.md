@@ -4,7 +4,7 @@ Coding conventions for contributing to the Renzora engine workspace — formatti
 
 ## Formatting
 
-Renzora uses **rustfmt defaults**. There is no top-level `rustfmt.toml` (the only one in the tree belongs to a vendored crate, `vendor/bevy_silk`), so the standard style applies everywhere. Format before you commit, running rustfmt through the toolchain container:
+Renzora uses **rustfmt defaults**. There is no `rustfmt.toml` anywhere in the tree, so the standard style applies everywhere. Format before you commit, running rustfmt through the toolchain container:
 
 ```bash
 renzora shell -- cargo fmt --all
@@ -39,7 +39,6 @@ CI denies all warnings. Lint locally with `renzora check`, which runs the follow
 cargo clippy --workspace --no-deps \
     --exclude bevy_gauge \
     --exclude bevy_mod_outline \
-    --exclude bevy_silk \
     --exclude vleue_navigator \
     --exclude bevy_args \
     --exclude bevy_interleave \
@@ -64,7 +63,7 @@ Tests run with the same first-party scope as Clippy, excluding the vendored crat
 ```bash
 cargo test --workspace \
     --exclude bevy_gauge --exclude bevy_mod_outline \
-    --exclude bevy_silk --exclude vleue_navigator \
+    --exclude vleue_navigator \
     --exclude bevy_args --exclude bevy_interleave \
     --exclude bevy_interleave_interface --exclude bevy_interleave_macros \
     --exclude bevy_mod_openxr --exclude bevy_mod_xr --exclude bevy_xr_utils
@@ -88,7 +87,7 @@ Standard Rust naming, plus the `renzora_` crate prefix:
 
 - Plugin types end in `Plugin` (`PhysicsPlugin`, `MarkupPlugin`, `ClothPlugin`).
 - The editor half of a dual-mode crate is named `renzora_<name>_editor` and its plugin is `<Name>EditorPlugin` (e.g. `renzora_physics_editor` / `PhysicsEditorPlugin`).
-- Vendored crates keep their upstream names (`bevy_hui`, `bevy_silk`, `vleue_navigator`) — don't rename them to fit the prefix.
+- Vendored crates keep their upstream names (`bevy_hui`, `bevy_oxr`, `vleue_navigator`): don't rename them to fit the prefix.
 
 ## Workspace and crate layout
 

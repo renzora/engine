@@ -22,6 +22,7 @@
 use bevy::prelude::*;
 
 pub mod inspector;
+pub mod stats_panel;
 mod vehicle_inspector;
 
 /// Background queue for bulk-stamping mesh colliders on a hierarchy, chunked
@@ -97,5 +98,6 @@ impl Plugin for PhysicsEditorPlugin {
         app.init_resource::<ColliderStampQueue>();
         app.add_systems(Update, drain_collider_stamp_queue);
         inspector::register_physics_inspectors(app);
+        stats_panel::register(app);
     }
 }

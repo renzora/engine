@@ -1,20 +1,20 @@
-//! The engine's physics API, with no physics engine in it.
+//! Renzora's physics, in one crate.
 //!
-//! This crate owns everything about physics that is renzora's rather than a
-//! solver's: the components scenes save, routing each entity to the 2D or 3D
-//! world, resolving colliders, script actions, the read-back state scripts
-//! see, world settings, collide-and-slide, and the scene queries
-//! particles use. What actually simulates is a backend behind
-//! `renzora_physics_api::physics::PhysicsBackend`, registered by `renzora_avian_physics`
-//! or by a plugin installed beside the engine.
+//! - [`engine`]: Renzora Physics, the engine's own rigid-body physics engine,
+//!   and the backend that runs it for the 3D and the 2D world.
+//! - The rest is what connects any physics engine to the scene: the components
+//!   scenes save, routing each entity to the 2D or 3D world, resolving
+//!   colliders, script actions, the read-back state scripts see, world
+//!   settings, collide-and-slide, vehicles, and the scene queries particles use.
 //!
-//! Without any backend this crate still builds and runs: entities are routed
-//! and colliders resolved, and nothing moves (the console says so, see
-//! `selection::announce_running`). Crates like `renzora_terrain` keep tagging
-//! chunks with collider data either way.
+//! The two meet only through `renzora_physics_api::physics::PhysicsBackend`,
+//! so a physics engine installed as a plugin slots in beside Renzora Physics
+//! and a project picks per world which one simulates (Project Settings >
+//! Physics).
 
 pub mod auto_fit;
 pub mod data;
+pub mod engine;
 pub mod properties;
 pub mod read_state;
 pub mod resolve;
@@ -23,6 +23,7 @@ pub mod scene_query;
 pub mod script_extension;
 pub mod selection;
 pub mod slide;
+mod stats;
 pub mod vehicle;
 
 /// When `active`, the editor enters "edit collider" mode for the selected entity:
@@ -56,7 +57,7 @@ pub fn not_editing(play_mode: Option<Res<PlayModeState>>) -> bool {
     play_mode.is_none_or(|pm| !pm.is_editing())
 }
 
-/// The engine half of physics. Simulates nothing by itself; see the crate docs.
+/// Physics: the scene side, and Renzora Physics to simulate it.
 ///
 /// Runs the simulation immediately. In the editor the companion
 /// `renzora_physics_editor::PhysicsEditorPlugin` adds a `Startup` system that
@@ -73,6 +74,7 @@ impl Plugin for PhysicsPlugin {
             .register_type::<PhysicsBodyType>()
             .register_type::<CollisionShapeData>()
             .register_type::<CollisionShapeType>()
+            .register_type::<renzora_physics_api::physics::CoefficientCombine>()
             .register_type::<Physics2d>()
             .register_type::<PhysicsReadState>()
             .register_type::<read_state::CollisionReadState>()
@@ -96,6 +98,7 @@ impl Plugin for PhysicsPlugin {
         app.init_resource::<PhysicsBackends>()
             .init_resource::<PhysicsSettings>()
             .init_resource::<PhysicsCommands>()
+            .init_resource::<renzora_physics_api::physics::PhysicsStats>()
             .init_resource::<PhysicsPropertiesState>()
             .init_resource::<PendingKinematicSlides>();
 
@@ -164,6 +167,7 @@ impl Plugin for PhysicsPlugin {
                 read_state::update_physics_read_state,
                 read_state::update_collision_read_state,
                 apply_property_commands,
+                stats::count_physics_stats,
             )
                 .in_set(PhysicsSet::Read),
         );
@@ -201,6 +205,11 @@ impl Plugin for PhysicsPlugin {
             );
             extensions.register(script_extension::PhysicsScriptExtension);
         }
+
+        // Renzora Physics, the engine's physics engine. Installed here, after
+        // everything above it reads, so it is always the first backend and
+        // turning physics on is all a game needs to simulate.
+        app.add_plugins(engine::RenzoraPhysicsPlugin);
     }
 }
 

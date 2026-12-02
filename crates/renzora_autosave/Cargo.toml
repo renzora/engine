@@ -4,10 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "Periodic scene auto-save. Editor-only plugin: counts down a user-set interval, then re-saves the open scene through the same path as Ctrl+S. The status bar's left label shows the live 'Auto save in Ns' countdown in place of 'Ready'."
 
-# Editor-scope plugin, linked into the `renzora_editor` image. Its
-# Its Editor-scope plugin table puts it in the generated editor plugin list,
-# which is the only place an Editor-scope plugin is installed from. Mirrors
-# `renzora_tutorial`.
+# Editor-scope plugin, linked into the `renzora_editor` image. Its Editor-scope
+# plugin table puts it in the generated editor plugin list, which is the only
+# place an Editor-scope plugin is installed from.
 
 [dependencies]
 renzora_shell_api = { path = "../api/renzora_shell_api" }

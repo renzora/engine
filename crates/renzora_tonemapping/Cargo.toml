@@ -21,7 +21,7 @@ serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 # The format scenes are saved in, for the test that grading survives a save.
-ron = "0.8"
+ron = "0.12"
 
 [lints]
 workspace = true

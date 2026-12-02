@@ -18,8 +18,8 @@ use renzora_editor_api::{AppEditorExt, InspectorEntry};
 // ============================================================================
 
 /// Scripts read as **inherent to every entity** (`has_fn` is unconditionally
-/// true) rather than as an Add-Component entry, the same way `renzora_light2d`
-/// makes 2D lighting inherent to a `Camera2d`. Attaching a script is one of the
+/// true) rather than as an Add-Component entry, the same way the 2D Lighting
+/// plugin makes 2D lighting inherent to a `Camera2d`. Attaching a script is one of the
 /// most common things anyone does in the editor, and routing it through
 /// Add Component → search "Scripts" → then drop the file was two clicks of pure
 /// ceremony in front of the actual action.

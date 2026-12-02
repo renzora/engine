@@ -2665,6 +2665,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "骨骼"
 "viewport.gizmos.physics" = "物理"
 "viewport.gizmos.colliders" = "碰撞体"
+"viewport.gizmos.physics_contacts" = "接触点"
+"viewport.gizmos.physics_velocities" = "速度"
+"viewport.gizmos.physics_shapes" = "模拟形状"
+"viewport.gizmos.physics_sleep" = "休眠物体"
+"viewport.gizmos.physics_queries" = "查询"
 
 # ─── inspector ───
 "inspector.add_short" = "添加"

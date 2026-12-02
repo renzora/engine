@@ -2662,6 +2662,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "Скелет"
 "viewport.gizmos.physics" = "Фізика"
 "viewport.gizmos.colliders" = "Колайдери"
+"viewport.gizmos.physics_contacts" = "Контакти"
+"viewport.gizmos.physics_velocities" = "Швидкості"
+"viewport.gizmos.physics_shapes" = "Симульовані форми"
+"viewport.gizmos.physics_sleep" = "Сплячі тіла"
+"viewport.gizmos.physics_queries" = "Запити"
 
 # ─── inspector ───
 "inspector.add_short" = "Додати"
