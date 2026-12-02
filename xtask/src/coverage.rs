@@ -68,12 +68,9 @@ use std::process::{Command, ExitCode};
 /// and breaks on every API drift; counting their lines would also bury the
 /// first-party number under ~100k lines we do not own.
 const VENDORED: &[&str] = &[
-    "bevy_firefly",
     "bevy_gauge",
-    "bevy_gaussian_splatting",
     "bevy_hui",
     "bevy_mod_outline",
-    "bevy_silk",
     "vleue_navigator",
     "polyanya",
     "bvh2d",

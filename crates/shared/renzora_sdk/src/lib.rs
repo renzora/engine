@@ -48,7 +48,7 @@ pub use renzora_bus_api as bus;
 pub use renzora_asset_api as assets;
 
 // `renzora::physics`, `renzora::vehicle`, `renzora::scene_query`.
-pub use renzora_physics_api::{physics, scene_query, vehicle};
+pub use renzora_physics_api::{physics, scene_query, slide, vehicle};
 
 // `renzora::particles`: the components that place and drive a particle
 // effect, so a script can spawn a hit spark or an explosion itself.

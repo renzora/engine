@@ -15,7 +15,7 @@ serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 # A test reads a collision shape written in the RON scene format.
-ron = "0.8"
+ron = "0.12"
 
 [lints]
 workspace = true

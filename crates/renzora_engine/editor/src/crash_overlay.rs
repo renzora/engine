@@ -102,6 +102,10 @@ fn spawn_overlay(commands: &mut Commands, fonts: &EmberFonts, report: &CrashRepo
             Node {
                 width: Val::Px(640.0),
                 max_width: Val::Percent(94.0),
+                // Never taller than the window: a long report used to push the
+                // heading off the top and the Close button off the bottom.
+                max_height: Val::Percent(92.0),
+                overflow: Overflow::clip(),
                 flex_direction: FlexDirection::Column,
                 row_gap: Val::Px(6.0),
                 padding: UiRect::all(Val::Px(14.0)),
@@ -131,7 +135,19 @@ fn spawn_overlay(commands: &mut Commands, fonts: &EmberFonts, report: &CrashRepo
         12.0,
     );
     let err_label = line(commands, &fonts.ui, "Error:", text_muted(), 12.0);
-    let err = line(commands, &fonts.ui, &report.message, (235, 110, 110), 13.0);
+    // The error scrolls on its own. A GPU validation error lists every
+    // mismatched binding, a hundred lines and more, and drawn in full it pushed
+    // the rest of the panel out of the window.
+    let err_text = line(commands, &fonts.ui, &report.message, (235, 110, 110), 13.0);
+    let err_content = commands
+        .spawn(Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        })
+        .id();
+    commands.entity(err_content).add_child(err_text);
+    let err = scroll_area(commands, err_content, 260.0);
     let loc_label = line(commands, &fonts.ui, "Location:", text_muted(), 12.0);
     let loc = line(commands, &fonts.ui, &report.location, text_primary(), 12.0);
     let bt_label = line(commands, &fonts.ui, "Backtrace:", text_muted(), 12.0);
@@ -153,7 +169,7 @@ fn spawn_overlay(commands: &mut Commands, fonts: &EmberFonts, report: &CrashRepo
         ))
         .id();
     commands.entity(bt_content).add_child(bt_text);
-    let bt_scroll = scroll_area(commands, bt_content, 240.0);
+    let bt_scroll = scroll_area(commands, bt_content, 200.0);
 
     // Button row.
     let copy_btn = button(commands, &fonts.ui, "Copy to Clipboard");

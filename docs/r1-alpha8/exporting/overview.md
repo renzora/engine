@@ -261,7 +261,7 @@ nightly the button comes back, and downloading again replaces the old tree.
 
 ### Plugins
 
-Engine plugins — the post-process effects, GI, cloth and the rest — are ordinary
+Engine plugins (the post-process effects, GI, terrain and the rest) are ordinary
 crates linked into the binary, so a lean build simply doesn't compile the ones
 you switch off in the Features tab. Nothing special happens at export time.
 
@@ -435,8 +435,8 @@ It can be exact about this because a `.bsn` scene names every component by its
 full Rust path, so `renzora_terrain::data::TerrainData` sitting in a scene is
 proof that terrain is used, and its absence from every scene is proof that it
 isn't. Subsystems a script can reach without naming a type are matched on the
-script API instead — a Lua file calling `play_sound` keeps audio, one calling
-`parkour_jump` keeps the traversal controller.
+script API instead: a Lua file calling `play_sound` keeps audio, one calling
+`nav_set_destination` keeps navigation.
 
 A few features ride on others or on one component. **IK**, constraints and spring
 bones belong to **Skeletal animation**: an IK component in a scene or an IK call in
@@ -496,12 +496,13 @@ as "not used":
   follows the pipeline, which is what the engine does at runtime anyway.
 
 **Which physics engine** is not a scene question, so the scan reads it from
-Project Settings > Physics instead. The bundled Avian engine is its own toggle,
-**Avian physics engine**, ticked while any world with physics simulates with
-Avian (the default). A project that picked another engine for every world
-(Rapier, say) exports without Avian, and that engine's plugin ships with the game
+Project Settings > Physics instead. The engine's own Renzora Physics is its own
+toggle, **Renzora physics engine**, ticked while any world with physics
+simulates with it (the default, and what a project still naming the removed
+avian falls back to). A project that picked a plugin's engine for every world
+(Rapier, say) exports without it, and that engine's plugin ships with the game
 like any installed plugin; tick it in the Plugins list. Turning both physics
-toggles off turns Avian off with them.
+toggles off turns Renzora Physics off with them.
 
 Everything is still a toggle. If the scan gets a call wrong for your project —
 you spawn a terrain from a script that names nothing, say — untick or tick it and
@@ -606,8 +607,8 @@ pipeline back in and undo the saving. Current groups:
 
 Turning a parent off switches its children off **in the list**, not just at build
 time. So does turning **3D rendering** off, which takes terrain, water, the sky
-set, every post-process effect, cloth, ragdolls, parkour, gaussian
-splatting, forward decals and raytraced lighting with it — all of them are
+set, every post-process effect, forward decals and raytraced
+lighting with it — all of them are
 `bevy_pbr` underneath, so keeping one is not a bigger binary, it is a build that
 does not compile. The build has always enforced that; the list now shows it,
 instead of leaving twenty green toggles for features about to be dropped.

@@ -927,8 +927,6 @@ fn build_menu_items(
             menu_item(commands, fonts, "arrow-counter-clockwise", &renzora_lang_api::t_or("menu.view.reset_defaults", "Reset to Defaults"), |w| MenuCommand::ResetDefaults.run(w)),
         ],
         TopMenuKind::Help => vec![
-            menu_item(commands, fonts, "graduation-cap", &renzora_lang_api::t_or("menu.help.tutorial", "Getting Started Tutorial"), |w| MenuCommand::Tutorial.run(w)),
-            menu_sep(commands),
             menu_item(commands, fonts, "book-open", &renzora_lang_api::t("menu.help.documentation"), |w| MenuCommand::Documentation.run(w)),
             menu_item(commands, fonts, "youtube-logo", &renzora_lang_api::t("menu.help.youtube"), |w| MenuCommand::YouTube.run(w)),
             menu_item(commands, fonts, "discord-logo", &renzora_lang_api::t("menu.help.discord"), |w| MenuCommand::Discord.run(w)),
@@ -1067,7 +1065,6 @@ pub(crate) struct ResetDefaultsChoice {
     editor_settings: bool,
     viewport: bool,
     keybindings: bool,
-    tutorial: bool,
 }
 
 impl Default for ResetDefaultsChoice {
@@ -1077,11 +1074,6 @@ impl Default for ResetDefaultsChoice {
             editor_settings: true,
             viewport: true,
             keybindings: true,
-            // Off by default, unlike the other four. Redoing the tutorial is a
-            // thing you ask for, not a thing you want thrown in with "put my
-            // panels back" -- and having it re-offer itself unasked after an
-            // unrelated reset is exactly the behaviour onboarding gets hated for.
-            tutorial: false,
         }
     }
 }
@@ -1092,7 +1084,6 @@ impl ResetDefaultsChoice {
             || self.editor_settings
             || self.viewport
             || self.keybindings
-            || self.tutorial
     }
 }
 
@@ -1252,22 +1243,6 @@ pub(crate) fn reset_defaults_action(w: &mut World) {
             |w: &mut World, v: bool| {
                 if let Some(mut c) = w.get_resource_mut::<ResetDefaultsChoice>() {
                     c.keybindings = v;
-                }
-            },
-        ),
-        reset_option_row(
-            &mut commands,
-            &fonts,
-            "graduation-cap",
-            &renzora_lang_api::t_or("menu.view.reset_opt_tutorial", "Tutorial progress"),
-            &renzora_lang_api::t_or(
-                "menu.view.reset_opt_tutorial_sub",
-                "Forget which chapters are done, so the tutorial offers itself again",
-            ),
-            |w: &Rx| w.get_resource::<ResetDefaultsChoice>().is_some_and(|c| c.tutorial),
-            |w: &mut World, v: bool| {
-                if let Some(mut c) = w.get_resource_mut::<ResetDefaultsChoice>() {
-                    c.tutorial = v;
                 }
             },
         ),
@@ -1511,14 +1486,6 @@ pub(crate) fn reset_defaults_buttons(
             if choice.keybindings {
                 w.insert_resource(renzora_shell_api::keybindings::KeyBindings::default());
                 done.push("shortcuts");
-            }
-            if choice.tutorial {
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    let _ = renzora_project_api::save_tutorial_completed(false);
-                    let _ = renzora_project_api::save_tutorial_chapters(&[]);
-                }
-                done.push("tutorial");
             }
             renzora_log_api::console_info(
                 "Editor",

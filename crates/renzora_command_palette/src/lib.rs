@@ -290,9 +290,6 @@ fn collect_items(
         ("Convert Models to RVG...", |w| {
             w.insert_resource(renzora_project_api::ConvertModelsRequested);
         }),
-        ("Help: Getting Started Tutorial", |w| {
-            w.insert_resource(renzora_project_api::TutorialRequested);
-        }),
     ];
     for (label, handler) in menu_items {
         let h = *handler;

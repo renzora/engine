@@ -208,7 +208,23 @@ The counts refresh four times a second. Clicks pass straight through to the scen
 
 Everything is on by default except Labels, and each switch is saved with the project.
 
-Collider wireframes are cross-hatched so each face reads as a surface rather than a jumble of lines. Colour carries the body type: green static, orange dynamic, blue sensor.
+Collider wireframes are cross-hatched so each face reads as a surface rather than a jumble of lines. Colour carries the body type: green static, violet kinematic, orange dynamic, blue sensor.
+
+### Physics debugging
+
+Below Colliders, five more switches draw what the simulation is doing rather than what was authored. They are off by default and last for the session, not the project, and they read the same whichever physics engine runs the world. They are most useful during [Simulate](./panels-windows.md), or while a game runs its physics in the editor.
+
+| Switch | Draws |
+|---|---|
+| Contacts | Each point where bodies touch (yellow), with an arrow along the normal toward the body being pushed. A sensor overlap is a blue marker on the body inside it |
+| Velocities | A cyan arrow to where each moving body will be a quarter of a second from now, and a magenta line along the axis it spins about (an arc in 2D) |
+| Simulated Shapes | Every collider exactly as the physics engine received it, in white: mesh colliders triangle by triangle, terrain as its heightfield grid, object scale applied. Where it disagrees with the authored wireframe, the collider does not match its object |
+| Sleeping Bodies | Bodies the engine has put to sleep, in grey. One asleep in mid-air, or one that never sleeps, is the thing to look at |
+| Queries | Every ray and shape sweep made this frame, by anything (character controllers, particles, scripts): grey where it hit nothing, red to the point it hit, with that surface's normal |
+
+The 2D view has the same switches under its **Overlays** menu, sized in pixels. A very large collision mesh draws only its first 40,000 triangles, so the view stays responsive.
+
+For numbers rather than pictures, add the **Physics Stats** panel (the **+** on any tab bar, under Debug). For each world it shows which engine runs it, bodies by type, how many are asleep, colliders, joints, touching pairs, and the time the engine spent stepping (smoothed over about a second, with its share of a 60 fps frame), plus any lines the engine adds of its own (Renzora Physics splits its step into collision, solver and the rest). It updates four times a second, only while it is on screen.
 
 **Skeleton** is the one to turn off on heavy rigs. Bone gizmos are real meshes rebuilt every frame, so a densely boned character costs more than the line-based gizmos.
 

@@ -98,6 +98,14 @@ This is for **overlays**, such as a decal mesh laid over the ground. An overlay 
 
 The resolver honours the override by **cloning** the compiled material and setting the alpha mode on the clone. Every handle inside is shared with the master (textures, the compiled shader, the parameter block), so a variant costs one asset entry and no recompile, and one variant is shared by every entity asking for the same material at the same mode. Editing and saving the material re-derives it.
 
+### Meshes whose material belongs to their system
+
+`MaterialOwned` (also `renzora::MaterialOwned`) marks a mesh whose material is set by the system that spawned it, such as a particle effect's draw mesh. The resolver never resolves a `MaterialRef` onto such a mesh, and tools that put a material on every mesh under a group pass it by. A plugin that spawns meshes with its own Bevy material should add it, because a mesh with two materials at once crashes the renderer.
+
+```rust
+commands.entity(draw).insert((MeshMaterial3d(my_material), MaterialOwned));
+```
+
 ### Vertex colors
 
 A mesh with a `COLOR` attribute has its vertex color multiplied into `base_color`, the same as Bevy's `StandardMaterial` — including when the graph wires the `base_color` pin itself. This is what lets an overlay mesh carry its coverage in vertex alpha.

@@ -54,7 +54,7 @@ pub enum PhysicsBodyType {
 ///
 /// This component stores physics properties in a format that can be saved to
 /// scenes. At runtime the selected backend mirrors it into its own bodies.
-#[derive(Component, Clone, Debug, Reflect, Serialize, Deserialize)]
+#[derive(Component, Clone, Debug, PartialEq, Reflect, Serialize, Deserialize)]
 #[reflect(Component, Default, Serialize, Deserialize)]
 #[type_path = "renzora_physics::data"]
 pub struct PhysicsBodyData {
@@ -76,6 +76,45 @@ pub struct PhysicsBodyData {
     #[serde(default)]
     #[reflect(default)]
     pub ccd: bool,
+    /// Where the body balances, in its own frame, in place of the centre its
+    /// colliders give: low on a car so it does not roll over in a turn. `None`
+    /// leaves it to the colliders. Needs [`Caps::MASS_PROPERTIES`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[reflect(default)]
+    pub center_of_mass: Option<Vec3>,
+    /// The principal moments of inertia about the centre of mass, along the
+    /// body's own axes, in place of what its colliders give. A zero moment is
+    /// left to the colliders. Higher turns more sluggishly: a spinning top
+    /// given a large Y moment holds its spin. Needs [`Caps::MASS_PROPERTIES`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[reflect(default)]
+    pub inertia: Option<Vec3>,
+    /// In a contact between two moving bodies, the one with the higher
+    /// dominance is not pushed at all: a player at 1 walks through a pile of
+    /// crates at 0 without being slowed. Equal values (the default, 0) are
+    /// ordinary physics. Needs [`Caps::DOMINANCE`].
+    #[serde(default, skip_serializing_if = "is_zero_i8")]
+    #[reflect(default)]
+    pub dominance: i8,
+    /// The fastest the body may move, in units a second. Zero is no limit.
+    /// Needs [`Caps::SPEED_LIMITS`].
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[reflect(default)]
+    pub max_linear_speed: f32,
+    /// The fastest the body may turn, in radians a second. Zero is no limit.
+    /// Needs [`Caps::SPEED_LIMITS`].
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[reflect(default)]
+    pub max_angular_speed: f32,
+    /// Keep the body awake even when it is still, along with whatever it
+    /// rests on or is jointed to.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[reflect(default)]
+    pub never_sleep: bool,
+}
+
+fn is_zero_i8(v: &i8) -> bool {
+    *v == 0
 }
 
 impl Default for PhysicsBodyData {
@@ -93,6 +132,12 @@ impl Default for PhysicsBodyData {
             lock_translation_y: false,
             lock_translation_z: false,
             ccd: false,
+            center_of_mass: None,
+            inertia: None,
+            dominance: 0,
+            max_linear_speed: 0.0,
+            max_angular_speed: 0.0,
+            never_sleep: false,
         }
     }
 }
@@ -173,6 +218,84 @@ pub struct CollisionShapeData {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[reflect(default)]
     pub one_way: bool,
+    /// How much this collider resists rolling, and twisting in place on its
+    /// contact (a spun coin), as a fraction of the load on it: a solid ball
+    /// on it slows by about this times gravity over 1.4
+    /// (0.02 stops one rolling at 2 m/s in about fourteen seconds). Zero is
+    /// ideal rolling, where only damping slows a ball, so it rolls on far
+    /// longer than a real one would. A pair uses the larger of its two
+    /// values. Needs a backend that claims [`Caps::ROLLING_RESISTANCE`];
+    /// others ignore it.
+    ///
+    /// A new collider starts at 0.02 ([`DEFAULT_ROLLING_RESISTANCE`]): with
+    /// none, one ball still rolling against a heap keeps the whole heap
+    /// awake, and a heap of balls and boxes never sleeps. A collider saved
+    /// before that default existed has no value written and reads as zero,
+    /// so a saved scene behaves as it always did.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[reflect(default)]
+    pub rolling_resistance: f32,
+    /// Mass per unit volume. A body with no mass of its own is weighed by its
+    /// colliders' density; one with a mass shares it out by density, so a
+    /// hammer's dense head is the heavy end. Needs [`Caps::MASS_PROPERTIES`].
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    #[reflect(default = "one")]
+    pub density: f32,
+    /// How this collider's friction meets another's.
+    #[serde(default, skip_serializing_if = "CoefficientCombine::is_average")]
+    #[reflect(default)]
+    pub friction_combine: CoefficientCombine,
+    /// How this collider's restitution meets another's.
+    #[serde(default, skip_serializing_if = "CoefficientCombine::is_average")]
+    #[reflect(default)]
+    pub restitution_combine: CoefficientCombine,
+}
+
+/// How two colliders' coefficients become their contact's.
+///
+/// When the two colliders disagree, the rule later in this list wins: ice at
+/// `Min` stays slippery against anything at `Average`, and a trampoline at
+/// `Max` bounces whatever lands on it. Needs [`Caps::COMBINE_RULES`]; a
+/// backend without it averages.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Reflect, Serialize, Deserialize)]
+#[reflect(Default)]
+pub enum CoefficientCombine {
+    #[default]
+    Average,
+    GeometricMean,
+    Min,
+    Multiply,
+    Max,
+}
+
+impl CoefficientCombine {
+    pub const ALL: [CoefficientCombine; 5] = [Self::Average, Self::GeometricMean, Self::Min, Self::Multiply, Self::Max];
+
+    fn is_average(&self) -> bool {
+        *self == Self::Average
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Average => "Average",
+            Self::GeometricMean => "Geometric Mean",
+            Self::Min => "Min",
+            Self::Multiply => "Multiply",
+            Self::Max => "Max",
+        }
+    }
+}
+
+fn is_zero(v: &f32) -> bool {
+    *v == 0.0
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+fn is_one(v: &f32) -> bool {
+    *v == 1.0
 }
 
 fn default_collision_layers() -> u32 {
@@ -199,9 +322,17 @@ impl Default for CollisionShapeData {
             collides_with: default_collides_with(),
             points: Vec::new(),
             one_way: false,
+            rolling_resistance: DEFAULT_ROLLING_RESISTANCE,
+            density: 1.0,
+            friction_combine: CoefficientCombine::Average,
+            restitution_combine: CoefficientCombine::Average,
         }
     }
 }
+
+/// The rolling resistance a new collider starts with; see
+/// [`CollisionShapeData::rolling_resistance`].
+pub const DEFAULT_ROLLING_RESISTANCE: f32 = 0.02;
 
 impl CollisionShapeData {
     /// The rectangle of `half_extents` as a polygon outline, counter-clockwise.
@@ -441,6 +572,12 @@ pub struct ResolvedCollider {
     /// A trigger volume: reports contacts, never pushes back.
     pub sensor: bool,
     pub layers: CollisionLayers,
+    /// From [`CollisionShapeData::rolling_resistance`].
+    pub rolling_resistance: f32,
+    /// From [`CollisionShapeData::density`].
+    pub density: f32,
+    pub friction_combine: CoefficientCombine,
+    pub restitution_combine: CoefficientCombine,
 }
 
 impl ResolvedCollider {
@@ -454,6 +591,10 @@ impl ResolvedCollider {
             restitution: 0.0,
             sensor: false,
             layers: CollisionLayers::DEFAULT,
+            rolling_resistance: 0.0,
+            density: 1.0,
+            friction_combine: CoefficientCombine::Average,
+            restitution_combine: CoefficientCombine::Average,
         }
     }
 
@@ -536,6 +677,72 @@ impl ResolvedCollider {
 pub struct BodyVelocity {
     pub linear: Vec3,
     pub angular: Vec3,
+}
+
+/// Present on a body its backend has put to sleep: at rest, not simulated
+/// until something wakes it. Optional for a backend to write, and read only by
+/// debug views, which grey a sleeping body out: a body that never sleeps, or
+/// one asleep in mid-air, is the first thing to look for when a scene costs
+/// more than it should or something hangs where it should fall.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BodyAsleep;
+
+/// What the physics is doing right now, per world, for the editor's Physics
+/// Stats panel and anything else that wants to show it.
+///
+/// Shared by every backend so one panel reads the same on all of them. The
+/// engine fills the counts it can see on entities ([`WorldStats::bodies`] and
+/// the rest) every frame, for whichever backend runs; a backend adds only what
+/// it alone knows: how long it spent stepping, and any lines of its own in
+/// [`WorldStats::extra`] (pairs, islands, a solver's phases). A backend that
+/// writes nothing still gets a useful panel, just with no timings.
+#[derive(Resource, Clone, Debug, Default)]
+pub struct PhysicsStats {
+    pub d3: WorldStats,
+    pub d2: WorldStats,
+}
+
+impl PhysicsStats {
+    pub fn world(&self, dim: PhysicsDim) -> &WorldStats {
+        match dim {
+            PhysicsDim::D3 => &self.d3,
+            PhysicsDim::D2 => &self.d2,
+        }
+    }
+
+    pub fn world_mut(&mut self, dim: PhysicsDim) -> &mut WorldStats {
+        match dim {
+            PhysicsDim::D3 => &mut self.d3,
+            PhysicsDim::D2 => &mut self.d2,
+        }
+    }
+}
+
+/// One world's line in [`PhysicsStats`].
+#[derive(Clone, Debug, Default)]
+pub struct WorldStats {
+    /// The backend simulating this world, or empty for none. Engine-filled.
+    pub backend: String,
+    /// Dynamic bodies, of which [`Self::asleep`] are sleeping. Engine-filled.
+    pub dynamic: usize,
+    pub kinematic: usize,
+    pub fixed: usize,
+    pub asleep: usize,
+    /// Entities with a collider, bodies or not. Engine-filled.
+    pub colliders: usize,
+    pub joints: usize,
+    /// Touching pairs, each counted once. Engine-filled from [`PhysicsContacts`].
+    pub contacts: usize,
+    /// Wall time the backend spent stepping during the last frame, in
+    /// milliseconds, all fixed steps together. `None` when the backend does
+    /// not report it. Backend-filled.
+    pub step_ms: Option<f32>,
+    /// How many simulation steps ran in the last frame: 0 on a fast frame
+    /// with a fixed clock, 2 or more when it is catching up. Backend-filled.
+    pub steps: u32,
+    /// Anything else the backend wants shown, as label and value, replaced
+    /// every frame it writes. Backend-filled.
+    pub extra: Vec<(String, String)>,
 }
 
 /// One thing a body is touching.
@@ -703,6 +910,18 @@ pub enum PhysicsCommand {
     SetLinearVelocity { entity: Entity, velocity: Vec3 },
     /// In radians per second about each world axis; a 2D body reads only Z.
     SetAngularVelocity { entity: Entity, velocity: Vec3 },
+    /// A force at `point` in the world, with the lifetime of
+    /// [`Self::AddForce`]. Off the centre of mass it turns the body too: a
+    /// thruster on one wing.
+    AddForceAtPoint { entity: Entity, force: Vec3, point: Vec3 },
+    /// An instantaneous push at `point` in the world: a bullet hitting a
+    /// crate's corner moves it and spins it.
+    AddImpulseAtPoint { entity: Entity, impulse: Vec3, point: Vec3 },
+    /// Put the body to sleep now. It wakes the usual ways, and at once if
+    /// what it rests on is still moving, since a pile sleeps whole.
+    Sleep { entity: Entity },
+    /// Wake the body, and with it everything it rests on or is jointed to.
+    Wake { entity: Entity },
     /// Throw away the backend's body and collider for this entity. The entity
     /// keeps its data and its [`RuntimePhysics`] marker, so it stays out of
     /// the simulation until its data changes. Terrain streams a far chunk's
@@ -719,6 +938,10 @@ impl PhysicsCommand {
             | Self::AddAngularImpulse { entity, .. }
             | Self::SetLinearVelocity { entity, .. }
             | Self::SetAngularVelocity { entity, .. }
+            | Self::AddForceAtPoint { entity, .. }
+            | Self::AddImpulseAtPoint { entity, .. }
+            | Self::Sleep { entity }
+            | Self::Wake { entity }
             | Self::Strip { entity } => entity,
         }
     }
@@ -908,6 +1131,43 @@ pub struct CastHit {
     pub entity: Entity,
 }
 
+/// The casts made since a debug view last took them, with their answers.
+///
+/// Every cast goes through [`PhysicsBackends::cast`], whoever makes it (a
+/// character controller, particles, a script), so recording there sees them
+/// all, on any backend. Recording is off until a debug view switches it on,
+/// and the log is capped, so a scene casting thousands of particle rays a
+/// frame never grows it without bound. A mutex because casts arrive with only
+/// `&World`.
+#[derive(Resource, Default)]
+pub struct CastLog {
+    pub enabled: std::sync::atomic::AtomicBool,
+    entries: std::sync::Mutex<Vec<(Cast, Option<CastHit>)>>,
+}
+
+impl CastLog {
+    /// Most casts kept between two takes.
+    pub const CAP: usize = 512;
+
+    fn record(&self, batch: &CastBatch) {
+        if !self.enabled.load(std::sync::atomic::Ordering::Relaxed) {
+            return;
+        }
+        let Ok(mut entries) = self.entries.lock() else { return };
+        for (cast, hit) in batch.casts.iter().zip(&batch.hits) {
+            if entries.len() >= Self::CAP {
+                break;
+            }
+            entries.push((cast.clone(), *hit));
+        }
+    }
+
+    /// Everything recorded since the last take.
+    pub fn take(&self) -> Vec<(Cast, Option<CastHit>)> {
+        self.entries.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default()
+    }
+}
+
 /// A batch of casts and their answers, index for index.
 #[derive(Clone, Debug, Default)]
 pub struct CastBatch {
@@ -971,6 +1231,17 @@ impl Caps {
     pub const JOINTS: Self = Self(1 << 3);
     /// Continuous collision detection for fast bodies.
     pub const CCD: Self = Self(1 << 4);
+    /// Honours [`CollisionShapeData::rolling_resistance`].
+    pub const ROLLING_RESISTANCE: Self = Self(1 << 5);
+    /// Honours [`CollisionShapeData::density`] and the centre of mass and
+    /// inertia overrides on [`PhysicsBodyData`].
+    pub const MASS_PROPERTIES: Self = Self(1 << 6);
+    /// Honours [`PhysicsBodyData::dominance`].
+    pub const DOMINANCE: Self = Self(1 << 7);
+    /// Honours [`PhysicsBodyData::max_linear_speed`] and `max_angular_speed`.
+    pub const SPEED_LIMITS: Self = Self(1 << 8);
+    /// Honours [`CollisionShapeData::friction_combine`] and `restitution_combine`.
+    pub const COMBINE_RULES: Self = Self(1 << 9);
 
     pub const fn contains(self, other: Self) -> bool {
         self.0 & other.0 == other.0
@@ -1145,6 +1416,9 @@ impl PhysicsBackends {
         }
         // Whatever a backend did to the vector, a caller indexes it by cast.
         batch.hits.resize(batch.casts.len(), None);
+        if let Some(log) = world.get_resource::<CastLog>() {
+            log.record(batch);
+        }
     }
 
     /// One cast, for a caller with one question. A batch is cheaper for many.
@@ -1334,6 +1608,11 @@ mod tests {
         let shape: CollisionShapeData = ron::from_str(old).unwrap();
         assert_eq!(shape.layers(), CollisionLayers::DEFAULT);
         assert_eq!(shape.rotation, Quat::IDENTITY);
+        // Written before rolling resistance had a default: it keeps rolling
+        // as it did. Only a collider made now starts with the default.
+        assert_eq!(shape.rolling_resistance, 0.0);
+        assert_eq!(shape.density, 1.0);
+        assert_eq!(CollisionShapeData::default().rolling_resistance, DEFAULT_ROLLING_RESISTANCE);
     }
 
     /// The same through reflection, which is the path scenes actually load by.
@@ -1353,6 +1632,9 @@ mod tests {
         assert_eq!(shape.radius, 2.0);
         assert_eq!(shape.layers(), CollisionLayers::DEFAULT);
         assert_eq!(shape.rotation, Quat::IDENTITY);
+        assert_eq!(shape.rolling_resistance, 0.0, "an old collider keeps rolling as it did");
+        assert_eq!(shape.density, 1.0);
+        assert_eq!(shape.friction_combine, CoefficientCombine::Average);
 
         let mut body = DynamicStruct::default();
         body.insert("body_type", PhysicsBodyType::RigidBody);
@@ -1365,5 +1647,7 @@ mod tests {
         }
         let body = PhysicsBodyData::from_reflect(&body).expect("old body loads");
         assert!(!body.ccd);
+        assert_eq!((body.dominance, body.max_linear_speed, body.never_sleep), (0, 0.0, false));
+        assert_eq!((body.center_of_mass, body.inertia), (None, None));
     }
 }

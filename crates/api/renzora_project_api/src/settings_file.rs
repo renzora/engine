@@ -16,7 +16,7 @@
 //! them, and without one writer clobbering another's keys.
 //!
 //! ```text
-//! [app]                        # language, plugins, update channel, tutorial…
+//! [app]                        # language, plugins, update channel, autosave…
 //! [editor]                     # EditorSettings, whole
 //! [viewport]                   # camera sensitivity, grid, gizmos, snapping
 //! [keybindings]                # action → key

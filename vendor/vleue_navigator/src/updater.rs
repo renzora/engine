@@ -828,17 +828,6 @@ impl<Obstacle: ObstacleSource, Marker: Component> Plugin
             )
             .add_systems(PreUpdate, (drop_dead_tasks, update_navmesh_asset).chain())
             .register_diagnostic(Diagnostic::new(NAVMESH_BUILD_DURATION));
-
-        #[cfg(feature = "avian2d")]
-        {
-            app.add_observer(crate::obstacles::avian2d::on_sleeping_inserted)
-                .add_observer(crate::obstacles::avian2d::on_sleeping_removed);
-        }
-        #[cfg(feature = "avian3d")]
-        {
-            app.add_observer(crate::obstacles::avian3d::on_sleeping_inserted)
-                .add_observer(crate::obstacles::avian3d::on_sleeping_removed);
-        }
     }
 }
 

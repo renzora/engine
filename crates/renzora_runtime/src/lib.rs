@@ -922,8 +922,8 @@ fn render_error_policy(
         // lacks support" and carrying on.
         //
         // Panicking here made one unsupported plugin fatal to the whole editor:
-        // the first browser run died on `bevy_gaussian_splatting`'s bind group
-        // layout, having otherwise booted perfectly. Log loudly and keep the
+        // the first browser run died on the (since removed) gaussian splatting
+        // renderer's bind group layout, having otherwise booted perfectly. Log loudly and keep the
         // frame moving instead — a web editor missing one renderer feature is
         // enormously more useful than one that will not start.
         #[cfg(target_arch = "wasm32")]
@@ -1557,9 +1557,8 @@ pub fn add_engine_plugins(app: &mut App, is_editor: bool) {
     #[cfg(feature = "physics")]
     {
         info!("[runtime] foundation: PhysicsPlugin");
-        // The physics API only. The engine that simulates it registers its
-        // backend separately: avian is `renzora_avian_physics`, linked in by the
-        // generated list behind the `avian` feature; any other is installed.
+        // Physics, with Renzora Physics to simulate it. A physics engine
+        // installed as a plugin registers its backend beside it.
         app.add_plugins(renzora_physics::PhysicsPlugin);
     }
 

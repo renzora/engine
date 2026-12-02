@@ -33,14 +33,10 @@ pub(crate) fn add_runtime_plugins(app: &mut App) {
     app.add_plugins(renzora_audio_backend::RenzoraAudioPlugin::default());
     #[cfg(feature = "auto_exposure")]
     app.add_plugins(renzora_auto_exposure::AutoExposurePlugin::default());
-    #[cfg(feature = "avian")]
-    app.add_plugins(renzora_avian_physics::AvianPhysicsPlugin::default());
     #[cfg(feature = "bloom")]
     app.add_plugins(renzora_bloom_effect::BloomEffectPlugin::default());
     #[cfg(feature = "render_2d")]
     app.add_plugins(renzora_camera_2d::Camera2dFollowPlugin::default());
-    #[cfg(feature = "cloth")]
-    app.add_plugins(renzora_cloth::ClothPlugin::default());
     #[cfg(feature = "clouds")]
     app.add_plugins(renzora_clouds::CloudsPlugin::default());
     #[cfg(feature = "distance_fog")]
@@ -57,12 +53,8 @@ pub(crate) fn add_runtime_plugins(app: &mut App) {
     app.add_plugins(renzora_environment_map::EnvironmentMapPlugin::default());
     #[cfg(feature = "forward_decal")]
     app.add_plugins(renzora_forward_decal::DecalPlugin::default());
-    #[cfg(feature = "gaussian_splatting")]
-    app.add_plugins(renzora_gaussian_splatting::GaussianSplatPlugin::default());
     #[cfg(feature = "animation")]
     app.add_plugins(renzora_ik::IkPlugin::default());
-    #[cfg(feature = "light2d")]
-    app.add_plugins(renzora_light2d::Light2dPlugin::default());
     app.add_plugins(renzora_lighting::LightingPlugin::default());
     #[cfg(feature = "dynamic_linking")]
     app.add_plugins(renzora_live_link::LiveLinkPlugin::default());
@@ -76,8 +68,6 @@ pub(crate) fn add_runtime_plugins(app: &mut App) {
     app.add_plugins(renzora_network::NetworkPlugin::default());
     #[cfg(feature = "oit")]
     app.add_plugins(renzora_oit::OitPlugin::default());
-    #[cfg(feature = "parkour")]
-    app.add_plugins(renzora_parkour::ParkourPlugin::default());
     #[cfg(feature = "particles")]
     app.add_plugins(renzora_particles::ParticlesPlugin::default());
     #[cfg(feature = "planar_reflection")]
@@ -85,8 +75,6 @@ pub(crate) fn add_runtime_plugins(app: &mut App) {
     app.add_plugins(renzora_postprocess::PostProcessPlugin::default());
     #[cfg(feature = "remote_profiler")]
     app.add_plugins(renzora_profiler::ProfilerPlugin::default());
-    #[cfg(feature = "ragdoll")]
-    app.add_plugins(renzora_ragdoll::RagdollPlugin::default());
     app.add_plugins(renzora_rust_script::RustScriptPlugin::default());
     #[cfg(feature = "shader_graph")]
     app.add_plugins(renzora_shader::ShaderPlugin::default());

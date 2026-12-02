@@ -290,9 +290,10 @@ pub fn record_view(session: Option<&AuthSession>, asset_id: &str) {
     });
 }
 
-/// 256 MB. Enforced by the backend as the bytes arrive rather than after — this
-/// is an asset file whose size the marketplace chose, not us.
-const MAX_DOWNLOAD: u32 = 256 * 1024 * 1024;
+/// 2 GB, the marketplace's upload limit for one asset file, plus room for a
+/// zip of several. Enforced by the backend as the bytes arrive rather than
+/// after: this is an asset file whose size the marketplace chose, not us.
+const MAX_DOWNLOAD: u32 = 2200 * 1024 * 1024;
 
 /// Download the actual file bytes from a URL.
 #[cfg(not(target_arch = "wasm32"))]

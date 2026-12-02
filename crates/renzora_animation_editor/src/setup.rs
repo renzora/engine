@@ -516,7 +516,7 @@ fn create_sm_click(
         if !abs_path.exists() {
             let ron = match ron::ser::to_string_pretty(
                 &sm,
-                ron::ser::PrettyConfig::new().indentor("  ".into()),
+                ron::ser::PrettyConfig::new().indentor("  "),
             ) {
                 Ok(ron) => ron,
                 Err(e) => {

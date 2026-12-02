@@ -1023,6 +1023,29 @@ impl Default for RenderToggles {
     }
 }
 
+/// Physics debug drawing in the viewport, beyond the collider wireframes: what
+/// the simulation is actually doing, for testing a scene or a physics engine.
+/// Read from contract data only (contacts, velocities, resolved shapes, the
+/// cast log), so it shows the same things whichever backend simulates.
+///
+/// Session state, not saved: these are for a debugging session, and a view
+/// that came back full of arrows next launch would only be in the way.
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PhysicsDebugView {
+    /// Contact points, with normals pointing at the body being pushed.
+    pub contacts: bool,
+    /// Linear velocity arrows and angular velocity axes.
+    pub velocities: bool,
+    /// Every collider as the backend received it: mesh triangles, the
+    /// terrain's heightfield, the scale applied. Where it differs from the
+    /// authored wireframe is where a collider does not match its object.
+    pub simulated_shapes: bool,
+    /// Grey out bodies their backend has put to sleep.
+    pub sleep: bool,
+    /// Rays and shape sweeps made this frame, by anything, and what they hit.
+    pub queries: bool,
+}
+
 /// Collision gizmo visibility mode.
 ///
 /// `Off` exists because the other two only decide *when* collider wireframes
@@ -1749,30 +1772,19 @@ fn default_gizmo_drag_opacity() -> f32 {
 }
 
 /// **Gone from `project.toml`.** Editor preferences used to live in a project's
-/// own file under `[editor]`: the viewport settings, and once the tutorial's
-/// progress. Both are per-user, so both moved to `~/.renzora/settings.toml` —
-/// the viewport into its `[viewport]` section, the tutorial into `[app]` — and
+/// own file under `[editor]`. They are per-user, so the viewport settings moved
+/// to the `[viewport]` section of `~/.renzora/settings.toml`, and
 /// `ProjectConfig` has no `editor` field any more. A project file is what a game
 /// ships with, and none of that describes the game.
 ///
-/// The type survives only so the two migrations can name the old shape while
-/// reading a `project.toml` written before the move; see
-/// `renzora_viewport::persistence::legacy_viewport_prefs` and
-/// `renzora_tutorial::persistence::legacy_tutorial_prefs`. Nothing serializes it
-/// any more.
+/// The type survives only so the migration can name the old shape while reading
+/// a `project.toml` written before the move; see
+/// `renzora_viewport::persistence::legacy_viewport_prefs`. Nothing serializes it
+/// any more. An old file's tutorial keys are ignored: the tutorial is gone.
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct EditorPrefs {
     pub viewport: PersistedViewportSettings,
-    /// **Legacy, read-only.** Tutorial progress used to live per-project, which
-    /// meant the onboarding overlay re-launched at every new project the user
-    /// made. It is now per-user.
-    #[serde(default)]
-    pub tutorial_completed: bool,
-    /// **Legacy, read-only.** The finished-chapter list that went with
-    /// `tutorial_completed`.
-    #[serde(default)]
-    pub tutorial_chapters: Vec<String>,
 }
 
 #[cfg(test)]

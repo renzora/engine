@@ -24,7 +24,7 @@ renzora.exe --no-editor --project path/to/project --vr
 - Both hands show **controller wands** (blue = left, orange = right).
 - The desktop window shows a **head-tracked mirror** of what the player sees, for spectators and debugging.
 - The scene's authored game camera is suspended in VR: the headset is the camera. Render-to-texture cameras keep working.
-- Scene content needs no VR-specific setup: meshes, lights, particles, physics and **gaussian splat clouds** all render through the stereo eye cameras automatically.
+- Scene content needs no VR-specific setup: meshes, lights, particles and physics all render through the stereo eye cameras automatically.
 
 ## Notes & current limits
 

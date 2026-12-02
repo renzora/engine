@@ -34,7 +34,7 @@ fn register_shell_panel(
 ) -> &mut Self;
 ```
 
-`icon` is a Phosphor glyph **name** (resolved via `renzora_ember::font::icon_glyph`), not a glyph or a path. `category` is a free-form string ("Scene", "Editing", "Debug", "Tutorial", …) used only to group the picker.
+`icon` is a Phosphor glyph **name** (resolved via `renzora_ember::font::icon_glyph`), not a glyph or a path. `category` is a free-form string ("Scene", "Editing", "Debug", …) used only to group the picker.
 
 ### `register_panel_content` — content
 
@@ -402,7 +402,7 @@ scope = "Editor"
 
 Registering a panel does **not** force it into a layout. The metadata makes it available in the dock tab strip's **+** (Add-Panel) picker, grouped by `category`; the user docks it where they like. Built-in workspaces (Scene, Scripting, Animation, Materials, Particles, UI, Debug, Marketplace) are separate `DockTree`s the shell ships and the user can reorder, rename, and add to. The live layout persists per workspace, and the whole set (every workspace's tree + the active index) is serialized to `~/.renzora/layout.json` so split sizes, panel placement, and active tabs survive a restart. On launch the shell restores that file and appends any built-in workspace the saved set predates; deleting the file resets to the shipped defaults.
 
-If you want a panel docked by default, add it to a workspace layout rather than relying on the picker; otherwise the **+** picker is how users bring it in (this is exactly what the tutorial's throwaway "Demo Panel" does — registered but deliberately not pre-docked).
+If you want a panel docked by default, add it to a workspace layout rather than relying on the picker; otherwise the **+** picker is how users bring it in.
 
 > Editor panels only exist in the editor session. They live in editor-scope plugins linked into the `renzora_editor` image, or in an installed plugin that declares itself `Editor`. When that image is absent — the shipped game — none of this code runs, because Editor-scope plugins are never installed into a runtime-only binary.
 

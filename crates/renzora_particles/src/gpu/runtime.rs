@@ -490,7 +490,11 @@ pub fn spawn_gpu_renderer(
                                 mesh: draws_mesh,
                                 route: crate::render::material::RenderRoute::of(render),
                             });
-                            commands.entity(entity).insert(MeshMaterial3d(material));
+                            // Owned: a `MaterialRef` put on it from outside
+                            // must not add a second material to this mesh.
+                            commands
+                                .entity(entity)
+                                .insert((MeshMaterial3d(material), renzora_material_api::MaterialOwned));
                         }
                     }
                 }

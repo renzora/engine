@@ -289,7 +289,11 @@ fn spawn_renderer_inner(
                         .id();
                     match material {
                         RendererMaterial::Builtin(handle) => {
-                            commands.entity(entity).insert(MeshMaterial3d(handle));
+                            // Owned: a `MaterialRef` put on it from outside
+                            // must not add a second material to this mesh.
+                            commands
+                                .entity(entity)
+                                .insert((MeshMaterial3d(handle), renzora_material_api::MaterialOwned));
                         }
                         #[cfg(feature = "material_graph")]
                         RendererMaterial::Surface(material_ref, slot) => {

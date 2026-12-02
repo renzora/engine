@@ -93,18 +93,6 @@ const CREDITS: &[Credit] = &[
         url: "https://jms55.github.io/",
     },
     Credit {
-        name: "Avian Physics",
-        by: "Joona Aalto",
-        desc: "ECS-driven 2D & 3D physics engine",
-        url: "https://github.com/avianphysics/avian",
-    },
-    Credit {
-        name: "bevy_heavy",
-        by: "Joona Aalto",
-        desc: "Mass-property computation for geometric primitives",
-        url: "https://github.com/Jondolf/bevy_heavy",
-    },
-    Credit {
         name: "bevy_hui",
         by: "Lorenz Mielke",
         desc: "Pseudo-HTML UI templating",

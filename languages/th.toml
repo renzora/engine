@@ -2664,6 +2664,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "โครงกระดูก"
 "viewport.gizmos.physics" = "ฟิสิกส์"
 "viewport.gizmos.colliders" = "คอลไลเดอร์"
+"viewport.gizmos.physics_contacts" = "จุดสัมผัส"
+"viewport.gizmos.physics_velocities" = "ความเร็ว"
+"viewport.gizmos.physics_shapes" = "รูปทรงที่จำลอง"
+"viewport.gizmos.physics_sleep" = "วัตถุที่หลับ"
+"viewport.gizmos.physics_queries" = "การสืบค้น"
 
 # ─── inspector ───
 "inspector.add_short" = "เพิ่ม"

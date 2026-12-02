@@ -2665,6 +2665,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "스켈레톤"
 "viewport.gizmos.physics" = "물리"
 "viewport.gizmos.colliders" = "콜라이더"
+"viewport.gizmos.physics_contacts" = "접촉"
+"viewport.gizmos.physics_velocities" = "속도"
+"viewport.gizmos.physics_shapes" = "시뮬레이션 형태"
+"viewport.gizmos.physics_sleep" = "슬립 상태 바디"
+"viewport.gizmos.physics_queries" = "쿼리"
 
 # ─── inspector ───
 "inspector.add_short" = "추가"

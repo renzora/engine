@@ -17,8 +17,9 @@ language.
 The base API — the ~70 functions plus the context globals — comes from the
 language plugin. Anything *beyond* it is contributed by domain crates through one
 trait: **`renzora_scripting::extension::ScriptExtension`**. The engine's own
-`renzora_physics`, `renzora_navmesh`, `renzora_animation`, `renzora_ragdoll` and
-`renzora_lang` use it; your gameplay crate uses the same path.
+`renzora_physics`, `renzora_navmesh`, `renzora_animation` and `renzora_lang` use
+it, as do native plugins such as Ragdoll (through `renzora::script_extension`);
+your gameplay crate uses the same path.
 
 > This page is about **adding** functions. For the functions that already exist,
 > see the [Lua reference](/docs/r1-alpha8/scripting/lua) and the

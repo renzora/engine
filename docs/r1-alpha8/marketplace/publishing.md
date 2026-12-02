@@ -82,13 +82,13 @@ If your category doesn't need any of these, the step shows "No additional detail
 
 | Upload | Limit |
 |---|---|
-| **Asset file** (required) | **200 MB** per file (server-enforced). |
+| **Asset file** (required) | **2 GB** per file (server-enforced). |
 | **Cover image** | Recommended **1280×720** (16:9), PNG or JPG. Max 10 MB. |
 | **Screenshots** | Up to **10** images, max 10 MB each. |
 | **Video preview** (optional) | A URL — YouTube links auto-embed, or a direct `.mp4`. |
 | **Audio previews** (optional) | MP3 / WAV / OGG / FLAC, max 50 MB each. |
 
-> The upload endpoint enforces a hard **200 MB per file** cap, even though some categories advertise a larger recommended size in the table below. For anything bigger, split it across multiple files or trim the package.
+> The upload endpoint enforces a hard **2 GB per file** cap. A zip you choose to have **extracted** is also held to 200 MB per file inside it and 500 MB unpacked in all; keep a larger one as a zip.
 
 ## Categories
 
@@ -140,7 +140,7 @@ Open your asset and choose **Edit** (the `/marketplace/asset/<slug>/edit` route 
 
 - Change the **name, description, version, and price**.
 - Replace the **thumbnail**.
-- Replace the **asset files** — upload several files, or a single `.zip` with a choice to **keep it as a zip** or **extract its contents**. Replacing files swaps out *all* current files. Max 200 MB each.
+- Replace the **asset files** — upload several files, or a single `.zip` with a choice to **keep it as a zip** or **extract its contents**. Replacing files swaps out *all* current files. Max 2 GB in one upload.
 - Add or remove **gallery media** (screenshots and video URLs).
 - Toggle **Published** on or off — unpublishing hides the asset from the marketplace without deleting it.
 

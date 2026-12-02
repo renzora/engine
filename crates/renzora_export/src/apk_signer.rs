@@ -1,4 +1,4 @@
-//! APK Signature Scheme v2 — sign APKs without requiring Android SDK tools.
+//! APK Signature Scheme v2: sign APKs without requiring Android SDK tools.
 //!
 //! Generates a debug ECDSA P-256 keypair + self-signed X.509 certificate on first
 //! use, stored in the user's renzora config directory. Signs APKs in-place using
@@ -122,9 +122,6 @@ fn load_or_generate_key() -> io::Result<(Vec<u8>, Vec<u8>)> {
 
     bevy::log::info!("Generating debug signing key...");
 
-    // Generate the P-256 key with RustCrypto, then drive rcgen's certificate
-    // builder through its crypto-free `RemoteKeyPair` path so the cert is signed
-    // by this very key without rcgen ever pulling `ring`/`aws-lc-rs`.
     let secret_key = SecretKey::random(&mut rand_core::OsRng);
     let pkcs8_der = secret_key
         .to_pkcs8_der()
@@ -133,26 +130,9 @@ fn load_or_generate_key() -> io::Result<(Vec<u8>, Vec<u8>)> {
         .to_vec();
     let signing_key = SigningKey::from(&secret_key);
 
-    let remote = P256RemoteKey::new(signing_key);
-    let key_pair = rcgen::KeyPair::from_remote(Box::new(remote))
-        .map_err(|e| io::Error::other(format!("Keygen failed: {e}")))?;
-
-    let mut params = rcgen::CertificateParams::default();
-    params
-        .distinguished_name
-        .push(rcgen::DnType::CommonName, "Renzora Debug");
-    params
-        .distinguished_name
-        .push(rcgen::DnType::OrganizationName, "Renzora");
-    params
-        .distinguished_name
-        .push(rcgen::DnType::CountryName, "US");
-
-    let cert = params
-        .self_signed(&key_pair)
-        .map_err(|e| io::Error::other(format!("Cert gen failed: {e}")))?;
-
-    let cert_der = cert.der().to_vec();
+    let mut serial = [0u8; 16];
+    rand_core::RngCore::fill_bytes(&mut rand_core::OsRng, &mut serial);
+    let cert_der = build_self_signed_cert(&signing_key, serial)?;
 
     std::fs::write(&key_path, &pkcs8_der)?;
     std::fs::write(&cert_path, &cert_der)?;
@@ -161,42 +141,83 @@ fn load_or_generate_key() -> io::Result<(Vec<u8>, Vec<u8>)> {
     Ok((pkcs8_der, cert_der))
 }
 
-/// Bridges our RustCrypto `p256` signing key into rcgen's bring-your-own-crypto
-/// `RemoteKeyPair` trait, so certificate signing is done by this key and rcgen
-/// never links `ring`/`aws-lc-rs`.
-struct P256RemoteKey {
-    key: SigningKey,
-    /// Uncompressed SEC1 public point (0x04 || X || Y); rcgen wraps it in SPKI.
-    public_key: Vec<u8>,
-}
+// ---------------------------------------------------------------------------
+// Debug certificate
+// ---------------------------------------------------------------------------
 
-impl P256RemoteKey {
-    fn new(key: SigningKey) -> Self {
-        let public_key = key
-            .verifying_key()
-            .to_encoded_point(false)
-            .as_bytes()
-            .to_vec();
-        Self { key, public_key }
-    }
-}
+/// A self-signed X.509 v3 certificate for `key`, DER-encoded.
+///
+/// Written out by hand because the debug certificate is the same fixed shape
+/// every time, and a certificate library brought seven crates (its own ASN.1
+/// writer and a date library among them) to produce these few hundred bytes.
+/// Android only reads the certificate to identify the signer: APK Signature
+/// Scheme v2 checks that its public key matches the signer's, never its dates,
+/// so the validity window is a constant spanning any plausible use (the same
+/// 1975 to 4096 span the library defaulted to). No extensions: a v3
+/// certificate may carry none.
+///
+/// `serial` is random so two machines' debug certificates are told apart; its
+/// top bit is cleared and its low bit set, which keeps the INTEGER positive and
+/// its DER encoding minimal (no leading zero byte, never all zeros).
+fn build_self_signed_cert(key: &SigningKey, mut serial: [u8; 16]) -> io::Result<Vec<u8>> {
+    // ecdsa-with-SHA256 (1.2.840.10045.4.3.2), used both inside the
+    // to-be-signed part and beside the signature.
+    const OID_ECDSA_SHA256: &[u8] = &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02];
+    const OID_COUNTRY: &[u8] = &[0x06, 0x03, 0x55, 0x04, 0x06];
+    const OID_ORGANIZATION: &[u8] = &[0x06, 0x03, 0x55, 0x04, 0x0a];
+    const OID_COMMON_NAME: &[u8] = &[0x06, 0x03, 0x55, 0x04, 0x03];
+    const PRINTABLE_STRING: u8 = 0x13;
+    const UTF8_STRING: u8 = 0x0c;
 
-impl rcgen::RemoteKeyPair for P256RemoteKey {
-    fn public_key(&self) -> &[u8] {
-        &self.public_key
-    }
+    serial[0] = (serial[0] & 0x7f) | 0x01;
 
-    fn sign(&self, msg: &[u8]) -> Result<Vec<u8>, rcgen::Error> {
-        // rcgen hands us the raw TBSCertificate; ECDSA-with-SHA256 hashes it
-        // internally and the X.509 signature value is the ASN.1 DER Sig-Value.
-        let sig: p256::ecdsa::Signature =
-            self.key.try_sign(msg).map_err(|_| rcgen::Error::RemoteKeyError)?;
-        Ok(sig.to_der().as_bytes().to_vec())
-    }
+    let sig_algorithm = der_tag(0x30, OID_ECDSA_SHA256);
 
-    fn algorithm(&self) -> &'static rcgen::SignatureAlgorithm {
-        &rcgen::PKCS_ECDSA_P256_SHA256
-    }
+    // Each attribute is its own RDN: SET { SEQUENCE { OID, value } }.
+    let rdn = |oid: &[u8], string_tag: u8, value: &str| {
+        der_tag(0x31, &der_tag(0x30, &[oid, &der_tag(string_tag, value.as_bytes())].concat()))
+    };
+    let name = der_tag(
+        0x30,
+        &[
+            rdn(OID_COUNTRY, PRINTABLE_STRING, "US"),
+            rdn(OID_ORGANIZATION, UTF8_STRING, "Renzora"),
+            rdn(OID_COMMON_NAME, UTF8_STRING, "Renzora Debug"),
+        ]
+        .concat(),
+    );
+
+    // UTCTime holds years up to 2049; past that X.509 requires GeneralizedTime.
+    let validity = der_tag(
+        0x30,
+        &[der_tag(0x17, b"750101000000Z"), der_tag(0x18, b"40960101000000Z")].concat(),
+    );
+
+    let point = key.verifying_key().to_encoded_point(false);
+    let tbs = der_tag(
+        0x30,
+        &[
+            // [0] EXPLICIT Version: v3 is encoded as 2.
+            der_tag(0xa0, &der_tag(0x02, &[0x02])),
+            der_tag(0x02, &serial),
+            sig_algorithm.clone(),
+            name.clone(),
+            validity,
+            name,
+            build_ec_spki(point.as_bytes()),
+        ]
+        .concat(),
+    );
+
+    // ECDSA-with-SHA256 hashes the TBSCertificate itself; the X.509 signature
+    // value is the ASN.1 DER Ecdsa-Sig-Value in a BIT STRING.
+    let signature: p256::ecdsa::Signature = key
+        .try_sign(&tbs)
+        .map_err(|_| io::Error::other("Certificate signing failed"))?;
+    let mut bits = vec![0x00];
+    bits.extend_from_slice(signature.to_der().as_bytes());
+
+    Ok(der_tag(0x30, &[tbs, sig_algorithm, der_tag(0x03, &bits)].concat()))
 }
 
 // ---------------------------------------------------------------------------
@@ -324,7 +345,7 @@ fn build_signing_block(v2_block: &[u8]) -> Vec<u8> {
 }
 
 // ---------------------------------------------------------------------------
-// DER encoding helpers (for SubjectPublicKeyInfo)
+// DER encoding helpers (SubjectPublicKeyInfo and the debug certificate)
 // ---------------------------------------------------------------------------
 
 /// Wrap an EC public key (uncompressed point) in a SubjectPublicKeyInfo SEQUENCE.
@@ -567,5 +588,66 @@ mod tests {
         assert_eq!(&block[36..52], APK_SIG_BLOCK_MAGIC);
         // Both size fields exclude the leading size field itself.
         assert_eq!(block.len() as u64, 44 + 8);
+    }
+
+    // ── Debug certificate ────────────────────────────────────────────────────
+
+    /// Split one DER element off the front: (tag, content, rest).
+    fn der_next(data: &[u8]) -> (u8, &[u8], &[u8]) {
+        let tag = data[0];
+        let (len, header) = match data[1] {
+            n if n < 0x80 => (n as usize, 2),
+            0x81 => (data[2] as usize, 3),
+            0x82 => (((data[2] as usize) << 8) | data[3] as usize, 4),
+            other => panic!("unexpected DER length byte {other:#x}"),
+        };
+        (tag, &data[header..header + len], &data[header + len..])
+    }
+
+    #[test]
+    fn debug_cert_is_a_self_signed_v3_certificate() {
+        use p256::ecdsa::signature::Verifier as _;
+
+        let secret = SecretKey::from_slice(&[7u8; 32]).unwrap();
+        let key = SigningKey::from(&secret);
+        let cert = build_self_signed_cert(&key, [0xffu8; 16]).unwrap();
+
+        // Certificate ::= SEQUENCE { tbs, algorithm, signature }, nothing after.
+        let (tag, body, rest) = der_next(&cert);
+        assert_eq!(tag, 0x30);
+        assert!(rest.is_empty());
+        let tbs_len = body.len() - der_next(body).2.len();
+        let tbs_der = &body[..tbs_len];
+        let (_, tbs, after_tbs) = der_next(body);
+        let (_, algorithm, after_alg) = der_next(after_tbs);
+        let (sig_tag, sig_bits, end) = der_next(after_alg);
+        assert!(end.is_empty());
+        assert_eq!(algorithm, &[0x06, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x02]);
+        assert_eq!((sig_tag, sig_bits[0]), (0x03, 0x00));
+
+        // The signature verifies against the TBSCertificate with the key's own
+        // public half, which is what makes it self-signed.
+        let signature = p256::ecdsa::Signature::from_der(&sig_bits[1..]).unwrap();
+        key.verifying_key().verify(tbs_der, &signature).unwrap();
+
+        // TBS: version v3, then a positive minimal serial (top bit cleared).
+        let (version_tag, version, tbs) = der_next(tbs);
+        assert_eq!((version_tag, version), (0xa0, &[0x02, 0x01, 0x02][..]));
+        let (serial_tag, serial, tbs) = der_next(tbs);
+        assert_eq!(serial_tag, 0x02);
+        assert_eq!(serial.len(), 16);
+        assert_eq!(serial[0], 0x7f);
+
+        // algorithm, issuer, validity, subject; issuer == subject.
+        let (_, inner_alg, tbs) = der_next(tbs);
+        assert_eq!(inner_alg, algorithm);
+        let (_, issuer, tbs) = der_next(tbs);
+        let (_, _validity, tbs) = der_next(tbs);
+        let (_, subject, tbs) = der_next(tbs);
+        assert_eq!(issuer, subject);
+
+        // And the public key the APK signer block carries, byte for byte.
+        let point = key.verifying_key().to_encoded_point(false);
+        assert_eq!(tbs, build_ec_spki(point.as_bytes()));
     }
 }

@@ -10,6 +10,10 @@
 //! "Scripts" simulate mode). Four answers to "where does my game run" was three
 //! too many, and the in-editor ones let a slow game slow the editor. The game
 //! now always runs as its own process; see `renzora_viewport::play_mode`.
+//!
+//! The caret also offers Simulate, which is not a way to run the game: it runs
+//! physics on the scene being edited, inside the editor, and Stop puts the
+//! scene back. Play reads Stop while it runs.
 
 use bevy::prelude::*;
 use bevy::ui::BackgroundGradient;
@@ -149,21 +153,37 @@ pub(crate) fn play_caret_click(
             &renzora_lang_api::t_or("play.current_scene", "Play Current Scene"),
             move |w| request_play_scene(w, scene.clone()),
         ),
+        // Physics on the scene being edited, in the editor; Stop restores it.
+        renzora_ember::widgets::menu_item(&mut commands, &fonts, "atom", &renzora_lang_api::t("common.simulate"), |w| {
+            if let Some(mut pm) = w.get_resource_mut::<renzora_project_api::PlayModeState>() {
+                pm.request_simulate = true;
+            }
+        }),
     ];
     commands.entity(menu).add_children(&items);
 }
 
-/// The caret takes the Play chip's colours, and goes while the game runs: there
-/// is nothing to choose while Play reads Stop.
+/// Whether Play currently reads Stop: the game is running, or the editor is
+/// simulating. Either way a press stops it.
+fn stoppable(
+    runtime: &Option<Res<renzora_viewport::external_runtime::ExternalRuntime>>,
+    play_mode: Option<&renzora_project_api::PlayModeState>,
+) -> bool {
+    runtime.as_ref().is_some_and(|r| r.is_alive()) || play_mode.is_some_and(|p| p.is_simulating())
+}
+
+/// The caret takes the Play chip's colours, and goes while the game runs or
+/// the editor simulates: there is nothing to choose while Play reads Stop.
 pub(crate) fn update_play_caret(
     runtime: Option<Res<renzora_viewport::external_runtime::ExternalRuntime>>,
+    play_mode: Option<Res<renzora_project_api::PlayModeState>>,
     theme: Option<Res<renzora_theme::ThemeManager>>,
     mut carets: Query<(&mut Node, &mut BackgroundGradient, &mut BorderColor, &UiInteraction), With<TopBarPlayCaret>>,
 ) {
     let Some(theme) = theme else { return };
     let [r, g, b, _] = theme.active_theme.semantic.success.to_array();
     let color = Color::srgb_u8(r, g, b);
-    let running = runtime.is_some_and(|r| r.is_alive());
+    let running = stoppable(&runtime, play_mode.as_deref());
     for (mut node, mut bg, mut edge, interaction) in &mut carets {
         let display = if running { Display::None } else { Display::Flex };
         if node.display != display {
@@ -284,7 +304,7 @@ pub(crate) fn play_btn_click(
     global_cam: Option<Res<GlobalSceneHasCamera>>,
 ) {
     let Some(mut pm) = play_mode else { return };
-    let running = runtime.is_some_and(|r| r.is_alive());
+    let running = runtime.is_some_and(|r| r.is_alive()) || pm.is_simulating();
     // A camera in a global scene counts even though it isn't loaded yet.
     let has_cam = !scene_cams.is_empty() || global_cam.is_some_and(|g| g.0);
     for interaction in &btns {
@@ -304,6 +324,7 @@ pub(crate) fn play_btn_click(
 /// "Stop" while it is.
 pub(crate) fn update_play_button(
     runtime: Option<Res<renzora_viewport::external_runtime::ExternalRuntime>>,
+    play_mode: Option<Res<renzora_project_api::PlayModeState>>,
     theme: Option<Res<renzora_theme::ThemeManager>>,
     scene_cams: Query<(), With<renzora_scene_api::SceneCamera>>,
     global_cam: Option<Res<GlobalSceneHasCamera>>,
@@ -317,7 +338,7 @@ pub(crate) fn update_play_button(
         let [r, g, b, _] = c.to_array();
         Color::srgb_u8(r, g, b)
     };
-    let running = runtime.is_some_and(|r| r.is_alive());
+    let running = stoppable(&runtime, play_mode.as_deref());
     // Matches `play_btn_click`: a global scene's camera counts, so the button
     // doesn't read as disabled while the click handler would accept it.
     let has_cam = !scene_cams.is_empty() || global_cam.is_some_and(|g| g.0);

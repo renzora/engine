@@ -1,5 +1,123 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-02 20:43
+- feat(marketplace): creating a project from a template shows a progress bar with how much has downloaded
+- fix(marketplace): the editor downloads marketplace files up to 2 GB instead of stopping at 256 MB
+
+## 2026-12-02 20:38
+- fix(marketplace): Use this template works for a template made of several files instead of failing with "Invalid zip archive"
+
+## 2026-12-02 20:14
+- fix(editor): the crash report stays inside the window when the error is long, with the error scrolling on its own
+
+## 2026-12-02 20:09
+- fix(particles): putting a material on a group that holds a particle effect no longer crashes the editor when that material is next edited
+
+## 2026-12-02 16:27
+- fix(animation): seeking right after a crossfade starts the new clip at that time instead of from the beginning
+
+## 2026-12-02 16:08
+- fix(physics): a character landing from a fall, or running into a wall at an angle, no longer gains speed along the surface it hit
+
+## 2026-12-02 07:53
+- fix(physics): a character touching one part of an imported level's mesh collider no longer walks through, or gets stuck in, the rest of it
+- fix(physics): a shape resting against a surface can move away from or along it instead of being blocked in every direction
+
+## 2026-12-02 05:19
+- refactor(parkour): the traversal controller is now the Parkour plugin on the Marketplace instead of being built into the engine
+- feat(plugin): plugins can call the engine's collide-and-slide as `renzora::slide::collide_and_slide`
+- refactor(export): the Android debug signing certificate is written by the engine itself, dropping seven dependencies
+
+## 2026-12-02 04:56
+- perf(physics): Renzora Physics skips solver passes and thread waits that have nothing to do, and places colliders once a step on every thread
+
+## 2026-12-02 04:44
+- perf(physics): Renzora Physics writes contacts and syncs the scene each frame with far less work, about 1 ms less a frame in a 4000-body scene
+
+## 2026-12-02 04:01
+- perf(physics): Renzora Physics builds contacts straight into its four-wide solver, remembers which face two boxes last met on, and skips island work on steps where nothing can sleep
+
+## 2026-12-02 03:44
+- perf(physics): Renzora Physics finds new contacts on every thread and keeps its broad-phase tree up to date far more cheaply
+
+## 2026-12-02 03:30
+- perf(physics): Renzora Physics solves contacts four at a time with SSE on x86-64, about twice as fast in dense piles
+
+## 2026-12-02 03:09
+- feat(physics): Renzora Physics applies friction once per contact at its centre and resists twisting, so bodies spun flat on the floor slow to a stop
+
+## 2026-12-02 02:37
+- perf(physics): Renzora Physics keeps each contact's solver colour between steps and prepares and stores contacts on every thread
+
+## 2026-12-01 20:52
+- perf(physics): sleeping bodies cost Renzora Physics far less each step, so a mostly sleeping heap steps about twice as fast
+
+## 2026-12-01 20:27
+- perf(physics): Renzora Physics keeps its contacts in one array updated in place on every thread, about 40% faster on a dense 4000-body pile
+- perf(physics): contacts that barely moved are carried over instead of rebuilt, so settling heaps stop jittering and fall asleep
+
+## 2026-12-01 19:04
+- perf(build): the engine uses Bevy's own `ron` and `base64` instead of compiling two older copies of each
+
+## 2026-12-01 18:42
+- fix(import): PLY files with double-precision texture coordinates import their UVs, and faces pointing at missing vertices are skipped with a warning
+- perf(build): the engine compiles about 37 fewer third-party crates
+
+## 2026-12-01 18:16
+- refactor(2d): 2D lighting is now the 2D Lighting plugin on the Marketplace instead of being built into the engine
+- feat(plugin): native plugins can use Bevy's own `bytemuck` and `indexmap` through `renzora::bytemuck` and `renzora::indexmap`
+- refactor(rendering): the gaussian splatting renderer is removed, ahead of a rewrite as a Marketplace plugin; scenes keep their splat data
+- refactor(editor): the Getting Started tutorial is removed
+
+## 2026-12-01 18:03
+- refactor(cloth): cloth simulation is now the Cloth plugin on the Marketplace instead of being built into the engine
+- refactor(ragdoll): ragdolls are now the Ragdoll plugin on the Marketplace instead of being built into the engine
+- feat(animation): plugins can play, pause and crossfade a skeleton's animations through `renzora::AnimationCommandQueue`
+
+## 2026-12-01 17:59
+- feat(physics): new colliders start with a little rolling resistance, so piles with balls in them come to rest and sleep
+- fix(physics): rolling resistance also slows a body twisting in place on its contact, which kept settled heaps of balls awake
+- perf(scripting): a scene with no scripts no longer pays for the script runner on every physics step
+
+## 2026-12-01 17:29
+- perf(physics): large physics scenes step 20 to 40% faster, and a scene where every body is asleep costs nothing to step
+
+## 2026-12-01 15:44
+- feat(physics): bodies have dominance, top speeds, a never-sleep option and custom centre of mass and inertia
+- feat(physics): colliders have a density, and friction and bounce combine rules (average, geometric mean, min, multiply, max)
+- feat(physics): forces and impulses can be applied at a point, and bodies can be put to sleep or woken on command
+- refactor(physics): physics is one crate, `renzora_physics`, with Renzora Physics inside it
+- fix(editor): Physics Body edits in the inspector can be undone
+- fix(engine): moving primitives no longer recompute their blockout grid every frame, which made physics scenes with many bodies slow
+
+## 2026-12-01 14:25
+- feat(physics): Renzora Physics is the engine's physics engine for both 3D and 2D; Avian is removed, and projects that picked it run on Renzora Physics
+
+## 2026-12-01 12:28
+- feat(editor): a Physics Stats panel shows bodies, sleep, contacts and step time for whichever physics engine runs each world
+- feat(physics): colliders have a Rolling Resistance setting, so balls come to rest on Renzora Physics
+- fix(physics): switching physics engines no longer leaves the old engine's components on every entity
+- fix(physics): a tall stack of boxes stands and sleeps on Renzora Physics instead of buckling
+- fix(physics): freely spinning bodies keep their angular momentum on Renzora Physics, so they wobble and tumble like real ones
+- feat(physics): physics benchmarks have a stress mode with piles of up to 20,000 bodies
+- refactor(physics): Renzora Physics is one crate, `renzora_physics_engine`
+- fix(physics): a rigid body resting on the ground reads `grounded` as true, on any physics engine
+- fix(physics): bodies loaded from a saved scene report their contacts and fire collision events again
+- fix(editor): the Physics Stats panel counts a body touching static ground as a touching pair
+
+## 2026-12-01 11:46
+- feat(physics): Renzora Physics simulates joints (fixed, ball, hinge, slider, rope) with limits, and continuous collision for bodies marked CCD
+- feat(physics): Renzora Physics finds pairs and answers queries through a bounding-volume tree, solves large scenes on several threads, and gives identical results run to run
+- feat(physics): Renzora Physics smooths mesh seams, and its core adds cones, endless floors, 2D lines, rolling resistance, joint motors, contact hooks and snapshots
+- fix(physics): bodies nested under other bodies keep their joints together on Renzora Physics
+
+## 2026-12-01 10:58
+- feat(physics): the viewport's Gizmos menu (and the 2D Overlays menu) can draw contacts, velocities, colliders as simulated, sleeping bodies and ray/shape queries, on any physics engine
+
+## 2026-12-01 10:35
+- feat(physics): Renzora Physics, the engine's own physics engine with its own collision and solver, can be picked for the 3D and 2D worlds in Project Settings > Physics
+- feat(editor): Simulate in the Play menu runs physics on the scene being edited, and Stop restores the scene
+
 ## 2026-12-01 07:59
 - fix(editor): while a panel beside a viewport is resized, the 3D view zooms to fill its panel instead of shrinking with gaps at the sides, the 2D view resizes live, and the 2D selection frame stays on the object
 - fix(2d): clicking an object with snap on selects it without moving it; it only moves once dragged

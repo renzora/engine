@@ -1572,7 +1572,7 @@ fn save_click(
         };
         let ron = ron::ser::to_string_pretty(
             &s.sm,
-            ron::ser::PrettyConfig::new().indentor("  ".into()),
+            ron::ser::PrettyConfig::new().indentor("  "),
         );
         match ron {
             Ok(ron) => {

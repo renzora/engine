@@ -24,19 +24,9 @@ log = "0.4.27"
 
 # RENZORA: Bevy and the Bevy-based crates come from Renzora's tree by path
 # (`bevy/`, `vendor/`), never crates.io. polyanya is not built on Bevy, so it
-# stays a crates.io dependency. Re-point these after a subtree pull.
-[dependencies.avian2d]
-path = "../avian/crates/avian2d"
-features = ["2d", "parry-f32"]
-default-features = false
-optional = true
-
-[dependencies.avian3d]
-path = "../avian/crates/avian3d"
-features = ["3d", "parry-f32"]
-default-features = false
-optional = true
-
+# stays a crates.io dependency. Re-point these after a subtree pull. Upstream's
+# optional avian obstacles and their examples were removed with avian on
+# 2026-12-01; Renzora feeds the navmesh its colliders itself.
 [dependencies.polyanya]
 version = "0.18"
 
@@ -67,38 +57,8 @@ type_complexity = "allow"
 default = ["debug-with-gizmos"]
 debug-with-gizmos = ["bevy/bevy_gizmos"]
 detailed-layers = ["polyanya/detailed-layers"]
-avian2d = ["dep:avian2d"]
-avian3d = ["dep:avian3d"]
 # RENZORA: local avoidance between navigation agents (`src/avoidance.rs`).
 avoidance = []
-
-[[example]]
-name = "auto_navmesh_avian2d"
-required-features = ["avian2d"]
-
-[[example]]
-name = "auto_navmesh_avian3d"
-required-features = ["avian3d"]
-
-[[example]]
-name = "auto_navmesh_avian3d_inclined"
-required-features = ["avian3d"]
-
-[[example]]
-name = "gltf_avian3d"
-required-features = ["avian3d", "avian3d/collider-from-mesh"]
-
-[[example]]
-name = "layers"
-required-features = ["avian3d", "detailed-layers"]
-
-[[example]]
-name = "layers_basic"
-required-features = ["avian3d"]
-
-[[example]]
-name = "layers_inclined"
-required-features = ["avian3d", "detailed-layers"]
 
 [package.metadata.docs.rs]
 features = ["detailed-layers"]

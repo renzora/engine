@@ -186,8 +186,20 @@ const TILE: f32 = 1.0;
 ///
 /// Entities with a [`MaterialRef`](renzora_material_api::MaterialRef) are left alone:
 /// once a real material is on the mesh, its UVs are the author's business.
+///
+/// Only the object's scale enters the projection, never where it is or how it
+/// is turned. So a primitive that merely moves is skipped by comparing with
+/// the scale it was last projected at ([`BlockoutProjection`]): a pile of
+/// physics bodies changes every `GlobalTransform` every frame, and before this
+/// check each one re-derived its UVs and tangents every frame (18 ms a frame
+/// for 300 falling rocks), and a seam-split one rewrote its mesh too, which
+/// re-uploaded it to the GPU every frame as well.
 pub fn project_blockout_uvs(
-    query: Query<(Ref<Mesh3d>, Ref<GlobalTransform>), (With<MeshPrimitive>, Without<renzora_material_api::MaterialRef>)>,
+    mut commands: Commands,
+    query: Query<
+        (Entity, Ref<Mesh3d>, Ref<GlobalTransform>, Option<&BlockoutProjection>),
+        (With<MeshPrimitive>, Without<renzora_material_api::MaterialRef>),
+    >,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mesh_events: MessageReader<AssetEvent<Mesh>>,
 ) {
@@ -205,14 +217,22 @@ pub fn project_blockout_uvs(
         }
     }
 
-    for (mesh3d, transform) in &query {
-        if !mesh3d.is_changed() && !transform.is_changed() && !touched.contains(&mesh3d.0.id()) {
+    for (entity, mesh3d, transform, projected_at) in &query {
+        let mesh_changed = mesh3d.is_changed() || touched.contains(&mesh3d.0.id());
+        if !mesh_changed && !transform.is_changed() {
             continue;
         }
         let scale = transform.scale().abs().max(Vec3::splat(1e-4));
+        let same_scale = projected_at.is_some_and(|p| {
+            p.mesh == mesh3d.0.id() && ((p.scale - scale).abs().cmple(p.scale * 1e-5)).all()
+        });
+        if !mesh_changed && same_scale {
+            continue;
+        }
         let Some(mesh) = meshes.get(&mesh3d.0) else {
             continue;
         };
+        commands.entity(entity).try_insert(BlockoutProjection { mesh: mesh3d.0.id(), scale });
         if needs_split(mesh, scale) {
             if let Some(mut mesh) = meshes.get_mut(&mesh3d.0) {
                 project_mesh_uvs(&mut mesh, scale);
@@ -250,6 +270,15 @@ pub fn project_blockout_uvs(
             mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents);
         }
     }
+}
+
+/// The mesh and the scale a primitive's blockout grid was last projected for,
+/// so moving it without resizing it costs nothing. Runtime bookkeeping, never
+/// saved.
+#[derive(Component, Clone, Copy, Debug)]
+pub struct BlockoutProjection {
+    mesh: AssetId<Mesh>,
+    scale: Vec3,
 }
 
 /// Project `mesh`'s blockout UVs in place, for an object at `scale`.

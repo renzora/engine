@@ -7,6 +7,19 @@
 //! Solari's settings and diagnostics are a layer of their own,
 //! `renzora_solari_api`.
 
+// The `bytemuck` Bevy's GPU buffers are bounded on (`RawBufferVec<T: NoUninit>`,
+// vertex and instance data). A native plugin cannot depend on its own copy:
+// that is a separate compilation of the crate, so its `Pod` is a different
+// trait and no plugin type would satisfy Bevy's bound. Through here it names
+// the one copy the engine links. The derives emit `::bytemuck` paths, so a
+// plugin points them at this one with
+// `#[bytemuck(crate = "renzora::bytemuck")]`.
+pub use bytemuck;
+// The `indexmap` Bevy's render phases are written in: `SortedPhaseItem::sort`
+// takes `&mut IndexMap<..>`, so a plugin adding a sorted phase has to name
+// this exact type, and a copy of its own is a different one.
+pub use indexmap;
+
 // Global illumination: the GPU capability flags, `SolariLit` and the
 // stand-in contracts with the ray tracer. Shared so the host, the Solari
 // plugin and the editor all resolve one `TypeId`.

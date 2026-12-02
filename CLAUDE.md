@@ -202,9 +202,7 @@ at least Rust 1.100.0). The wind plugin's prepass vertex shader reads the materi
 which only works because bevy_pbr has the `prepass_reads_material()` escape hatch
 (added in 0.19.1, still there in 0.20); a Bevy without it brings back a wgpu
 validation crash, "group 3 binding 100 is not available in the pipeline layout",
-the moment a swaying mesh renders. Avian has no 0.20 release yet, so
-`[workspace.dependencies]` pins its open 0.20 branch by commit; move back to
-crates.io once one exists. The Rust version lives in TWO
+the moment a swaying mesh renders. The Rust version lives in TWO
 files kept in lockstep: `docker/base/Dockerfile` (`FROM rust:1.100.0`, the
 container) and `rust-toolchain.toml` (native `cargo renzora` / `cargo check`); a
 bump must edit both.
@@ -245,7 +243,7 @@ binary, or compiled into it by a lean export (§ `renzora_export::build`).
 **There is no third kind.** Something that ships with the engine is a crate in
 `crates/`, made strippable from game exports by an optional dependency behind a
 `renzora_runtime` feature and an export capability (`renzora_clouds` and
-`renzora_avian_physics` are both done this way). Something standalone is a
+`renzora_physics` are both done this way). Something standalone is a
 native plugin, installed beside the editor. The engine checkout has no
 `plugins/` folder: a "bundled plugin" linked in from there was tried and
 removed on 2026-10-30, because it was a crate in all but name and made the

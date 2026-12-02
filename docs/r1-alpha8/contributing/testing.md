@@ -43,7 +43,6 @@ A bare `renzora test` (which runs `cargo test --workspace`) also tries to run th
 renzora test \
   --exclude bevy_gauge \
   --exclude bevy_mod_outline \
-  --exclude bevy_silk \
   --exclude vleue_navigator \
   --exclude bevy_args \
   --exclude bevy_interleave \
@@ -160,16 +159,15 @@ Cross-crate tests go in a crate's `tests/` directory (`crates/<crate>/tests/*.rs
 |---|---|
 | `crates/renzora_native_plugin/tests/load_plugin.rs` | A plugin compiles against the staged SDK and loads into a real `App`. The one test that proves the whole install path, end to end. |
 | `crates/renzora_net/tests/round_trip.rs` | The whole HTTP chain end to end — `fetch` on a background thread → queue → frame pump → the backend → events → back to the parked thread — against a table-driven fake backend, so there are no sockets to flake. |
-| `crates/renzora_physics_conformance/` | The physics API end to end, written once and run by every backend: landing and collision events, forces, impulses, velocities, pausing, stripping, collide-and-slide, mesh colliders, layers, joints, overlaps, vehicles, 2D walls and one-way platforms, scene queries, and the parkour controller against real colliders. A backend runs it all from one `conformance_suite!` line; see [Physics backends](../extending/physics-backends.md#testing-a-backend). |
-| `crates/renzora_avian_physics/tests/conformance.rs` | That suite against Avian. |
-| `crates/renzora_avian_physics/tests/avian2d_collision.rs` | Avian-only checks: the 2D backend hands avian2d its components, and raw avian2d cases bisect an upstream bug the backend works around. |
+| `crates/renzora_physics/tests/conformance/` | The physics API end to end, written only against renzora's components so any backend can be held to it: landing and collision events, forces, impulses, velocities, pausing, stripping, collide-and-slide, mesh colliders, layers, joints, overlaps, vehicles, dominance, speed limits, mass overrides, combine rules, sleep, 2D walls and one-way platforms, and scene queries. See [Physics backends](../extending/physics-backends.md#testing-a-backend). |
+| `crates/renzora_physics/tests/accuracy.rs` | The physics engine against closed-form mechanics: free fall, projectile range, elastic and dead collisions, friction on a slope, bounce height, a pendulum's period, a free-spinning body's angular momentum, a 50-box tower. |
 | `crates/renzora_bsn/tests/raw_roundtrip.rs` | The scene format survives a serialize → deserialize round-trip. |
 | `crates/renzora_ember/tests/parse_templates.rs` | Every shipped `.html` UI template parses through bevy_hui's parser — markup syntax errors are caught in CI without a GPU. |
 | `crates/renzora_ember/tests/inspector_writeback.rs` | The inspector → `.html` writeback round-trip patches the source file on disk and keeps the span cache coherent. |
 
 ### Driving a fixed-timestep system
 
-Anything on the fixed-timestep schedule — physics above all — needs two things a bare `MinimalPlugins` app doesn't give you. `avian2d_collision.rs` shows both:
+Anything on the fixed-timestep schedule — physics above all — needs two things a bare `MinimalPlugins` app doesn't give you. The physics conformance suite's `physics_app` (`crates/renzora_physics/tests/conformance/harness.rs`) shows both:
 
 ```rust
 use std::time::Duration;
@@ -177,28 +175,26 @@ use std::time::Duration;
 use bevy::prelude::*;
 use bevy::time::TimeUpdateStrategy;
 use renzora_physics::PhysicsPlugin;
-use renzora_avian_physics::AvianPhysicsPlugin;
 
 fn physics_app() -> App {
     let mut app = App::new();
     app.add_plugins((
         MinimalPlugins,
-        // Avian's tree/spatial-query systems take its diagnostics resources,
-        // which it only inserts when bevy's diagnostics are present.
         bevy::diagnostic::DiagnosticsPlugin,
         bevy::asset::AssetPlugin::default(),
         TransformPlugin,
     ));
     app.init_asset::<Mesh>();
-    // The physics API, and the engine that simulates it.
-    app.add_plugins((PhysicsPlugin, AvianPhysicsPlugin));
+    // Physics, with Renzora Physics to simulate it.
+    app.add_plugins(PhysicsPlugin);
     // Manual time, or the fixed-timestep schedule never runs during app.update().
     app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(
         1.0 / 60.0,
     )));
-    // Avian registers its diagnostics resources in `Plugin::finish`, which a real
-    // app's runner calls but a bare `app.update()` loop never does.
+    // Plugins finish setting up in `Plugin::finish`, which a real app's runner
+    // calls but a bare `app.update()` loop never does.
     app.finish();
+    app.cleanup();
     app
 }
 ```
@@ -233,7 +229,7 @@ Two jobs:
 # job: test — first-party crates only
 cargo test --workspace \
   --exclude bevy_gauge --exclude bevy_mod_outline \
-  --exclude bevy_silk --exclude vleue_navigator \
+  --exclude vleue_navigator \
   --exclude bevy_args --exclude bevy_interleave \
   --exclude bevy_interleave_interface --exclude bevy_interleave_macros \
   --exclude bevy_mod_openxr --exclude bevy_mod_xr --exclude bevy_xr_utils
@@ -241,7 +237,7 @@ cargo test --workspace \
 # job: clippy — lints, warnings are errors
 cargo clippy --workspace --no-deps \
   --exclude bevy_gauge --exclude bevy_mod_outline \
-  --exclude bevy_silk --exclude vleue_navigator \
+  --exclude vleue_navigator \
   --exclude bevy_args --exclude bevy_interleave \
   --exclude bevy_interleave_interface --exclude bevy_interleave_macros \
   --exclude bevy_mod_openxr --exclude bevy_mod_xr --exclude bevy_xr_utils \

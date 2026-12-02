@@ -36,6 +36,7 @@ mod material;
 mod meshes;
 mod modal_2d;
 pub mod modal_transform;
+pub mod physics_debug;
 mod pick_list;
 mod picker_2d;
 mod smart_snap_2d;
@@ -282,6 +283,34 @@ impl Plugin for GizmoPlugin {
                     .run_if(in_state(renzora_editor_framework::SplashState::Editor))
                     .run_if(renzora_project_api::not_in_play_mode)
                     .run_if(renzora_viewport_api::in_three_view),
+            )
+            // Physics debug drawing: one copy per view, each in the gizmo
+            // group its camera sees and the units its world is in.
+            .init_resource::<renzora_viewport_api::PhysicsDebugView>()
+            .init_resource::<renzora_physics_api::physics::CastLog>()
+            .init_resource::<physics_debug::DebugCasts>()
+            .add_systems(
+                Update,
+                (
+                    physics_debug::collect_casts,
+                    (
+                        physics_debug::draw_physics_debug::<
+                            OverlayGizmoGroup,
+                            Without<renzora_physics_api::physics::RuntimePhysics2d>,
+                            false,
+                        >
+                            .run_if(renzora_viewport_api::in_three_view),
+                        physics_debug::draw_physics_debug::<
+                            DefaultGizmoConfigGroup,
+                            With<renzora_physics_api::physics::RuntimePhysics2d>,
+                            true,
+                        >
+                            .run_if(renzora_viewport_api::in_two_view),
+                    ),
+                )
+                    .chain()
+                    .run_if(in_state(renzora_editor_framework::SplashState::Editor))
+                    .run_if(renzora_project_api::not_in_play_mode),
             )
             .add_systems(
                 Update,

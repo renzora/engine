@@ -78,7 +78,6 @@ pub enum MenuCommand {
     ResetDefaults,
 
     // ── Help ────────────────────────────────────────────────────────────────
-    Tutorial,
     Documentation,
     YouTube,
     Discord,
@@ -164,7 +163,6 @@ impl MenuCommand {
             Self::ResetDefaults => crate::top_menu::reset_defaults_action(world),
 
             // ── Help ────────────────────────────────────────────────────────
-            Self::Tutorial => world.insert_resource(TutorialRequested),
             Self::Documentation => open_url("https://renzora.com/docs"),
             Self::YouTube => open_url("https://youtube.com/@renzoragame"),
             Self::Discord => open_url("https://discord.gg/9UHUGUyDJv"),

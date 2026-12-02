@@ -2664,6 +2664,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "スケルトン"
 "viewport.gizmos.physics" = "物理"
 "viewport.gizmos.colliders" = "コライダー"
+"viewport.gizmos.physics_contacts" = "接触"
+"viewport.gizmos.physics_velocities" = "速度"
+"viewport.gizmos.physics_shapes" = "シミュレーション形状"
+"viewport.gizmos.physics_sleep" = "スリープ中のボディ"
+"viewport.gizmos.physics_queries" = "クエリ"
 
 # ─── inspector ───
 "inspector.add_short" = "追加"

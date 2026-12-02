@@ -115,7 +115,7 @@ futures-lite = "2"
 # (`world_partition`), without loading the model. Bevy's glTF loader already
 # links it, so the `gltf` feature adds nothing to a build.
 serde_json = { version = "1", optional = true }
-ron = "0.8"
+ron = "0.12"
 serde = "1"
 thiserror = "2"
 toml = "0.8"

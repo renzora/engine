@@ -140,7 +140,7 @@ Each job runs this inside the image (reproduce with `renzora test` / `renzora ch
 # Test job — first-party crates only; the vendored Bevy-ecosystem crates are excluded
 cargo test --workspace \
   --exclude bevy_gauge --exclude bevy_mod_outline \
-  --exclude bevy_silk --exclude vleue_navigator \
+  --exclude vleue_navigator \
   --exclude bevy_args --exclude bevy_interleave \
   --exclude bevy_interleave_interface --exclude bevy_interleave_macros \
   --exclude bevy_mod_openxr --exclude bevy_mod_xr --exclude bevy_xr_utils
@@ -148,7 +148,7 @@ cargo test --workspace \
 # Clippy job — warnings are denied
 cargo clippy --workspace --no-deps \
   --exclude bevy_gauge --exclude bevy_mod_outline \
-  --exclude bevy_silk --exclude vleue_navigator \
+  --exclude vleue_navigator \
   --exclude bevy_args --exclude bevy_interleave \
   --exclude bevy_interleave_interface --exclude bevy_interleave_macros \
   --exclude bevy_mod_openxr --exclude bevy_mod_xr --exclude bevy_xr_utils \

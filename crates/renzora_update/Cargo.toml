@@ -32,8 +32,13 @@ sha2 = "0.10"
 # Only the non-macOS extraction path uses it: macOS unpacks its `.app` with
 # `ditto` to keep the code signature intact (see `install::unwrap_download`), so
 # shipping `zip` into the Mac build would be a dead dependency.
+#
+# Deflate only. Release zips are cut by Info-ZIP's `zip` (and `ditto` on macOS),
+# which write deflate or stored entries and nothing else. zip's default features
+# add AES encryption, bzip2, lzma, deflate64 and zstd: about 25 crates that no
+# release archive needs.
 [target.'cfg(not(target_os = "macos"))'.dependencies]
-zip = "9.0.5"
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 [lints]
 workspace = true

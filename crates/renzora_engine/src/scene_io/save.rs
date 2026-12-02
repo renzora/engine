@@ -128,14 +128,6 @@ pub fn extract_authored(
             if !physics.keep(id, type_name) {
                 return false;
             }
-            // Gaussian-splat runtime components (CloudSettings, selection
-            // markers) are resolved on load from the serializable
-            // renzora_scene_api::GaussianSplat by the renzora_gaussian_splatting
-            // plugin's sync system. Persisting them duplicates that state
-            // and makes scenes warn on hosts running without the plugin.
-            if type_name.starts_with("bevy_gaussian_splatting::") {
-                return false;
-            }
             // Transient render-world links + per-frame computed data that
             // 0.19 made reflectable, so they now leak into saves. `RenderEntity`
             // is a stale render-world id; the `Cascades*` blobs are recomputed

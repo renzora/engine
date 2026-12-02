@@ -13,6 +13,12 @@ description = "Rendering contract: Solari/GI settings and GPU capability flags, 
 renzora_scene_api = { path = "../renzora_scene_api", optional = true }
 bevy = { workspace = true }
 serde = { version = "1", features = ["derive"] }
+# Re-exported as `renzora::bytemuck` (see `lib.rs`). The same version Bevy
+# resolves, so cargo unifies it into the one copy `bevy_dylib` already holds.
+bytemuck = { version = "1", features = ["derive"] }
+# Re-exported as `renzora::indexmap`, for the same reason: Bevy's sorted render
+# phases take an `IndexMap` in a trait method a plugin must implement.
+indexmap = "2"
 
 [features]
 # The post-process framework module (`postprocess`): `PostProcessPlugin<T>`,

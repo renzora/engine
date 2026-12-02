@@ -22,7 +22,7 @@ pub fn save_navmesh_to_disk(
     let mesh = navmesh.get();
     let config = ron::ser::PrettyConfig::default()
         .depth_limit(8)
-        .new_line("\n".into());
+        .new_line("\n");
     let data = ron::ser::to_string_pretty(&*mesh, config)?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;

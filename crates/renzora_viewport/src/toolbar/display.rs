@@ -208,7 +208,37 @@ pub(super) fn gizmos_rows(commands: &mut Commands, fonts: &EmberFonts) -> Vec<En
         DisplayOption::Collision(false),
         &renzora_lang_api::t("common.always"),
     ));
+    kids.extend(physics_debug_rows(commands, fonts));
     kids
+}
+
+/// The physics debug switches (contacts, velocities, simulated shapes,
+/// sleeping bodies, queries), shared by the 3D Gizmos menu and the 2D
+/// Overlays menu, since each view hides the other's.
+fn physics_debug_rows(commands: &mut Commands, fonts: &EmberFonts) -> Vec<Entity> {
+    use renzora_viewport_api::PhysicsDebugView;
+    macro_rules! debug_row {
+        ($key:literal, $field:ident) => {
+            check_row(
+                commands,
+                fonts,
+                &renzora_lang_api::t($key),
+                |w: &Rx| w.get_resource::<PhysicsDebugView>().is_some_and(|v| v.$field),
+                |w: &mut World, on: bool| {
+                    if let Some(mut v) = w.get_resource_mut::<PhysicsDebugView>() {
+                        v.$field = on;
+                    }
+                },
+            )
+        };
+    }
+    vec![
+        debug_row!("viewport.gizmos.physics_contacts", contacts),
+        debug_row!("viewport.gizmos.physics_velocities", velocities),
+        debug_row!("viewport.gizmos.physics_shapes", simulated_shapes),
+        debug_row!("viewport.gizmos.physics_sleep", sleep),
+        debug_row!("viewport.gizmos.physics_queries", queries),
+    ]
 }
 
 /// Remembers the last non-`Off` collider-gizmo mode so the Physics →
@@ -251,6 +281,10 @@ pub(super) fn build_overlay_2d_dropdown(commands: &mut Commands, fonts: &EmberFo
             super::camera::HeaderClick::ClearGuides2d,
         ),
     ];
+    let mut kids = kids;
+    kids.push(separator_row(commands));
+    kids.push(section_label(commands, fonts, &renzora_lang_api::t("viewport.gizmos.physics")));
+    kids.extend(physics_debug_rows(commands, fonts));
     let panel = popup_panel(commands, &kids);
     let trigger = icon_popup_trigger(commands, fonts, "eye", panel);
     commands.entity(trigger).insert(DisplayTrigger);

@@ -27,7 +27,7 @@ renzora_undo = { path = "../renzora_undo" }
 # effect editor's document so the two editors never hold two copies.
 renzora_particles = { path = "../renzora_particles" }
 renzora_particles_editor = { path = "../renzora_particles/editor" }
-ron = "0.8"
+ron = "0.12"
 # The Rig and Face panels: building skeletons and skins, mirroring, IK and
 # the face's expressions.
 renzora_rig = { path = "../renzora_rig" }

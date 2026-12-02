@@ -25,7 +25,7 @@ renzora_ember = { path = "../../renzora_ember" }
 renzora_undo = { path = "../../renzora_undo" }
 # The inspector drawer reuses its asset drop slot.
 renzora_inspector = { path = "../../renzora_inspector" }
-ron = "0.8"
+ron = "0.12"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The texture slot's Browse button.

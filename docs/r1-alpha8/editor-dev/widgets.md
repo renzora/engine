@@ -96,7 +96,7 @@ commands.spawn((
 
 `BLOCK` replaces `FocusPolicy::Block`, which picking ignores. `Pickable::IGNORE` takes a node out of picking altogether. `ResizeHandle` and game UI's `UiButton` insert `BLOCK` themselves.
 
-Passing is the default, so blocking reads as "extra ceremony" and is easy to leave off. What it costs when you do: the splash launcher's ✕ removed a recent project *and* opened it, because the row behind the ✕ is the "open this project" hit-box (GH #82); a press on any splash button also reached the whole-window drag handle underneath it; the tutorial card's Skip button also started dragging the card.
+Passing is the default, so blocking reads as "extra ceremony" and is easy to leave off. What it costs when you do: the splash launcher's ✕ removed a recent project *and* opened it, because the row behind the ✕ is the "open this project" hit-box (GH #82); and a press on any splash button also reached the whole-window drag handle underneath it.
 
 Things that are **not** affected, and shouldn't be "fixed" with `BLOCK`:
 
@@ -311,7 +311,7 @@ Three things it handles that `Node.left += delta` does not:
 - **Staying reachable.** A card flung past the window edge takes its close button with it, so the position is clamped to keep a margin on screen.
 - **Release anywhere.** The drag ends on mouse-button release, not on `UiInteraction`, so moving faster than the handle follows doesn't silently drop it.
 
-Used by the onboarding tutorial's card, which parks bottom-right — occasionally right on top of the thing a step is pointing at. It puts the handle on the **whole header strip** rather than the grip alone (a 13px glyph is a fussy target for something you reach for precisely when the card is in your way); the Skip and close buttons inside that header carry `BLOCK` so their press doesn't also start a drag (see *Blocking the pointer* above).
+For a floating card parked in a corner, put the handle on the **whole header strip** rather than the grip alone (a 13px glyph is a fussy target for something you reach for precisely when the card is in your way), and give any buttons inside that header `BLOCK` so their press doesn't also start a drag (see *Blocking the pointer* above).
 
 ### Folder picker (`folder_picker`)
 

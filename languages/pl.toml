@@ -2664,6 +2664,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "Szkielet"
 "viewport.gizmos.physics" = "Fizyka"
 "viewport.gizmos.colliders" = "Collidery"
+"viewport.gizmos.physics_contacts" = "Kontakty"
+"viewport.gizmos.physics_velocities" = "Prędkości"
+"viewport.gizmos.physics_shapes" = "Symulowane kształty"
+"viewport.gizmos.physics_sleep" = "Uśpione ciała"
+"viewport.gizmos.physics_queries" = "Zapytania"
 
 # ─── inspector ───
 "inspector.add_short" = "Dodaj"

@@ -24,8 +24,7 @@ engine/
 │   ├── renzora_<feature>/  # one crate per feature (physics, scripting, ember, …)
 │   │   └── editor/         # optional editor-only half (= renzora_<feature>_editor)
 │   ├── renzora_<effect>/   # one crate per post-process effect (bloom, crt, …)
-│   ├── bevy_hui/  bevy_firefly/  bevy_silk/  vleue_navigator/
-│   ├── bevy_gaussian_splatting/  bevy_args/  bevy_interleave*/  polyanya/  bvh2d/
+│   ├── bevy_hui/  vleue_navigator/  polyanya/  bvh2d/
 │   └── bevy_oxr/           # vendored — its OWN nested workspace (not globbed in)
 ├── docker/                 # Dockerfile + build/add/remove/upx shell scripts
 ├── .cargo/
@@ -53,14 +52,7 @@ members = [
     "crates/renzora_*/editor",    # nested editor halves of dual-mode crates
     # Third-party crates carried in the tree, listed explicitly (NOT globbed)
     # so bevy_oxr, its own nested workspace, is not accidentally pulled in.
-    "vendor/bevy_args",
-    "vendor/bevy_firefly",
-    "vendor/bevy_gaussian_splatting",
-    "vendor/bevy_interleave",
-    "vendor/bevy_interleave_interface",
-    "vendor/bevy_interleave_macros",
     "vendor/bevy_hui",
-    "vendor/bevy_silk",
     "vendor/vleue_navigator",
     # vleue_navigator's pathfinding deps, vendored to bump their glam to 0.33
     # (Bevy 0.20's).
@@ -153,7 +145,7 @@ Two directories hold nearly all of it, and the split is the plugin table above:
 
 | Directory | Contents |
 |-----------|----------|
-| `crates/` | **114** `renzora_*` crates plus the vendored Bevy forks (`bevy_hui`, `bevy_firefly`, `bevy_silk`, `bevy_oxr`, `bevy_gaussian_splatting` with its `bevy_args` and `bevy_interleave*` dependencies, and `vleue_navigator` with `polyanya` and `bvh2d`). Most were ported to Bevy 0.20 here, ahead of upstream releases. Broadly: the contract crate and plugin machinery, the engine runtime, the editor framework and its panels, the render passes and lighting, gameplay simulation, and asset/scene/import. |
+| `crates/` | **114** `renzora_*` crates plus the vendored Bevy forks (`bevy_hui`, `bevy_oxr`, and `vleue_navigator` with `polyanya` and `bvh2d`). Most were ported to Bevy 0.20 here, ahead of upstream releases. Broadly: the contract crate and plugin machinery, the engine runtime, the editor framework and its panels, the render passes and lighting, gameplay simulation, and asset/scene/import. |
 | `plugins/` | Installed plugins, most of them post-process effects. Empty in a fresh checkout: plugins are distributed through the marketplace and built where they land. |
 
 Those counts move every release; treat them as a sense of scale, not an

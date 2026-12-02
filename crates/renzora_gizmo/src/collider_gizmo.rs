@@ -185,8 +185,8 @@ fn draw_sphere_diagonals(
 ///
 /// For a capsule this covers only the cylindrical middle; the hemispherical caps
 /// keep their arcs, which already give them a readable surface.
-fn draw_side_diagonals(
-    gizmos: &mut Gizmos<OverlayGizmoGroup>,
+fn draw_side_diagonals<G: bevy::gizmos::config::GizmoConfigGroup>(
+    gizmos: &mut Gizmos<G>,
     center: Vec3,
     rot: Quat,
     radius: f32,
@@ -210,8 +210,8 @@ fn draw_side_diagonals(
     }
 }
 
-pub fn draw_capsule(
-    gizmos: &mut Gizmos<OverlayGizmoGroup>,
+pub fn draw_capsule<G: bevy::gizmos::config::GizmoConfigGroup>(
+    gizmos: &mut Gizmos<G>,
     center: Vec3,
     rot: Quat,
     radius: f32,
@@ -261,8 +261,8 @@ pub fn draw_capsule(
 
 /// Draw a 180° arc from `center - side*radius` up over `center + up*radius` to
 /// `center + side*radius`, using segmented lines.
-fn draw_hemi_arc(
-    gizmos: &mut Gizmos<OverlayGizmoGroup>,
+fn draw_hemi_arc<G: bevy::gizmos::config::GizmoConfigGroup>(
+    gizmos: &mut Gizmos<G>,
     center: Vec3,
     up: Vec3,
     side: Vec3,
@@ -281,8 +281,8 @@ fn draw_hemi_arc(
     }
 }
 
-fn draw_cylinder(
-    gizmos: &mut Gizmos<OverlayGizmoGroup>,
+pub(crate) fn draw_cylinder<G: bevy::gizmos::config::GizmoConfigGroup>(
+    gizmos: &mut Gizmos<G>,
     center: Vec3,
     rot: Quat,
     radius: f32,

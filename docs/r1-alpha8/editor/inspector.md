@@ -48,7 +48,7 @@ Under the header runs a strip of **pages**. Each page holds one kind of componen
 | Page | Holds |
 |---|---|
 | Object | Transform, and anything describing the object itself |
-| Rendering | Meshes, materials, decals, LODs, text, splats, sprites |
+| Rendering | Meshes, materials, decals, LODs, text, sprites |
 | Lighting | Lights, light probes, ray-traced GI |
 | Camera | The camera and its image effects: bloom, tonemapping, anti-aliasing, depth of field, motion blur |
 | Environment | Sky, atmosphere, clouds, fog, water, wind, terrain |
@@ -145,7 +145,7 @@ See [Animation](/docs/r1-alpha8/editor/animation).
 
 **+ Add** opens a grid of everything you can add, three to a row: each component's icon in its page's colour beside its name, grouped under the same pages as the strip. It opens scrolled to the page you are looking at, with every other page above and below it; clicking a page in the sidebar scrolls to it, and typing searches all of them. Press Enter to add the first match. Once a component is added, the Inspector turns to its page.
 
-A few sections are inherent rather than addable and never appear in that list, because they are always present: Scripts on every entity, 2D Lighting on a 2D camera.
+A few sections are inherent rather than addable and never appear in that list, because they are always present: Scripts on every entity, and 2D Lighting on a 2D camera when the 2D Lighting plugin is installed.
 
 The **trash** button in a header removes a component. The header toggle turns one off without removing it.
 

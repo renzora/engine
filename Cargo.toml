@@ -35,44 +35,23 @@ members = [
     # `bevy/` (CLAUDE.md §8). `crates/` holds only Renzora's own crates. Listed
     # explicitly, not globbed, so `bevy_oxr`, its own vendored workspace, is not
     # picked up.
-    "vendor/bevy_args",
-    "vendor/bevy_firefly",
-    "vendor/bevy_gaussian_splatting",
-    "vendor/bevy_interleave",
-    "vendor/bevy_interleave_interface",
-    "vendor/bevy_interleave_macros",
     "vendor/bevy_hui",
-    "vendor/bevy_silk",
 ]
 # Trees that come in as git subtrees and build only as dependencies: Bevy (its
-# own workspace), avian (its own workspace), and the single-crate subtrees, which
-# would otherwise be claimed as members of this workspace by sitting inside it.
-# Excluded so they are never linted or tested as Renzora code, and so a subtree
-# pull never has to touch a workspace list.
+# own workspace) and the single-crate subtrees, which would otherwise be claimed
+# as members of this workspace by sitting inside it. Excluded so they are never
+# linted or tested as Renzora code, and so a subtree pull never has to touch a
+# workspace list.
 exclude = [
     "bevy",
-    "vendor/avian",
     "vendor/bevy_oxr",
-    "vendor/bevy_heavy",
-    "vendor/bevy_transform_interpolation",
-    "vendor/glam_matrix_extras",
-    "vendor/glamx",
     "vendor/dlss_wgpu",
     "vendor/vleue_navigator",
 ]
-# Avian comes from crates.io (`avian3d`/`avian2d` 0.7, which target Bevy 0.19),
-# not a vendored nested workspace. It was vendored when no release supported
-# Bevy 0.19; once 0.7.0 shipped, the fork was a copy to keep in sync for one
-# local patch, and that patch now lives in `renzora_physics` instead. Its four
-# ecosystem crates (bevy_heavy, bevy_transform_interpolation, glam_matrix_extras,
-# avian_derive) went with it — they were members only so avian's path deps
-# resolved to them, and a path copy sitting alongside the registry copy the
-# published avian pulls would be two distinct types sharing a name.
-# `plugins/` holds the BUNDLED plugins: ordinary Renzora plugins the engine ships
-# compiled into its binary (avian, so a fresh build has physics). They are not
-# listed here: a path dependency inside the workspace directory is a member
-# automatically, so `renzora_runtime`'s dependency on one is what makes it a
-# member, and deleting its folder leaves no glob behind that matches nothing.
+# Physics is Renzora Physics (`crates/renzora_physics`, module `engine`), the engine's
+# own. Avian, and the four crates vendored only for it (bevy_heavy,
+# bevy_transform_interpolation, glam_matrix_extras, glamx), were removed on
+# 2026-12-01; git history has them.
 # Installed plugins are distributed through the marketplace and built where they
 # are installed, never here.
 # (The old egui-based `disabled/renzora_vr_editor` was deleted — the VR editor
@@ -334,12 +313,6 @@ bevy = { path = "bevy", default-features = false, features = [
 # Individual Bevy sub-crates that some crates depend on directly (not via the
 # `bevy` umbrella), from the same `bevy/` tree.
 bevy_picking = { path = "bevy/crates/bevy_picking", default-features = false }
-# Avian, vendored at its 0.8.0 release (`vendor/avian`, a git subtree) and
-# pointed at `bevy/`. Linked by `renzora_avian_physics`; the vendored
-# `bevy_silk`'s optional collision feature names it too. Keeping the entry here also keeps avian in Cargo.lock, which the
-# SDK ships so a plugin depending on avian resolves the same graph.
-avian3d = { path = "vendor/avian/crates/avian3d", default-features = false }
-avian2d = { path = "vendor/avian/crates/avian2d", default-features = false }
 
 [package]
 name = "renzora_app"
@@ -583,7 +556,7 @@ bevy = { workspace = true, features = [
 # unless the JS backend feature is on. Nothing here calls getrandom directly; these
 # are feature-unification handles, one per major version present in the graph, so
 # whichever transitive dep pulls a given major gets a backend. Two majors are live:
-# 0.3 (bevy_gaussian_splatting among others) and 0.4 via `rand` 0.10 (bevy_math)
+# 0.3 (several transitive dependencies) and 0.4 via `rand` 0.10 (bevy_math)
 # and `uuid` 1.23. The 0.4 handle is the one that was missing, and its absence is
 # what broke the CI wasm lane: nothing in the tree changed shape, a dependency
 # simply crossed a major boundary. Expect to add a 0.5 line here the next time
@@ -762,15 +735,9 @@ strip = "symbols"
 [lints]
 workspace = true
 
-# glamx (parry's math, and so avian's) on Bevy's glam. glamx 0.3.1, the latest,
-# is built on glam 0.33 while Bevy is on 0.34, and avian assumes parry's vectors
-# are Bevy's. See the note at the top of `vendor/glamx/Cargo.toml`; remove both
-# once a glamx release moves to Bevy's glam.
-#
 # dlss_wgpu (Bevy's DLSS, behind the `dlss` feature) without Direct3D helpers
 # off Windows: 6.0.0 left four undefined NGX D3D symbols in the Linux
 # `libbevy_dylib.so`, which stopped every Linux download built with DLSS from
 # starting. See the note at the top of `vendor/dlss_wgpu/Cargo.toml`.
 [patch.crates-io]
-glamx = { path = "vendor/glamx" }
 dlss_wgpu = { path = "vendor/dlss_wgpu" }

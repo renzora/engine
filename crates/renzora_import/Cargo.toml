@@ -18,7 +18,9 @@ gltf = "1.4"
 # Format parsers (pure Rust)
 tobj = "4"
 stl_io = "0.10"
-ply-rs = "0.1"
+# No PLY crate: `src/ply/reader.rs` reads the format itself. `ply-rs` cost a
+# dozen crates (its build script pulled in `skeptic`, `cargo_metadata`,
+# `pulldown-cmark` and an old `peg`) for a format that fits on a page.
 
 # Core types (AnimClip, BoneTrack, write_anim_file)
 renzora = { path = "../shared/renzora", default-features = false }
@@ -27,7 +29,7 @@ renzora_animation_api = { path = "../api/renzora_animation_api" }
 # USDZ archive extraction.
 #
 # `default-features = false, features = ["deflate"]` rather than plain `zip =
-# "2"`, matching renzora_asset_browser and renzora_gaussian_splatting. zip's
+# "2"`, matching renzora_asset_browser. zip's
 # defaults switch on the zstd, bzip2 and lzma codecs, all three of which are C
 # libraries — and all three fail to build for wasm, which is how this surfaced.
 #
@@ -103,4 +105,4 @@ workspace = true
 # Tests read back the `.anim` and `.skel` files extraction writes. The same
 # version `renzora` already compiles, so it adds nothing to the build.
 [dev-dependencies]
-ron = "0.8"
+ron = "0.12"

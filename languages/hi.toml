@@ -2662,6 +2662,11 @@ version = "1.0"
 "viewport.gizmos.skeleton" = "स्केलेटन"
 "viewport.gizmos.physics" = "फ़िज़िक्स"
 "viewport.gizmos.colliders" = "कोलाइडर"
+"viewport.gizmos.physics_contacts" = "संपर्क"
+"viewport.gizmos.physics_velocities" = "वेग"
+"viewport.gizmos.physics_shapes" = "सिम्युलेटेड आकार"
+"viewport.gizmos.physics_sleep" = "निष्क्रिय पिंड"
+"viewport.gizmos.physics_queries" = "क्वेरी"
 
 # ─── inspector ───
 "inspector.add_short" = "जोड़ें"
