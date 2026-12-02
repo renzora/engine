@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-02 22:53
+- fix(sdk): `renzora::grid` resolves again in plugins, holding both the ground grid and the 2D tile grid
+
 ## 2026-12-02 22:48
 - perf(models): `.rvg` models load about twice as fast and save about five times as fast, and web games read `.rpak` archives faster
 

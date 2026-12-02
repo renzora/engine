@@ -64,6 +64,20 @@ pub use renzora_world_api::*;
 // them, so no `cfg` is needed here.
 pub use renzora_render_api::*;
 
+// `renzora::grid`, put back together, the way `core` is above. Two layers
+// have a `grid` module: the infinite ground grid in the render layer, and the
+// 2D tile grid maths in the scene layer, which reaches this crate through
+// `renzora::*`. Two globs bringing the same name make it ambiguous, an error
+// for anyone who writes it (and for CI's clippy). A module declared here
+// shadows both, whichever features are on: `renzora_grid` turns the render
+// one on for the whole build whether or not this crate's own `grid` feature
+// is, so gating a plain re-export on that feature would not cover it.
+pub mod grid {
+    pub use renzora::grid::*;
+    #[cfg(feature = "grid")]
+    pub use renzora_render_api::grid::*;
+}
+
 // `renzora::SolariGi`, `renzora::DlssMode`, `renzora::SolariDiagnostics`, ...
 pub use renzora_solari_api::*;
 

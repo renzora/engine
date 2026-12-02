@@ -23,7 +23,12 @@
 //! ECS: the solver keeps its own dense arrays, and a [`World`] runs anywhere,
 //! with no `App` (a server, a benchmark, a test):
 //!
-//! ```
+//! `no_run`: compiled, never run. A doctest built with the workspace's
+//! `prefer-dynamic` needs the shared std at run time, which rustdoc does not
+//! put on the library path the way cargo does for unit tests; the same check
+//! runs as `a_sphere_and_a_capsule_rest_on_the_ground` in `world/tests.rs`.
+//!
+//! ```no_run
 //! use glam::Vec3;
 //! use renzora_physics::engine::{BodyDesc, ColliderDesc, Iso, Shape, World, WorldSettings};
 //!

@@ -28,7 +28,11 @@
 //! hit testing rounds to the nearest hex, a cell has six neighbours, and a
 //! block's outline is traced cell by cell ([`TileGrid::region_edges`]).
 //!
-//! ```
+//! `no_run`: compiled, never run, since a doctest built with the workspace's
+//! `prefer-dynamic` cannot find the shared std at run time. The unit test
+//! `every_cell_centre_maps_back_to_its_cell` makes the same check.
+//!
+//! ```no_run
 //! use bevy::prelude::*;
 //! use renzora_scene_api::grid::TileGrid;
 //!
