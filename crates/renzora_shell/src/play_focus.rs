@@ -491,6 +491,14 @@ pub(crate) fn play_focus(world: &mut World) {
             slot.1 = saved.tree;
         }
         world.resource_mut::<BottomDock>().open = saved.bottom_open;
+        // `hide_chrome` put away every dock tab bar, the bottom panel's
+        // included, and nothing puts one back: the main dock's come back
+        // because the rebuild below spawns them anew. The bottom panel is a
+        // separate tree with its own flag, so without this it reopened with
+        // its contents and no tabs.
+        if let Some(mut fixed) = world.get_resource_mut::<renzora_ember::dock::FixedDock>() {
+            fixed.dirty = true;
+        }
     }
     world.resource_mut::<DockDirty>().0 = true;
 }
