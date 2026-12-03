@@ -10,7 +10,8 @@
 // it the most expensive thing on screen whenever the camera looked up: a
 // sky-filling view took the frame from about 8 ms to 20. Clouds are soft
 // enough that a quarter of the samples, filtered back up and averaged over
-// frames by the temporal AA, reads the same.
+// frames by the temporal AA, reads the same. Where the camera has a depth
+// prepass, texels hidden behind the scene are not marched at all.
 
 struct CloudView {
     // Clip space to world space, without the TAA jitter.
@@ -20,15 +21,54 @@ struct CloudView {
     // xy = the viewport's size in physical pixels, z = the frame number for
     // the dither, w unused.
     viewport: vec4<f32>,
+    // xy = the viewport's origin in the prepass depth texture, z = 1 when
+    // `scene_depth` holds this camera's prepass depth, 0 when it is a
+    // stand-in and must not be read.
+    depth: vec4<f32>,
 }
 
 @group(1) @binding(0) var<uniform> cloud_view: CloudView;
 @group(1) @binding(1) var clouds_out: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(2) var scene_depth: texture_depth_2d;
+
+// Whether the composite can show any of this texel: true unless every screen
+// pixel whose bilinear lookup reads it is covered by the scene.
+//
+// The composite maps screen pixel `p` to texel coordinate `p / 2 - 0.25` and
+// filters between the two texels either side, so texel `x` is read by pixels
+// `2x - 1` to `2x + 2` along each axis: a 4x4 block. The composite draws only
+// where the depth is clear (the far plane, 0 under reverse-Z), and the
+// prepass depth is already complete here, so a texel whose 4x4 block is all
+// scene is never seen. In a street view that is most of the screen, and each
+// of those texels was a full march of up to 42 steps, each with its own march
+// toward the sun.
+fn sky_visible(id: vec2<u32>) -> bool {
+    if cloud_view.depth.z < 0.5 {
+        return true;
+    }
+    let last = vec2<i32>(textureDimensions(scene_depth)) - 1;
+    let origin = vec2<i32>(cloud_view.depth.xy) + vec2<i32>(id) * 2 - 1;
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            let at = clamp(origin + vec2(x, y), vec2(0), last);
+            if textureLoad(scene_depth, at, 0) <= 0.0 {
+                return true;
+            }
+        }
+    }
+    return false;
+}
 
 @compute @workgroup_size(8, 8, 1)
 fn lowres_main(@builtin(global_invocation_id) id: vec3<u32>) {
     let dims = textureDimensions(clouds_out);
     if id.x >= dims.x || id.y >= dims.y {
+        return;
+    }
+    if !sky_visible(id.xy) {
+        // Never sampled (see `sky_visible`); cleared all the same, so nothing
+        // left from an earlier frame can ever reach the screen.
+        textureStore(clouds_out, id.xy, vec4<f32>(0.0));
         return;
     }
 

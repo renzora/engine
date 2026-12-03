@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 17:34
+- perf(clouds): clouds are no longer marched behind buildings and terrain that hide them
+
 ## 2026-12-03 17:22
 - perf(rendering): SSIL skips taps that cannot add light and keeps its history at half resolution
 - feat(profiler): SSIL's gather, blur, composite and history steps are timed separately

@@ -28,7 +28,10 @@ The march runs at half resolution, one ray for every 2x2 block of screen
 pixels, and is filtered back up over the sky. The temporal anti-aliasing fills
 in the detail, and edges against buildings and terrain stay at full
 resolution. The profiler's GPU passes list its cost as `clouds`, which grows
-with how much of the screen is sky.
+with how much of the screen is sky. On a camera with a depth prepass (every
+deferred camera has one), rays behind buildings and terrain are skipped, so a
+view with little sky in it costs little. A forward camera without a prepass
+marches the whole screen.
 
 The clouds follow the camera's exposure (**EV100** in its Camera section)
 the same way the sky does, so changing the exposure brightens or dims both

@@ -11,7 +11,8 @@
 //!
 //! 1. [`march_cloud_sky`], a compute pass named `clouds`, marches one ray per
 //!    2x2 block of screen pixels into a texture of its own (`lowres.wesl`).
-//!    It runs before the main pass, as nothing it reads comes from the scene.
+//!    It runs after the prepass and before the main pass, and skips every
+//!    texel the prepass depth shows the scene hides.
 //! 2. [`DrawCloudSky`], a fullscreen item at the front of the transparent pass
 //!    (where the dome drew), filters that texture back up over the sky
 //!    (`composite.wesl`). Its depth test passes only where nothing was drawn,
@@ -27,6 +28,7 @@
 use bevy::asset::{load_embedded_asset, AssetServer};
 use bevy::camera::visibility::RenderLayers;
 use bevy::core_pipeline::{
+    prepass::ViewPrepassTextures,
     core_3d::{Transparent3d, TransparentSortingInfo3d},
     Core3d, Core3dSystems, FullscreenShader,
 };
@@ -44,7 +46,7 @@ use bevy::render::{
         RenderCommandResult, SetItemPipeline, TrackedRenderPass, ViewSortedRenderPhases,
     },
     render_resource::{
-        binding_types::{sampler, texture_2d, texture_3d, texture_storage_2d, uniform_buffer},
+        binding_types::{sampler, texture_2d, texture_3d, texture_depth_2d, texture_storage_2d, uniform_buffer},
         encase::UniformBuffer,
         AddressMode, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
         BlendState, BufferInitDescriptor, BufferUsages, CachedComputePipelineId, ColorTargetState,
@@ -53,7 +55,7 @@ use bevy::render::{
         PrimitiveState, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
         ShaderStages, ShaderType, SpecializedRenderPipeline, SpecializedRenderPipelines,
         StorageTextureAccess, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
-        TextureUsages,
+        TextureUsages, TextureView, TextureViewDescriptor,
     },
     renderer::{RenderContext, RenderDevice, ViewQuery},
     texture::{GpuImage, TextureCache},
@@ -99,8 +101,9 @@ pub(crate) fn finish(app: &mut App) {
                 prepare_cloud_sky.in_set(RenderSystems::PrepareBindGroups),
             ),
         )
-        // Nothing the march reads comes from the scene, so it goes ahead of
-        // the main pass, beside the atmosphere's own lookup tables.
+        // After the prepass, whose depth tells the march which texels the
+        // scene hides; before the main pass, beside the atmosphere's own
+        // lookup tables.
         .add_systems(
             Core3d,
             march_cloud_sky
@@ -118,6 +121,7 @@ struct CloudViewUniform {
     world_from_clip: Mat4,
     eye: Vec4,
     viewport: Vec4,
+    depth: Vec4,
 }
 
 /// The composite's per-camera inputs, as `composite.wesl` declares them.
@@ -145,6 +149,8 @@ struct CloudSkyPipelines {
     composite_shader: Handle<Shader>,
     fullscreen_shader: FullscreenShader,
     sampler: Sampler,
+    /// The march's depth binding for a camera with no usable prepass depth.
+    no_depth: TextureView,
 }
 
 impl FromWorld for CloudSkyPipelines {
@@ -171,9 +177,31 @@ impl FromWorld for CloudSkyPipelines {
                 (
                     uniform_buffer::<CloudViewUniform>(false),
                     texture_storage_2d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+                    texture_depth_2d(),
                 ),
             ),
         );
+        // Bound in place of the prepass depth for a camera that has none (a
+        // forward camera without `DepthPrepass`, or a multisampled one), with
+        // the uniform telling the march not to read it. A binding cannot be
+        // left empty, and a 1x1 texture costs nothing.
+        let no_depth = world
+            .resource::<RenderDevice>()
+            .create_texture(&TextureDescriptor {
+                label: Some("cloud_sky_no_depth"),
+                size: Extent3d {
+                    width: 1,
+                    height: 1,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: TextureFormat::Depth32Float,
+                usage: TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&TextureViewDescriptor::default());
         let composite_layout = BindGroupLayoutDescriptor::new(
             "cloud_sky_composite_layout",
             &BindGroupLayoutEntries::sequential(
@@ -217,6 +245,7 @@ impl FromWorld for CloudSkyPipelines {
             composite_shader,
             fullscreen_shader,
             sampler,
+            no_depth,
         }
     }
 }
@@ -341,6 +370,7 @@ type PreparedView = (
     &'static ExtractedCamera,
     Option<&'static RenderLayers>,
     Has<CloudSky>,
+    Option<&'static ViewPrepassTextures>,
 );
 
 /// Size each sky camera's half-resolution texture and build its bind groups.
@@ -381,7 +411,7 @@ fn prepare_cloud_sky(
         ))
     });
 
-    for (entity, view, camera, layers, had_sky) in &views {
+    for (entity, view, camera, layers, had_sky, prepass) in &views {
         let size = view.viewport.zw();
         let qualifies = deck.is_some()
             && sees_the_sky(layers)
@@ -414,10 +444,25 @@ fn prepare_cloud_sky(
             },
         );
 
+        // The prepass depth, when the march can read it: written by the time
+        // the march runs (it is ordered after the prepass), and single-sampled,
+        // which `texture_depth_2d` needs. A multisampled prepass is the rare
+        // case of a forward camera with MSAA on; it just marches every texel,
+        // as every camera did before.
+        let scene_depth = prepass
+            .and_then(|p| p.depth.as_ref())
+            .filter(|d| d.texture.texture.sample_count() == 1)
+            .and_then(|d| d.depth_stencil_views().depth_only_view());
         let march_uniform = CloudViewUniform {
             world_from_clip: view.world_from_view.to_matrix() * view.clip_from_view.inverse(),
             eye: view.world_from_view.translation().extend(camera.exposure),
             viewport: Vec4::new(size.x as f32, size.y as f32, *frame as f32, 0.0),
+            depth: Vec4::new(
+                view.viewport.x as f32,
+                view.viewport.y as f32,
+                if scene_depth.is_some() { 1.0 } else { 0.0 },
+                0.0,
+            ),
         };
         let composite_uniform = CompositeUniform {
             viewport: Vec4::new(
@@ -437,7 +482,11 @@ fn prepare_cloud_sky(
         let march = render_device.create_bind_group(
             "cloud_sky_march",
             &pipeline_cache.get_bind_group_layout(&pipelines.march_layout),
-            &BindGroupEntries::sequential((march_buffer.as_entire_binding(), &texture.default_view)),
+            &BindGroupEntries::sequential((
+                march_buffer.as_entire_binding(),
+                &texture.default_view,
+                scene_depth.unwrap_or(&pipelines.no_depth),
+            )),
         );
         let composite = render_device.create_bind_group(
             "cloud_sky_composite",
