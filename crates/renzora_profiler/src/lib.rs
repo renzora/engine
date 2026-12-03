@@ -500,11 +500,24 @@ fn gpu_passes(diagnostics: &DiagnosticsStore) -> Vec<GpuPass> {
         let Some(measurement) = diagnostic.measurement() else {
             continue;
         };
+        // A pass that runs once per camera is timed once per camera under the
+        // same name, and the store keeps every one as its own measurement. The
+        // latest alone is whichever camera ran last: the viewport's overlay
+        // camera, which runs SSIL, the shadow pass and the post effects with
+        // nothing to do, so their real cost on the scene camera showed as
+        // 0.001 ms and SSIL's 4 ms went missing. Bevy stamps a frame's whole
+        // batch with one `Instant` (`sync_diagnostics`), so the frame's runs
+        // are exactly the measurements sharing the latest one's time.
+        let value: f64 = diagnostic
+            .measurements()
+            .filter(|m| m.time == measurement.time)
+            .map(|m| m.value)
+            .sum();
         let pass = pass.strip_prefix("render/").unwrap_or(pass);
         newest = Some(newest.map_or(measurement.time, |n: bevy::platform::time::Instant| {
             n.max(measurement.time)
         }));
-        found.push((pass.to_string(), measurement.value as f32, measurement.time));
+        found.push((pass.to_string(), value as f32, measurement.time));
     }
     let Some(newest) = newest else {
         return Vec::new();
@@ -528,6 +541,30 @@ mod tests {
 
     /// The process-wide recorder is switched by these tests, so they take turns.
     static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// A pass timed once per camera reports the frame's total, not whichever
+    /// camera ran last: the scene camera's 4 ms of SSIL must not be replaced
+    /// by the overlay camera's empty run.
+    #[test]
+    fn a_pass_timed_per_camera_reports_its_frame_total() {
+        use bevy::diagnostic::{Diagnostic, DiagnosticMeasurement, DiagnosticPath};
+
+        let path = DiagnosticPath::new("render/ssil/elapsed_gpu");
+        let mut diagnostic = Diagnostic::new(path.clone());
+        let earlier = bevy::platform::time::Instant::now();
+        let frame = earlier + Duration::from_millis(16);
+        // Last frame's runs are not this frame's.
+        diagnostic.add_measurement(DiagnosticMeasurement { time: earlier, value: 9.0 });
+        diagnostic.add_measurement(DiagnosticMeasurement { time: frame, value: 4.0 });
+        diagnostic.add_measurement(DiagnosticMeasurement { time: frame, value: 0.001 });
+        let mut store = DiagnosticsStore::default();
+        store.add(diagnostic);
+
+        let passes = gpu_passes(&store);
+        assert_eq!(passes.len(), 1);
+        assert!((passes[0].ms - 4.001).abs() < 1e-4, "got {}", passes[0].ms);
+        assert_eq!(passes[0].depth, 0);
+    }
 
     fn app() -> App {
         let mut app = App::new();

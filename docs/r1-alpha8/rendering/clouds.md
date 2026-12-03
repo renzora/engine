@@ -45,9 +45,9 @@ clouds the same way.
 
 With Solari on, that copy is refreshed one cube face per frame, so it trails
 the sky by a few frames, which reflections and soft sky light never show. With
-Solari off it is rewritten whole every frame, and the filtered sky lighting
-made from it follows the overall cloud cover: it is refreshed when the sky
-changes, not as each cloud drifts.
+Solari off it is rewritten whole only while the filtered sky lighting made from
+it is being refreshed, which happens when the sky changes, not as each cloud
+drifts. Between those moments it costs nothing.
 
 Clouds do not cast shadows on the ground.
 

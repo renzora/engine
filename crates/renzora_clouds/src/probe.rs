@@ -18,12 +18,14 @@
 //!
 //! The march is the sky's: `probe.wesl` is appended to `clouds.wesl` and
 //! calls its `march_clouds`. Under Solari one face is refreshed a frame, so a
-//! full cube takes six; without Solari the whole cube is rewritten every frame
-//! (see [`CloudSkyProbe::full_refresh`]). The first time a cube is made all six
-//! faces are written at once, so it never shows black.
+//! full cube takes six; without Solari the whole cube is rewritten on every
+//! frame the environment-map filter runs, and not at all while it is frozen
+//! (see [`CloudSkyProbe::full_refresh`] and `prepare`). The first time a cube
+//! is made all six faces are written at once, so it never shows black.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::light::{AtmosphereEnvironmentMapLight, EnvironmentMapLight, GeneratedEnvironmentMapLight};
+use bevy::pbr::generate::RenderEnvironmentMap;
 use bevy::prelude::*;
 use bevy::render::{
     extract_component::{ExtractComponent, ExtractComponentPlugin},
@@ -71,6 +73,11 @@ pub struct CloudSkyProbe {
     /// Solari reads the cube directly every frame, where a face a frame is
     /// enough.
     full_refresh: bool,
+    /// The cube goes through the environment-map filter
+    /// (`GeneratedEnvironmentMapLight`), so it is read only while the filter
+    /// gate lets that run. Without filtering the light samples the cube itself
+    /// every frame, and it is refreshed every frame.
+    filtered: bool,
 }
 
 /// The deck's uniform and noise this frame, in both worlds. `None` while there
@@ -161,6 +168,7 @@ fn sync_cloud_sky_probe(
 
     for (entity, transform, probe, env, generated, solari) in &mut cameras {
         let full_refresh = !solari;
+        let filtered = generated.is_some();
         // With filtering on, `GeneratedEnvironmentMapLight` names the cube and
         // `EnvironmentMapLight` holds its filtered results, which are not ours
         // to touch; without, `EnvironmentMapLight` names the cube directly.
@@ -192,6 +200,9 @@ fn sync_cloud_sky_probe(
                 if p.full_refresh != full_refresh {
                     p.full_refresh = full_refresh;
                 }
+                if p.filtered != filtered {
+                    p.filtered = filtered;
+                }
                 let target = p.target.clone();
                 point_at(generated, env, &source, &target);
             }
@@ -205,6 +216,7 @@ fn sync_cloud_sky_probe(
                     target,
                     eye,
                     full_refresh,
+                    filtered,
                 });
             }
         }
@@ -347,7 +359,7 @@ fn prepare(
     pipelines: Option<Res<ProbePipeline>>,
     inputs: Res<CloudProbeInputs>,
     gpu_images: Res<RenderAssets<GpuImage>>,
-    mut probes: Query<(Entity, &CloudSkyProbe, Option<&mut ProbeCursor>)>,
+    mut probes: Query<(Entity, &CloudSkyProbe, Option<&mut ProbeCursor>, Has<RenderEnvironmentMap>)>,
 ) {
     let (Some(pipelines), Some((uniform, base, detail))) = (pipelines, inputs.0.as_ref()) else {
         return;
@@ -377,10 +389,25 @@ fn prepare(
         )),
     );
 
-    for (entity, probe, cursor) in &mut probes {
+    for (entity, probe, cursor, filtering) in &mut probes {
         let (Some(source), Some(target)) = (gpu_images.get(&probe.source), gpu_images.get(&probe.target)) else {
             continue;
         };
+        // Without Solari the only reader of the cube is the environment-map
+        // filter, and the filter gate (`renzora_environment_map::filter_gate`)
+        // runs it only for a few frames after the sky changes, taking Bevy's
+        // `RenderEnvironmentMap` off the camera for every other frame. Marching
+        // all six faces on those frames wrote a cube nothing would read: 2.4 ms
+        // of GPU a frame on the Bistro at High, for no change on screen. The
+        // filter reads what this pass wrote the frame before, and its window
+        // is several frames long, so the result it settles on is still from a
+        // march inside the window. A cube never written yet is still filled
+        // (below) whatever the gate says.
+        let first_fill = cursor.as_ref().is_none_or(|c| c.target != probe.target.id());
+        if probe.full_refresh && probe.filtered && !filtering && !first_fill {
+            commands.entity(entity).remove::<PreparedProbe>();
+            continue;
+        }
         let layers = |image: &GpuImage| -> TextureView {
             image.texture.create_view(&TextureViewDescriptor {
                 dimension: Some(TextureViewDimension::D2Array),
@@ -391,7 +418,7 @@ fn prepare(
         // A cube seen for the first time is written whole, so the camera
         // never lights the scene from a black sky; after that one face a frame.
         let (first_face, faces) = match cursor {
-            Some(_) if probe.full_refresh => (0, 6),
+            Some(c) if probe.full_refresh && c.target == probe.target.id() => (0, 6),
             Some(mut c) if c.target == probe.target.id() => {
                 let face = c.next_face;
                 c.next_face = (face + 1) % 6;

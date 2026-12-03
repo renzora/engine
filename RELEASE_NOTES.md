@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 17:16
+- perf(clouds): the clouds' sky-lighting probe no longer re-renders every frame while the sky lighting is settled
+
+## 2026-12-03 17:11
+- fix(profiler): GPU passes that run once per camera, such as SSIL and shadows, now report their real cost instead of almost nothing
+
 ## 2026-12-03 16:54
 - perf(rendering): virtual geometry no longer rebuilds its instance list on frames where nothing in the scene changed
 - perf(editor): the editor window no longer renders into an unused multisampled buffer
