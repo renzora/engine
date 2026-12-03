@@ -10,7 +10,7 @@ use bevy::platform::time::Instant;
 
 
 use crate::command::ScriptCommand;
-use crate::component::ScriptComponent;
+use crate::component::{ScriptComponent, ScriptEntry};
 use crate::context::{ChildNodeInfo, ScriptContext, ScriptTime, ScriptTransform};
 use crate::engine::ScriptEngine;
 use crate::input::ScriptInput;
@@ -430,6 +430,9 @@ fn run_pass(world: &mut World, pass: Pass) {
             Option<&ChildOf>,
             Option<&Children>,
         )>();
+        // Which hook this pass would call, for the "anything to run" test below.
+        let hook = if frame { renzora_scripting_api::ANY_HOOK } else { "on_fixed_update" };
+        let engine = world.get_resource::<ScriptEngine>();
         for (entity, sc, transform, name, parent, children) in query.iter(world) {
             // Skip entities with nothing to run: the per-entity subtree walk +
             // `take`/`insert` archetype churn below is pure waste for them, since
@@ -443,11 +446,23 @@ fn run_pass(world: &mut World, pass: Pass) {
             // Scripts drawer is UI over its absence. The guard stays because
             // "attached but every entry disabled or unpathed" is still a normal
             // state, and reaching it should still cost nothing.
-            if !sc
-                .scripts
-                .iter()
-                .any(|e| e.enabled && e.script_path.is_some() && (!preview_only || e.preview))
-            {
+            //
+            // The test is the inner loop's whole skip list, the hook check
+            // included. Checking only `enabled && path` let a Rust script
+            // through, which runs from its own dispatcher and defines no hook
+            // here, so one Rust script made every pass name the whole world
+            // for nothing: 11 ms a pass in a 27,000-entity town, once a frame
+            // and once per physics step, until the fixed clock fell behind
+            // and ran seven steps a frame to catch up (9 fps).
+            let runs = |e: &ScriptEntry| {
+                e.enabled
+                    && (!preview_only || e.preview)
+                    && (frame || e.runtime_state.initialized)
+                    && e.script_path
+                        .as_deref()
+                        .is_some_and(|p| engine.is_none_or(|engine| engine.defines_hook(p, hook)))
+            };
+            if !sc.scripts.iter().any(runs) {
                 continue;
             }
             script_entities.push(ScriptEntityData {
