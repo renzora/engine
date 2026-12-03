@@ -1,5 +1,12 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 20:27
+- fix(editor): the bottom panel keeps its tabs after stopping a game played in the Game panel
+
+## 2026-12-03 19:55
+- perf(rendering): under Solari, a sun with Volumetric Light no longer renders its shadow map when no camera draws volumetric fog
+- perf(rendering): Solari traces its lighting at Quality resolution by default instead of Native
+
 ## 2026-12-03 19:36
 - perf(rendering): SSIL's gather reads a prepared half-resolution depth and normal texture, so it takes less GPU time
 

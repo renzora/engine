@@ -408,10 +408,12 @@ Things worth knowing:
   saved while Solari happens to be on doesn't silently persist shadows-off. Turn
   the toggle off if you want to keep raster shadows. Like Solari's deferred renderer method, it is global rather than
   per-camera: while it is on, no camera renders shadow maps. The one exception
-  is a light with a **Volumetric Light**: volumetric fog is drawn by Bevy's own
-  pass and reads that light's shadow map to know where the fog is in shade, so
-  it keeps it. Without it the fog was lit everywhere, indoors included, and from
-  outside a building the interior vanished behind a bright haze.
+  is a light with a **Volumetric Light** while a camera draws volumetric fog:
+  that fog is drawn by Bevy's own pass and reads the light's shadow map to know
+  where the fog is in shade, so it keeps it. Without it the fog was lit
+  everywhere, indoors included, and from outside a building the interior
+  vanished behind a bright haze. With no fog in the scene the map has no
+  reader, so it is suppressed like any other.
 - **Measure before tuning.** The [Ray Tracing panel](#ray-tracing-panel) shows
   each Solari pass's GPU time and the rays it traces; use it, or the debugger's
   render diagnostics, rather than inferring from the frame counter. The
@@ -554,10 +556,15 @@ counterpart of **DLSS Mode**, with the same names and fractions:
 
 | Resolution | Width and height | Rays traced |
 |---|---|---|
-| **Native** (default) | 100% | every pixel |
-| **Quality** | about 67% | under half |
+| **Native** | 100% | every pixel |
+| **Quality** (default) | about 67% | under half |
 | **Balanced** | about 58% | about a third |
 | **Performance** | 50% | a quarter |
+
+Quality is the default because it roughly halves Solari's cost with no
+difference visible at normal viewing: in the Bistro on an RTX 3060 it took the
+frame from 41 ms to 24 ms. Scenes saved with another choice keep it. Use Native
+for stills and comparisons.
 
 Only the lighting is coarser. Geometry and textures are still drawn at the
 view's full resolution, and the denoiser's upsampling follows their edges, so

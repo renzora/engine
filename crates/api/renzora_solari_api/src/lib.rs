@@ -135,13 +135,19 @@ fn glass_reflections_default() -> bool {
 ///
 /// DLSS Ray Reconstruction has its own resolution ([`DlssMode`]) and ignores
 /// this; so do the raw image and the Ray Tracing panel, which need every pixel.
+///
+/// [`Quality`](Self::Quality) is the default. In the Bistro on an RTX 3060 it
+/// took Solari's passes from 34 ms to 16 ms (24 fps to 42) with no difference
+/// visible at a street view; Native is kept for stills and comparisons.
+/// Performance is cheaper again but steps along silhouettes such as an
+/// awning's edge, where the upsampled lighting meets the sky.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Reflect, Serialize, Deserialize)]
 #[reflect(Default)]
 pub enum SolariResolution {
     /// Every pixel.
-    #[default]
     Native,
     /// About 67% of the width and height: under half the rays.
+    #[default]
     Quality,
     /// About 58%: about a third of the rays.
     Balanced,
