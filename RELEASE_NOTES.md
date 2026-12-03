@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 23:38
+- perf(physics): bodies' script-readable physics and collision state is refreshed only for bodies whose velocity or contacts changed
+- perf(physics): physics stats are counted only while the Physics Stats panel (or anything else asking for them) is showing
+
 ## 2026-12-03 23:31
 - perf(physics): scenes with tens of thousands of static bodies spend far less time keeping physics in step each frame
 

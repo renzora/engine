@@ -196,7 +196,10 @@ impl Plugin for PhysicsPlugin {
                 apply_property_commands.run_if(
                     resource_changed::<PhysicsPropertiesState>.or_eager(resource_changed::<PhysicsSettings>),
                 ),
-                stats::count_physics_stats.run_if(stats::stats_may_have_changed),
+                stats::count_physics_stats.run_if(
+                    resource_exists::<renzora_physics_api::physics::PhysicsStatsWanted>
+                        .and_then(stats::stats_may_have_changed),
+                ),
             )
                 .in_set(PhysicsSet::Read),
         );

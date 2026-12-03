@@ -149,6 +149,8 @@ pub fn physics_stats_count_what_the_world_holds(install: Install) {
     if !d3(&app, Caps::default()) {
         return;
     }
+    // Counted only when asked for, as the panel does while it is on screen.
+    app.insert_resource(renzora_physics_api::physics::PhysicsStatsWanted);
     floor(&mut app);
     ball(&mut app, Vec3::new(-2.0, 0.5, 0.0), 1.0);
     ball(&mut app, Vec3::new(2.0, 0.5, 0.0), 1.0);

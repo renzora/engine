@@ -26,9 +26,9 @@ pub(crate) fn stats_may_have_changed(
 
 /// Recount bodies, colliders, joints and touching pairs for both worlds.
 ///
-/// A plain pass over components every frame. Even at 20 000 bodies it is a
-/// few tens of microseconds, cheaper than tracking every add, remove and
-/// sleep change to keep a running count right.
+/// A plain pass over components, cheaper to get right than tracking every
+/// add, remove and sleep change to keep a running count. It still cost 0.4 ms
+/// at 21,000 bodies, so it runs only while `PhysicsStatsWanted` is present.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn count_physics_stats(
     mut stats: ResMut<PhysicsStats>,

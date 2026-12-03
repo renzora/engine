@@ -341,7 +341,7 @@ What a backend writes, and the engine reads:
 | `BodyVelocity` | linear and angular velocity, world space. Inserted on every body by the engine; the backend fills it in |
 | `PhysicsContacts` | what this body touches right now, as `Contact`s (the other entity, the deepest point, the normal pointing at this body, the normal impulse), rewritten every frame |
 | `BodyAsleep` | optional: present while the backend has the body asleep. Only the viewport's physics debugging reads it, to grey sleeping bodies out |
-| `PhysicsStats` (resource) | optional: `step_ms` (wall time spent stepping last frame, every fixed step together), `steps`, and `extra`, any lines of your own as label and value. The engine fills the rest of it (backend name, bodies by type, asleep, colliders, joints, touching pairs) for every backend, in `PhysicsSet::Read`. The editor's **Physics Stats** panel shows it, so it reads the same on every engine |
+| `PhysicsStats` (resource) | optional: `step_ms` (wall time spent stepping last frame, every fixed step together), `steps`, and `extra`, any lines of your own as label and value. The engine fills the rest of it (backend name, bodies by type, asleep, colliders, joints, touching pairs) for every backend, in `PhysicsSet::Read`, but only while the `PhysicsStatsWanted` resource is present, since counting walks every body each frame. The editor's **Physics Stats** panel inserts it while it is on screen and shows the result, so it reads the same on every engine; anything else that shows the counts inserts it too |
 
 The debug views and the stats panel are shared by every backend because they
 read only these: the viewport's Gizmos > Physics switches (contacts,

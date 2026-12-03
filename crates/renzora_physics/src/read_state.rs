@@ -17,8 +17,8 @@ use crate::data::PhysicsBodyData;
 
 /// Snapshot of per-entity physics state, refreshed each frame.
 ///
-/// Read-only from scripts: writes are ignored (the updater
-/// overwrites every frame). Reflect-registered so the existing `get`/`set`
+/// Read-only from scripts: a write lasts only until the body's velocity,
+/// contacts or type next change, when the updater overwrites it. Reflect-registered so the existing `get`/`set`
 /// path dispatcher can access fields by name (e.g. `PhysicsReadState.grounded`).
 #[derive(Component, Clone, Debug, Default, Reflect, Serialize, Deserialize)]
 #[reflect(Component, Serialize, Deserialize)]
@@ -69,9 +69,24 @@ const GROUND_SLOPE_DEGREES: f32 = 45.0;
 /// used to be written only by the kinematic slide, so a crate or a ball read
 /// `grounded = false` forever, resting on the floor or not. A kinematic body
 /// is left alone here; the slide (or parkour) still writes its own.
+///
+/// Only entities whose inputs changed are visited: everything written here
+/// comes from the velocity, the contacts and the body type, and the backend
+/// writes the first two only when they change. Visiting every body cost a
+/// town of 21,000 static slabs 0.26 ms a frame to find nothing to do. A newly
+/// added state is visited too, since one loaded with a scene carries whatever
+/// it was saved with.
 #[allow(clippy::type_complexity)]
 pub fn update_physics_read_state(
-    mut q: Query<(&mut PhysicsReadState, Option<&BodyVelocity>, Option<&PhysicsBodyData>, Option<&PhysicsContacts>)>,
+    mut q: Query<
+        (&mut PhysicsReadState, Option<&BodyVelocity>, Option<&PhysicsBodyData>, Option<&PhysicsContacts>),
+        Or<(
+            Added<PhysicsReadState>,
+            Changed<BodyVelocity>,
+            Changed<PhysicsContacts>,
+            Changed<PhysicsBodyData>,
+        )>,
+    >,
 ) {
     let min_up = GROUND_SLOPE_DEGREES.to_radians().cos();
     for (mut rs, velocity, data, contacts) in &mut q {
@@ -162,31 +177,76 @@ pub fn auto_init_collision_read_state(
 /// against the previous frame's, and triggers [`CollisionStarted`] /
 /// [`CollisionEnded`] for every pair that changed. Done here, once, so the
 /// events mean the same thing whichever backend wrote the contacts.
+///
+/// Only entities with something to do are visited: those whose contacts
+/// changed (the backend writes a list only when it differs), a newly added
+/// state, one whose contacts went away, and one that raised `entered` or
+/// `exited` last frame, which must be lowered this frame even if its
+/// contacts held. Visiting every body cost a town of 21,000 static slabs
+/// 0.38 ms a frame to find nothing to do.
+#[allow(clippy::type_complexity)]
 pub fn update_collision_read_state(
-    mut q: Query<(Entity, &mut CollisionReadState, Option<&PhysicsContacts>)>,
+    mut q: ParamSet<(
+        Query<
+            (Entity, &mut CollisionReadState, Option<&PhysicsContacts>),
+            Or<(Added<CollisionReadState>, Changed<PhysicsContacts>)>,
+        >,
+        Query<(Entity, &mut CollisionReadState, Option<&PhysicsContacts>)>,
+    )>,
+    mut lost_contacts: RemovedComponents<PhysicsContacts>,
     names: Query<&Name>,
     mut commands: Commands,
+    mut flagged: Local<(Vec<Entity>, bevy::ecs::entity::EntityHashSet)>,
 ) {
-    for (entity, mut rs, contacts) in &mut q {
-        let contacts = contacts.map(|c| c.0.as_slice()).unwrap_or_default();
-        let mut current = std::collections::HashSet::with_capacity(contacts.len());
-        for contact in contacts {
-            // A pair can report more than one contact; it starts once.
-            if current.insert(contact.entity) && !rs.prev.contains(&contact.entity) {
-                commands.trigger(CollisionStarted { entity, other: contact.entity, contact: *contact });
-            }
+    let (raised, done) = &mut *flagged;
+    let again: Vec<Entity> = std::mem::take(raised).into_iter().chain(lost_contacts.read()).collect();
+    done.clear();
+    for (entity, mut rs, contacts) in &mut q.p0() {
+        done.insert(entity);
+        refresh_collision_state(entity, &mut rs, contacts, &names, &mut commands);
+        if rs.entered || rs.exited {
+            raised.push(entity);
         }
-        for &other in rs.prev.difference(&current) {
-            commands.trigger(CollisionEnded { entity, other });
-        }
-        // Same contacts as last frame and no enter/exit to clear: leave it
-        // untouched, so a body at rest does not read as changed every frame
-        // (see `update_physics_read_state`).
-        if current == rs.prev && !rs.entered && !rs.exited {
+    }
+    let mut all = q.p1();
+    for entity in again {
+        if !done.insert(entity) {
             continue;
         }
-        diff_collision_state(&mut rs, current, &names);
+        let Ok((entity, mut rs, contacts)) = all.get_mut(entity) else { continue };
+        refresh_collision_state(entity, &mut rs, contacts, &names, &mut commands);
+        if rs.entered || rs.exited {
+            raised.push(entity);
+        }
     }
+}
+
+/// One entity's part of [`update_collision_read_state`].
+fn refresh_collision_state(
+    entity: Entity,
+    rs: &mut Mut<CollisionReadState>,
+    contacts: Option<&PhysicsContacts>,
+    names: &Query<&Name>,
+    commands: &mut Commands,
+) {
+    let contacts = contacts.map(|c| c.0.as_slice()).unwrap_or_default();
+    let mut current = std::collections::HashSet::with_capacity(contacts.len());
+    for contact in contacts {
+        // A pair can report more than one contact; it starts once.
+        if current.insert(contact.entity) && !rs.prev.contains(&contact.entity) {
+            commands.trigger(CollisionStarted { entity, other: contact.entity, contact: *contact });
+        }
+    }
+    for &other in rs.prev.difference(&current) {
+        commands.trigger(CollisionEnded { entity, other });
+    }
+    // Same contacts as last frame and no enter/exit to clear: leave it
+    // untouched, so a body at rest does not read as changed every frame
+    // (see `update_physics_read_state`).
+    if current == rs.prev && !rs.entered && !rs.exited {
+        return;
+    }
+    diff_collision_state(rs, current, names);
 }
 
 fn diff_collision_state(
@@ -239,5 +299,33 @@ mod tests {
         let seen = &app.world().resource::<Changed>().0;
         assert_eq!(seen.len(), 3);
         assert!(!seen[1] && !seen[2], "resting body marked changed: {seen:?}");
+    }
+
+    /// `entered` is up for the one frame a contact starts and down the next,
+    /// though the contacts did not change again and the state is therefore
+    /// visited only because it raised the flag. `exited` likewise when the
+    /// contact list is taken away entirely.
+    #[test]
+    fn entered_and_exited_last_one_frame() {
+        use renzora_physics_api::physics::Contact;
+        let mut app = App::new();
+        app.add_systems(Update, update_collision_read_state);
+        let other = app.world_mut().spawn_empty().id();
+        let body = app.world_mut().spawn((CollisionReadState::default(), PhysicsContacts::default())).id();
+        app.update();
+        let state = |app: &App| app.world().get::<CollisionReadState>(body).unwrap().clone();
+
+        let touch = Contact { entity: other, point: Vec3::ZERO, normal: Vec3::Y, impulse: 1.0 };
+        app.world_mut().get_mut::<PhysicsContacts>(body).unwrap().0.push(touch);
+        app.update();
+        assert!(state(&app).entered && state(&app).colliding, "raised the frame it starts");
+        app.update();
+        assert!(!state(&app).entered && state(&app).colliding, "lowered the next, still touching");
+
+        app.world_mut().entity_mut(body).remove::<PhysicsContacts>();
+        app.update();
+        assert!(state(&app).exited && !state(&app).colliding, "contacts gone: exited");
+        app.update();
+        assert!(!state(&app).exited, "and lowered the frame after");
     }
 }

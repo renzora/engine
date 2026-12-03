@@ -692,7 +692,8 @@ pub struct BodyAsleep;
 ///
 /// Shared by every backend so one panel reads the same on all of them. The
 /// engine fills the counts it can see on entities ([`WorldStats::bodies`] and
-/// the rest) every frame, for whichever backend runs; a backend adds only what
+/// the rest) every frame while [`PhysicsStatsWanted`] is present, for
+/// whichever backend runs; a backend adds only what
 /// it alone knows: how long it spent stepping, and any lines of its own in
 /// [`WorldStats::extra`] (pairs, islands, a solver's phases). A backend that
 /// writes nothing still gets a useful panel, just with no timings.
@@ -717,6 +718,17 @@ impl PhysicsStats {
         }
     }
 }
+
+/// Present while something shows [`PhysicsStats`]' counts; the engine counts
+/// only then.
+///
+/// Counting goes over every body, collider and contact list each frame: about
+/// 0.4 ms in a town of 21,000 static slabs, paid by every game that ships,
+/// where nothing reads them. The editor's panel inserts this while it is on
+/// screen; anything else that shows the counts inserts it too. A backend's
+/// own step time and extra lines are written regardless.
+#[derive(Resource, Clone, Copy, Debug, Default)]
+pub struct PhysicsStatsWanted;
 
 /// One world's line in [`PhysicsStats`].
 #[derive(Clone, Debug, Default)]

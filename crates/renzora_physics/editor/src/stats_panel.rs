@@ -17,7 +17,7 @@ use renzora_ember::font::{ui_font, EmberFonts};
 use renzora_ember::inspector::inspector_row;
 use renzora_ember::panel::RegisterPanelContent;
 use renzora_ember::theme::{rgb, text_primary};
-use renzora_physics_api::physics::{PhysicsDim, PhysicsStats, WorldStats};
+use renzora_physics_api::physics::{PhysicsDim, PhysicsStats, PhysicsStatsWanted, WorldStats};
 use renzora_shell_api::RenzoraShellExt;
 
 pub const PANEL_ID: &str = "physics_stats";
@@ -65,6 +65,23 @@ pub fn register(app: &mut App) {
     app.register_shell_panel(PANEL_ID, "Physics Stats", "atom", "Debug");
     app.register_panel_content(PANEL_ID, true, build_content);
     app.add_systems(Update, refresh.run_if(renzora_ember::dock::panel_active(PANEL_ID)));
+    app.add_systems(Update, renzora_ember::dock::panel_active(PANEL_ID).pipe(ask_for_counts));
+}
+
+/// Ask the engine for the counts while the panel is on screen, and stop
+/// asking when it is not: counting walks every body each frame, which is
+/// wasted with nobody looking. Only a change is acted on, so this costs
+/// nothing on the frames in between.
+fn ask_for_counts(In(shown): In<bool>, mut asked: Local<bool>, mut commands: Commands) {
+    if shown == *asked {
+        return;
+    }
+    *asked = shown;
+    if shown {
+        commands.insert_resource(PhysicsStatsWanted);
+    } else {
+        commands.remove_resource::<PhysicsStatsWanted>();
+    }
 }
 
 fn build_content(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
