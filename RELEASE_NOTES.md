@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 15:08
+- fix(rendering): SSR no longer washes out rough surfaces such as foliage and stone or makes them look metallic
+
 ## 2026-12-03 14:16
 - perf(inspector): flipping a section's switch or changing an enum rebuilds only that section, so the inspector no longer jumps its scroll
 

@@ -143,6 +143,19 @@ fn fragment(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     // Don't do anything if the surface is too rough or too smooth
     let perceptual_roughness = pbr_input.material.perceptual_roughness;
 
+    // RENZORA PATCH (ssr-roughness-early-out): leave a pixel alone when the
+    // main pass already lit it. The main pass skips the environment map's
+    // specular only where `use_ssr` holds (`pbr_functions.wesl`, the same
+    // test as here), and adds it everywhere else. Without this return, a
+    // pixel outside the range still reached the environment map fallback
+    // below with `fade == 0`, which adds the full specular a second time:
+    // rough foliage and stone came out washed grey and looked metallic.
+    // It also stops raymarching pixels whose result was thrown away.
+    if (perceptual_roughness > ssr_settings.max_perceptual_roughness
+        || perceptual_roughness < ssr_settings.min_perceptual_roughness) {
+        return fragment;
+    }
+
     var min_fade: f32;
     if (ssr_settings.min_perceptual_roughness >= ssr_settings.min_perceptual_roughness_fully_active) {
         min_fade = step(ssr_settings.min_perceptual_roughness, perceptual_roughness);
