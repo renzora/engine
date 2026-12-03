@@ -449,6 +449,19 @@ building every item instead of a window shows up. The probe only reads change
 ticks, so it never adds a change of its own, and it costs nothing when the
 variable is unset. Source: `crates/renzora_ember/src/ui_churn.rs`.
 
+The same variable also prints the reactive layer's own figures once a second,
+as `[ui-bindings]` lines: how many bindings `run_reactions` walked, how many
+the dependency gate skipped, how many ran and changed a value, how many are
+parked, what the closures and keyed lists cost, then why the bindings that ran
+were not skipped (untracked, nothing recorded, or the first datum they read
+that changed, with an example binding), ember's most expensive bindings, the
+ones changing most often, and the costliest keyed lists. If the closures cost
+far less than `run_reactions` does in the profiler, the time is in walking the
+bindings (liveness, collapsed ancestors, dependency checks), not in any one
+binding. A tracked binding that runs every frame without changing a value
+usually reads a resource some system takes as `ResMut` and writes through
+every frame, and the reasons table names it.
+
 ## Bugs to check before measuring anything
 
 These came out of the 2026-07 audit and will distort any profile taken before

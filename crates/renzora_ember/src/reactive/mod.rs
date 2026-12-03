@@ -760,6 +760,11 @@ pub(crate) fn run_reactions(world: &mut World) {
         let mut previous = core::mem::take(&mut reg.active);
         let mut next: Vec<ReactionEntry> = Vec::with_capacity(previous.len());
         let mut newly_parked: Vec<(Entity, ReactionEntry)> = Vec::new();
+        // Why each binding that ran was dirty, tallied for the `[ui-bindings]`
+        // report, and only while it is on.
+        let mut reasons: Option<Vec<(String, String)>> = world
+            .contains_resource::<crate::ui_churn::BindingReportsWanted>()
+            .then(Vec::new);
 
         for mut entry in previous.drain(..) {
             if let Some(target) = entry.meta.target {
@@ -805,6 +810,10 @@ pub(crate) fn run_reactions(world: &mut World) {
                 next.push(entry);
                 continue;
             }
+            if let Some(reasons) = reasons.as_mut() {
+                let why = entry.deps.dirty_reason(world, entry.last_run, this_run);
+                reasons.push((why, format!("{} [{}]", entry_label(world, entry.meta.target), entry.meta.kind)));
+            }
             let t0 = Instant::now();
             let outcome = (entry.f)(world, &mut entry.deps);
             entry.last_run = this_run;
@@ -827,6 +836,16 @@ pub(crate) fn run_reactions(world: &mut World) {
         reg.active = next;
         for (anchor, entry) in newly_parked {
             reg.park(anchor, entry);
+        }
+        if let (Some(reasons), Some(mut wanted)) = (
+            reasons,
+            world.get_resource_mut::<crate::ui_churn::BindingReportsWanted>(),
+        ) {
+            wanted.frames += 1;
+            for (why, example) in reasons {
+                let tally = wanted.reasons.entry(why).or_insert((0, example));
+                tally.0 += 1;
+            }
         }
 
         world.resource_scope(|world, mut stats: Mut<ReactiveStats>| {
@@ -878,9 +897,11 @@ fn roll_rate_windows(stats: &mut ReactiveStats, reg: &mut ReactionRegistry, dt: 
 /// drivers are exclusive systems that need the check mid-body.
 fn reactivity_panel_open(world: &World) -> bool {
     const PANEL: &str = "ui_reactivity";
-    world
-        .get_resource::<crate::dock::Dock>()
-        .is_some_and(|d| d.tree.is_active_tab(PANEL))
+    // The `[ui-bindings]` Console report reads the same tables.
+    world.contains_resource::<crate::ui_churn::BindingReportsWanted>()
+        || world
+            .get_resource::<crate::dock::Dock>()
+            .is_some_and(|d| d.tree.is_active_tab(PANEL))
         || world
             .get_resource::<crate::dock::DockWindows>()
             .is_some_and(|w| w.0.iter().any(|s| s.tree.is_active_tab(PANEL)))

@@ -123,6 +123,21 @@ pub struct DepSet {
     /// Set when a read happened that cannot be expressed as a tick lookup
     /// ([`Rx::untracked`], or a type with no `ComponentId` yet). Forces dirty.
     untracked: bool,
+    /// What first made it untracked, for the `[ui-bindings]` report. A
+    /// binding's label is only its nearest named node, which may sit far from
+    /// the code that registered it; the call site of `untracked()` does not.
+    untracked_why: Option<UntrackedWhy>,
+}
+
+/// See [`DepSet::untracked_why`].
+#[derive(Clone, Copy, Debug)]
+enum UntrackedWhy {
+    /// [`Rx::untracked`], called from here.
+    Called(&'static core::panic::Location<'static>),
+    /// A read of a type with no `ComponentId` yet.
+    Unregistered(&'static str),
+    /// More than [`DepSet::MAX_DEPS`] distinct reads.
+    PastCap,
 }
 
 impl DepSet {
@@ -147,6 +162,35 @@ impl DepSet {
     /// True if this reaction opted out of tracking and must always run.
     pub fn is_untracked(&self) -> bool {
         self.untracked
+    }
+
+    /// Why [`Self::is_dirty`] said dirty, in words, for the `[ui-bindings]`
+    /// report: untracked, nothing recorded, or the first datum read that
+    /// changed. Only asked for while that report runs, so the type-name lookup
+    /// costs nothing otherwise.
+    pub(crate) fn dirty_reason(&self, world: &World, last_run: Tick, this_run: Tick) -> String {
+        if self.untracked {
+            return match self.untracked_why {
+                Some(UntrackedWhy::Called(at)) => format!("untracked() at {}:{}", at.file(), at.line()),
+                Some(UntrackedWhy::Unregistered(ty)) => format!("untracked: {ty} was never registered"),
+                Some(UntrackedWhy::PastCap) => format!("untracked: more than {} reads", Self::MAX_DEPS),
+                None => "untracked".into(),
+            };
+        }
+        if self.deps.is_empty() {
+            return "nothing recorded (a legacy bind_*, or its first run)".into();
+        }
+        let name = |id: ComponentId| {
+            world
+                .components()
+                .get_info(id)
+                .map_or_else(|| format!("{id:?}"), |c| c.name().shortname().to_string())
+        };
+        match self.deps.iter().find(|d| d.is_dirty(world, last_run, this_run)) {
+            Some(Dep::Resource { id, .. }) => format!("resource {} changed", name(*id)),
+            Some(Dep::Component { id, .. }) => format!("component {} changed", name(*id)),
+            None => "clean".into(),
+        }
     }
 
     /// Whether this reaction can be skipped this frame.
@@ -187,6 +231,7 @@ impl DepSet {
         }
         if self.deps.len() >= Self::MAX_DEPS {
             self.untracked = true;
+            self.untracked_why = Some(UntrackedWhy::PastCap);
             // Free the vector: nothing will read it again, and `is_dirty`
             // short-circuits on `untracked` before it would be scanned.
             self.deps = Vec::new();
@@ -257,9 +302,14 @@ impl<'w> Rx<'w> {
     /// grep for: every call is one binding that still burns its full cost every
     /// frame, and a good chunk of them are helpers that would track fine if the
     /// helper took an `&Rx` instead.
+    #[track_caller]
     pub fn untracked(&self) -> &'w World {
         self.bailed.set(true);
-        self.deps.borrow_mut().untracked = true;
+        let mut deps = self.deps.borrow_mut();
+        deps.untracked = true;
+        deps.untracked_why
+            .get_or_insert(UntrackedWhy::Called(core::panic::Location::caller()));
+        drop(deps);
         self.world
     }
 
@@ -291,7 +341,10 @@ impl<'w> Rx<'w> {
             // stay conservative rather than caching a "clean" answer; once it
             // exists a subsequent run records a real dep and this self-heals.
             None => {
-                self.deps.borrow_mut().untracked = true;
+                let mut deps = self.deps.borrow_mut();
+                deps.untracked = true;
+                deps.untracked_why
+                    .get_or_insert(UntrackedWhy::Unregistered(core::any::type_name::<R>()));
                 None
             }
         }
@@ -336,7 +389,10 @@ impl<'w> Rx<'w> {
                 v
             }
             None => {
-                self.deps.borrow_mut().untracked = true;
+                let mut deps = self.deps.borrow_mut();
+                deps.untracked = true;
+                deps.untracked_why
+                    .get_or_insert(UntrackedWhy::Unregistered(core::any::type_name::<C>()));
                 None
             }
         }
