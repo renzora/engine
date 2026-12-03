@@ -26,7 +26,19 @@ pub struct CamPreviewView;
 pub fn register(app: &mut App) {
     app.register_panel_content("camera_preview", false, build);
     // panel-systems-ungated: camera preview owns its own is_active gating
-    app.add_systems(Update, report_geometry.run_if(in_state(SplashState::Editor)));
+    // It copies the preview's size into the request, so it has work only when
+    // that size moved or the request was just made. One condition with the
+    // state test first, so the startup-made request is not used up on the
+    // splash screen.
+    app.add_systems(
+        Update,
+        report_geometry.run_if(
+            in_state(SplashState::Editor).and_then(
+                any_match_filter::<(With<CamPreviewView>, Changed<ComputedNode>)>
+                    .or_eager(resource_exists_and_changed::<PreviewResizeRequest>),
+            ),
+        ),
+    );
 }
 
 fn previewing(w: &Rx) -> Option<Entity> {

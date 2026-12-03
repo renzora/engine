@@ -211,6 +211,12 @@ pub fn request_file_images(mut cache: ResMut<FileImages>, q: Query<&FileImageWan
     }
 }
 
+/// Run condition for [`poll_file_images`]: a decode has been started and its
+/// result not drained yet.
+pub(crate) fn file_images_in_flight(cache: Res<FileImages>) -> bool {
+    !cache.in_flight.is_empty()
+}
+
 /// Drain finished decodes and register them as `Image` assets.
 pub fn poll_file_images(
     mut cache: ResMut<FileImages>,

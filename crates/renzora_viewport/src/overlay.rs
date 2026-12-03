@@ -111,6 +111,22 @@ pub(crate) fn sync_overlay_targets(
     }
 }
 
+/// [`sync_overlay_targets`]'s trigger: a slot's size moved, a scene camera to
+/// hang an overlay camera under appeared, or an overlay camera went. Its other
+/// state, the image and camera it keeps per slot, it writes itself, so with
+/// none of these it would find every image sized and every camera alive.
+///
+/// The removals are read here, every frame, not by the system: a condition's
+/// reader never falls behind, so nothing stale is left for a later frame.
+pub(crate) fn overlay_targets_may_be_stale(
+    viewports: Res<Viewports>,
+    new_cameras: Query<(), Added<ViewportCamera>>,
+    mut gone: RemovedComponents<ViewportOverlayCamera>,
+) -> bool {
+    let removed = gone.read().count() > 0;
+    removed || viewports.is_changed() || !new_cameras.is_empty()
+}
+
 /// The overlay camera for `slot`, a child of the slot's scene camera at its
 /// exact pose.
 ///

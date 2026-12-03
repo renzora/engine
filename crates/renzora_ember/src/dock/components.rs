@@ -131,6 +131,8 @@ pub fn tab_pane(commands: &mut Commands, id: &str, content: Entity, scroll: bool
 /// still persists via `layout.json`. State that should survive belongs in a
 /// resource keyed by panel id — the pattern `ScriptSectionsOpen` and
 /// `InspectorSectionsOpen` already use — not on the pane entities.
+///
+/// Gated by [`panes_may_need_sync`].
 pub(crate) fn sync_panes(
     mut commands: Commands,
     dirty: Option<Res<DockDirty>>,
@@ -166,6 +168,18 @@ pub(crate) fn sync_panes(
             }
         }
     }
+}
+
+/// Run condition for [`sync_panes`]. An inactive pane appears under a leaf only
+/// by a leaf's active tab moving, a pane being built, or a rebuild (new leaves,
+/// and the [`DockDirty`] flag going down after it, which is when the stand-down
+/// above lets go). Each of those is a change this sees.
+pub(crate) fn panes_may_need_sync(
+    dirty: Res<DockDirty>,
+    leaves: Query<(), Changed<DockLeaf>>,
+    panes: Query<(), Added<TabPane>>,
+) -> bool {
+    dirty.is_changed() || !leaves.is_empty() || !panes.is_empty()
 }
 
 #[derive(Component)]

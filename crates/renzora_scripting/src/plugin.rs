@@ -120,7 +120,15 @@ impl Plugin for ScriptingPlugin {
             .add_systems(
                 Update,
                 (
-                    update_scripts_active,
+                    // Its answer moves only with the play state (or its
+                    // absence, the first run decides that case) and with a
+                    // script's preview flag, on an edit or a removal.
+                    update_scripts_active.run_if(
+                        run_once
+                            .or_eager(resource_changed_or_removed::<renzora_project_api::PlayModeState>)
+                            .or_eager(any_match_filter::<Changed<ScriptComponent>>)
+                            .or_eager(any_component_removed::<ScriptComponent>),
+                    ),
                     update_script_input,
                     update_script_timers,
                 )
@@ -188,7 +196,13 @@ impl Plugin for ScriptingPlugin {
         // without this that map grows for the life of the process — which is
         // what happened before, since the in-tree interpreter's `evict_entity`
         // existed and nothing ever called it.
-        app.add_systems(Update, evict_despawned_scripts.in_set(ScriptingSet::Cleanup));
+        // Gated on the same removals it reads, seen the frame they happen.
+        app.add_systems(
+            Update,
+            evict_despawned_scripts
+                .in_set(ScriptingSet::Cleanup)
+                .run_if(any_component_removed::<ScriptComponent>),
+        );
 
         // Bridge lifecycle/cursor ScriptActions (a script's generic `action()`
         // call; despawn + cursor lock would otherwise be no-ops).

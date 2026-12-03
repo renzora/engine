@@ -75,18 +75,18 @@ impl Plugin for EngineEditorPlugin {
             .add_systems(
                 Update,
                 (
-                    camera::sync_2d_camera_targets,
-                    camera::sync_viewport_camera_targets,
+                    camera::sync_2d_camera_targets.run_if(camera::viewport_2d_targets_unbound),
+                    camera::sync_viewport_camera_targets.run_if(camera::viewport_targets_unbound),
                     camera::share_sky_to_secondary_viewports,
-                    camera::share_ibl_to_secondary_viewports,
-                    camera::update_editor_camera_matrix,
+                    camera::share_ibl_to_secondary_viewports.run_if(camera::primary_ibl_changed),
+                    camera::update_editor_camera_matrix.run_if(camera::editor_camera_matrix_stale),
                     // The controller edits the focused 2D camera live; the
                     // per-slot mirror must run after it (and after the one-shot
                     // framing) so it persists the latest framing and drives the
                     // other slots' cameras from their own stored pan/zoom.
                     (
                         camera::editor_2d_camera_controller,
-                        camera::frame_2d_default,
+                        camera::frame_2d_default.run_if(camera::viewing_2d),
                         camera::sync_2d_viewport_cameras,
                     )
                         .chain()

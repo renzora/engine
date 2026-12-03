@@ -100,7 +100,13 @@ pub(crate) fn register(app: &mut App) {
         // Canvases resolve before the pointers that hit-test them, so a canvas
         // added this frame is clickable this frame rather than next.
         (
-            sync_world_ui_canvases,
+            // Its only query is filtered on these two changes (the observers
+            // below make a loaded canvas count as one).
+            sync_world_ui_canvases.run_if(any_match_filter::<(
+                With<UiCanvas>,
+                With<HtmlTemplatePath>,
+                Or<(Changed<UiCanvas>, Changed<HtmlTemplatePath>)>,
+            )>),
             cleanup_orphaned_world_ui,
             drive_world_ui_pointers,
         )

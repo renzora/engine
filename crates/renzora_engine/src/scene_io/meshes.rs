@@ -11,6 +11,21 @@ use renzora_scene_api::MeshInstanceData;
 #[cfg(feature = "render_3d")]
 use renzora_scene_api::{MeshColor, MeshPrimitive, ShapeRegistry};
 
+/// Run condition for [`rehydrate_meshes`]: a primitive with no mesh yet, the
+/// only entity it touches.
+#[cfg(feature = "render_3d")]
+pub fn meshes_need_rehydrate(missing: Query<(), (With<MeshPrimitive>, Without<Mesh3d>)>) -> bool {
+    !missing.is_empty()
+}
+
+/// Run condition for [`apply_edited_meshes`]: a stored edit not yet applied.
+#[cfg(feature = "render_3d")]
+pub fn edited_meshes_pending(
+    pending: Query<(), (With<renzora_scene_api::EditedMesh>, Without<renzora_scene_api::EditedMeshApplied>)>,
+) -> bool {
+    !pending.is_empty()
+}
+
 /// Rehydrate mesh primitives — spawns `Mesh3d` + `MeshMaterial3d` for entities that have
 /// `MeshPrimitive` but no `Mesh3d` yet (e.g. after scene deserialization).
 ///

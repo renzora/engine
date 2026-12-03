@@ -100,6 +100,17 @@ impl Plugin for GizmoPlugin {
         info!("[editor] GizmoPlugin");
         bevy::asset::embedded_asset!(app, "shaders/gizmo_material.wesl");
         shortcuts::register_delete_tool(app);
+        // The gates of the main gizmo chain, for the change-based conditions
+        // inside it to lead with. A system's own conditions are evaluated even
+        // on a frame its set's gate is shut, so a change check on its own would
+        // use up a change made on the splash screen, in play or in the 2D view
+        // (a selection cleared there, the settings loaded at startup) and the
+        // system would never see it once the gate opened again.
+        let gizmo_live = || {
+            in_state(renzora_editor_framework::SplashState::Editor)
+                .and_then(renzora_project_api::not_in_play_mode)
+                .and_then(renzora_viewport_api::in_three_view)
+        };
         app.add_plugins(MaterialPlugin::<GizmoMaterial>::default())
             .insert_gizmo_config(
                 OverlayGizmoGroup,
@@ -214,8 +225,11 @@ impl Plugin for GizmoPlugin {
             .add_systems(
                 Update,
                 (
-                    shortcuts::handle_selection_shortcuts,
-                    shortcuts::handle_file_shortcuts,
+                    shortcuts::handle_selection_shortcuts.run_if(shortcut_may_fire),
+                    // Besides its shortcuts it hands a duplicate-and-move's
+                    // pending grab to the modal transform.
+                    shortcuts::handle_file_shortcuts
+                        .run_if(shortcut_may_fire.or_else(resource_exists::<shortcuts::PendingModalGrab>)),
                 )
                     .run_if(in_state(renzora_editor_framework::SplashState::Editor))
                     .run_if(renzora_project_api::not_in_play_mode),
@@ -227,26 +241,44 @@ impl Plugin for GizmoPlugin {
                 Update,
                 transforms::mirror_focused_gizmo_space
                     .before(transforms::update_gizmo_transforms)
-                    .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+                    // Its only writer of `GizmoSpace`, derived from these two.
+                    // The state test leads, in the same condition, so the change
+                    // checks are not used up on the splash screen.
+                    .run_if(in_state(renzora_editor_framework::SplashState::Editor).and_then(
+                        resource_exists_and_changed::<renzora_viewport_api::Viewports>
+                            .or_eager(resource_exists_and_changed::<renzora_viewport_api::ViewportGizmoSpace>),
+                    )),
             )
             .add_systems(
                 Update,
                 (
-                    shortcuts::switch_gizmo_mode,
-                    modal_transform::modal_transform_input_system,
-                    modal_transform::modal_transform_keyboard_system,
-                    modal_transform::modal_transform_apply_system,
-                    modal_transform::modal_transform_overlay_system,
-                    modal_transform::sync_modal_hud,
-                    transforms::update_gizmo_transforms,
-                    transforms::update_gizmo_materials,
-                    hover::gizmo_hover_detect,
+                    shortcuts::switch_gizmo_mode.run_if(shortcut_may_fire),
+                    modal_transform::modal_transform_input_system.run_if(modal_transform::modal_may_start),
+                    // All three return at once unless a modal transform runs.
+                    (
+                        modal_transform::modal_transform_keyboard_system,
+                        modal_transform::modal_transform_apply_system,
+                        modal_transform::modal_transform_overlay_system,
+                    )
+                        .chain()
+                        .run_if(modal_transform::modal_active),
+                    // The HUD is a pure copy of the modal state.
+                    modal_transform::sync_modal_hud
+                        .run_if(gizmo_live().and_then(resource_changed::<modal_transform::ModalTransformState>)),
+                    transforms::update_gizmo_transforms
+                        .run_if(gizmo_live().and_then(transforms::gizmo_may_need_update)),
+                    transforms::update_gizmo_materials
+                        .run_if(gizmo_live().and_then(transforms::gizmo_highlight_changed)),
+                    hover::gizmo_hover_detect.run_if(hover::hover_may_change),
+                    // Never gated: it reads `MouseMotion` and must see a release.
                     drag::gizmo_drag,
-                    lines::draw_line_gizmos,
-                    selection_visuals::draw_selection_bounding_box,
-                    selection_visuals::update_selection_gizmo_depth,
+                    lines::draw_line_gizmos.run_if(lines::any_slot_draws),
+                    selection_visuals::draw_selection_bounding_box.run_if(has_selection),
+                    // It already returned unless the settings changed.
+                    selection_visuals::update_selection_gizmo_depth
+                        .run_if(gizmo_live().and_then(resource_changed::<renzora_editor_framework::EditorSettings>)),
                     camera_gizmo::draw_camera_gizmo,
-                    skeleton_gizmo::draw_skeleton_gizmo,
+                    skeleton_gizmo::draw_skeleton_gizmo.run_if(skeleton_gizmo::skeleton_may_draw),
                     // A resize handle overhangs the content it sizes, and the
                     // viewport decides a press is its own purely geometrically
                     // (`UiCursor`), so the global bottom panel's
@@ -255,8 +287,12 @@ impl Plugin for GizmoPlugin {
                     // stretched across the viewport for the whole drag. A run
                     // condition rather than a `Res` parameter: this system is
                     // already at Bevy's 16-parameter ceiling.
-                    picking::entity_pick_system.run_if(renzora_platform_api::resize::not_resizing),
-                    box_select::box_selection_system,
+                    // It returns at once unless the left button went down.
+                    picking::entity_pick_system
+                        .run_if(renzora_platform_api::resize::not_resizing)
+                        .run_if(bevy::input::common_conditions::input_just_pressed(MouseButton::Left)),
+                    // Only an armed box (set by the pick above) has work.
+                    box_select::box_selection_system.run_if(|b: Res<BoxSelectionState>| b.active),
                 )
                     .chain()
                     .run_if(in_state(renzora_editor_framework::SplashState::Editor))
@@ -273,6 +309,7 @@ impl Plugin for GizmoPlugin {
             .add_systems(
                 Update,
                 selection_visuals::terrain_chunk_selection_system
+                    .run_if(has_selection)
                     .run_if(in_state(renzora_editor_framework::SplashState::Editor))
                     .run_if(renzora_viewport_api::in_three_view),
             )
@@ -342,13 +379,22 @@ impl Plugin for GizmoPlugin {
             .add_systems(
                 Update,
                 light_gizmo::update_editor_camera_2d_cache
-                    .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+                    .run_if(in_state(renzora_editor_framework::SplashState::Editor))
+                    .run_if(light_gizmo::editor_camera_2d_moved),
             )
             .add_systems(
                 Update,
                 (
+                    // Reads `MouseMotion`, so never gated.
                     collider_handles::pick_and_drag_handles,
-                    collider_handles::spawn_handle_meshes,
+                    // Respawns the handles each frame; with edit mode off and
+                    // none left to despawn there is nothing to do.
+                    collider_handles::spawn_handle_meshes.run_if(
+                        |edit: Res<renzora_physics::ColliderEditMode>,
+                         handles: Query<(), With<collider_handles::ColliderHandleMesh>>| {
+                            edit.active || !handles.is_empty()
+                        },
+                    ),
                 )
                     .chain()
                     .run_if(in_state(renzora_editor_framework::SplashState::Editor))
@@ -419,7 +465,8 @@ impl Plugin for GizmoPlugin {
             Update,
             collider_edit_2d::collider_edit_2d_system
                 .after(picker_2d::update_cursor_2d)
-                .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+                .run_if(in_state(renzora_editor_framework::SplashState::Editor))
+                .run_if(collider_edit_2d::edit_or_drag_live),
         );
 
         // 2D editor grid: a faint line MESH at z=-900 so it renders behind the
@@ -430,6 +477,24 @@ impl Plugin for GizmoPlugin {
     }
 }
 
+
+/// Whether a keyboard shortcut can fire this frame: a key went down, or an
+/// action was dispatched programmatically (the command palette, a menu).
+/// `KeyBindings::just_pressed` is true only in those two cases, so a shortcut
+/// handler behind this does nothing on any frame it is skipped.
+pub(crate) fn shortcut_may_fire(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    keybindings: Res<renzora_shell_api::keybindings::KeyBindings>,
+) -> bool {
+    keyboard.get_just_pressed().next().is_some()
+        || keybindings.dispatched.lock().is_ok_and(|set| !set.is_empty())
+}
+
+/// Something is selected. The selection overlays draw nothing without one and
+/// keep no state between frames, so skipping them then loses nothing.
+pub(crate) fn has_selection(selection: Res<renzora_editor_framework::EditorSelection>) -> bool {
+    selection.get().is_some()
+}
 
 /// Drop the one-frame `drag_started` / `drag_ended` edges on
 /// [`renzora_editor_api::GizmoTarget`].

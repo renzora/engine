@@ -162,12 +162,27 @@ impl Plugin for ViewportPlugin {
                     compute_viewport_render_resolution.before(resolve_viewport_slots),
                     resolve_viewport_slots,
                 ),
-                render_systems::update_render_toggles,
+                // Its two inputs: the settings it mirrors, and new or removed
+                // materials. `on_message` reads the same messages its reader
+                // does, so it runs on every frame they are there. The state test
+                // comes first in the same condition: evaluated on the splash
+                // screen, the change check would use up the settings loaded at
+                // startup and the saved toggles would never be applied.
+                render_systems::update_render_toggles.run_if(
+                    in_state(renzora_editor_framework::SplashState::Editor).and_then(
+                        resource_changed::<ViewportSettings>
+                            .or_eager(on_message::<AssetEvent<StandardMaterial>>),
+                    ),
+                ),
                 (
-                    render_systems::apply_visualization_mode_for::<StandardMaterial>,
-                    render_systems::apply_visualization_mode_for_custom::<renzora_terrain::material::TerrainCheckerboardMaterial>,
-                    render_systems::forget_removed_materials::<StandardMaterial>,
-                    render_systems::forget_removed_materials::<renzora_terrain::material::TerrainCheckerboardMaterial>,
+                    render_systems::apply_visualization_mode_for::<StandardMaterial>
+                        .run_if(render_systems::viz_swap_live::<StandardMaterial>),
+                    render_systems::apply_visualization_mode_for_custom::<renzora_terrain::material::TerrainCheckerboardMaterial>
+                        .run_if(render_systems::viz_swap_live_custom::<renzora_terrain::material::TerrainCheckerboardMaterial>),
+                    render_systems::forget_removed_materials::<StandardMaterial>
+                        .run_if(on_message::<AssetEvent<StandardMaterial>>),
+                    render_systems::forget_removed_materials::<renzora_terrain::material::TerrainCheckerboardMaterial>
+                        .run_if(on_message::<AssetEvent<renzora_terrain::material::TerrainCheckerboardMaterial>>),
                     // Grass is not here: it draws through its own instanced
                     // pipeline rather than a `Material`, so there is no material
                     // asset to swap for a debug view.
@@ -183,14 +198,14 @@ impl Plugin for ViewportPlugin {
                 // own opening check.
                 play_mode::handle_play_mode_transitions.run_if(play_mode::play_request_pending),
                 (
-                    external_runtime::poll_external_runtime,
+                    external_runtime::poll_external_runtime.run_if(external_runtime::runtime_child_running),
                     play_mode::sync_game_launched,
                 )
                     .chain(),
-                external_runtime::advance_runtime_phase,
+                external_runtime::advance_runtime_phase.run_if(external_runtime::runtime_preparing),
                 effect_routing::update_effect_routing,
                 (
-                    model_drop::spawn_loaded_gltfs,
+                    model_drop::spawn_loaded_gltfs.run_if(model_drop::gltf_loads_pending),
                     model_flatten::flatten_pending_scenes
                         .run_if(any_with_component::<model_flatten::PendingFlatten>),
                     // After flatten: any wrappers that survived (e.g. a
@@ -203,16 +218,18 @@ impl Plugin for ViewportPlugin {
                     model_drop::auto_discover_animations,
                     model_cameras::add_imported_cameras
                         .run_if(any_with_component::<model_cameras::PendingImportedCameras>),
-                    model_drop::align_models_to_ground,
+                    model_drop::align_models_to_ground
+                        .run_if(any_with_component::<model_drop::NeedsGroundAlignment>),
                 ),
                 (
-                    model_drop::track_model_drag_preview,
-                    model_drop::update_model_drag_ghost,
+                    model_drop::track_model_drag_preview.run_if(model_drop::model_drag_live),
+                    model_drop::update_model_drag_ghost.run_if(model_drop::model_ghost_live),
                     // Native (bevy_ui) drop: promote the preview entity in
                     // place. Must run before cleanup despawns the ghost once
                     // the payload is removed, so we order against this system
-                    // explicitly.
-                    model_drop::native_model_drop,
+                    // explicitly. It acts only on the release.
+                    model_drop::native_model_drop
+                        .run_if(bevy::input::common_conditions::input_just_released(MouseButton::Left)),
                     // Cleanup must run after the editor's deferred-command
                     // queue has drained — the native drop handler pushes a
                     // deferred drop that locks the placement entity into the
@@ -223,35 +240,50 @@ impl Plugin for ViewportPlugin {
                         .after(renzora_editor_framework::drain_editor_commands_native),
                 ).chain(),
                 shape_drop::shape_drag_ground_tracking
-                    .before(shape_drop::shape_drag_raycast_system),
+                    .before(shape_drop::shape_drag_raycast_system)
+                    .run_if(shape_drop::shape_ground_live),
                 shape_drop::shape_drag_raycast_system
-                    .before(shape_drop::update_shape_drag_preview),
-                shape_drop::update_shape_drag_preview,
+                    .before(shape_drop::update_shape_drag_preview)
+                    .run_if(shape_drop::shape_surface_live),
+                shape_drop::update_shape_drag_preview.run_if(shape_drop::shape_preview_live),
                 (
                     // Must run after the preview: the drop commits the ghost's
                     // resolved position (surface offset + grid snap), so that
                     // has to be this frame's, not the previous frame's.
                     shape_drop::native_shape_drop
-                        .after(shape_drop::update_shape_drag_preview),
-                    html_drop::native_html_drop,
-                    html_drop::open_ui_template_request,
+                        .after(shape_drop::update_shape_drag_preview)
+                        .run_if(shape_drop::native_shape_drag_live),
+                    // Acts only on the release.
+                    html_drop::native_html_drop
+                        .run_if(bevy::input::common_conditions::input_just_released(MouseButton::Left)),
+                    html_drop::open_ui_template_request
+                        .run_if(resource_exists::<renzora_project_api::OpenUiTemplateFile>),
                     // Native (bevy_ui) asset drops (material / scene / sprite).
                     // `arm` captures the hovering drop candidate each frame;
                     // `commit` fires it on release — see `drop_target` for why
                     // we can't read the payload at release.
                     (
                         drop_target::arm_viewport_drop,
-                        drop_target::commit_viewport_drop,
+                        drop_target::commit_viewport_drop
+                            .run_if(bevy::input::common_conditions::input_just_released(MouseButton::Left)),
                     )
                         .chain(),
-                    sprite_drop::sort_dropped_sprites_at_feet,
+                    sprite_drop::sort_dropped_sprites_at_feet
+                        .run_if(any_with_component::<sprite_drop::SortAtFeetPending>),
                 ),
                 shape_drop::handle_shape_spawn.run_if(|s: Res<renzora_ui::ShapeDragState>| s.pending_drop.is_some()),
-                handle_view_shortcuts,
-                handle_play_shortcuts,
+                (handle_view_shortcuts, handle_play_shortcuts).run_if(shortcut_may_fire),
                 hide_cursor_for_brushes,
                 (
-                    persistence::migrate_project_prefs,
+                    // It acts once, on the first project it sees. The state test
+                    // shares the condition because the project is usually opened
+                    // on the splash screen, where a separate change check would
+                    // see it, be skipped by the state gate, and never see it again.
+                    persistence::migrate_project_prefs.run_if(
+                        in_state(renzora_editor_framework::SplashState::Editor)
+                            .and_then(resource_exists_and_changed::<renzora_project_api::CurrentProject>),
+                    ),
+                    // Never gated: its debounce finishes a save frames after the change.
                     persistence::save_on_change.after(persistence::migrate_project_prefs),
                 ),
             ).run_if(in_state(renzora_editor_framework::SplashState::Editor)));
@@ -276,14 +308,29 @@ impl Plugin for ViewportPlugin {
                     // since the last one; activation then applies it.
                     redraw::detect_viewport_changes,
                     sync_viewport_camera_activation,
-                    park_primary_3d_target,
+                    // The change-based conditions below sit behind the state test
+                    // in one condition: on their own they would be evaluated on
+                    // the splash screen too, use up the startup changes there, and
+                    // miss them once the editor opens.
+                    park_primary_3d_target.run_if(
+                        in_state(renzora_editor_framework::SplashState::Editor)
+                            .and_then(primary_target_may_be_stale),
+                    ),
                 )
                     .chain(),
-                camera_preview::sync_camera_preview_activation,
+                camera_preview::sync_camera_preview_activation.run_if(
+                    in_state(renzora_editor_framework::SplashState::Editor)
+                        .and_then(camera_preview::preview_activation_may_change),
+                ),
                 // Each slot's overlay image and camera (see `overlay`), sized
                 // after this frame's resize and shown or hidden after this
                 // frame's activation.
-                overlay::sync_overlay_targets.after(resolve_viewport_slots),
+                overlay::sync_overlay_targets
+                    .after(resolve_viewport_slots)
+                    .run_if(
+                        in_state(renzora_editor_framework::SplashState::Editor)
+                            .and_then(overlay::overlay_targets_may_be_stale),
+                    ),
                 overlay::sync_overlay_nodes.after(sync_viewport_camera_activation),
             )
                 .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
@@ -315,7 +362,8 @@ impl Plugin for ViewportPlugin {
             Update,
             world_ui_pointer::publish_viewport_mouse_ray
                 .in_set(renzora_scene_api::WorldUiPointerSet::Publish)
-                .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+                .run_if(in_state(renzora_editor_framework::SplashState::Editor))
+                .run_if(world_ui_pointer::viewport_ray_live),
         );
 
         // After the window-chrome queue, which is where `WindowAction::Close`
@@ -626,11 +674,23 @@ fn resolve_viewport_slots(
         let w = req.width.load(Ordering::Relaxed).clamp(64, 7680);
         let h = req.height.load(Ordering::Relaxed).clamp(64, 4320);
 
-        let slot = &mut viewports.slots[i];
-        slot.docked = docked;
-        slot.hovered = hovered;
-        slot.screen_position = screen_position;
-        slot.screen_size = Vec2::new(w as f32, h as f32);
+        // Every write in this system goes through a comparison first. It runs
+        // every frame, and writing the same value through `ResMut` still marks
+        // `Viewports` and `ViewportState` changed, which kept every system gated
+        // on either of them running every frame for nothing.
+        let screen_size = Vec2::new(w as f32, h as f32);
+        let slot = &viewports.slots[i];
+        if slot.docked != docked
+            || slot.hovered != hovered
+            || slot.screen_position != screen_position
+            || slot.screen_size != screen_size
+        {
+            let slot = &mut viewports.slots[i];
+            slot.docked = docked;
+            slot.hovered = hovered;
+            slot.screen_position = screen_position;
+            slot.screen_size = screen_size;
+        }
         if hovered {
             newly_hovered = Some(i);
         }
@@ -654,7 +714,7 @@ fn resolve_viewport_slots(
         let req = &resize_req.slots[i];
         let w = req.width.load(Ordering::Relaxed).clamp(64, 7680);
         let h = req.height.load(Ordering::Relaxed).clamp(64, 4320);
-        let slot = &mut viewports.slots[i];
+        let slot = &viewports.slots[i];
         let docked = slot.docked;
 
         // A hidden slot whose camera still renders shrinks its target to a
@@ -678,6 +738,7 @@ fn resolve_viewport_slots(
         // from the placeholder mid-drag still needs one.
         let hold = resizing && docked && slot.current_size.x > UNDOCKED_TARGET_SIZE;
         if slot.current_size != requested && !hold {
+            let slot = &mut viewports.slots[i];
             if let Some(mut image) = slot.image.as_ref().and_then(|h| images.get_mut(h)) {
                 image.resize(Extent3d {
                     width: requested.x,
@@ -714,10 +775,7 @@ fn resolve_viewport_slots(
 
     // Focus follows the hovered viewport, and sticks when the pointer leaves
     // all of them so the gizmo/camera keep targeting the last-used view.
-    if let Some(i) = newly_hovered {
-        viewports.focused = i;
-    }
-    let mut focused = viewports.focused.min(VIEWPORT_COUNT - 1);
+    let mut focused = newly_hovered.unwrap_or(viewports.focused).min(VIEWPORT_COUNT - 1);
     // Sticking is only right while the view is still there to stick to. A
     // focused slot whose panel has since been closed, collapsed or switched away
     // from would otherwise hold the `EditorCamera` marker off-screen, and every
@@ -728,16 +786,26 @@ fn resolve_viewport_slots(
             focused = i;
         }
     }
-    viewports.focused = focused;
+    if viewports.focused != focused {
+        viewports.focused = focused;
+    }
 
     // Mirror the focused slot into the singleton ViewportState.
     let slot = &viewports.slots[focused];
-    viewport_state.image_handle = slot.image.clone();
-    viewport_state.current_size = slot.current_size;
-    viewport_state.hovered = slot.hovered;
-    viewport_state.screen_position = slot.screen_position;
-    viewport_state.screen_size = slot.screen_size;
-    viewport_state.docked = slot.docked;
+    if viewport_state.image_handle != slot.image
+        || viewport_state.current_size != slot.current_size
+        || viewport_state.hovered != slot.hovered
+        || viewport_state.screen_position != slot.screen_position
+        || viewport_state.screen_size != slot.screen_size
+        || viewport_state.docked != slot.docked
+    {
+        viewport_state.image_handle = slot.image.clone();
+        viewport_state.current_size = slot.current_size;
+        viewport_state.hovered = slot.hovered;
+        viewport_state.screen_position = slot.screen_position;
+        viewport_state.screen_size = slot.screen_size;
+        viewport_state.docked = slot.docked;
+    }
 }
 
 /// Render-target edge length for undocked slots. Slot 0 can keep rendering
@@ -800,6 +868,16 @@ fn update_input_focus(
 }
 
 // ── View toggle shortcuts ────────────────────────────────────────────────────
+
+/// Whether a keyboard shortcut can fire this frame: a key went down, or an
+/// action was dispatched programmatically (the command palette, a menu).
+/// `KeyBindings::just_pressed` is true only in those two cases, and Escape is
+/// a key going down, so a shortcut handler behind this does nothing on any
+/// frame it is skipped.
+pub(crate) fn shortcut_may_fire(keyboard: Res<ButtonInput<KeyCode>>, keybindings: Res<KeyBindings>) -> bool {
+    keyboard.get_just_pressed().next().is_some()
+        || keybindings.dispatched.lock().is_ok_and(|set| !set.is_empty())
+}
 
 fn handle_view_shortcuts(
     keyboard: Res<ButtonInput<KeyCode>>,
@@ -1219,6 +1297,28 @@ fn gate_redraw(
         commands.entity(entity).remove::<renzora_scene_api::ViewportRedrawIdle>();
     }
     would_render && render_ok
+}
+
+/// Everything [`park_primary_3d_target`] decides from: the view, the slot
+/// images, play mode, and the primary camera's target itself (bound late, or
+/// rebound by something else). Its own rebind marks the target changed, so a
+/// change costs it at most one extra, empty run.
+fn primary_target_may_be_stale(
+    settings: Option<Res<ViewportSettings>>,
+    viewports: Res<renzora_viewport_api::Viewports>,
+    play_mode: Option<Res<renzora_project_api::PlayModeState>>,
+    retargeted: Query<
+        (),
+        (
+            With<renzora_scene_api::PrimaryViewportCamera>,
+            Changed<bevy::camera::RenderTarget>,
+        ),
+    >,
+) -> bool {
+    settings.is_some_and(|s| s.is_changed())
+        || viewports.is_changed()
+        || play_mode.is_some_and(|p| p.is_changed())
+        || !retargeted.is_empty()
 }
 
 /// While the 2D editor camera owns the primary panel image, point the primary

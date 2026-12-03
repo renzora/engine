@@ -86,7 +86,28 @@ pub(crate) fn build(app: &mut App) {
     app.add_message::<RvgUpdated>()
         .init_resource::<Converter>()
         .add_message::<renzora_platform_api::CompanionJobDone>()
-        .add_systems(Update, (follow_project, watch, finish_scan, collect_answer, pump).chain());
+        .add_systems(
+            Update,
+            (
+                follow_project.run_if(project_moved),
+                watch.run_if(on_message::<ProjectFileChanged>),
+                finish_scan.run_if(|c: Res<Converter>| c.scan.is_some()),
+                collect_answer.run_if(on_message::<renzora_platform_api::CompanionJobDone>),
+                pump.run_if(|c: Res<Converter>| {
+                    c.running.is_some() || !c.queue.is_empty() || c.built_this_batch > 0
+                }),
+            )
+                .chain(),
+        );
+}
+
+/// Whether [`follow_project`] would act: the project, or its virtual geometry
+/// switch, no longer matches the root the converter is following.
+fn project_moved(converter: Res<Converter>, project: Option<Res<CurrentProject>>) -> bool {
+    project.is_some_and(|project| {
+        let wanted = enabled(&project).then_some(project.path.as_path());
+        converter.root.as_deref() != wanted
+    })
 }
 
 /// The companion's answer for the build handed to it.

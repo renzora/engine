@@ -42,7 +42,10 @@ const STRIPE_SPEED: f32 = 24.0;
 struct LoadStripes;
 
 pub(crate) fn register(app: &mut App) {
-    app.add_systems(Update, animate_stripes);
+    // The card is on show only while a load is pending (its `bind_display`
+    // below), and the stripes skip a hidden card, so with none pending there
+    // is nothing to animate.
+    app.add_systems(Update, animate_stripes.run_if(crate::model_drop::gltf_loads_pending));
 }
 
 /// Build the card for a viewport's content node. Slot 0 only: the loads are

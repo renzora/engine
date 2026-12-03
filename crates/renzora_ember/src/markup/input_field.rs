@@ -355,10 +355,18 @@ pub fn plugin(app: &mut App) {
             // Its other trigger, a press elsewhere ending the focus, is a mouse
             // button going down, which the set's condition also counts.
             focus_on_click.in_set(crate::UiInteractionReactions),
-            commit_on_leave,
-            type_into_focused,
-            sync_inputs,
-            ime_position,
+            // It returns unless a composition is left behind by focus moving.
+            commit_on_leave.run_if(|focus: Res<UiFocus>| {
+                !focus.preedit.is_empty() && focus.preedit_owner != focus.focused
+            }),
+            // Everything it does is per message read, so gating on that same
+            // message never leaves one unread for later.
+            type_into_focused.run_if(on_message::<WindowEvent>),
+            // Its own first check.
+            sync_inputs.run_if(any_with_component::<TextInput>),
+            // It places the IME window at the focused input and returns when
+            // there is none.
+            ime_position.run_if(|focus: Res<UiFocus>| focus.focused.is_some()),
         )
             .chain(),
     );

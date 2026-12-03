@@ -72,8 +72,8 @@ impl Plugin for NavMeshEditorPlugin {
             Update,
             (
                 editor_panel::refresh_panel_mirror,
-                editor_panel::drain_panel_actions,
-                editor_panel::apply_auto_rebuild_setting,
+                editor_panel::drain_panel_actions.run_if(editor_panel::has_pending_actions),
+                editor_panel::apply_auto_rebuild_setting.run_if(editor_panel::auto_rebuild_toggled),
             ),
         );
         // Sync the gizmo override in PreUpdate so the lean `draw_agent_paths`

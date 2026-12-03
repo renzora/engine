@@ -101,7 +101,10 @@ pub(crate) fn register(app: &mut App) {
             // After the geometry snapshot so the box tracks the same frame's
             // widget sizes instead of trailing a frame behind during a resize.
             .after(crate::game_ui::geometry::snapshot_widgets)
-            .run_if(in_state(SplashState::Editor)),
+            .run_if(in_state(SplashState::Editor))
+            // Each only places entities of the overlay layer, which exists
+            // only while the UI editor panel is built.
+            .run_if(any_with_component::<CanvasHitLayer>),
     );
 }
 

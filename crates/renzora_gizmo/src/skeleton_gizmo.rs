@@ -37,6 +37,13 @@ pub struct DrawnBones {
     pub segments: Vec<(Entity, Vec3, Vec3)>,
 }
 
+/// [`draw_skeleton_gizmo`]'s trigger: something is selected, or the last run
+/// left bones recorded or a posed bone set. With none of those, it would only
+/// clear what is already clear.
+pub fn skeleton_may_draw(selection: Res<EditorSelection>, bones: Res<BoneSelection>, drawn: Res<DrawnBones>) -> bool {
+    selection.get().is_some() || bones.selected_bone.is_some() || !drawn.segments.is_empty()
+}
+
 /// Draw the skeleton of the selected model, or of the model the selected bone
 /// belongs to, and record it in [`DrawnBones`] for picking.
 ///

@@ -281,13 +281,35 @@ impl Plugin for AutoExposurePlugin {
         app.register_type::<AutoExposureSettings>();
         // Build the curve before applying it, so a rebuilt curve reaches the
         // camera the same frame.
+        //
+        // The syncs act only when the routing or what they copy changed (a
+        // change made while one is skipped is still newer than its last run).
+        // `sync_auto_exposure`'s gate is checked after the curve is built, so a
+        // rebuild the same frame opens it. `build_compensation_curve` and
+        // `mirror_camera_ev` stay ungated: each reads the *first* camera or
+        // source, which can change with query order alone.
+        type Routing = renzora_scene_api::EffectRouting;
         app.add_systems(
             Update,
-            (build_compensation_curve, sync_auto_exposure).chain(),
+            (
+                build_compensation_curve,
+                sync_auto_exposure.run_if(
+                    resource_changed::<Routing>
+                        .or_eager(resource_changed::<AeCompensation>)
+                        .or_eager(any_match_filter::<Changed<AutoExposureSettings>>),
+                ),
+            )
+                .chain(),
         );
         app.add_systems(
             Update,
-            (cleanup_auto_exposure, sync_exposure, mirror_camera_ev),
+            (
+                cleanup_auto_exposure.run_if(any_component_removed::<AutoExposureSettings>),
+                sync_exposure.run_if(
+                    resource_changed::<Routing>.or_eager(any_match_filter::<Changed<Exposure>>),
+                ),
+                mirror_camera_ev,
+            ),
         );
     }
 }

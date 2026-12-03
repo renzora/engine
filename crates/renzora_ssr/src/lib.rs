@@ -175,7 +175,25 @@ impl Plugin for SsrPlugin {
     fn build(&self, app: &mut App) {
         info!("[runtime] SsrPlugin");
         app.register_type::<SsrSettings>();
-        app.add_systems(Update, (sync_ssr, cleanup_ssr));
+        // `sync_ssr` has work only when the routing, a source's settings, or a
+        // target's Solari or temporal-jitter state changed. Every one of those
+        // is in the gate, eagerly, so each removal gate's reader keeps pace and
+        // the system runs on any frame its own readers have something to read.
+        // `cleanup_ssr` acts only on a removal its gate sees the same frame.
+        app.add_systems(
+            Update,
+            (
+                sync_ssr.run_if(
+                    resource_changed::<renzora_scene_api::EffectRouting>
+                        .or_eager(any_match_filter::<Changed<SsrSettings>>)
+                        .or_eager(any_match_filter::<Added<renzora_render_api::SolariLit>>)
+                        .or_eager(any_component_removed::<renzora_render_api::SolariLit>)
+                        .or_eager(any_match_filter::<Added<TemporalJitter>>)
+                        .or_eager(any_component_removed::<TemporalJitter>),
+                ),
+                cleanup_ssr.run_if(any_component_removed::<SsrSettings>),
+            ),
+        );
     }
 }
 

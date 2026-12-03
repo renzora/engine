@@ -44,7 +44,28 @@ pub fn register(app: &mut App) {
     // panel-systems-ungated: the 3D viewport itself; camera lifetime is managed by sync_viewport_camera_activation
     app.add_systems(
         Update,
-        (report_viewport_geometry, simulate_border, round_scene_corners, crop_held_images)
+        (
+            // Never gated: it clears every slot's hover flag each frame.
+            report_viewport_geometry,
+            // Acts on the edges of Simulate, which only a write to the state makes.
+            // The state test shares the condition so a change made on the splash
+            // screen (a project switch) is still seen once the editor is back.
+            simulate_border.run_if(
+                in_state(SplashState::Editor)
+                    .and_then(resource_exists_and_changed::<renzora_project_api::PlayModeState>),
+            ),
+            // The radius comes from the theme; a node built or rewritten since
+            // is the other way it can be wrong. Its own write is a change, so
+            // that costs one extra run that writes nothing. State test first,
+            // as above.
+            round_scene_corners.run_if(
+                in_state(SplashState::Editor).and_then(
+                    resource_changed::<renzora_ember::style::Theme>
+                        .or_eager(any_match_filter::<(SceneAreaNodes, Changed<Node>)>),
+                ),
+            ),
+            crop_held_images,
+        )
             .run_if(in_state(SplashState::Editor)),
     );
     crate::toolbar::register(app);

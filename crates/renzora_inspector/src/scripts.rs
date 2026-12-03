@@ -65,13 +65,14 @@ pub fn register(app: &mut App) {
             // Exclusive, a sync point for the schedule even when it finds
             // nothing, and it walks `ScriptsRoot`s only.
             rebuild_scripts.run_if(any_with_component::<ScriptsRoot>),
-            remember_script_sections,
-            (script_remove_click, script_preview_click, script_open_click)
+            // Reacts only to `Changed<Section>` on script sections.
+            remember_script_sections.run_if(any_with_component::<ScriptSectionKey>),
+            (script_remove_click, script_preview_click, script_open_click, add_script_open)
                 .in_set(UiInteractionReactions),
-            add_script_drop,
+            add_script_drop.run_if(crate::panel::asset_dropped),
             add_script_drop_highlight,
-            add_script_open,
-            focus_script_search,
+            // Reacts only to `Added<ScriptSearch>`.
+            focus_script_search.run_if(any_with_component::<ScriptSearch>),
         )
             .run_if(in_state(SplashState::Editor))
             .run_if(renzora_ember::dock::panel_active("inspector")),

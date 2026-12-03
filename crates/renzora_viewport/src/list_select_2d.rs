@@ -26,7 +26,10 @@ const MAX_ROWS: usize = 24;
 pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
-        open_list_select_2d.run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+        open_list_select_2d
+            .run_if(in_state(renzora_editor_framework::SplashState::Editor))
+            // Its first check: an Alt+right press.
+            .run_if(bevy::input::common_conditions::input_just_pressed(MouseButton::Right)),
     );
 }
 

@@ -102,7 +102,14 @@ impl Plugin for GameUiPlugin {
         // Changed-filtered system covers runtime drag-reparents; the
         // Insert observer covers the scene-load case (reflection inserts
         // bypass change detection).
-        app.add_systems(Update, on_widget_reparented);
+        //
+        // Every always-on system in this plugin works on game UI canvases and
+        // widgets, which most scenes (and the editor itself) have none of, so
+        // they share one gate; ungated, each was a dispatch per frame that found
+        // nothing. The ones that react to `Changed`/`Added` still see a change
+        // made while the gate was shut, since it is newer than their last run.
+        let any_game_ui = any_match_filter::<Or<(With<UiCanvas>, With<UiWidget>)>>;
+        app.add_systems(Update, on_widget_reparented.run_if(any_game_ui));
         app.add_observer(on_childof_inserted);
 
         // ── UI canvas invariant ────────────────────────────────────────
@@ -123,7 +130,8 @@ impl Plugin for GameUiPlugin {
                 heal_canvas_missing_node,
                 heal_canvas_root_geometry,
                 heal_canvas_root_transform,
-            ),
+            )
+                .run_if(any_game_ui),
         );
 
         // Visibility-mode binding: same dual-path setup as the reparent
@@ -180,9 +188,8 @@ impl Plugin for GameUiPlugin {
         app.add_systems(
             Update,
             (
-                rehydrate_ui_images,
-                sync_ui_zindex,
-                apply_canvas_visibility_mode,
+                rehydrate_ui_images.run_if(any_with_component::<components::UiImagePath>),
+                (sync_ui_zindex, apply_canvas_visibility_mode).run_if(any_game_ui),
             ),
         );
 
@@ -191,12 +198,10 @@ impl Plugin for GameUiPlugin {
         // Split across two calls only because a system tuple maxes out at 20
         // elements; there is no ordering relationship between the groups.
         //
-        // Gated on a game UI existing at all: every one of these works on game
-        // UI widgets, which the healers above keep under a canvas, and most
-        // scenes (and the editor itself) have none. None keeps a `Local` or
-        // reads a message stream, and a theme or tween change made while the
-        // gate was shut is still newer than their last run when it opens.
-        let any_game_ui = any_match_filter::<Or<(With<UiCanvas>, With<UiWidget>)>>;
+        // Behind the same `any_game_ui` gate as the healers: every one of these
+        // works on game UI widgets. None keeps a `Local` or reads a message
+        // stream, and a theme or tween change made while the gate was shut is
+        // still newer than their last run when it opens.
         app.add_systems(
             Update,
             (systems::apply_bar_fill, systems::apply_image_fill).run_if(any_game_ui),

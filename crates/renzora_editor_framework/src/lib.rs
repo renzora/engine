@@ -270,7 +270,11 @@ impl Plugin for RenzoraEditorPlugin {
         // saved list before `load_scene_on_enter_loading` has read it.
         app.add_systems(
             Update,
-            persist_open_tabs.run_if(in_state(SplashState::Editor)),
+            // `and_then`, so a change made before the Editor state (the tabs
+            // restored during Loading) is still a change on its first frame:
+            // a separate condition would be checked, and used up, meanwhile.
+            persist_open_tabs
+                .run_if(in_state(SplashState::Editor).and_then(resource_changed::<DocumentTabState>)),
         );
 
         // Register inspector entries and icons for core Bevy components
@@ -320,28 +324,80 @@ impl Plugin for RenzoraEditorPlugin {
             )
             .add_observer(show_script_reload_toasts)
             .add_observer(show_hot_plugin_toasts)
+            // Not gated: it holds its debounce in a `Local` and has to keep
+            // running after the change to write it once things go quiet.
             .add_systems(Update, persist_editor_settings)
             .add_systems(OnEnter(SplashState::Editor), wire_theme_project_path)
             .add_systems(
                 Update,
-                sync_active_tool_to_gizmo_mode.run_if(in_state(SplashState::Editor)),
+                // `and_then` for the reason given at `persist_open_tabs`.
+                sync_active_tool_to_gizmo_mode
+                    .run_if(in_state(SplashState::Editor).and_then(resource_changed::<ActiveTool>)),
+            )
+            // Each mirrors one setting into one place and writes only on a
+            // difference; the gates ask that same question before dispatch.
+            .add_systems(
+                Update,
+                (
+                    apply_vsync_setting.run_if(vsync_out_of_date),
+                    apply_unfocused_throttle.run_if(unfocused_throttle_out_of_date),
+                    // Eager so both change ticks advance on every check.
+                    sync_dev_mode.run_if(
+                        resource_changed::<EditorSettings>
+                            .or_eager(resource_changed::<renzora_project_api::DevMode>),
+                    ),
+                    sync_splash_effects.run_if(
+                        |settings: Res<EditorSettings>,
+                         mirrored: Res<renzora_project_api::SplashEffectsSetting>| {
+                            mirrored.0 != settings.splash_effects
+                        },
+                    ),
+                    sync_thumbnail_rendering.run_if(
+                        |settings: Res<EditorSettings>,
+                         current: Option<Res<renzora_project_api::ThumbnailRendering>>| {
+                            current.as_deref()
+                                != Some(&renzora_project_api::ThumbnailRendering(settings.render_thumbnails))
+                        },
+                    ),
+                ),
+            )
+            // `apply_ui_scale_setting` stays ungated: it reads a message
+            // stream, and also follows the window's own factor.
+            .add_systems(
+                Update,
+                (reset_ui_scale_shortcut.run_if(shortcut_may_fire), apply_ui_scale_setting).chain(),
             )
             .add_systems(
                 Update,
-                (apply_vsync_setting, apply_unfocused_throttle, sync_dev_mode, sync_splash_effects, sync_thumbnail_rendering),
-            )
-            .add_systems(Update, (reset_ui_scale_shortcut, apply_ui_scale_setting).chain())
-            .add_systems(
-                Update,
-                apply_isolation_mode.run_if(in_state(SplashState::Editor)),
-            )
-            .add_systems(
-                Update,
-                editor_panel_drop.run_if(in_state(SplashState::Editor)),
+                // Its `Local` always holds the mode it last applied, so only
+                // a write to the mode can give it work.
+                apply_isolation_mode.run_if(
+                    in_state(SplashState::Editor).and_then(resource_changed::<renzora_project_api::IsolationMode>),
+                ),
             )
             .add_systems(
                 Update,
-                enforce_entity_ids.run_if(in_state(SplashState::Editor)),
+                // It acts only on the frame the left button comes up with an
+                // asset being dragged.
+                editor_panel_drop.run_if(in_state(SplashState::Editor)).run_if(
+                    resource_exists::<AssetDragPayload>.and_then(
+                        |mouse: Res<ButtonInput<MouseButton>>| mouse.just_released(MouseButton::Left),
+                    ),
+                ),
+            )
+            .add_systems(
+                Update,
+                // It returns unless some name changed; this is that test.
+                // `and_then` matters here: a scene loaded behind the loading
+                // screen names everything before the Editor state, and those
+                // names must still count as changed on its first frame.
+                enforce_entity_ids.run_if(in_state(SplashState::Editor).and_then(
+                    any_match_filter::<(
+                        Changed<Name>,
+                        Without<bevy::ui::Node>,
+                        Without<renzora_scene_api::HideInHierarchy>,
+                    )>,
+                )),
             );
     }
 }
@@ -506,11 +562,59 @@ fn sync_splash_effects(
     }
 }
 
+/// The present mode [`apply_vsync_setting`] wants for this project.
+fn wanted_present_mode(project: Option<&renzora_project_api::CurrentProject>) -> bevy::window::PresentMode {
+    if project.is_none_or(|p| p.config.window.vsync) {
+        bevy::window::PresentMode::AutoVsync
+    } else {
+        bevy::window::PresentMode::AutoNoVsync
+    }
+}
+
+/// Run condition for [`apply_vsync_setting`]: the window is not in the mode
+/// the project asks for.
+fn vsync_out_of_date(
+    project: Option<Res<renzora_project_api::CurrentProject>>,
+    windows: Query<&bevy::window::Window, With<bevy::window::PrimaryWindow>>,
+) -> bool {
+    windows
+        .single()
+        .is_ok_and(|w| w.present_mode != wanted_present_mode(project.as_deref()))
+}
+
+/// Run condition for [`apply_unfocused_throttle`]: the unfocused mode is not
+/// the one the setting asks for.
+fn unfocused_throttle_out_of_date(
+    settings: Res<EditorSettings>,
+    winit: Option<Res<bevy::winit::WinitSettings>>,
+) -> bool {
+    winit.is_some_and(|w| w.unfocused_mode != wanted_unfocused_mode(&settings))
+}
+
+/// The unfocused update mode [`apply_unfocused_throttle`] wants.
+fn wanted_unfocused_mode(settings: &EditorSettings) -> bevy::winit::UpdateMode {
+    if settings.throttle_when_unfocused {
+        bevy::winit::WinitSettings::game().unfocused_mode
+    } else {
+        bevy::winit::UpdateMode::Continuous
+    }
+}
+
+/// Run condition for a keybinding handler: a key went down, or an action was
+/// dispatched without one (a menu, the command palette).
+fn shortcut_may_fire(
+    keyboard: Res<ButtonInput<KeyCode>>,
+    keybindings: Res<renzora_shell_api::keybindings::KeyBindings>,
+) -> bool {
+    keyboard.get_just_pressed().next().is_some()
+        || keybindings.dispatched.lock().is_ok_and(|set| !set.is_empty())
+}
+
 /// Apply the game's VSync, `[window] vsync` in `project.toml`, to the editor's
 /// window. The editor is the game with chrome on top, so it runs at the frame
 /// rate the game will: there is no separate editor VSync to disagree with it.
-/// With no project open (the splash) it stays on. Runs every frame but only
-/// writes when the mode differs, so it's effectively free.
+/// With no project open (the splash) it stays on. Gated on
+/// [`vsync_out_of_date`], so it is dispatched only when there is a write to make.
 fn apply_vsync_setting(
     project: Option<Res<renzora_project_api::CurrentProject>>,
     mut windows: Query<&mut bevy::window::Window, With<bevy::window::PrimaryWindow>>,
@@ -518,12 +622,7 @@ fn apply_vsync_setting(
     let Ok(mut window) = windows.single_mut() else {
         return;
     };
-    let vsync = project.is_none_or(|p| p.config.window.vsync);
-    let desired = if vsync {
-        bevy::window::PresentMode::AutoVsync
-    } else {
-        bevy::window::PresentMode::AutoNoVsync
-    };
+    let desired = wanted_present_mode(project.as_deref());
     if window.present_mode != desired {
         window.present_mode = desired;
     }
@@ -555,13 +654,8 @@ fn apply_unfocused_throttle(
     settings: Res<EditorSettings>,
     winit: Option<ResMut<bevy::winit::WinitSettings>>,
 ) {
-    use bevy::winit::UpdateMode;
     let Some(mut winit) = winit else { return };
-    let wanted = if settings.throttle_when_unfocused {
-        bevy::winit::WinitSettings::game().unfocused_mode
-    } else {
-        UpdateMode::Continuous
-    };
+    let wanted = wanted_unfocused_mode(&settings);
     if winit.unfocused_mode != wanted {
         winit.unfocused_mode = wanted;
     }

@@ -264,7 +264,13 @@ pub(crate) fn register(app: &mut App) {
         // does nothing.
         .always(
             Update,
-            (palette_press, palette_drag_or_click)
+            (
+                // Its only trigger is a `Changed<UiInteraction>` query.
+                palette_press.in_set(renzora_ember::UiInteractionReactions),
+                // Returns at once with no press pending; the press lives in a
+                // resource, so a gesture that leaves the panel is still seen out.
+                palette_drag_or_click.run_if(|press: Res<PalettePress>| press.0.is_some()),
+            )
                 .chain()
                 .run_if(in_state(SplashState::Editor)),
         );

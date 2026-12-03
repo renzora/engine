@@ -55,6 +55,16 @@ pub(crate) fn bump_theme_revision(
     }
 }
 
+/// Run condition for [`theme_bridge`]: everything it fingerprints comes out of
+/// these two resources, so a frame on which neither moved compares equal on
+/// every check it makes.
+pub(crate) fn theme_inputs_changed(
+    tm: Option<Res<renzora_theme::ThemeManager>>,
+    rev: Res<ThemeFilesRevision>,
+) -> bool {
+    rev.is_changed() || tm.is_some_and(|tm| tm.is_changed())
+}
+
 pub(crate) fn theme_bridge(
     theme_rev: Res<ThemeFilesRevision>,
     tm: Option<Res<renzora_theme::ThemeManager>>,
@@ -167,6 +177,12 @@ pub(crate) fn theme_bridge(
         }
         dirty.0 = false;
     }
+}
+
+/// Run condition for [`sync_theme_menu_open`]: the dropup's `Popup` changed,
+/// which includes it being spawned.
+pub(crate) fn theme_dropup_changed(q: Query<(), (With<ThemeDropup>, Changed<Popup>)>) -> bool {
+    !q.is_empty()
 }
 
 /// Mirror the theme dropup's live open state into [`ThemeMenuOpen`] so it

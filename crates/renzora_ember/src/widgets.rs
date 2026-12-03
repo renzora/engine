@@ -3,6 +3,8 @@
 //! the systems that animate its interaction state). [`WidgetsPlugin`] registers
 //! every interaction system; the `gallery_*` panels showcase the whole set.
 
+use bevy::input::common_conditions::{input_just_pressed, input_just_released, input_pressed};
+use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 
 // Shared helpers.
@@ -329,8 +331,9 @@ impl Plugin for WidgetsPlugin {
         app.init_resource::<toast::ToastQueue>();
         app.init_resource::<toast::ToastStack>();
         // `toast_clicks` is with the press handlers below. Draining has to keep
-        // running: it times out the toasts already on screen.
-        app.add_systems(Update, toast::drain_toasts);
+        // running while a toast is on screen: it times them out. With none
+        // queued and none showing it has nothing to do.
+        app.add_systems(Update, toast::drain_toasts.run_if(toast::toasts_pending));
         // Unordered against `overlay_dismiss` for the same reason the menu
         // openers are (see the note on `screen_menu_dismiss` below): an
         // ordering would flush the new overlay into the world while the
@@ -384,7 +387,19 @@ impl Plugin for WidgetsPlugin {
         // string written here is laid out in this frame's PostUpdate.
         app.add_systems(Update, ellipsis::ellipsize_text);
         // Same timing as the ellipsis pass: it reads last frame's text layout.
-        app.add_systems(Update, crate::inspector::fit_label_columns);
+        // Gated on the two things it already checks for itself, a label laid
+        // out again or a column added; eager, so both conditions' change ticks
+        // move every frame and neither reports an old change twice.
+        app.add_systems(
+            Update,
+            crate::inspector::fit_label_columns.run_if(
+                any_match_filter::<(
+                    With<crate::inspector::InspectorLabelText>,
+                    Changed<bevy::text::TextLayoutInfo>,
+                )>
+                .or_eager(any_match_filter::<Added<crate::inspector::InspectorLabelCol>>),
+            ),
+        );
         app.add_systems(
             Update,
             (search::search_footer_update, search::search_resize).run_if(any_match_filter::<SearchWidgets>),
@@ -402,8 +417,9 @@ impl Plugin for WidgetsPlugin {
         // condition's last run next frame, so nothing is lost.
         //
         // Left ungated on purpose: anything that resets a shared flag every
-        // frame (`update_pointer_over_overlay`, `track_drag_value_editing`,
-        // `drag_value_scroll`), anything holding a `Local` drag or gesture that
+        // frame (`update_pointer_over_overlay`, `drag_value_scroll`; the
+        // editing flag's tracker is gated only on what can move the flag, and
+        // runs every frame while it is up), anything holding a `Local` drag or gesture that
         // must see the release even after its widget is gone (`sortable_drag`,
         // `knob_wheel`, `overflow_menu_row_input`, `text_input_focus`,
         // `text_input_drag_select`), and anything reading a keyboard message
@@ -469,7 +485,8 @@ impl Plugin for WidgetsPlugin {
                     drag_value::drag_value_drag,
                     drag_value::drag_value_edit,
                     drag_value::drag_value_scroll.before(scroll_area::scroll_wheel),
-                    drag_value::track_drag_value_editing,
+                    drag_value::track_drag_value_editing
+                        .run_if(drag_value::drag_value_editing_may_change),
                     // The wheel pass raises the capture flag the field pass
                     // just wrote, so it must follow that pass and precede the
                     // scroll areas.
@@ -478,20 +495,39 @@ impl Plugin for WidgetsPlugin {
                         .before(scroll_area::scroll_wheel),
                     tooltip::hover_tooltip_system,
                     popup::update_pointer_over_overlay,
-                    overlay::overlay_dismiss,
+                    // Returns at once with no overlay open; its press and
+                    // Escape triggers are only read on the frame they happen.
+                    overlay::overlay_dismiss.run_if(any_with_component::<overlay::Overlay>),
                     sortable::sortable_drag,
                     overflow_strip::overflow_menu_row_input,
-                    overflow_row::arrange_drag,
+                    // Its drag lives in `RowDrag`, not a `Local`, so the gate
+                    // sees a drag in flight and keeps it running to the release.
+                    overflow_row::arrange_drag.run_if(overflow_row::row_drag_may_act),
                     overflow_row::arrange_highlight,
-                    overflow_row::arrange_apply_order,
+                    overflow_row::arrange_apply_order
+                        .run_if(any_match_filter::<Changed<overflow_row::ArrangeOrder>>),
                 ),
                 (
-                    // Bound-value appliers for widgets common enough that a
-                    // gate would nearly always pass.
-                    checkbox::checkbox_apply,
-                    segmented::segmented_apply,
-                    dropdown::dropdown_apply,
-                    drag_value::drag_value_apply,
+                    // Bound-value appliers. Each one's only query is filtered
+                    // on its own `Changed<Bound<_>>`, so it is gated on that
+                    // filter rather than on the widget existing, which in the
+                    // editor nearly always passes.
+                    checkbox::checkbox_apply.run_if(any_match_filter::<(
+                        With<checkbox::EmberCheckbox>,
+                        Changed<crate::reactive::Bound<bool>>,
+                    )>),
+                    segmented::segmented_apply.run_if(any_match_filter::<(
+                        With<segmented::EmberSegmented>,
+                        Changed<crate::reactive::Bound<usize>>,
+                    )>),
+                    dropdown::dropdown_apply.run_if(any_match_filter::<(
+                        With<dropdown::EmberDropdown>,
+                        Changed<crate::reactive::Bound<usize>>,
+                    )>),
+                    drag_value::drag_value_apply.run_if(any_match_filter::<(
+                        With<drag_value::EmberDragValue>,
+                        Changed<crate::reactive::Bound<f32>>,
+                    )>),
                     (dropdown::dropdown_dismiss, dropdown::dropdown_box_hover)
                         .run_if(any_with_component::<dropdown::EmberDropdown>),
                     dropdown::dropdown_option_hover
@@ -539,25 +575,49 @@ impl Plugin for WidgetsPlugin {
                 ),
                 (
                     (
-                        scroll_area::scroll_wheel,
-                        scroll_area::scroll_arrow_keys,
-                        scroll_area::scroll_middle_drag,
-                        scroll_area::scroll_restore.before(scroll_area::scroll_update),
+                        // Gated on exactly the message it reads, so it runs on
+                        // every frame that has wheel turns and never resumes
+                        // on stale ones.
+                        scroll_area::scroll_wheel.run_if(on_message::<MouseWheel>),
+                        // It returns unless one of the two arrows is held.
+                        scroll_area::scroll_arrow_keys.run_if(
+                            input_pressed(KeyCode::ArrowUp).or_else(input_pressed(KeyCode::ArrowDown)),
+                        ),
+                        // Its grab is a `Local`, but the only thing that clears
+                        // it is the button being up, so running while the button
+                        // is held and on the frame it comes up sees every end.
+                        scroll_area::scroll_middle_drag.run_if(
+                            input_pressed(MouseButton::Middle)
+                                .or_else(input_just_released(MouseButton::Middle)),
+                        ),
+                        scroll_area::scroll_restore
+                            .before(scroll_area::scroll_update)
+                            .run_if(scroll_area::any_scroll_unrestored),
                         scroll_area::scroll_update,
                         scroll_area::scroll_persist.after(scroll_area::scroll_update),
                         scroll_area::scroll_thumb_drag,
                     ),
                     (
-                        text_input::caret_blink,
+                        text_input::caret_blink.run_if(text_input::caret_needs_drive),
                         text_input::text_input_highlight,
                         text_input::text_input_measure,
-                        text_input::text_input_caret_pos,
+                        // After the redraw that clamps the caret with change
+                        // detection bypassed, so the gate below has already
+                        // seen the change that caused the clamp.
+                        text_input::text_input_caret_pos
+                            .after(text_input::text_input_sync)
+                            .run_if(text_input::text_input_view_changed),
                     )
                         .run_if(any_with_component::<text_input::EmberTextInput>),
-                    (slider::slider_drag, slider::slider_apply)
-                        .run_if(any_with_component::<slider::EmberSlider>),
-                    toggle_switch::switch_apply
-                        .run_if(any_with_component::<toggle_switch::EmberSwitch>),
+                    slider::slider_drag.run_if(any_with_component::<slider::EmberSlider>),
+                    slider::slider_apply.run_if(any_match_filter::<(
+                        With<slider::EmberSlider>,
+                        Changed<crate::reactive::Bound<f32>>,
+                    )>),
+                    toggle_switch::switch_apply.run_if(any_match_filter::<(
+                        With<toggle_switch::EmberSwitch>,
+                        Changed<crate::reactive::Bound<bool>>,
+                    )>),
                     color_picker::color_picker_sync
                         .run_if(any_with_component::<color_picker::EmberColorPicker>),
                     (knob::knob_drag, knob::knob_apply).run_if(any_with_component::<knob::EmberKnob>),
@@ -588,7 +648,9 @@ impl Plugin for WidgetsPlugin {
                 ime::ime_focus_sync
                     .after(text_input::text_input_focus)
                     .before(text_input::text_input_type),
-                ime::ime_position_sync,
+                // It places the IME window at the focused input's caret and
+                // returns at once when no input has focus.
+                ime::ime_position_sync.run_if(text_input::any_text_input_focused),
                 // After both redraws of the value, which know nothing of the
                 // preedit and would otherwise wipe it off the screen.
                 ime::ime_display
@@ -600,20 +662,41 @@ impl Plugin for WidgetsPlugin {
             Update,
             (
                 accent::pulse_dots.run_if(any_with_component::<accent::PulseDot>),
-                crate::cursor_icon::auto_pointer_cursor,
-                text_input::text_input_context_open,
+                crate::cursor_icon::auto_pointer_cursor.run_if(any_match_filter::<(
+                    With<crate::UiInteraction>,
+                    Without<crate::cursor_icon::HoverCursor>,
+                    Without<crate::cursor_icon::NoAutoCursor>,
+                )>),
+                // It returns unless the right button just went down.
+                text_input::text_input_context_open.run_if(input_just_pressed(MouseButton::Right)),
                 // After focus so the press frame anchors at the caret that click
                 // just placed.
                 text_input::text_input_drag_select.after(text_input::text_input_focus),
-                text_input::text_input_selection_pos,
+                // See `text_input_caret_pos` for the ordering.
+                text_input::text_input_selection_pos
+                    .after(text_input::text_input_sync)
+                    .run_if(text_input::text_input_view_changed),
                 // Before `text_input_sync`, so a model-driven value change is
-                // redrawn in the same frame rather than the next one.
-                text_input::text_input_bound_sync.before(text_input::text_input_sync),
-                text_input::text_input_sync,
+                // redrawn in the same frame rather than the next one. The two
+                // sides only disagree after one of them changed.
+                text_input::text_input_bound_sync
+                    .before(text_input::text_input_sync)
+                    .run_if(any_match_filter::<(
+                        With<text_input::EmberTextInput>,
+                        With<crate::reactive::Bound<String>>,
+                        Or<(Changed<text_input::EmberTextInput>, Changed<crate::reactive::Bound<String>>)>,
+                    )>),
+                text_input::text_input_sync
+                    .run_if(any_match_filter::<Changed<text_input::EmberTextInput>>),
                 // After the number field's typing pass, so a digit typed in the
                 // same frame as Tab lands in the field being left, not the next.
-                form::form_tab_focus.after(drag_value::drag_value_edit),
-                drag_window::drag_handle_move,
+                // It returns unless Tab just went down.
+                form::form_tab_focus
+                    .after(drag_value::drag_value_edit)
+                    .run_if(input_just_pressed(KeyCode::Tab)),
+                // The drag lives on the handle itself (`HandleDrag`), so with no
+                // handle there is no drag to finish either.
+                drag_window::drag_handle_move.run_if(any_with_component::<drag_window::DragHandle>),
             ),
         );
         // Downloaded images: ask for whatever is on screen, register what
@@ -623,9 +706,11 @@ impl Plugin for WidgetsPlugin {
         app.add_systems(
             Update,
             (
-                web_image::request_web_images,
-                web_image::poll_web_images,
-                markdown::markdown_images_sync,
+                web_image::request_web_images.run_if(any_with_component::<web_image::WebImageWanted>),
+                // Every download is in `in_flight` until its result is drained,
+                // so with none in flight the channel is empty.
+                web_image::poll_web_images.run_if(web_image::web_images_in_flight),
+                markdown::markdown_images_sync.run_if(markdown::markdown_images_pending),
             )
                 .chain(),
         );
@@ -634,7 +719,12 @@ impl Plugin for WidgetsPlugin {
         // is in flight by the next one.
         app.add_systems(
             Update,
-            (file_image::request_file_images, file_image::poll_file_images).chain(),
+            (
+                file_image::request_file_images.run_if(any_with_component::<file_image::FileImageWanted>),
+                // As with web images: nothing in flight, nothing to drain.
+                file_image::poll_file_images.run_if(file_image::file_images_in_flight),
+            )
+                .chain(),
         );
         // The heavy widgets each sit behind a feature of their own (see the
         // crate manifest): their plugin is where their material pipeline is.

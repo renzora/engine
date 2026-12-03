@@ -21,6 +21,13 @@ use crate::types::{
 };
 use crate::{GIZMO_PLANE_SIZE, GIZMO_SIZE};
 
+/// [`gizmo_hover_detect`]'s trigger: something is selected, or a handle is
+/// still marked hovered. With neither, every path through it leaves the
+/// hovered handle at `None`, where it already is.
+pub(crate) fn hover_may_change(gizmo_state: Res<GizmoState>, selection: Res<EditorSelection>) -> bool {
+    gizmo_state.hovered_axis.is_some() || selection.get().is_some()
+}
+
 pub(crate) fn gizmo_hover_detect(
     mut gizmo_state: ResMut<GizmoState>,
     mode: Res<GizmoMode>,

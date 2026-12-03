@@ -51,7 +51,18 @@ impl ScriptCanvas {
 }
 
 pub(crate) fn register(app: &mut App) {
-    app.add_systems(Update, publish_canvas_surfaces);
+    // Both gated on a script canvas existing, which most scenes have none of.
+    // The publisher also runs while its list still holds anything, since it
+    // clears and rebuilds it: the frame after the last canvas goes, it empties.
+    app.add_systems(
+        Update,
+        publish_canvas_surfaces.run_if(
+            |canvases: Query<(), With<ScriptCanvas>>,
+             surfaces: Res<renzora_scripting_api::ScriptDrawSurfaces>| {
+                !canvases.is_empty() || !surfaces.per_entity.is_empty()
+            },
+        ),
+    );
     // Run the reconcile BEFORE the shape material-sync systems so every shape we
     // mutate this frame repaints the same frame. Without this the syncs run in an
     // arbitrary order and a fast-moving needle/fill can update on different frames
@@ -60,6 +71,7 @@ pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
         render_script_canvas
+            .run_if(any_with_component::<ScriptCanvas>)
             .after(publish_canvas_surfaces)
             .before(super::shapes::sync_arc_materials)
             .before(super::shapes::sync_line_materials)

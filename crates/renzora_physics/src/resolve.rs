@@ -196,7 +196,7 @@ type ModelRoot = (
 /// has no `Mesh3d` and looks like a model root, and was being given a trimesh
 /// merged from its stand-in and detail meshes, which put back exactly the
 /// collider streaming had dropped.
-type ModelRootFilter = (Without<Mesh3d>, With<RuntimePhysics>, Without<RuntimePhysics2d>, Without<HeightfieldSource>);
+pub(crate) type ModelRootFilter = (Without<Mesh3d>, With<RuntimePhysics>, Without<RuntimePhysics2d>, Without<HeightfieldSource>);
 
 /// A mesh collider on an entity with no mesh of its own, such as the root of an
 /// imported model, collides as every mesh under it merged into one trimesh.

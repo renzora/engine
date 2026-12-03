@@ -332,6 +332,21 @@ fn ellipsis(commands: &mut Commands, fonts: &EmberFonts, folded: &[PathBuf]) -> 
     row
 }
 
+/// A breadcrumb node whose laid-out size moved (or that was just laid out).
+type CrumbResized = (Changed<ComputedNode>, Or<(With<CrumbBar>, With<CrumbSpacer>, With<CrumbSeg>)>);
+
+/// Run condition for [`fit_breadcrumb`]: what its own early-out compares. A path
+/// change that lands while the panel is hidden is not lost to this condition
+/// having been evaluated then: the panel's entities are despawned while it is
+/// hidden, and the rebuilt bar arrives as a new `ComputedNode`.
+pub(crate) fn crumbs_may_have_moved(
+    state: Res<NativeAssets>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
+    resized: Query<(), CrumbResized>,
+) -> bool {
+    state.is_changed() || project.is_some_and(|p| p.is_changed()) || !resized.is_empty()
+}
+
 /// Fold or unfold breadcrumb levels to fit the toolbar.
 ///
 /// The bar may shrink and its children may not, so a path that does not fit

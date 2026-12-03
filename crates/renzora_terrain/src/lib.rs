@@ -116,6 +116,11 @@ impl Plugin for TerrainPlugin {
                     // frame skipped loses nothing.
                     .run_if(terrain_in_scene),
             )
-            .add_systems(Update, starter::report_terrain_load_work.after(starter::report_terrain_progress));
+            .add_systems(
+                Update,
+                starter::report_terrain_load_work
+                    .after(starter::report_terrain_progress)
+                    .run_if(starter::terrain_load_work_may_change),
+            );
     }
 }

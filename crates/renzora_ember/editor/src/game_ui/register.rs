@@ -692,17 +692,24 @@ fn render_target_and_systems(app: &mut App) {
     // camera image — 3D, or 2D when UI view was entered from
     // 2D), so we don't spawn or maintain a second preview camera.
     app.add_systems(Startup, canvas_render::setup_ui_canvas_render);
-    app.add_systems(Update, canvas_render::sync_render_target_to_reference);
+    app.add_systems(
+        Update,
+        canvas_render::sync_render_target_to_reference.run_if(canvas_render::render_target_resize_due),
+    );
     app.add_systems(
         Update,
         (
-            ensure_ui_visibility_components,
+            // Only touches canvases and widgets still missing the component.
+            ensure_ui_visibility_components.run_if(
+                any_match_filter::<(Or<(With<UiCanvas>, With<UiWidget>)>, Without<InheritedVisibility>)>,
+            ),
             sync_ui_canvas_target_camera,
             // After the routing decision it reads — a frame behind would show
             // the unscaled canvas for one frame every time the Game UI toggle
             // or the UI editor panel opens.
-            scale_canvas_for_viewport_preview,
-            sync_canvas_sort_order_from_hierarchy,
+            // Both only walk canvases.
+            scale_canvas_for_viewport_preview.run_if(any_with_component::<UiCanvas>),
+            sync_canvas_sort_order_from_hierarchy.run_if(any_with_component::<UiCanvas>),
             debug_ui_tree,
         )
             .chain(),

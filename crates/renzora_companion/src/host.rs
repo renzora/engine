@@ -129,7 +129,15 @@ pub(crate) fn build(app: &mut App) {
     renzora_platform_api::init_companion_jobs(app);
     app.init_resource::<Companion>()
         .add_systems(Startup, start_on_launch)
-        .add_systems(Update, ((pump, bridge_jobs).chain(), show_on_action, report_play));
+        .add_systems(
+            Update,
+            (
+                (pump, bridge_jobs).chain(),
+                // Its only input is the action message it reads.
+                show_on_action.run_if(on_message::<ShellActionInvoked>),
+                report_play,
+            ),
+        );
     // One quiet spanner beside the gear, and nothing in the status bar: the
     // companion is a tool you open, not something that needs watching.
     app.register_shell_tool(ShellActionItem {

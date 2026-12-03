@@ -61,7 +61,12 @@ pub struct WindowChromePlugin;
 impl Plugin for WindowChromePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<WindowActionQueue>()
-            .add_systems(Update, init_maximized_state)
+            .init_resource::<MaximizedStateSeeded>()
+            // A one-shot: once seeded it never has work again.
+            .add_systems(
+                Update,
+                init_maximized_state.run_if(|seeded: Res<MaximizedStateSeeded>| !seeded.0),
+            )
             .add_systems(Last, apply_window_actions.in_set(WindowActionSet));
     }
 }
@@ -134,23 +139,25 @@ fn apply_window_actions(
     }
 }
 
+/// Set once [`init_maximized_state`] has seeded the mirror, which also takes it
+/// off the schedule.
+#[derive(Resource, Default)]
+struct MaximizedStateSeeded(bool);
+
 /// Seed the maximized mirror once at startup: if the window already fills a
 /// monitor, treat it as maximized (so the control's icon + first click are
 /// correct). Bevy doesn't expose winit's maximized getter, so we infer it.
 fn init_maximized_state(
-    mut done: Local<bool>,
+    mut done: ResMut<MaximizedStateSeeded>,
     mut queue: ResMut<WindowActionQueue>,
     windows: Query<&Window, With<PrimaryWindow>>,
     monitors: Query<&Monitor>,
 ) {
-    if *done {
-        return;
-    }
     let Ok(window) = windows.single() else { return };
     if monitors.iter().next().is_none() {
         return; // wait until monitors are enumerated
     }
-    *done = true;
+    done.0 = true;
     let w = window.resolution.physical_width() as i32;
     let h = window.resolution.physical_height() as i32;
     queue.maximized = monitors.iter().any(|m| {

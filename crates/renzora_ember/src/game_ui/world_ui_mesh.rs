@@ -59,7 +59,8 @@ pub(crate) fn register(app: &mut App) {
     // Register the shared SDF material + shader (idempotent — text3d may also call
     // it; the guard dedupes since both link the same rlib type).
     renzora_text_mesh::ensure_sdf_material(app);
-    app.add_systems(Update, emit_world_ui_meshes);
+    // It works only on canvases, so with none in the world it has nothing to do.
+    app.add_systems(Update, emit_world_ui_meshes.run_if(any_with_component::<UiCanvas>));
 }
 
 /// An accumulating vertex buffer for one mesh (the background rects).

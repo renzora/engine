@@ -90,7 +90,12 @@ impl Plugin for ContextMenuPlugin {
             .init_resource::<ContextMenuState>()
             .add_systems(
                 Update,
-                (detect_right_click_tap, consume_add_component_request)
+                (
+                    // Reads mouse motion and tracks a held button: ungated.
+                    detect_right_click_tap,
+                    consume_add_component_request
+                        .run_if(resource_exists::<OpenAddComponentMenuRequest>),
+                )
                     .run_if(in_state(SplashState::Editor)),
             );
     }

@@ -136,27 +136,50 @@ impl Plugin for AssetBrowserPlugin {
         // the Assets tab is a hidden background tab these stand down, so directory
         // scans, thumbnail loading and per-tile layout stop churning over entities
         // nobody can see (the bug where a backgrounded Assets tab held FPS at ~42).
+        //
+        // Every condition added inside these blocks is evaluated even on frames
+        // the panel gate skips them, so none may rest on a change tick that a
+        // hidden-panel frame could use up. Each one is a test of current state,
+        // or rests on a change to the panel's own entities, which do not exist
+        // while it is hidden and come back as new ones when it is shown.
         app.add_systems(
             Update,
             (
-                interact::tile_click,
-                interact::back_click,
-                interact::search_sync,
+                (
+                    interact::tile_click,
+                    interact::back_click,
+                    interact::tree_toggle_click,
+                    interact::tree_tab_click,
+                    menus::create_asset_click,
+                    ops::crumb_click,
+                    ops::shortcut_click,
+                    menus::add_menu_open,
+                    menus::sort_menu_open,
+                    layout::view_toggle_click,
+                )
+                    .in_set(renzora_ember::UiInteractionReactions),
+                interact::search_sync.run_if(any_match_filter::<(
+                    With<state::AssetSearch>,
+                    Changed<renzora_ember::widgets::EmberTextInput>,
+                )>),
                 interact::request_thumbnails,
                 thumbnails::scan_folder_previews,
-                interact::tree_toggle_click,
-                interact::tree_nav_click,
-                interact::tree_tab_click,
-                interact::tree_search_sync,
-                menus::create_asset_click,
-                ops::crumb_click,
+                interact::tree_nav_click.run_if(interact::tree_nav_may_act),
+                interact::tree_search_sync.run_if(any_match_filter::<(
+                    With<state::TreeSearch>,
+                    Changed<renzora_ember::widgets::EmberTextInput>,
+                )>),
                 state::load_persisted,
-                ops::shortcut_click,
-                menus::add_menu_open,
-                menus::sort_menu_open,
-                layout::view_toggle_click,
-                layout::update_grid_layout,
-                layout::responsive_layout,
+                // A respawned grid is new, and a view switch while the panel
+                // was hidden is then picked up by the system's own compare.
+                layout::update_grid_layout.run_if(
+                    resource_changed::<state::NativeAssets>
+                        .or_eager(any_match_filter::<Added<state::AssetGrid>>),
+                ),
+                layout::responsive_layout.run_if(any_match_filter::<(
+                    With<state::AssetRoot>,
+                    Changed<bevy::ui::ComputedNode>,
+                )>),
             )
                 .run_if(in_state(SplashState::Editor))
                 .run_if(panel_active("assets")),
@@ -165,17 +188,23 @@ impl Plugin for AssetBrowserPlugin {
         app.add_systems(
             Update,
             (
-                breadcrumb::fit_breadcrumb,
-                breadcrumb::crumb_menu_open,
-                breadcrumb::crumb_ellipsis_open,
-                list_switch::slide_list_knob,
+                breadcrumb::fit_breadcrumb.run_if(breadcrumb::crumbs_may_have_moved),
+                (breadcrumb::crumb_menu_open, breadcrumb::crumb_ellipsis_open)
+                    .in_set(renzora_ember::UiInteractionReactions),
+                list_switch::slide_list_knob.run_if(list_switch::list_knob_moving),
             )
                 .run_if(in_state(SplashState::Editor))
                 .run_if(panel_active("assets")),
         );
+        // `track_hover` stays ungated: it is what clears the hovered path when
+        // the tile under the pointer is despawned, which nothing change-detects.
         app.add_systems(
             Update,
-            (menus::track_hover, menus::asset_context_menu)
+            (
+                menus::track_hover,
+                menus::asset_context_menu
+                    .run_if(bevy::input::common_conditions::input_just_pressed(MouseButton::Right)),
+            )
                 .chain()
                 .run_if(in_state(SplashState::Editor))
                 .run_if(panel_active("assets")),
@@ -183,6 +212,7 @@ impl Plugin for AssetBrowserPlugin {
         app.add_systems(
             Update,
             layout::splitter_drag
+                .run_if(layout::splitter_may_act)
                 .run_if(in_state(SplashState::Editor))
                 .run_if(panel_active("assets")),
         );
@@ -199,9 +229,9 @@ impl Plugin for AssetBrowserPlugin {
         app.add_systems(
             Update,
             (
-                drag_drop::asset_drag,
-                drag_drop::drag_ghost,
-                drag_drop::asset_drag_tab_spring,
+                drag_drop::asset_drag.run_if(drag_drop::asset_drag_may_act),
+                drag_drop::drag_ghost.run_if(drag_drop::drag_ghost_live),
+                drag_drop::asset_drag_tab_spring.run_if(drag_drop::tab_spring_live),
             )
                 .run_if(in_state(SplashState::Editor)),
         );
@@ -213,28 +243,45 @@ impl Plugin for AssetBrowserPlugin {
         // with nothing left to tell it otherwise. They do no filesystem work: one
         // sets a bool, the other drops map entries. The scans they gate are in
         // the panel-gated block above and stay there.
+        //
+        // `on_message` of the very message they read is the one gate that
+        // keeps that promise: it runs them on every frame the messages are
+        // there, so their readers still see each one. Folded behind the state
+        // test with `and_then` rather than given a `run_if` of its own: two
+        // `run_if`s are both evaluated every frame, so on the splash the
+        // condition's reader would take the messages the systems' readers still
+        // have to see on the first editor frame.
         app.add_systems(
             Update,
-            (grid::mark_listing_stale, thumbnails::invalidate_folder_previews)
-                .run_if(in_state(SplashState::Editor)),
+            (grid::mark_listing_stale, thumbnails::invalidate_folder_previews).run_if(
+                in_state(SplashState::Editor)
+                    .and_then(on_message::<renzora_project_api::project_files::ProjectFileChanged>),
+            ),
         );
         app.add_systems(
             Update,
             (
-                (grid::refresh_listing, selection::track_visible_order).chain(),
-                selection::marquee_select,
-                selection::marquee_overlay,
-                selection::marquee_autoscroll,
+                (grid::refresh_listing, selection::track_visible_order)
+                    .chain()
+                    .run_if(grid::listing_stale),
+                selection::marquee_select.run_if(selection::marquee_may_act),
+                selection::marquee_overlay.run_if(selection::marquee_overlay_live),
+                selection::marquee_autoscroll.run_if(selection::marquee_held),
             )
                 .run_if(in_state(SplashState::Editor))
                 .run_if(panel_active("assets")),
         );
+        // `asset_rename_commit` stays ungated: its `had_focus` latch is reset
+        // on frames with no rename, and a gate could carry a stale latch
+        // across a stretch where the panel was hidden, which would commit the
+        // next rename on its first frame.
         app.add_systems(
             Update,
             (
-                rename::rename_shortcut,
-                rename::rename_arm_fire,
-                rename::focus_asset_rename,
+                rename::rename_shortcut
+                    .run_if(bevy::input::common_conditions::input_just_pressed(KeyCode::F2)),
+                rename::rename_arm_fire.run_if(rename::rename_armed),
+                rename::focus_asset_rename.run_if(any_with_component::<state::AssetRenameInput>),
                 rename::asset_rename_commit,
             )
                 .run_if(in_state(SplashState::Editor))
@@ -257,7 +304,9 @@ impl Plugin for AssetBrowserPlugin {
         // panel-systems-ungated: publish_cwd feeds renzora_import_ui's drop-target folder — a different crate reads it
         app.add_systems(
             Update,
-            ops::publish_cwd.run_if(in_state(SplashState::Editor)),
+            ops::publish_cwd
+                .run_if(ops::cwd_may_have_moved)
+                .run_if(in_state(SplashState::Editor)),
         );
         // Paste files copied in the OS file manager into the folder on screen.
         // Panel-gated: Ctrl+V means something different in every other panel,
@@ -266,6 +315,7 @@ impl Plugin for AssetBrowserPlugin {
         app.add_systems(
             Update,
             ops::paste_from_clipboard
+                .run_if(bevy::input::common_conditions::input_just_pressed(KeyCode::KeyV))
                 .run_if(in_state(SplashState::Editor))
                 .run_if(panel_active("assets")),
         );
@@ -274,7 +324,9 @@ impl Plugin for AssetBrowserPlugin {
         // panel-systems-ungated: scroll-on-drop must land after an import that may complete while focus moved
         app.add_systems(
             Update,
-            drag_drop::scroll_grid_on_drop.run_if(in_state(SplashState::Editor)),
+            drag_drop::scroll_grid_on_drop
+                .run_if(drag_drop::drop_scroll_live)
+                .run_if(in_state(SplashState::Editor)),
         );
         // PreUpdate (after input is collected) so it can consume Delete before the
         // gizmo's Update entity-delete sees the press. After `UiSystems::Focus` so

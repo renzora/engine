@@ -188,7 +188,13 @@ pub(crate) fn register(app: &mut App) {
         (
             shading_clicks.in_set(renzora_ember::UiInteractionReactions),
             shading_visuals,
-            restore_environment_in_play_mode,
+            // Acts on the edges of play, which only a write to the state makes.
+            // The state test shares the condition so a change made on the splash
+            // screen is still seen once the editor is back.
+            restore_environment_in_play_mode.run_if(
+                in_state(renzora_editor_framework::SplashState::Editor)
+                    .and_then(resource_exists_and_changed::<renzora_project_api::PlayModeState>),
+            ),
         )
             .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
     );

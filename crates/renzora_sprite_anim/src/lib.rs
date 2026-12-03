@@ -24,7 +24,7 @@ pub struct SpriteImagesPlugin;
 impl Plugin for SpriteImagesPlugin {
     fn build(&self, app: &mut App) {
         info!("[runtime] SpriteImagesPlugin");
-        app.add_systems(Update, sync_sprite_images_path);
+        app.add_systems(Update, sync_sprite_images_path.run_if(any_with_component::<SpriteImages>));
     }
 }
 

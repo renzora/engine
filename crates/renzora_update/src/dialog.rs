@@ -35,7 +35,7 @@ pub(crate) fn register(app: &mut App) {
             manage_modal.run_if(update_modal_live),
             rebuild_version_list.run_if(any_with_component::<VersionList>),
             rebuild_plugin_updates.run_if(any_with_component::<PluginUpdateList>),
-            action_label_sync,
+            action_label_sync.run_if(any_with_component::<ActionLabel>),
             (
                 plugin_updates_click,
                 version_row_click,

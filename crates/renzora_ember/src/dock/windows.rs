@@ -198,6 +198,11 @@ pub(crate) fn tear_off_panel(
 
 // ── Floating dock window lifecycle ───────────────────────────────────────────
 
+/// Run condition for [`spawn_dock_windows`]: a window request is queued.
+pub(crate) fn dock_window_requested(requests: Res<DockWindowRequests>) -> bool {
+    !requests.0.is_empty()
+}
+
 /// Drain [`DockWindowRequests`]: spawn the OS window, a `Camera2d` targeting
 /// it, and its chrome (title bar with close ×, the [`DockArea`], a corner
 /// resize grip). The window is undecorated to match the editor's borderless

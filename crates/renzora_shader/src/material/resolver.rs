@@ -259,7 +259,22 @@ impl Plugin for MaterialResolverPlugin {
             .init_resource::<super::alpha_override::AlphaVariantCache>()
             .add_systems(
                 Update,
-                (re_resolve_changed_material_refs, resolve_material_refs, publish_cache_counts).chain(),
+                (
+                    // Each has work only on what its gate names: a ref that
+                    // changed, a ref not yet resolved, a cache that changed.
+                    // A change made while one is skipped is still newer than
+                    // its last run.
+                    re_resolve_changed_material_refs
+                        .run_if(any_match_filter::<Changed<MaterialRef>>),
+                    resolve_material_refs.run_if(any_match_filter::<(
+                        With<MaterialRef>,
+                        Without<MaterialResolved>,
+                        Without<Sprite>,
+                        Without<renzora_material_api::MaterialOwned>,
+                    )>),
+                    publish_cache_counts.run_if(resource_changed::<MaterialCache>),
+                )
+                    .chain(),
             )
             .add_systems(Last, prune_material_cache)
             // Overlays (terrain paint layers) wear a shared material at their

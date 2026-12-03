@@ -86,7 +86,9 @@ impl Plugin for HierarchyPanelPlugin {
                 cache::update_hierarchy_cache
                     .after(cache::mark_hierarchy_dirty)
                     .run_if(|dirty: bevy::prelude::Res<cache::HierarchyDirty>| dirty.0),
-                auto_select_first_hierarchy_entity.after(cache::update_hierarchy_cache),
+                auto_select_first_hierarchy_entity
+                    .after(cache::update_hierarchy_cache)
+                    .run_if(|pending: bevy::prelude::Res<AutoSelectFirstHierarchyEntity>| pending.0),
             )
                 .run_if(bevy::prelude::in_state(renzora_project_api::SplashState::Editor)),
         );

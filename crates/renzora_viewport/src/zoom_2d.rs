@@ -12,7 +12,9 @@ use renzora_viewport_api::{ViewportSettings, ViewportView, Zoom2dAction, Zoom2dR
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<Zoom2dRequest>().add_systems(
         Update,
-        frame_selection_key_2d.run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+        frame_selection_key_2d
+            .run_if(in_state(renzora_editor_framework::SplashState::Editor))
+            .run_if(crate::shortcut_may_fire),
     );
 }
 

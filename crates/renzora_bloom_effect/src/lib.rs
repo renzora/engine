@@ -92,7 +92,20 @@ impl Plugin for BloomEffectPlugin {
     fn build(&self, app: &mut App) {
         info!("[runtime] BloomEffectPlugin");
         app.register_type::<BloomSettings>();
-        app.add_systems(Update, (sync_bloom, cleanup_bloom));
+        // `sync_bloom` acts only when the routing or a `BloomSettings` changed,
+        // and a change made while it is skipped is still newer than its last
+        // run. `cleanup_bloom` acts only on a removal, and its gate sees every
+        // removal the frame it happens, so the reader never falls behind.
+        app.add_systems(
+            Update,
+            (
+                sync_bloom.run_if(
+                    resource_changed::<renzora_scene_api::EffectRouting>
+                        .or_eager(any_match_filter::<Changed<BloomSettings>>),
+                ),
+                cleanup_bloom.run_if(any_component_removed::<BloomSettings>),
+            ),
+        );
 
         // HDR render passes run before bloom, not in whatever order the
         // schedule happens to pick: both sit before tonemapping in

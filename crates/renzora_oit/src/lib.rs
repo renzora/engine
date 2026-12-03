@@ -92,6 +92,17 @@ impl Plugin for OitPlugin {
     fn build(&self, app: &mut App) {
         info!("[runtime] OitPlugin");
         app.register_type::<OitSettings>();
-        app.add_systems(Update, (sync_oit, cleanup_oit));
+        // Same gates as bloom's: the sync acts only on a routing or settings
+        // change, the cleanup only on a removal its gate sees the same frame.
+        app.add_systems(
+            Update,
+            (
+                sync_oit.run_if(
+                    resource_changed::<renzora_scene_api::EffectRouting>
+                        .or_eager(any_match_filter::<Changed<OitSettings>>),
+                ),
+                cleanup_oit.run_if(any_component_removed::<OitSettings>),
+            ),
+        );
     }
 }

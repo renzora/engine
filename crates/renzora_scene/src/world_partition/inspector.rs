@@ -320,8 +320,10 @@ pub(crate) fn register(app: &mut App) {
                 (map::refresh_partition_map, map::partition_map_click, map::draw_partition_map)
                     .chain()
                     .run_if(any_with_component::<PartitionMapView>),
-                partition_buttons,
-                sync_partition_switches,
+                // Both only touch the section's own buttons and switches,
+                // which exist only while it is open.
+                partition_buttons.run_if(any_with_component::<PartitionAction>),
+                sync_partition_switches.run_if(any_with_component::<PartitionFlag>),
             )
                 .chain()
                 .run_if(in_state(renzora_project_api::SplashState::Editor)),

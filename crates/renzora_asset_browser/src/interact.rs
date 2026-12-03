@@ -36,6 +36,15 @@ pub(crate) fn tree_toggle_click(
     }
 }
 
+/// Run condition for [`tree_nav_click`]: the three states its body acts on. A
+/// press is recorded on the down edge and decided on the up edge, and every
+/// release gets through, so the gate cannot strand a recorded press.
+pub(crate) fn tree_nav_may_act(state: Res<NativeAssets>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    state.renaming.is_some()
+        || mouse.just_pressed(MouseButton::Left)
+        || mouse.just_released(MouseButton::Left)
+}
+
 pub(crate) fn tree_nav_click(
     q: Query<(&UiInteraction, &TreeNav)>,
     names: Query<(&UiInteraction, &AssetNameLabel)>,

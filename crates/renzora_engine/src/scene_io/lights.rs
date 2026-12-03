@@ -9,6 +9,31 @@
 use bevy::prelude::*;
 use renzora_lighting::Sun;
 
+/// Run condition for [`rehydrate_suns`], which reacts to `Added<Sun>`: a sun
+/// anywhere. Here so a crate that does not link `renzora_lighting` can gate it.
+pub fn suns_present(suns: Query<(), With<Sun>>) -> bool {
+    !suns.is_empty()
+}
+
+/// Run condition for [`rehydrate_lights`]: a light missing a companion it
+/// patches in.
+#[allow(clippy::type_complexity)]
+pub fn lights_need_rehydrate(
+    missing: Query<
+        (),
+        (
+            Or<(
+                With<bevy::light::PointLight>,
+                With<bevy::light::SpotLight>,
+                With<bevy::light::DirectionalLight>,
+            )>,
+            Or<(Without<Transform>, Without<Visibility>)>,
+        ),
+    >,
+) -> bool {
+    !missing.is_empty()
+}
+
 /// Rehydrate sun entities — syncs `DirectionalLight` + `Transform` from `Sun` on newly added entities.
 ///
 /// The horizon fade is applied here exactly as `renzora_lighting`'s live sync

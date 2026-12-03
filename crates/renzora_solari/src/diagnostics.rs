@@ -39,7 +39,39 @@ const WORLD_CACHE_CELLS: &str = "render/solari_lighting/world_cache_active_cells
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<SolariDiagnostics>()
         .init_resource::<ViewportRedrawDemand>()
-        .add_systems(Update, (apply_request, collect_diagnostics, demand_redraw));
+        .add_systems(
+            Update,
+            (
+                apply_request.run_if(debug_wanted_or_attached),
+                collect_diagnostics.run_if(|r: Option<Res<SolariDiagnosticsRequest>>| {
+                    r.is_some_and(|r| r.stats)
+                }),
+                demand_redraw.run_if(redraw_demand_may_differ),
+            ),
+        );
+}
+
+/// Whether [`apply_request`] has anything to do: a request to put on the
+/// camera, or a `SolariDebug` left to take off one.
+fn debug_wanted_or_attached(
+    request: Option<Res<SolariDiagnosticsRequest>>,
+    debugged: Query<(), With<SolariDebug>>,
+) -> bool {
+    request.is_some_and(|r| r.is_active()) || !debugged.is_empty()
+}
+
+/// Whether [`demand_redraw`] could want anything but the idle demand (no
+/// measuring, no denoiser), or has a non-idle one to put back. With none of
+/// those it would compute the idle demand and find it already in place.
+fn redraw_demand_may_differ(
+    request: Option<Res<SolariDiagnosticsRequest>>,
+    solari: Query<(), With<SolariLighting>>,
+    demand: Res<ViewportRedrawDemand>,
+) -> bool {
+    request.is_some_and(|r| r.stats || r.reference)
+        || !solari.is_empty()
+        || demand.continuous.is_some()
+        || demand.settle_frames != 0
 }
 
 fn debug_view(mode: SolariDebugMode) -> SolariDebugView {

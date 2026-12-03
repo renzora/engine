@@ -45,6 +45,30 @@ pub struct ActiveClips {
 /// without missing the start, tight enough that a stop/reseek doesn't retrigger.
 const START_WINDOW: f64 = 0.05;
 
+/// Run condition for [`tick_transport`]: the transport is playing.
+pub fn transport_playing(timeline: Res<TimelineState>) -> bool {
+    timeline.transport.is_playing()
+}
+
+/// Run condition for [`drive_clip_playback`]: playing, or stopped with a clip
+/// voice still to stop or the playhead moved since it last looked. Stopped
+/// with none of those, it would write back the position it already holds.
+pub fn clips_need_driving(timeline: Res<TimelineState>, active: Res<ActiveClips>) -> bool {
+    timeline.transport.is_playing()
+        || !active.by_clip.is_empty()
+        || active.last_position != timeline.transport.position
+}
+
+/// Run condition for [`cache_clip_durations`]: a clip whose source has not
+/// been probed, or one still longer than its sound. Without it the system's
+/// `iter_mut` over the clips marked `TimelineState` changed on every frame.
+pub fn clips_need_durations(timeline: Res<TimelineState>, active: Res<ActiveClips>) -> bool {
+    timeline.clips.iter().any(|c| match active.durations.get(&c.source) {
+        None => true,
+        Some(&natural) => natural.is_finite() && c.length > natural + 0.001,
+    })
+}
+
 /// Advance the transport.
 pub fn tick_transport(mut timeline: ResMut<TimelineState>, time: Res<Time>) {
     if !timeline.transport.is_playing() {

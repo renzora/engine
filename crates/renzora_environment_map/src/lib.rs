@@ -353,6 +353,10 @@ impl Plugin for EnvironmentMapPlugin {
         // Reflection probes: resolve each probe's authored source path into the
         // POT cubemap its `GeneratedEnvironmentMapLight` needs (runs in the
         // editor and the shipped game).
-        app.add_systems(Update, probe::apply_reflection_probe_source);
+        app.add_systems(
+            Update,
+            probe::apply_reflection_probe_source
+                .run_if(any_with_component::<renzora_scene_api::ReflectionProbeSource>),
+        );
     }
 }

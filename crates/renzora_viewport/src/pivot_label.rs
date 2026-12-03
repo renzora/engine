@@ -25,7 +25,16 @@ const OFFSET: Vec2 = Vec2::new(12.0, 6.0);
 struct PivotLabel;
 
 pub(crate) fn register(app: &mut App) {
-    app.add_systems(Update, update_pivot_label.run_if(in_state(SplashState::Editor)));
+    app.add_systems(
+        Update,
+        update_pivot_label.run_if(in_state(SplashState::Editor)).run_if(pivot_label_live),
+    );
+}
+
+/// The marker is showing, or the label is still up and has to be hidden.
+/// With neither, the label has nowhere to go and is already out of sight.
+fn pivot_label_live(marker: Option<Res<PivotMarkerState>>, label: Query<&Node, With<PivotLabel>>) -> bool {
+    marker.is_some_and(|m| m.opacity > 0.0) || label.iter().any(|n| n.display != Display::None)
 }
 
 fn update_pivot_label(

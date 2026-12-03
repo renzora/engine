@@ -62,6 +62,20 @@ pub(super) fn install(app: &mut App) {
         );
 }
 
+/// [`track_pivot`]'s trigger: the orbit changed, or a drag is holding the
+/// marker up. Skipping an unchanged orbit loses nothing, since the stored pose
+/// then still equals it and the next change is still compared against it.
+pub(super) fn pivot_may_have_moved(orbit: Res<OrbitCameraState>, drag: Res<CameraDragState>) -> bool {
+    orbit.is_changed() || drag.dragging
+}
+
+/// [`draw_pivot`]'s trigger: the marker is still fading, or the published
+/// opacity has not been zeroed yet. With neither, it would only find a zero
+/// strength and an already-zero opacity.
+pub(super) fn marker_showing(time: Res<Time>, activity: Res<PivotActivity>, marker: Res<PivotMarkerState>) -> bool {
+    marker.opacity != 0.0 || activity.moved_at.is_some_and(|at| strength(time.elapsed_secs() - at) > 0.0)
+}
+
 /// Note when the pivot moves under orbit, pan, zoom or a jump (F, End, A,
 /// Home, the View menu), and keep the marker up through a held orbit or pan.
 pub(super) fn track_pivot(

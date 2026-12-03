@@ -59,8 +59,20 @@ impl Plugin for GridPlugin {
             .add_systems(
                 Update,
                 (
-                    sync_grid_from_viewport,
-                    apply_grid_config,
+                    // Both return at once unless their input resource changed.
+                    // The state test comes first in each gate: the executor
+                    // checks a system's own condition even while the set's
+                    // state gate is shut, and a bare change test would use up
+                    // a change made during the splash (the project's
+                    // `show_grid` loading) before either system could see it.
+                    sync_grid_from_viewport.run_if(
+                        in_state(renzora_project_api::SplashState::Editor)
+                            .and_then(resource_changed::<ViewportSettings>),
+                    ),
+                    apply_grid_config.run_if(
+                        in_state(renzora_project_api::SplashState::Editor)
+                            .and_then(resource_changed::<GridConfig>),
+                    ),
                     sync_per_camera_grid,
                 )
                     .run_if(in_state(renzora_project_api::SplashState::Editor)),

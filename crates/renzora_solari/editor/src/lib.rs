@@ -327,7 +327,11 @@ impl Plugin for SolariEditorPlugin {
         info!("[editor] SolariEditorPlugin");
         app.register_inspector(solari_inspector_entry());
         app.init_resource::<DlssInstall>()
-            .add_systems(Update, dlss_install::sync_install_state);
+            .add_systems(
+                Update,
+                dlss_install::sync_install_state
+                    .run_if(resource_exists::<dlss_install::InstallTask>),
+            );
 
         // The Ray Tracing panel (panel.rs).
         app.init_resource::<renzora_solari_api::SolariDiagnosticsRequest>()

@@ -42,24 +42,28 @@ const RESOLVE_MODULE_PATH: &str = "embedded://bevy_pbr/meshlet/visibility_buffer
 struct ResolveModule(#[allow(dead_code)] Handle<Shader>);
 
 /// Report what the loaded `.rvg` files hold to the editor's asset memory
-/// breakdown, twice a second. Each file is the whole of a model's geometry at
-/// every level of detail, so on a large scene it is one of the bigger rows.
-fn report_memory(
-    files: Res<Assets<RvgFile>>,
-    memory: Option<ResMut<renzora_diagnostics_api::load_timeline::AssetMemory>>,
-    mut frames: Local<u32>,
-) {
-    *frames = frames.wrapping_add(1);
-    let Some(mut memory) = memory.filter(|_| *frames % 30 == 1) else {
-        return;
+/// breakdown. Each file is the whole of a model's geometry at every level of
+/// detail, so on a large scene it is one of the bigger rows.
+///
+/// A world probe, measured when the breakdown is read, installed once at
+/// startup. It used to be a system that took the figure every 30 frames, which
+/// cost a scheduled system on every frame for a figure read only when asked.
+fn install_memory_probe(memory: Option<ResMut<renzora_diagnostics_api::load_timeline::AssetMemory>>) {
+    let Some(mut memory) = memory else { return };
+    memory.set_world_probe("virtual geometry", Box::new(rvg_memory_rows));
+}
+
+fn rvg_memory_rows(world: &World) -> Vec<renzora_diagnostics_api::load_timeline::AssetMemoryRow> {
+    let Some(files) = world.get_resource::<Assets<RvgFile>>() else {
+        return Vec::new();
     };
-    memory.set(renzora_diagnostics_api::load_timeline::AssetMemoryRow {
+    vec![renzora_diagnostics_api::load_timeline::AssetMemoryRow {
         kind: "virtual geometry (.rvg files)",
         count: files.len(),
         bytes: files.iter().map(|(_, file)| file.heap_bytes()).sum(),
         in_process: true,
         note: String::new(),
-    });
+    }]
 }
 
 #[derive(Default)]
@@ -81,7 +85,7 @@ impl Plugin for VirtualGeometryPlugin {
             .init_resource::<VirtualGeometrySettings>()
             .init_resource::<attach::VgFiles>()
             .add_message::<RvgUpdated>()
-            .add_systems(Update, report_memory)
+            .add_systems(Startup, install_memory_probe)
             .add_systems(Last, (attach::prune_files, attach::forget_removed_files));
 
         // Below this point the renderer is installed, and only then are meshes

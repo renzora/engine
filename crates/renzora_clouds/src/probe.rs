@@ -78,10 +78,21 @@ pub struct CloudSkyProbe {
 #[derive(Resource, Clone, Default)]
 struct CloudProbeInputs(Option<(CloudsUniform, Handle<Image>, Handle<Image>)>);
 
+/// Whether [`sync_cloud_sky_probe`] has anything to do: a deck to march, or a
+/// probe still on a camera to hand back, or inputs still to clear. With none
+/// of those, every camera's light is already on its own cube.
+fn probe_has_work(
+    state: Res<crate::CloudsState>,
+    inputs: Res<CloudProbeInputs>,
+    probes: Query<(), With<CloudSkyProbe>>,
+) -> bool {
+    state.material_handle.is_some() || inputs.0.is_some() || !probes.is_empty()
+}
+
 pub(crate) fn build(app: &mut App) {
     app.init_resource::<CloudProbeInputs>()
         .add_plugins(ExtractComponentPlugin::<CloudSkyProbe>::default())
-        .add_systems(Update, sync_cloud_sky_probe.after(crate::sync_clouds));
+        .add_systems(Update, sync_cloud_sky_probe.after(crate::sync_clouds).run_if(probe_has_work));
 
     if !app.is_plugin_added::<PostProcessCorePlugin>() {
         app.add_plugins(PostProcessCorePlugin);

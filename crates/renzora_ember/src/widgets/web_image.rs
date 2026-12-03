@@ -108,6 +108,12 @@ fn start_download(url: String, tx: Sender<Result<DownloadedImage, String>>) {
 }
 
 /// Drain finished downloads and register them as `Image` assets.
+/// Run condition for [`poll_web_images`]: a download has been started and
+/// its result not drained yet.
+pub(crate) fn web_images_in_flight(cache: Res<WebImages>) -> bool {
+    !cache.in_flight.is_empty()
+}
+
 pub fn poll_web_images(
     mut cache: ResMut<WebImages>,
     mut images: ResMut<Assets<Image>>,

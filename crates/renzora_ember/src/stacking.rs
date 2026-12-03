@@ -94,6 +94,9 @@ pub(crate) struct StackingPlugin;
 
 impl Plugin for StackingPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, z_tier_rebase.in_set(ZTierSet));
+        // Only `ZTier` entities are rebased, so with none there is nothing to
+        // do. Narrower gates would need a host losing its `GlobalZIndex`, a
+        // removal no change filter sees.
+        app.add_systems(Update, z_tier_rebase.in_set(ZTierSet).run_if(any_with_component::<ZTier>));
     }
 }

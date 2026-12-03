@@ -192,6 +192,16 @@ pub fn register_native_hierarchy(app: &mut App) {
         commands.entity(root).add_children(&[header, scroll, picker, footer]);
         root
     });
+    // Every condition added inside this block is evaluated even on frames the
+    // panel gate skips it, so none may rest on a change tick a hidden-panel
+    // frame could use up: each is a test of current state, or rests on a change
+    // to the panel's own entities, which are despawned while it is hidden and
+    // come back new.
+    //
+    // Left ungated for that reason: `update_flatten_cache` (its inputs are
+    // change ticks on resources that move while the panel is hidden) and
+    // `rename_commit` (its `had_focus` latch is reset on frames with no rename,
+    // and a gate could carry a stale one into the next).
     app.add_systems(
         Update,
         (
@@ -213,34 +223,46 @@ pub fn register_native_hierarchy(app: &mut App) {
             systems::hierarchy_lock_toggle.in_set(UiInteractionReactions),
             systems::hierarchy_badge_click.in_set(UiInteractionReactions),
             (
-                drag::hier_drag,
-                drag::hier_drag_tooltip,
-                marquee::hier_marquee,
-                marquee::hier_marquee_overlay,
-                marquee::hier_marquee_autoscroll,
-                hier_responsive_header,
-                row::animate_audio_bars,
+                drag::hier_drag.run_if(drag::hier_drag_may_act),
+                drag::hier_drag_tooltip.run_if(drag::hier_drag_tooltip_live),
+                marquee::hier_marquee.run_if(marquee::hier_marquee_may_act),
+                marquee::hier_marquee_overlay.run_if(marquee::hier_marquee_overlay_live),
+                marquee::hier_marquee_autoscroll.run_if(marquee::hier_marquee_held),
+                hier_responsive_header.run_if(any_match_filter::<(
+                    With<scene_drop::HierRoot>,
+                    Changed<bevy::ui::ComputedNode>,
+                )>),
+                row::animate_audio_bars.run_if(any_with_component::<row::AudioBar>),
             ),
             (
                 // Scene drops land at the scene root wherever they hit the
                 // panel; script/material drops target the row under
                 // the cursor. Grouped so the tuple stays under bevy's arity cap.
-                scene_drop::arm_hier_scene_drop,
+                scene_drop::arm_hier_scene_drop
+                    .run_if(resource_exists::<renzora_ui::asset_drag::AssetDragPayload>),
                 scene_drop::commit_hier_scene_drop,
-                asset_drop::arm_hier_asset_drop,
+                asset_drop::arm_hier_asset_drop.run_if(asset_drop::hier_asset_drop_live),
                 asset_drop::commit_hier_asset_drop,
             ),
             context_menu::hier_context_menu,
             add_entity::hier_add_entity_open.in_set(UiInteractionReactions),
             filter::hier_filter_toggle.in_set(UiInteractionReactions),
             filter::hier_filter_clear.in_set(UiInteractionReactions),
-            filter::hier_search_sync,
-            filter::hier_search_placeholder,
+            filter::hier_search_sync.run_if(any_match_filter::<(
+                With<filter::HierSearchInput>,
+                Changed<renzora_ember::widgets::EmberTextInput>,
+            )>),
+            filter::hier_search_placeholder.run_if(filter::hier_search_placeholder_stale),
             (
                 footer::hier_footer_click.in_set(UiInteractionReactions),
-                footer::hier_footer_hover,
-                footer::take_rename_request,
-                rename::focus_rename_field,
+                footer::hier_footer_hover.run_if(any_match_filter::<(
+                    With<footer::HierFooterAction>,
+                    Changed<renzora_ember::UiInteraction>,
+                )>),
+                footer::take_rename_request.run_if(
+                    |request: Res<renzora_editor_api::HierarchyRenameRequest>| request.0.is_some(),
+                ),
+                rename::focus_rename_field.run_if(any_with_component::<rename::HierRenameInput>),
                 rename::rename_commit,
             ),
         )

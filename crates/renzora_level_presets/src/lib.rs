@@ -78,7 +78,8 @@ impl Plugin for LevelPresetsPlugin {
                 process_level_commands,
                 // Camera-bucket effects live on the scene camera; seed each once.
                 seed_camera_effects,
-                strip_camera_effects_from_2d,
+                strip_camera_effects_from_2d
+                    .run_if(any_match_filter::<(With<SceneCamera>, With<Camera2d>)>),
             )
                 .run_if(in_state(SplashState::Editor)),
         );

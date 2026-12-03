@@ -60,7 +60,12 @@ pub(crate) fn install(app: &mut App) {
     app.init_resource::<BusBridge>()
         .add_observer(relay_game_event_to_bus)
         .add_observer(call_service_from_script)
-        .add_systems(Update, forget_echoes_while_stopped);
+        .add_systems(
+            Update,
+            forget_echoes_while_stopped.run_if(|active: Res<ScriptsActive>, bridge: Res<BusBridge>| {
+                !active.0 && !bridge.echoes.is_empty()
+            }),
+        );
     app.world_mut().subscribe_all(relay_bus_event_to_scripts);
 }
 

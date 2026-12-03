@@ -107,6 +107,16 @@ fn has_extension(path: &std::path::Path, exts: &[&str]) -> bool {
         .is_some_and(|e| exts.iter().any(|a| e.eq_ignore_ascii_case(a)))
 }
 
+/// Run condition for [`arm_hier_asset_drop`]: a drag is live, or a cursor
+/// request is up that may be this system's "not allowed" and still needs
+/// clearing once the drag has gone.
+pub(crate) fn hier_asset_drop_live(
+    payload: Option<Res<AssetDragPayload>>,
+    cursor: Res<DropCursorRequest>,
+) -> bool {
+    payload.is_some() || cursor.0.is_some()
+}
+
 /// Every frame: arm the drop when a compatible, detached payload hovers a row;
 /// disarm when a payload is present but isn't over a valid target. When no
 /// payload exists (the release frame, after the browser removed it) the snapshot

@@ -248,6 +248,10 @@ const WORK_ID: &str = "terrain_build";
 /// Not gated on a terrain being in the scene like the systems that do the
 /// building: a scene without one has to report zero, or the last scene's count
 /// would hold the next one's loading screen up.
+///
+/// Its run condition is [`terrain_load_work_may_change`]: with no chunk or
+/// shaping job anywhere the count is zero, so only a stale non-zero count is
+/// left to clear.
 pub fn report_terrain_load_work(
     work: Option<ResMut<renzora_platform_api::SceneLoadWork>>,
     shaping: Query<(), With<PendingShape>>,
@@ -266,6 +270,15 @@ pub fn report_terrain_load_work(
     if work.get(WORK_ID) != waiting {
         work.set(WORK_ID, waiting);
     }
+}
+
+/// Run condition for [`report_terrain_load_work`].
+pub fn terrain_load_work_may_change(
+    work: Option<Res<renzora_platform_api::SceneLoadWork>>,
+    shaping: Query<(), With<PendingShape>>,
+    chunks: Query<(), With<TerrainChunkData>>,
+) -> bool {
+    work.is_some_and(|work| !shaping.is_empty() || !chunks.is_empty() || work.get(WORK_ID) != 0)
 }
 
 /// Report terrain that is still shaping or building to the viewport's

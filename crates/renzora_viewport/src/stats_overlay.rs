@@ -101,7 +101,12 @@ struct ChunkReliefCache(HashMap<Entity, (f32, f32)>);
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<ViewportStats>()
         .init_resource::<ChunkReliefCache>()
-        .add_systems(Update, update_stats);
+        // Works only while the readout is up. A change to the settings covers
+        // the frame it is hidden, so its `was_shown` still sees the edge.
+        .add_systems(
+            Update,
+            update_stats.run_if(|s: Option<Res<ViewportSettings>>| s.is_some_and(|s| s.show_stats || s.is_changed())),
+        );
 }
 
 /// The readout's root, so the height ruler — which shares this corner — can

@@ -163,5 +163,13 @@ fn dnd_system(
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<DragState>()
-        .add_systems(Update, dnd_system);
+        // A pickup needs a drag item, and a drag in flight lives in `DragState`
+        // (not a `Local`), so the gate keeps it running to the drop even if
+        // its source list is gone.
+        .add_systems(
+            Update,
+            dnd_system.run_if(
+                any_with_component::<DragItem>.or_else(|drag: Res<DragState>| drag.is_dragging()),
+            ),
+        );
 }

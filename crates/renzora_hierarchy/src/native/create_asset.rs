@@ -294,7 +294,8 @@ pub(crate) fn register(app: &mut App) {
     // swapped while it's up — which would otherwise strand it with dead buttons.
     app.add_systems(
         Update,
-        (focus_name_field, create_overlay_buttons, create_overlay_reap),
+        (focus_name_field, create_overlay_buttons, create_overlay_reap)
+            .run_if(resource_exists::<PendingCreate>),
     );
 }
 

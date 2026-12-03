@@ -91,5 +91,5 @@ fn apply_interactive(
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, apply_interactive);
+    app.add_systems(Update, apply_interactive.run_if(any_with_component::<Interactive>));
 }

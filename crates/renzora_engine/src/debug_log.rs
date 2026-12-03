@@ -696,7 +696,10 @@ impl Plugin for DebugLogPlugin {
                 debug_log_rehydrate_meshes,
                 debug_log_rehydrate_cameras,
                 debug_log_rehydrate_visibility,
-            ),
+            )
+                // Each returns at once while the log is off, before touching
+                // the `Local` it diffs against, so the flag is the whole gate.
+                .run_if(|d: Option<Res<RenderingDebugLog>>| d.is_some_and(|d| d.enabled)),
         );
         // Post-processing debug runs as exclusive system since it needs
         // world access for reflection.

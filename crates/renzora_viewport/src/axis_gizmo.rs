@@ -76,7 +76,14 @@ pub(crate) fn register(app: &mut App) {
     app.init_resource::<GizmoOrbitLatch>();
     app.add_systems(
         Update,
-        (gizmo_input, gizmo_layout, gizmo_backplate).run_if(in_state(SplashState::Editor)),
+        (
+            gizmo_input,
+            gizmo_layout,
+            // State test first in the same condition: its `Local` and change
+            // checks would otherwise be used up on the splash screen.
+            gizmo_backplate.run_if(in_state(SplashState::Editor).and_then(backplate_stale)),
+        )
+            .run_if(in_state(SplashState::Editor)),
     );
 }
 
@@ -311,6 +318,19 @@ fn gizmo_layout(
         bg.set_if_neq(BackgroundColor(rgba(line.color, alpha)));
         z.set_if_neq(ZIndex(10 + (depth * 10.0) as i32));
     }
+}
+
+/// [`gizmo_backplate`]'s trigger: the orbit latch flipped (an atomic, so its
+/// last value is kept here), or a backplate was just built.
+fn backplate_stale(
+    nav: Option<Res<NavOverlayState>>,
+    new_plates: Query<(), Added<AxisBackplate>>,
+    mut last: Local<Option<bool>>,
+) -> bool {
+    let active = nav.is_some_and(|n| n.orbit_dragging.load(Ordering::Relaxed));
+    let flipped = *last != Some(active);
+    *last = Some(active);
+    flipped || !new_plates.is_empty()
 }
 
 /// Brighten the backplate while orbiting (or leave it subtle).

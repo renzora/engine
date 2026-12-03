@@ -22,6 +22,26 @@ pub(crate) fn track_visible_order(mut state: ResMut<NativeAssets>) {
     }
 }
 
+/// Run condition for [`marquee_select`]: a sweep in flight, or a press or
+/// release of the button that starts and ends one. Every release still gets
+/// through, so the sweep is always cleared.
+pub(crate) fn marquee_may_act(state: Res<NativeAssets>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    state.marquee_start.is_some()
+        || mouse.just_pressed(MouseButton::Left)
+        || mouse.just_released(MouseButton::Left)
+}
+
+/// Run condition for [`marquee_overlay`]: a sweep to draw, or a rectangle left
+/// over from one to despawn.
+pub(crate) fn marquee_overlay_live(state: Res<NativeAssets>, rects: Query<(), With<MarqueeRect>>) -> bool {
+    state.marquee_start.is_some() || !rects.is_empty()
+}
+
+/// Run condition for [`marquee_autoscroll`]: its own early-out.
+pub(crate) fn marquee_held(state: Res<NativeAssets>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    state.marquee_start.is_some() && mouse.pressed(MouseButton::Left)
+}
+
 /// A sweepable item: its path, whether it is pressed this frame, and its box.
 type Sweepable<'a> = (
     &'a UiInteraction,

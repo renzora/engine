@@ -30,7 +30,7 @@ use bevy::prelude::*;
 use renzora_viewport_api::ViewportSettings;
 use renzora_ember::font::EmberFonts;
 use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::UiInteractionReactions;
+use renzora_ember::{UiInteraction, UiInteractionReactions};
 
 pub(crate) mod actions;
 pub(crate) mod camera;
@@ -494,6 +494,62 @@ pub(crate) fn build_side_toolbar(commands: &mut Commands, fonts: &EmberFonts, sl
     bar
 }
 
+// Run conditions for the toolbar's paint passes. Each pass is a pure function
+// of the theme, the settings and its widgets' interaction state, and writes
+// only on a difference, so with none of those changed it would find every
+// colour already right. A newly built widget counts too: its components are
+// changed on the frame they are inserted.
+
+fn theme_or_settings_changed(
+    theme: Option<Res<renzora_theme::ThemeManager>>,
+    settings: Option<Res<ViewportSettings>>,
+) -> bool {
+    theme.is_some_and(|t| t.is_changed()) || settings.is_some_and(|s| s.is_changed())
+}
+
+fn header_visuals_stale(
+    theme: Option<Res<renzora_theme::ThemeManager>>,
+    undo: Option<Res<renzora_undo::UndoStacks>>,
+    tabs: Option<Res<renzora_ui::DocumentTabState>>,
+    maximized: Option<Res<renzora_ui::ViewportMaximized>>,
+    buttons: Query<(), (With<HeaderAction>, Changed<UiInteraction>)>,
+) -> bool {
+    theme.is_some_and(|t| t.is_changed())
+        || undo.is_some_and(|u| u.is_changed())
+        || tabs.is_some_and(|t| t.is_changed())
+        || maximized.is_some_and(|m| m.is_changed())
+        || !buttons.is_empty()
+}
+
+#[allow(clippy::type_complexity)]
+fn display_visuals_stale(
+    triggers: Query<(), (With<display::DisplayTrigger>, Or<(Changed<UiInteraction>, Changed<renzora_ember::widgets::Popup>)>)>,
+    options: Query<(), (With<display::DisplayOption>, Changed<UiInteraction>)>,
+) -> bool {
+    !triggers.is_empty() || !options.is_empty()
+}
+
+#[allow(clippy::type_complexity)]
+fn panel_buttons_stale(
+    proj: Query<(), (With<camera::ProjOption>, Changed<UiInteraction>)>,
+    snaps: Query<(), (With<camera::SnapBtnKind>, Changed<UiInteraction>)>,
+) -> bool {
+    !proj.is_empty() || !snaps.is_empty()
+}
+
+#[allow(clippy::type_complexity)]
+fn shape_menu_stale(
+    theme: Option<Res<renzora_theme::ThemeManager>>,
+    trigger: Query<(), (With<shapes::ShapeMenuTrigger>, Or<(Changed<UiInteraction>, Changed<renzora_ember::widgets::Popup>)>)>,
+    rows: Query<(), (With<shapes::ShapeSpawn>, Changed<UiInteraction>)>,
+) -> bool {
+    theme.is_some_and(|t| t.is_changed()) || !trigger.is_empty() || !rows.is_empty()
+}
+
+fn modes_changed(modes: Option<Res<renzora_viewport_api::ViewportModeRegistry>>) -> bool {
+    modes.is_some_and(|m| m.is_changed())
+}
+
 /// Marks the primary viewport's toolbar row — the one whose arrangement is
 /// saved. See [`sync_toolbar_order`].
 #[derive(Component)]
@@ -557,34 +613,92 @@ pub(crate) fn register(app: &mut App) {
     // The `*_click` systems act only on a changed `UiInteraction`, so an idle
     // frame skips them (`UiInteractionReactions`). `update_click_rows` stays
     // out: it repaints hover from the theme, which can change on its own.
+    //
+    // Every change-based condition below leads with the state test, in the same
+    // condition. On its own it would also be evaluated on the splash and loading
+    // screens, where the tuple's gate skips the system, and use up the changes
+    // made there: the settings and theme loaded at startup, and the undo stacks
+    // and document tabs a project switch resets. The widgets would then keep the
+    // old state until something unrelated changed.
     app.add_systems(
         Update,
         (
-            actions::update_header_visuals,
+            actions::update_header_visuals
+                .run_if(in_state(SplashState::Editor).and_then(header_visuals_stale)),
             actions::header_action_click.in_set(UiInteractionReactions),
             actions::viewport_maximize_dock,
-            view::update_mode_options,
+            view::update_mode_options.run_if(
+                in_state(SplashState::Editor).and_then(
+                    resource_exists_and_changed::<ViewportSettings>
+                        .or_eager(modes_changed)
+                        .or_eager(any_match_filter::<Changed<renzora_ember::widgets::EmberDropdownOption>>),
+                ),
+            ),
             display::display_option_click.in_set(UiInteractionReactions),
             display::grid_div_click.in_set(UiInteractionReactions),
-            sync_toolbar_order,
-            display::update_display_visuals,
+            // Its own write to the settings marks them changed, which costs one
+            // extra run that writes nothing.
+            sync_toolbar_order.run_if(
+                in_state(SplashState::Editor).and_then(
+                    resource_changed::<ViewportSettings>.or_eager(any_match_filter::<(
+                        With<PrimaryToolbarRow>,
+                        Changed<renzora_ember::widgets::ArrangeOrder>,
+                    )>),
+                ),
+            ),
+            display::update_display_visuals.run_if(
+                in_state(SplashState::Editor)
+                    .and_then(theme_or_settings_changed.or_eager(display_visuals_stale)),
+            ),
             snap::snap_toggle_click.in_set(UiInteractionReactions),
-            snap::update_snap_toggles,
-            view::update_three_d_only,
+            snap::update_snap_toggles.run_if(
+                in_state(SplashState::Editor).and_then(
+                    theme_or_settings_changed.or_eager(any_match_filter::<Added<snap::SnapPillOf>>),
+                ),
+            ),
+            view::update_three_d_only.run_if(
+                in_state(SplashState::Editor).and_then(
+                    resource_exists_and_changed::<ViewportSettings>
+                        .or_eager(any_match_filter::<(With<ThreeDOnly>, Changed<Node>)>),
+                ),
+            ),
             snap::update_header_chrome,
             camera::header_click.in_set(UiInteractionReactions),
-            rows::update_click_rows,
-            rows::update_panel_buttons,
+            rows::update_click_rows.run_if(
+                in_state(SplashState::Editor).and_then(
+                    resource_exists_and_changed::<renzora_theme::ThemeManager>
+                        .or_eager(any_match_filter::<(With<camera::HeaderClick>, Changed<UiInteraction>)>),
+                ),
+            ),
+            rows::update_panel_buttons.run_if(
+                in_state(SplashState::Editor)
+                    .and_then(theme_or_settings_changed.or_eager(panel_buttons_stale)),
+            ),
             crate::tool_buttons::tool_button_click.in_set(UiInteractionReactions),
             // Nested tuple: keeps the top-level system count within Bevy's
             // 20-element tuple limit for `add_systems`.
             (
                 shapes::shape_spawn_click.in_set(UiInteractionReactions),
-                shapes::update_shape_menu,
+                shapes::update_shape_menu
+                    .run_if(in_state(SplashState::Editor).and_then(shape_menu_stale)),
                 view::space_toggle_click.in_set(UiInteractionReactions),
-                view::update_space_toggle,
-                view::sanitize_mode_for_view,
-                view::update_two_d_only,
+                // It returns at once unless the space changed.
+                view::update_space_toggle.run_if(
+                    in_state(SplashState::Editor)
+                        .and_then(resource_exists_and_changed::<renzora_viewport_api::ViewportGizmoSpace>),
+                ),
+                // Its only inputs are the view, the mode and the registry.
+                view::sanitize_mode_for_view.run_if(
+                    in_state(SplashState::Editor).and_then(
+                        resource_exists_and_changed::<ViewportSettings>.or_eager(modes_changed),
+                    ),
+                ),
+                view::update_two_d_only.run_if(
+                    in_state(SplashState::Editor).and_then(
+                        resource_exists_and_changed::<ViewportSettings>
+                            .or_eager(any_match_filter::<(With<TwoDOnly>, Changed<Node>)>),
+                    ),
+                ),
             ),
         )
             .run_if(in_state(SplashState::Editor)),

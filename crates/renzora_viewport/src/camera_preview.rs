@@ -135,6 +135,25 @@ pub fn camera_preview_panel_mounted(
     !native.is_empty()
 }
 
+/// [`sync_camera_preview_activation`]'s trigger. Whether the panel is mounted
+/// and visible is read from the three dock trees, so it can only move when one
+/// of them is written; a new preview camera, or the preview state being set,
+/// is the other way there is something to switch or clear.
+#[allow(clippy::type_complexity)]
+pub fn preview_activation_may_change(
+    dock: Option<Res<renzora_ember::dock::Dock>>,
+    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
+    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    state: Option<Res<CameraPreviewState>>,
+    new_cameras: Query<(), Added<CameraPreviewMarker>>,
+) -> bool {
+    dock.is_some_and(|d| d.is_changed())
+        || fixed.is_some_and(|f| f.is_changed())
+        || wins.is_some_and(|w| w.is_changed())
+        || state.is_some_and(|s| s.is_changed())
+        || !new_cameras.is_empty()
+}
+
 /// Toggles the Camera Preview camera on/off with panel visibility and despawns
 /// the preview camera entity when the panel closes.
 pub fn sync_camera_preview_activation(
@@ -164,8 +183,11 @@ pub fn sync_camera_preview_activation(
         for entity in preview_entities.iter() {
             commands.entity(entity).despawn();
         }
+        // Only when set: a blind write marked the state changed every frame.
         if let Some(ref mut state) = preview_state {
-            state.previewing = None;
+            if state.previewing.is_some() {
+                state.previewing = None;
+            }
         }
     }
 }

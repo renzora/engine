@@ -44,6 +44,49 @@ pub(crate) fn mirror_focused_gizmo_space(
     }
 }
 
+/// [`update_gizmo_transforms`]'s trigger: there is a subject (a selection, or
+/// a plugin borrowing the handles), or there was one until this frame.
+///
+/// With no subject every root is hidden and no slot draws, which the run that
+/// saw the subject go already wrote. The selection's version counter rather
+/// than its change tick, because a write reaches the tick only in the next
+/// `PreUpdate`.
+pub(crate) fn gizmo_may_need_update(
+    selection: Res<EditorSelection>,
+    target: Option<Res<renzora_editor_api::GizmoTarget>>,
+    mut last_version: Local<Option<u64>>,
+) -> bool {
+    let version = Some(selection.version());
+    let selection_changed = *last_version != version;
+    *last_version = version;
+    selection_changed
+        || selection.get().is_some()
+        || target.is_some_and(|t| t.is_changed() || t.engaged())
+}
+
+/// [`update_gizmo_materials`]'s trigger: the highlighted handle, the drag
+/// state, the drag opacity setting or the materials themselves differ from the
+/// last time it ran. Those are all it reads, and it keeps the part handles in
+/// step with them, so with none of them moved it would rewrite nothing.
+#[allow(clippy::type_complexity)]
+pub(crate) fn gizmo_highlight_changed(
+    gizmo_state: Res<GizmoState>,
+    mats: Option<Res<GizmoMaterials>>,
+    viewport_settings: Option<Res<ViewportSettings>>,
+    mut last: Local<Option<(Option<GizmoAxis>, Option<GizmoAxis>, Option<f32>, bool)>>,
+) -> bool {
+    let replaced = mats.as_ref().is_some_and(|m| m.is_changed());
+    let now = Some((
+        gizmo_state.active_axis,
+        gizmo_state.hovered_axis,
+        viewport_settings.map(|v| v.gizmo_drag_opacity),
+        mats.is_some(),
+    ));
+    let changed = *last != now;
+    *last = now;
+    changed || replaced
+}
+
 pub(crate) fn update_gizmo_transforms(
     selection: Res<EditorSelection>,
     mode: Res<GizmoMode>,

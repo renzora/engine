@@ -225,6 +225,23 @@ impl ModalTransformState {
     }
 }
 
+// ── Run conditions ──────────────────────────────────────────────────────────
+
+/// A modal transform can start this frame: a G/R/S shortcut may have fired,
+/// or a duplicate-and-move left a grab pending.
+pub(crate) fn modal_may_start(
+    modal: Res<ModalTransformState>,
+    keyboard: Res<ButtonInput<KeyCode>>,
+    keybindings: Res<KeyBindings>,
+) -> bool {
+    modal.pending_grab || crate::shortcut_may_fire(keyboard, keybindings)
+}
+
+/// A modal transform is running.
+pub(crate) fn modal_active(modal: Res<ModalTransformState>) -> bool {
+    modal.active
+}
+
 // ── Systems ─────────────────────────────────────────────────────────────────
 
 /// Detect G/R/S key press and start modal transform mode.

@@ -196,18 +196,34 @@ impl Plugin for ModelThumbnailPlugin {
             .init_resource::<CaptureCells>()
             .init_resource::<CompanionCaptures>()
             .add_observer(on_scene_instance_ready)
+            // Each stage is gated on its own queue: they are idle on almost
+            // every frame, and every one of them only drains what is queued.
             .add_systems(
                 Update,
                 (
-                    intake_model_requests,
-                    collect_companion_captures,
-                    tick_capture_lifecycle,
-                    tick_warmup_and_dispatch,
-                    resolve_model_disk_loads,
+                    intake_model_requests.run_if(model_requests_queued),
+                    collect_companion_captures
+                        .run_if(on_message::<renzora_platform_api::CompanionJobDone>),
+                    (tick_capture_lifecycle, tick_warmup_and_dispatch)
+                        .chain()
+                        .run_if(captures_pending),
+                    resolve_model_disk_loads.run_if(disk_loads_pending),
                 )
                     .chain(),
             );
     }
+}
+
+fn model_requests_queued(registry: Res<ModelThumbnailRegistry>) -> bool {
+    !registry.incoming_requests.is_empty()
+}
+
+fn captures_pending(pending: Res<PendingCaptures>) -> bool {
+    !pending.jobs.is_empty()
+}
+
+fn disk_loads_pending(loads: Res<PendingDiskLoads>) -> bool {
+    !loads.entries.is_empty()
 }
 
 /// Captures handed to the companion process, and the models it failed on.

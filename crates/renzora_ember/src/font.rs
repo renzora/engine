@@ -340,6 +340,27 @@ fn font_dir_signature(files: &[(String, u64)]) -> u64 {
     h.finish()
 }
 
+/// Run condition for [`scan_project_fonts`]. Everything it reads is a
+/// resource, so it can only find something new after one of them changed or
+/// was added, or the project or the index went away (which no change tick
+/// shows, hence the remembered presence). Its own write to the registry wakes
+/// it once more, which finds nothing.
+pub(crate) fn project_fonts_may_have_changed(
+    ember: Option<Res<EmberFonts>>,
+    registry: Res<FontRegistry>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
+    index: Option<Res<renzora_platform_api::project_index::ProjectIndex>>,
+    mut present: Local<Option<(bool, bool)>>,
+) -> bool {
+    let now = (project.is_some(), index.is_some());
+    let came_or_went = present.replace(now) != Some(now);
+    came_or_went
+        || ember.is_some_and(|e| e.is_changed())
+        || registry.is_changed()
+        || project.is_some_and(|p| p.is_changed())
+        || index.is_some_and(|i| i.is_changed())
+}
+
 /// Keep [`FontRegistry`] in step with the project's fonts: every `.ttf`/`.otf`
 /// under `fonts/`, at any depth, loaded into `Assets<Font>`, so a font added to
 /// the project shows in every picker without a restart.

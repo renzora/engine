@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 12:21
+- perf(editor): about 500 editor and engine systems no longer run on frames where they have nothing to do
+- fix(viewport): the 2D eyedropper no longer marks the viewport settings changed every frame
+
 ## 2026-12-03 10:39
 - perf(ui): nested UI clips against one merged rect instead of one per clipping ancestor, so the UI takes less render time each frame
 

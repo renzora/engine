@@ -447,28 +447,53 @@ impl Plugin for RuntimePlugin {
             // Editor-side: mirror user-resized `Sprite.custom_size` into the
             // serializable `SpriteCustomSize` so it survives scene save/load
             // (bevy's `Sprite` itself is dropped by the save filter).
-            app.add_systems(Update, scene_io::mirror_sprite_custom_size);
+            //
+            // Every sprite system here works only on entities carrying the
+            // component it is gated on (the first two through a `Changed`
+            // filter), so with none in the scene, as in any 3D scene, it has
+            // nothing to do and nothing to miss.
+            app.add_systems(
+                Update,
+                scene_io::mirror_sprite_custom_size.run_if(any_with_component::<bevy::sprite::Sprite>),
+            );
             // A path written into an existing `SpriteImagePath` (not
             // inserted) still loads its image.
-            app.add_systems(Update, scene_io::rebind_changed_sprite_image_paths);
+            app.add_systems(
+                Update,
+                scene_io::rebind_changed_sprite_image_paths
+                    .run_if(any_with_component::<renzora_scene_api::SpriteImagePath>),
+            );
             // Sprite-sheet cropping: derive `Sprite.rect` from the persisted
             // `SpriteSheet` grid + loaded image size. Runs in both editor and
             // runtime so a frame animated by the animation panel plays back
             // identically in the exported game.
-            app.add_systems(Update, scene_io::apply_sprite_sheet_crop);
+            app.add_systems(
+                Update,
+                scene_io::apply_sprite_sheet_crop.run_if(any_with_component::<renzora_scene_api::SpriteSheet>),
+            );
             // Flip, tint and nine-slice / tile from the saved `SpriteLook`,
             // editor and game alike, since `Sprite` itself is never saved.
-            app.add_systems(Update, scene_io::apply_sprite_look);
+            app.add_systems(
+                Update,
+                scene_io::apply_sprite_look.run_if(any_with_component::<renzora_scene_api::SpriteLook>),
+            );
             app.add_observer(scene_io::on_sprite_sheet_removed);
             // Multi-tile "object" cropping: derive `Sprite.rect` from the
             // persisted `SpriteAtlasRegion` block so a tree/house stamped as a
             // single sprite from a multi-tile palette selection renders (and
             // reopens/ships) as one entity showing its atlas slice.
-            app.add_systems(Update, scene_io::apply_sprite_atlas_region);
+            app.add_systems(
+                Update,
+                scene_io::apply_sprite_atlas_region
+                    .run_if(any_with_component::<renzora_scene_api::SpriteAtlasRegion>),
+            );
             // Y-sort: derive Z from world Y for `YSort` entities so lower
             // sprites draw in front (top-down "walk behind the tree" ordering).
             // Both editor and runtime — the sort must look the same shipped.
-            app.add_systems(Update, scene_io::apply_y_sort);
+            app.add_systems(
+                Update,
+                scene_io::apply_y_sort.run_if(any_with_component::<renzora_scene_api::YSort>),
+            );
         }
 
         app.add_plugins(debug_log::DebugLogPlugin);
@@ -648,15 +673,18 @@ impl Plugin for RuntimePlugin {
             .add_systems(
                 Update,
                 (
-                    scene_io::rehydrate_suns,
-                    scene_io::rehydrate_lights,
-                    scene_io::rehydrate_visibility,
+                    // Each rehydrate fixes up only the entities its gate finds
+                    // (`rehydrate_suns` reacts to `Added<Sun>`), so a shut gate
+                    // means nothing to fix and nothing missed.
+                    scene_io::rehydrate_suns.run_if(scene_io::suns_present),
+                    scene_io::rehydrate_lights.run_if(scene_io::lights_need_rehydrate),
+                    scene_io::rehydrate_visibility.run_if(scene_io::visibility_needs_rehydrate),
                 ),
             )
             .add_systems(
                 Update,
                 (
-                    scene_io::rehydrate_cameras,
+                    scene_io::rehydrate_cameras.run_if(scene_io::cameras_need_rehydrate),
                     scene_io::sync_play_mode_camera,
                     scene_io::enforce_single_active_camera,
                 ),
@@ -677,7 +705,11 @@ impl Plugin for RuntimePlugin {
             // same-frame `Mesh3d` insert race.
             app.add_systems(
                 Update,
-                (scene_io::rehydrate_meshes, scene_io::apply_edited_meshes).chain(),
+                (
+                    scene_io::rehydrate_meshes.run_if(scene_io::meshes_need_rehydrate),
+                    scene_io::apply_edited_meshes.run_if(scene_io::edited_meshes_pending),
+                )
+                    .chain(),
             );
 
             // Split from the primitive rehydrate above rather than chained onto
@@ -688,8 +720,11 @@ impl Plugin for RuntimePlugin {
             app.add_systems(
                 Update,
                 (
-                    scene_io::rehydrate_mesh_instances,
-                    scene_io::finish_mesh_instance_rehydrate,
+                    // `Added<MeshInstanceData>` is its trigger.
+                    scene_io::rehydrate_mesh_instances
+                        .run_if(any_with_component::<renzora_scene_api::MeshInstanceData>),
+                    scene_io::finish_mesh_instance_rehydrate
+                        .run_if(any_with_component::<scene_io::PendingMeshInstanceRehydrate>),
                 )
                     .run_if(not(resource_exists::<renzora_project_api::DedicatedServer>)),
             );
@@ -736,7 +771,15 @@ impl Plugin for RuntimePlugin {
             // colour, so primitives of a colour batch. Initialised here, the
             // block both sessions reach.
             app.init_resource::<blockout::BlockoutMaterials>()
-                .add_systems(Update, (blockout::apply_mesh_color, scene_io::rebuild_changed_primitives));
+                // Both react only to their component changing.
+                .add_systems(
+                    Update,
+                    (
+                        blockout::apply_mesh_color.run_if(any_with_component::<renzora_scene_api::MeshColor>),
+                        scene_io::rebuild_changed_primitives
+                            .run_if(any_with_component::<renzora_scene_api::MeshPrimitive>),
+                    ),
+                );
 
             // Distance LODs ride the mesh-instance rehydrate wave:
             // probe → spawn variants → tag meshes with VisibilityRange. The
@@ -746,12 +789,29 @@ impl Plugin for RuntimePlugin {
             #[cfg(feature = "gltf")]
             app.add_systems(
                 Update,
-                (mesh_lod::probe_mesh_lods, mesh_lod::finish_lod_spawn)
+                (
+                    mesh_lod::probe_mesh_lods.run_if(
+                        any_match_filter::<(
+                            With<renzora_scene_api::MeshInstanceData>,
+                            With<Children>,
+                            Without<mesh_lod::LodProbed>,
+                            Without<scene_io::MeshInstanceLoadFailed>,
+                        )>,
+                    ),
+                    mesh_lod::finish_lod_spawn.run_if(any_with_component::<mesh_lod::PendingLodSpawn>),
+                )
                     .run_if(not(resource_exists::<renzora_project_api::DedicatedServer>)),
             );
+            // A new mesh is tagged only under a model with LODs applied, and
+            // `reapply_lod_config` reacts only to `Changed<MeshLod>`; with
+            // neither component anywhere both have nothing to do, and their
+            // change filters still see what arrived meanwhile once they run.
             app.add_systems(
                 Update,
-                (mesh_lod::tag_new_lod_meshes, mesh_lod::reapply_lod_config)
+                (
+                    mesh_lod::tag_new_lod_meshes.run_if(any_with_component::<mesh_lod::LodApplied>),
+                    mesh_lod::reapply_lod_config.run_if(any_with_component::<renzora_scene_api::MeshLod>),
+                )
                     .run_if(not(resource_exists::<renzora_project_api::DedicatedServer>)),
             );
             // Second tagger pass right before visibility is computed: glTF
@@ -764,6 +824,7 @@ impl Plugin for RuntimePlugin {
                 PostUpdate,
                 mesh_lod::tag_new_lod_meshes
                     .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility)
+                    .run_if(any_with_component::<mesh_lod::LodApplied>)
                     .run_if(not(resource_exists::<renzora_project_api::DedicatedServer>)),
             );
             // Texture tier streaming: coarse timer — tier flips don't need
@@ -787,8 +848,17 @@ impl Plugin for RuntimePlugin {
             .add_systems(
                 Update,
                 (
-                    camera_script::auto_init_camera_read_state,
-                    camera_script::update_camera_read_state,
+                    camera_script::auto_init_camera_read_state.run_if(
+                        any_match_filter::<(With<Camera>, With<Projection>, Without<camera_script::CameraReadState>)>,
+                    ),
+                    // The mirror only moves when the projection does, or when
+                    // something wrote over it (which it puts back).
+                    camera_script::update_camera_read_state.run_if(
+                        any_match_filter::<(
+                            With<camera_script::CameraReadState>,
+                            Or<(Changed<Projection>, Changed<camera_script::CameraReadState>)>,
+                        )>,
+                    ),
                 )
                     .chain(),
             );
@@ -802,9 +872,20 @@ impl Plugin for RuntimePlugin {
 
         // Keep ProjectAssetPath in sync with CurrentProject so the asset reader
         // always resolves from the correct project directory.
-        app.add_systems(Update, sync_project_asset_path);
+        // Both act only on a frame the project (or the archive) changed, and
+        // test exactly that first; the gate is the same test before dispatch.
+        app.add_systems(
+            Update,
+            sync_project_asset_path.run_if(resource_exists_and_changed::<CurrentProject>),
+        );
         #[cfg(not(target_arch = "wasm32"))]
-        app.add_systems(Update, install_audio_asset_loader);
+        app.add_systems(
+            Update,
+            install_audio_asset_loader.run_if(
+                resource_exists_and_changed::<CurrentProject>
+                    .or_eager(resource_exists_and_changed::<crate::vfs::Vfs>),
+            ),
+        );
 
         // 3D render setup (deferred prepass + contact-shadows fix) — only with the
         // `render_3d` pipeline. A 2D export drops bevy_pbr, so none of this exists.
@@ -839,6 +920,7 @@ impl Plugin for RuntimePlugin {
         app.init_resource::<ViewportRenderTarget>()
             .init_resource::<renzora_viewport_api::Viewports>()
             .init_resource::<camera::ViewportTargetsBound>()
+            .init_resource::<camera::Viewport2dTargetsBound>()
             .init_resource::<scene_io::SceneLoadState>()
             .init_resource::<scene_io::SceneReferenceCache>()
             .init_resource::<asset_progress::AssetLoadProgress>()
@@ -896,7 +978,9 @@ impl Plugin for RuntimePlugin {
         app.add_systems(
             Update,
             (
-                world_partition::sync_partition_cell_radii,
+                // Reacts only to `Changed<WorldPartition>`.
+                world_partition::sync_partition_cell_radii
+                    .run_if(any_with_component::<renzora_scene_api::WorldPartition>),
                 world_partition::file_cells_under_partition.run_if(world_partition::has_loose_cells),
                 world_partition::reveal_ready_cells.run_if(world_partition::reveals_pending),
                 (
@@ -905,11 +989,23 @@ impl Plugin for RuntimePlugin {
                     world_partition::swap_cell_hlods,
                     world_partition::report_stand_in_gaps,
                 )
-                    .chain(),
+                    .chain()
+                    // All four walk cells or their stand-ins, and a stand-in
+                    // outliving its cell keeps the gate open until it is
+                    // cleaned up. The gap report's `Local` is pruned to live
+                    // cells on every run.
+                    .run_if(
+                        any_match_filter::<
+                            Or<(With<renzora_scene_api::PartitionCell>, With<world_partition::PartitionHlod>)>,
+                        >,
+                    ),
             ),
         );
         #[cfg(feature = "render_3d")]
-        app.add_systems(Update, world_partition::manage_stream_upload_budget);
+        app.add_systems(
+            Update,
+            world_partition::manage_stream_upload_budget.run_if(world_partition::upload_budget_may_change),
+        );
 
         // In a game session, populate EffectRouting from scene cameras. The
         // editor wires effect routing through its own viewport cameras (the

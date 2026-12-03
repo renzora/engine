@@ -100,6 +100,24 @@ pub fn setup_ui_canvas_render(mut commands: Commands, mut images: ResMut<Assets<
     });
 }
 
+/// The render target size the active canvas asks for.
+fn requested_size(state: &crate::game_ui::NativeCanvasState) -> UVec2 {
+    // Clamp to the same bounds the `Ref Width`/`Ref Height` inspector fields
+    // allow (1..=7680 × 1..=4320), guarding against a degenerate texture size.
+    let w = (state.canvas_width.round() as i64).clamp(1, 7680) as u32;
+    let h = (state.canvas_height.round() as i64).clamp(1, 4320) as u32;
+    UVec2::new(w, h)
+}
+
+/// Run condition for [`sync_render_target_to_reference`]: the target is not
+/// the size the canvas asks for, the first thing it checks.
+pub(crate) fn render_target_resize_due(
+    state: Res<crate::game_ui::NativeCanvasState>,
+    render: Option<Res<UiCanvasRender>>,
+) -> bool {
+    render.is_some_and(|r| r.current_size != requested_size(&state))
+}
+
 /// Keep the offscreen render target sized to the **active canvas's reference
 /// resolution** so the canvas renders 1:1 — one design pixel maps to one
 /// texture pixel — with the global `UiScale` left at its default `1.0`.
@@ -124,11 +142,8 @@ pub(crate) fn sync_render_target_to_reference(
     let Some(mut render) = render else {
         return;
     };
-    // Clamp to the same bounds the `Ref Width`/`Ref Height` inspector fields
-    // allow (1..=7680 × 1..=4320), guarding against a degenerate texture size.
-    let w = (state.canvas_width.round() as i64).clamp(1, 7680) as u32;
-    let h = (state.canvas_height.round() as i64).clamp(1, 4320) as u32;
-    let requested = UVec2::new(w, h);
+    let requested = requested_size(&state);
+    let (w, h) = (requested.x, requested.y);
     if render.current_size == requested {
         return;
     }

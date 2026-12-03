@@ -141,14 +141,35 @@ impl Plugin for SolariPlugin {
         app.add_observer(on_solari_lighting_inserted);
         app.add_observer(on_solari_lighting_removed);
         app.add_observer(on_camera3d_inserted);
+        // With no `SolariGi` and no `SolariLighting` anywhere, and nothing left
+        // switched on from last time, these find nothing to add or take away.
         app.add_systems(
             Update,
             (
-                sync_solari_cameras,
-                manage_solari_render_mode,
-                sync_shadow_map_suppression,
-                reset_history_on_sun_change,
-                restore_filtered_sky_probe,
+                sync_solari_cameras.run_if(
+                    any_with_component::<SolariGi>.or_else(any_with_component::<SolariLighting>),
+                ),
+                manage_solari_render_mode.run_if(
+                    any_with_component::<SolariLighting>
+                        .or_else(|state: Res<SolariActive>| state.0),
+                ),
+                sync_shadow_map_suppression.run_if(
+                    any_with_component::<SolariLighting>
+                        .or_else(|suppress: Res<SuppressShadowMaps>| suppress.0),
+                ),
+                // Also run on the frame the last camera goes, so the remembered
+                // sun is cleared and a camera that comes back resets its history.
+                reset_history_on_sun_change.run_if(
+                    any_with_component::<SolariLighting>
+                        .or_eager(any_component_removed::<SolariLighting>),
+                ),
+                // A probe needs restoring only once it is edited or a camera
+                // stops being traced; either is newer than this system's last run.
+                restore_filtered_sky_probe.run_if(
+                    any_match_filter::<Changed<AtmosphereEnvironmentMapLight>>
+                        .or_eager(any_component_removed::<SolariLighting>)
+                        .or_eager(any_component_removed::<bevy::solari::pathtracer::Pathtracer>),
+                ),
             ),
         );
         app.init_resource::<SuppressShadowMaps>();

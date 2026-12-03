@@ -223,7 +223,7 @@ impl AssetMemory {
     pub fn report(&self) -> String {
         let mut out = self.render(self.measure(None));
         if !self.world_probes.is_empty() {
-            out.push_str("\n(meshes, images and materials are measured only for a caller that passes the world: AssetMemory::report_in)");
+            out.push_str("\n(meshes, images, materials and virtual geometry are measured only for a caller that passes the world: AssetMemory::report_in)");
         }
         out
     }

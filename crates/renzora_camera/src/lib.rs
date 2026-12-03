@@ -308,6 +308,83 @@ struct CameraVelocityState {
 #[derive(Resource, Default)]
 pub struct PivotLock(pub bool);
 
+/// Whether a keyboard shortcut can fire this frame: a key went down, or an
+/// action was dispatched programmatically (the command palette, a menu).
+/// [`KeyBindings::just_pressed`] is true only in those two cases, so a shortcut
+/// handler behind this does nothing on any frame it is skipped.
+fn shortcut_may_fire(keyboard: Res<ButtonInput<KeyCode>>, keybindings: Res<KeyBindings>) -> bool {
+    keyboard.get_just_pressed().next().is_some()
+        || keybindings.dispatched.lock().is_ok_and(|set| !set.is_empty())
+}
+
+/// True when the selection was written since this condition last ran.
+///
+/// Selection writes go through `&self` and reach the resource's change tick
+/// only in the next `PreUpdate`, so `resource_changed` would see a pick made
+/// earlier in this `Update` a frame late. The version counter is bumped by the
+/// write itself.
+fn selection_version_changed() -> impl FnMut(Option<Res<EditorSelection>>, Local<Option<u64>>) -> bool + Clone {
+    |selection: Option<Res<EditorSelection>>, mut last: Local<Option<u64>>| {
+        let version = selection.map(|s| s.version());
+        let changed = *last != version;
+        *last = version;
+        changed
+    }
+}
+
+/// The orbit mirror's trigger: the slots (focus moved, a slot was edited) or
+/// the singleton orbit (input, a scene load) changed.
+fn orbit_or_slots_changed(
+    orbit: Res<OrbitCameraState>,
+    viewports: Res<renzora_viewport_api::Viewports>,
+) -> bool {
+    orbit.is_changed() || viewports.is_changed()
+}
+
+/// A viewport's view-angle dropdown left a snap to consume.
+fn slot_view_angle_pending(viewports: Res<renzora_viewport_api::Viewports>) -> bool {
+    viewports.slots.iter().any(|s| s.pending_view_angle.is_some())
+}
+
+/// The nav overlay buttons left a pan, zoom or orbit delta to apply.
+fn nav_overlay_has_delta(nav: Option<Res<NavOverlayState>>) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    nav.is_some_and(|n| {
+        n.pan_delta_x.load(Relaxed) != 0
+            || n.pan_delta_y.load(Relaxed) != 0
+            || n.zoom_delta_y.load(Relaxed) != 0
+            || n.orbit_delta_x.load(Relaxed) != 0
+            || n.orbit_delta_y.load(Relaxed) != 0
+    })
+}
+
+/// Everything [`apply_secondary_viewport_cameras`] derives a camera's pose
+/// from: the slots, the shared projection settings and fov, play mode, and the
+/// cameras themselves (a new one, or one something else moved, such as play
+/// driving it). Its own writes are `set_if_neq`, so after a change it runs at
+/// most one extra frame and finds nothing to do.
+#[allow(clippy::type_complexity)]
+fn secondary_cameras_may_be_stale(
+    viewports: Res<renzora_viewport_api::Viewports>,
+    fov: Res<EditorViewportFov>,
+    vp_settings: Option<Res<ViewportSettings>>,
+    play_mode: Option<Res<renzora_project_api::PlayModeState>>,
+    cameras: Query<
+        (),
+        (
+            With<ViewportCamera>,
+            Without<PlayModeCamera>,
+            Or<(Added<ViewportCamera>, Changed<Transform>, Changed<Projection>)>,
+        ),
+    >,
+) -> bool {
+    viewports.is_changed()
+        || fov.is_changed()
+        || vp_settings.is_some_and(|s| s.is_changed())
+        || play_mode.is_some_and(|p| p.is_changed())
+        || !cameras.is_empty()
+}
+
 #[derive(Default)]
 pub struct CameraPlugin;
 
@@ -323,9 +400,18 @@ impl Plugin for CameraPlugin {
             .init_resource::<OrbitMirror>()
             .init_resource::<EditorViewportFov>();
         pivot_marker::install(app);
+        // The change-based conditions in the chain below each lead with this
+        // state test, in the same condition. The chain's own gate does not stop
+        // a system's conditions from being evaluated, so on their own they would
+        // also run on the splash and loading screens and use up what changed
+        // there (the orbit a loaded scene sets, the settings read at startup),
+        // and the editor would open with the camera never moved to it.
+        let in_editor = || in_state(renzora_editor_framework::SplashState::Editor);
         app.add_systems(
                 Update,
-                toggle_pivot_lock.run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+                toggle_pivot_lock
+                    .run_if(in_state(renzora_editor_framework::SplashState::Editor))
+                    .run_if(shortcut_may_fire),
             )
             .add_systems(PostStartup, apply_initial_orbit)
             // Relocate the EditorCamera marker to the focused viewport before
@@ -344,38 +430,59 @@ impl Plugin for CameraPlugin {
                     resolve_editor_viewport_fov,
                     // In "change camera to selected" mode, snap the editor view
                     // to a scene camera the frame it's selected.
-                    goto_selected_camera,
+                    goto_selected_camera.run_if(in_editor().and_then(
+                        selection_version_changed().or_eager(resource_exists_and_changed::<ViewportSettings>),
+                    )),
                     // Load the focused slot's angle into the singleton orbit…
-                    mirror_focused_orbit_in,
+                    // With neither the slots nor the orbit changed since the last
+                    // mirror-out, the orbit already equals the focused slot and
+                    // the mirror, so there is nothing to load or adopt.
+                    mirror_focused_orbit_in.run_if(in_editor().and_then(orbit_or_slots_changed)),
                     // …then honor any per-viewport view-angle snap (each viewport's
                     // own dropdown), routing the focused slot through the live orbit
                     // and the others straight to their stored angle.
-                    apply_per_slot_view_angle,
-                    sync_viewport_settings,
-                    handle_view_angle_keys,
-                    focus_selected,
-                    frame_all,
-                    handle_camera_view_request,
-                    camera_to_cursor,
+                    apply_per_slot_view_angle.run_if(slot_view_angle_pending),
+                    // Copies the header's settings into the orbit and camera
+                    // settings, so it only has work when one of the three moved.
+                    sync_viewport_settings.run_if(in_editor().and_then(
+                        resource_changed::<ViewportSettings>
+                            .or_eager(resource_changed::<OrbitCameraState>)
+                            .or_eager(resource_changed::<CameraSettings>),
+                    )),
+                    (handle_view_angle_keys, focus_selected, frame_all).run_if(shortcut_may_fire),
+                    handle_camera_view_request
+                        .run_if(resource_exists::<renzora_project_api::CameraViewRequest>),
+                    camera_to_cursor.run_if(shortcut_may_fire),
                     camera_controller,
-                    apply_nav_overlay,
-                    update_camera_projection,
-                    sync_orbit_snapshot,
-                    apply_orbit_on_change,
+                    apply_nav_overlay.run_if(nav_overlay_has_delta),
+                    // It already returned early unless one of these two moved.
+                    update_camera_projection.run_if(in_editor().and_then(
+                        resource_changed::<OrbitCameraState>.or_eager(resource_changed::<EditorViewportFov>),
+                    )),
+                    (sync_orbit_snapshot, apply_orbit_on_change)
+                        .chain()
+                        .run_if(in_editor().and_then(resource_changed::<OrbitCameraState>)),
                     // After every writer of the orbit, so whatever moved the
                     // pivot this frame shows it this frame.
-                    pivot_marker::track_pivot,
-                    pivot_marker::draw_pivot,
+                    pivot_marker::track_pivot.run_if(in_editor().and_then(pivot_marker::pivot_may_have_moved)),
+                    pivot_marker::draw_pivot.run_if(pivot_marker::marker_showing),
                     // …persist the edited angle back to the focused slot, then
                     // drive the other views from their own stored angles.
-                    mirror_focused_orbit_out,
-                    apply_secondary_viewport_cameras,
+                    mirror_focused_orbit_out.run_if(in_editor().and_then(orbit_or_slots_changed)),
+                    apply_secondary_viewport_cameras
+                        .run_if(in_editor().and_then(secondary_cameras_may_be_stale)),
                     // Last: in play mode, point the focused editor camera at the
                     // game camera so the viewport shows the running game.
-                    drive_editor_camera_in_play,
+                    // Outside play it only restores the saved 2D pose, which
+                    // happens on the frame play stops, a change to the state.
+                    drive_editor_camera_in_play.run_if(in_editor().and_then(
+                        |pm: Option<Res<renzora_project_api::PlayModeState>>| {
+                            pm.is_some_and(|pm| pm.is_changed() || pm.is_in_play_mode())
+                        },
+                    )),
                 )
                     .chain()
-                    .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+                    .run_if(in_editor()),
             );
     }
 }
@@ -1930,11 +2037,21 @@ fn mirror_focused_orbit_out(
 ) {
     use renzora_viewport_api::VIEWPORT_COUNT;
     let active = mirror.active.min(VIEWPORT_COUNT - 1);
-    if let Some(slot) = viewports.slots.get_mut(active) {
-        slot.focus = orbit.focus;
-        slot.distance = orbit.distance;
-        slot.yaw = orbit.yaw;
-        slot.pitch = orbit.pitch;
+    // Written only when different: an unconditional write marked `Viewports`
+    // changed every frame, which kept every system gated on it awake.
+    let stale = viewports.slots.get(active).is_some_and(|slot| {
+        slot.focus != orbit.focus
+            || slot.distance != orbit.distance
+            || slot.yaw != orbit.yaw
+            || slot.pitch != orbit.pitch
+    });
+    if stale {
+        if let Some(slot) = viewports.slots.get_mut(active) {
+            slot.focus = orbit.focus;
+            slot.distance = orbit.distance;
+            slot.yaw = orbit.yaw;
+            slot.pitch = orbit.pitch;
+        }
     }
     mirror.last_active = active;
     mirror.focus = orbit.focus;

@@ -936,6 +936,13 @@ pub(crate) fn scroll_thumb_drag(
     }
 }
 
+/// Run condition for [`scroll_restore`]: a keyed view has not restored yet.
+/// `restored` only ever goes from false to true, so once every view has, the
+/// restore has nothing left to do until a new one is built.
+pub(crate) fn any_scroll_unrestored(keys: Query<&ScrollKey>) -> bool {
+    keys.iter().any(|k| !k.restored)
+}
+
 /// Restore a keyed view's saved offset once, after its content has been measured.
 /// Runs *before* [`scroll_update`]: while the content height is still 0 (the
 /// freshly-spawned, not-yet-laid-out frames) it just holds `target` at the saved

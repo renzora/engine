@@ -75,6 +75,11 @@ fn apply_icons(
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Startup, load_phosphor)
-        .add_systems(Update, apply_icons);
+    // An icon is unresolved only when it was just stamped (or reset, both
+    // changes) or while the font is missing, which resolves on the font's
+    // arrival. Eager, so each condition's tick keeps moving.
+    app.add_systems(Startup, load_phosphor).add_systems(
+        Update,
+        apply_icons.run_if(any_match_filter::<Changed<Icon>>.or_eager(resource_added::<PhosphorFont>)),
+    );
 }

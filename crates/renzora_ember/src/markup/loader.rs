@@ -959,6 +959,25 @@ fn apply_xnode_to(
 #[derive(Component)]
 pub struct MarkupText;
 
+/// Run condition for [`apply_ui_font_to_markup_text`]: markup text was built,
+/// or something the font is chosen from changed (the UI fonts, the project's
+/// Game UI Font setting, the project's font set). The project going away
+/// shows as no change tick, hence the remembered presence.
+pub(crate) fn markup_font_may_need_applying(
+    fonts: Option<Res<crate::font::EmberFonts>>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
+    registry: Option<Res<crate::font::FontRegistry>>,
+    added: Query<(), Added<MarkupText>>,
+    mut had_project: Local<Option<bool>>,
+) -> bool {
+    let came_or_went = had_project.replace(project.is_some()) != Some(project.is_some());
+    came_or_went
+        || !added.is_empty()
+        || fonts.is_some_and(|f| f.is_changed())
+        || project.is_some_and(|p| p.is_changed())
+        || registry.is_some_and(|r| r.is_changed())
+}
+
 /// Give markup text its font, when it is built and whenever the font changes.
 ///
 /// Text on a game canvas (anything under a `UiCanvas`, or under a world

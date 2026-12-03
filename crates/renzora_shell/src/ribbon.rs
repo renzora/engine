@@ -179,6 +179,22 @@ pub(crate) fn ribbon_interact(
     }
 }
 
+/// Run condition for [`ribbon_interact`]: a press that may start a drag, or a
+/// drag already in flight. With neither, every insertion marker is already
+/// hidden (they spawn hidden and every path that ends a drag hides them), so
+/// the system would find nothing to do.
+pub(crate) fn ribbon_drag_may_act(drag: Res<RibbonDrag>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    drag.0.is_some() || mouse.just_pressed(MouseButton::Left)
+}
+
+/// Run condition for [`ribbon_rename_commit`]: a rename in progress, or the
+/// frame one ended. The change half lets the system clear its `had_focus`
+/// latch when something else ends a rename, so the next rename does not start
+/// out looking blurred.
+pub(crate) fn ribbon_rename_live(rename: Res<RibbonRename>) -> bool {
+    rename.0.is_some() || rename.is_changed()
+}
+
 /// Move workspace `from` → `to` (remove-then-insert), saving the live dock tree
 /// into the active slot first and remapping the active index to follow.
 fn move_workspace(layouts: &mut ShellLayouts, dock: &Dock, from: usize, to: usize) {

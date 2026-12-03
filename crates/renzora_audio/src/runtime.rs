@@ -226,6 +226,27 @@ impl ActiveVoices {
     }
 }
 
+/// Run condition: a backend is talking. Every system that only speaks to the
+/// backend returns at once without one.
+pub fn link_active(link: Res<AudioLink>) -> bool {
+    link.is_active()
+}
+
+/// Run condition for [`adopt_backend`]: a backend registered and not yet
+/// adopted, the only state in which it has anything to do.
+pub fn backend_waiting(link: Res<AudioLink>, registered: Option<Res<AudioBackend>>) -> bool {
+    !link.is_active() && registered.is_some()
+}
+
+/// Run condition for [`mark_emitting_entities`]: a voice to mark, or a marker
+/// left to clear.
+pub fn emitting_may_change(
+    voices: Res<ActiveVoices>,
+    marked: Query<(), With<renzora_scene_api::AudioEmitting>>,
+) -> bool {
+    !voices.is_empty() || !marked.is_empty()
+}
+
 /// Mark entities that are currently sounding, so other panels can show it.
 ///
 /// A component rather than a resource other crates read, because the hierarchy

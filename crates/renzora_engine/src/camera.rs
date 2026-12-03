@@ -752,11 +752,11 @@ pub fn on_projection_inserted_for_2d(
 pub fn sync_2d_camera_targets(
     viewports: Res<renzora_viewport_api::Viewports>,
     cameras: Query<(Entity, &ViewportCamera2d)>,
-    mut bound: Local<bool>,
+    mut bound: ResMut<Viewport2dTargetsBound>,
     mut commands: Commands,
 ) {
     use renzora_viewport_api::VIEWPORT_COUNT;
-    if *bound {
+    if bound.0 {
         return;
     }
     let mut all_ready = true;
@@ -771,7 +771,7 @@ pub fn sync_2d_camera_targets(
         }
     }
     if all_ready && cameras.iter().count() == VIEWPORT_COUNT {
-        *bound = true;
+        bound.0 = true;
     }
 }
 
@@ -857,6 +857,12 @@ pub fn sync_2d_viewport_cameras(
 #[derive(Resource, Default)]
 pub struct ViewportTargetsBound(pub bool);
 
+/// [`ViewportTargetsBound`] for the 2D cameras. A resource rather than the
+/// system's own `Local` so a run condition can read it, and the binder is not
+/// dispatched at all for the rest of the session once it is done.
+#[derive(Resource, Default)]
+pub struct Viewport2dTargetsBound(pub bool);
+
 /// Assigns each 3D viewport camera its own slot render-target image.
 ///
 /// The slot images are created once (in `setup_viewport`) and only resized in
@@ -891,6 +897,43 @@ pub fn sync_viewport_camera_targets(
             "[camera] All {VIEWPORT_COUNT} viewport cameras bound to render targets (binding only; inactive slots run no passes)"
         );
     }
+}
+
+/// Run condition for [`sync_viewport_camera_targets`]: not yet bound.
+pub fn viewport_targets_unbound(bound: Res<ViewportTargetsBound>) -> bool {
+    !bound.0
+}
+
+/// Run condition for [`sync_2d_camera_targets`]: not yet bound.
+pub fn viewport_2d_targets_unbound(bound: Res<Viewport2dTargetsBound>) -> bool {
+    !bound.0
+}
+
+/// Run condition for [`frame_2d_default`]: the 2D view is the one shown,
+/// which is the first thing it checks.
+pub fn viewing_2d(settings: Option<Res<ViewportSettings>>) -> bool {
+    settings.map(|s| s.viewport_view).unwrap_or_default() == ViewportView::Two
+}
+
+/// Run condition for [`share_ibl_to_secondary_viewports`]: the primary's
+/// environment map changed, the only thing it copies on.
+pub fn primary_ibl_changed(
+    changed: Query<(), (With<PrimaryViewportCamera>, Changed<EnvironmentMapLight>)>,
+) -> bool {
+    !changed.is_empty()
+}
+
+/// Run condition for [`update_editor_camera_matrix`]: the camera moved, its
+/// projection or target changed, the marker moved to another camera, or the
+/// cached `valid` no longer matches whether there is exactly one camera. In
+/// every other frame it would write the same matrix again.
+#[allow(clippy::type_complexity)]
+pub fn editor_camera_matrix_stale(
+    moved: Query<(), (With<EditorCamera>, Or<(Changed<Camera>, Changed<GlobalTransform>, Added<EditorCamera>)>)>,
+    cameras: Query<(), (With<EditorCamera>, With<Camera>, With<GlobalTransform>)>,
+    mat: Res<EditorCameraMatrix>,
+) -> bool {
+    !moved.is_empty() || mat.valid != cameras.single().is_ok()
 }
 
 /// Cache the editor camera's clip-from-world matrix into a resource each frame,

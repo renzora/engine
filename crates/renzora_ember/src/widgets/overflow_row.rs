@@ -259,6 +259,12 @@ pub(crate) fn arrange_highlight(
     }
 }
 
+/// Run condition for [`arrange_drag`]: a drag is in flight, or one may start
+/// this frame. Anything else returns at its first check.
+pub(crate) fn row_drag_may_act(drag: Res<RowDrag>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    drag.holder.is_some() || mouse.just_pressed(MouseButton::Left)
+}
+
 /// Drag a group by its grip to move it along the toolbar.
 ///
 /// While the button is held the holder is absolutely positioned and follows the

@@ -35,7 +35,21 @@ impl Plugin for AntiAliasingPlugin {
         app.register_type::<FxaaSettings>();
         app.register_type::<SmaaSettings>();
         app.register_type::<TaaSettings>();
-        app.add_systems(Update, (legacy::migrate_legacy, sharpening::sync_cas));
+        // The migration has work only while a legacy component is present; the
+        // sharpening sync only when the routing or a `CasSettings` changed,
+        // and a change made while it is skipped is still newer than its last run.
+        app.add_systems(
+            Update,
+            (
+                legacy::migrate_legacy.run_if(any_match_filter::<
+                    Or<(With<TaaSettings>, With<SmaaSettings>, With<FxaaSettings>)>,
+                >),
+                sharpening::sync_cas.run_if(
+                    resource_changed::<renzora_scene_api::EffectRouting>
+                        .or_eager(any_match_filter::<Changed<CasSettings>>),
+                ),
+            ),
+        );
         app.add_systems(
             PostUpdate,
             (systems::reconcile_anti_aliasing, systems::release_temporal_jitter).chain(),

@@ -131,6 +131,11 @@ impl ShapeCaptures {
         std::mem::take(&mut self.finished)
     }
 
+    /// Whether a finished capture is waiting for [`Self::take_finished`].
+    pub fn has_finished(&self) -> bool {
+        !self.finished.is_empty()
+    }
+
     /// Whether anything is queued or rendering.
     pub fn busy(&self) -> bool {
         !self.queue.is_empty() || !self.active.is_empty()

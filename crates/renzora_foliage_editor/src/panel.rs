@@ -47,7 +47,16 @@ impl Plugin for FoliagePanel {
             Update,
             (
                 (foliage_tile_click, foliage_add_type, foliage_remove_type).in_set(renzora_ember::UiInteractionReactions),
-                count_foliage,
+                // Its own opening check, as a condition. The state test comes
+                // first: the executor checks this gate even while the set's
+                // state gate is shut, and a bare change test would use up the
+                // density maps the project load brought in before any count.
+                count_foliage.run_if(
+                    in_state(SplashState::Editor).and_then(
+                        any_match_filter::<Changed<FoliageDensityMap>>
+                            .or_eager(resource_exists_and_changed::<FoliageConfig>),
+                    ),
+                ),
             )
                 .run_if(in_state(SplashState::Editor)),
         );

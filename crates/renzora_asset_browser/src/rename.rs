@@ -25,6 +25,11 @@ pub(crate) fn start_rename(world: &mut World, path: &Path, surface: RenameSurfac
     }
 }
 
+/// Run condition for [`rename_arm_fire`]: a rename is armed.
+pub(crate) fn rename_armed(state: Res<NativeAssets>) -> bool {
+    state.rename_arm.is_some()
+}
+
 /// Fire a name-click-armed rename once it has survived the double-click window —
 /// the delay is what lets a double-click open the item instead (it clears the
 /// arm). Cancels the arm if the selection has since moved off the item.

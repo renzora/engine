@@ -191,6 +191,13 @@ pub(crate) fn animate_bottom_dock(
     };
 }
 
+/// Run condition for [`animate_bottom_dock`]: the slide has not reached the end
+/// `open` names. Everything that opens or closes the panel writes `open`, so
+/// this turns true on that same frame.
+pub(crate) fn bottom_dock_sliding(bottom: Res<BottomDock>) -> bool {
+    bottom.slide != if bottom.open { 1.0 } else { 0.0 }
+}
+
 /// Smoothstep the linear slide parameter, so the panel eases out of rest at
 /// both ends rather than starting and stopping at full speed.
 fn slide_ease(t: f32) -> f32 {
@@ -319,6 +326,19 @@ pub(crate) fn bottom_dock_drag_reveal(
     }
 }
 
+/// Run condition for [`bottom_dock_drag_reveal`]: a drag is live, or the panel
+/// is still hidden by one that has ended and has to be given back. These are
+/// the only two states in which the system does anything.
+pub(crate) fn bottom_dock_drag_reveal_live(
+    asset_drag: Option<Res<renzora_ui::AssetDragPayload>>,
+    shape_drag: Option<Res<renzora_ui::ShapeDragState>>,
+    hide: Res<BottomDockDragHide>,
+) -> bool {
+    hide.restore.is_some()
+        || asset_drag.is_some_and(|d| d.is_detached)
+        || shape_drag.is_some_and(|s| s.dragging_shape.is_some())
+}
+
 /// A live drag of the bottom panel's top edge: `(cursor y at press, panel
 /// height at press)`. `None` when no drag is in flight.
 ///
@@ -328,6 +348,23 @@ pub(crate) fn bottom_dock_drag_reveal(
 #[derive(Resource, Default)]
 pub(crate) struct BottomDockResize {
     active: Option<(f32, f32)>,
+}
+
+/// Run condition for [`bottom_dock_resize_drag`]: a resize is in flight. With
+/// none, the system would only clear an already-empty `active`.
+pub(crate) fn bottom_dock_resizing(resize: Res<BottomDockResize>) -> bool {
+    resize.active.is_some()
+}
+
+/// Run condition for [`sync_bottom_dock_mode_btn`]: the three things its own
+/// early-out compares. The wrapper's `ComputedNode` changes whenever its laid
+/// out height does, which is what a window resize moves.
+pub(crate) fn bottom_dock_mode_btn_stale(
+    bottom: Res<BottomDock>,
+    spawned: Query<(), Added<BottomDockModeBtn>>,
+    resized: Query<(), (With<DockAreaWrap>, Changed<ComputedNode>)>,
+) -> bool {
+    bottom.is_changed() || !spawned.is_empty() || !resized.is_empty()
 }
 
 /// The bottom panel's top-edge resize grip.

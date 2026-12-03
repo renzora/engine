@@ -251,6 +251,17 @@ pub fn replace_child(runtime: &mut ExternalRuntime, child: Child) {
     runtime.child = Some(child);
 }
 
+/// A runtime child is alive to poll.
+pub fn runtime_child_running(runtime: Res<ExternalRuntime>) -> bool {
+    runtime.child.is_some()
+}
+
+/// The runtime is in its "preparing" grace window, the only phase
+/// [`advance_runtime_phase`] acts in.
+pub fn runtime_preparing(runtime: Res<ExternalRuntime>) -> bool {
+    runtime.phase == RuntimePhase::Preparing
+}
+
 /// Reap the child if it exited on its own (user closed the runtime
 /// window, runtime panicked, etc.) so [`ExternalRuntime::is_alive`] flips
 /// back to false without anyone having to press Stop.

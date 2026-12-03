@@ -63,10 +63,34 @@ enum Want {
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<ShapeThumbs>().add_systems(
         Update,
-        (plan_thumbs, load_thumbs, render_thumbs, collect_thumbs)
+        (
+            plan_thumbs.run_if(plan_has_work),
+            load_thumbs.run_if(|t: Res<ShapeThumbs>| t.state.values().any(|w| matches!(w, Want::Load(_)))),
+            render_thumbs.run_if(|t: Res<ShapeThumbs>| t.state.values().any(|w| matches!(w, Want::Render(_)))),
+            // Runs whenever an answer arrives, or a local capture has
+            // finished. The state test comes first: the executor checks this
+            // gate even while the chain's state gate is shut, and the message
+            // test would then use up an answer the system never read.
+            collect_thumbs.run_if(
+                in_state(renzora_editor_framework::SplashState::Editor).and_then(
+                    on_message::<renzora_platform_api::CompanionJobDone>
+                        .or_eager(|c: Res<ShapeCaptures>| c.has_finished()),
+                ),
+            ),
+        )
             .chain()
             .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
     );
+}
+
+/// The two things [`plan_thumbs`] acts on: the theme's tile colour moving off
+/// the one the pictures were made for, or the registry holding a shape it has
+/// not planned yet. The theme colour is a global, so it is read here each frame
+/// as the system itself would.
+fn plan_has_work(registry: Option<Res<ShapeRegistry>>, thumbs: Res<ShapeThumbs>) -> bool {
+    registry.is_some_and(|registry| {
+        thumbs.clear != Some(rgb(card_bg())) || registry.iter().count() != thumbs.state.len()
+    })
 }
 
 /// Work out where every registered shape's picture lives and whether it is

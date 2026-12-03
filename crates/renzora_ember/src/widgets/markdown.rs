@@ -796,6 +796,12 @@ pub struct MarkdownImage {
 #[derive(Component)]
 pub(crate) struct MarkdownImageAlt;
 
+/// Run condition for [`markdown_images_sync`]: an image is still waiting for
+/// its texture. `done` never goes back to false.
+pub(crate) fn markdown_images_pending(images: Query<&MarkdownImage>) -> bool {
+    images.iter().any(|m| !m.done)
+}
+
 /// Per-frame: give every pending
 /// [`MarkdownImage`] its `ImageNode` (or leave the muted alt text on failure).
 pub(crate) fn markdown_images_sync(

@@ -8,6 +8,16 @@
 
 use bevy::prelude::*;
 
+/// The viewport is hovered (there may be a ray to publish), or the ray it
+/// published last is still there to withdraw. With neither, the system would
+/// remove nothing and return before publishing.
+pub(crate) fn viewport_ray_live(
+    viewport: Option<Res<crate::ViewportState>>,
+    pointers: Option<Res<renzora_scene_api::WorldUiPointers>>,
+) -> bool {
+    viewport.is_some_and(|v| v.hovered) || pointers.is_some_and(|p| p.0.iter().any(|r| r.id == 2))
+}
+
 /// Editor-viewport mouse → world-UI pointer ray (id 2, shared with the
 /// shipped-game publisher which gates itself off in editor sessions). Lives
 /// here beside the other viewport cursor→ray math. Publishing runs in edit

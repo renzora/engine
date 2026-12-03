@@ -61,6 +61,28 @@ impl HierMarquee {
 #[derive(Component)]
 pub(crate) struct HierMarqueeRect;
 
+/// Run condition for [`hier_marquee`]: a band in flight, or a press or release
+/// of the button that starts and ends one. Every release still gets through.
+pub(crate) fn hier_marquee_may_act(marquee: Res<HierMarquee>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    marquee.start.is_some()
+        || mouse.just_pressed(MouseButton::Left)
+        || mouse.just_released(MouseButton::Left)
+}
+
+/// Run condition for [`hier_marquee_overlay`]: a band to draw, or a rectangle
+/// left over from one to despawn.
+pub(crate) fn hier_marquee_overlay_live(
+    marquee: Res<HierMarquee>,
+    rects: Query<(), With<HierMarqueeRect>>,
+) -> bool {
+    marquee.start.is_some() || !rects.is_empty()
+}
+
+/// Run condition for [`hier_marquee_autoscroll`]: its own early-out.
+pub(crate) fn hier_marquee_held(marquee: Res<HierMarquee>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    marquee.start.is_some() && mouse.pressed(MouseButton::Left)
+}
+
 /// Vertical screen band `[top, bottom]` (logical px) a row occupies, from its
 /// UI transform + computed size. Rows are full-width, so only the Y span matters
 /// for a list marquee.

@@ -157,6 +157,17 @@ pub fn refresh_panel_mirror(
     mirror.agent_count = agents.iter().count();
 }
 
+/// Run condition for [`drain_panel_actions`]: the panel queued something. A
+/// poisoned lock answers yes, so the system meets it as it always did.
+pub fn has_pending_actions(state: Res<NavMeshPanelState>) -> bool {
+    state.shared.lock().map_or(true, |s| !s.pending.is_empty())
+}
+
+/// Run condition for [`apply_auto_rebuild_setting`]: the toggle moved.
+pub fn auto_rebuild_toggled(state: Res<NavMeshPanelState>) -> bool {
+    state.shared.lock().map_or(true, |s| s.auto_rebuild_dirty)
+}
+
 /// Apply queued UI actions to the world.
 pub fn drain_panel_actions(
     state: Res<NavMeshPanelState>,

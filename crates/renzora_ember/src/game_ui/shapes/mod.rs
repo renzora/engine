@@ -133,6 +133,12 @@ shape_material!(
 
 /// Install one shape's material pipeline, its repaint system and its
 /// rehydration. Called only for the shapes this build includes.
+///
+/// Both systems are gated on the shape existing. There are nine shapes and
+/// most frames have none of any, so ungated they were eighteen systems the
+/// executor dispatched every frame to find nothing. Both react only to
+/// `Changed`/`Added` shape components and keep no `Local`, so a shape added
+/// while the gate was shut is still newer than their last run when it opens.
 #[allow(dead_code)]
 fn add_shape<M, Marker>(app: &mut App, sync: impl IntoScheduleConfigs<bevy::ecs::system::ScheduleSystem, Marker>)
 where
@@ -140,7 +146,10 @@ where
     M::Data: PartialEq + Eq + std::hash::Hash + Clone,
 {
     app.add_plugins(UiMaterialPlugin::<M>::default());
-    app.add_systems(Update, (sync, rehydrate_shape_material::<M>));
+    app.add_systems(
+        Update,
+        (sync, rehydrate_shape_material::<M>).run_if(any_with_component::<M::Shape>),
+    );
 }
 
 /// Rehydrates a shape's `MaterialNode` after scene deserialization (or a fresh

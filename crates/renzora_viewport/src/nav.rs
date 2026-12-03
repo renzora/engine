@@ -80,7 +80,13 @@ pub(crate) fn register(app: &mut App) {
     app.init_resource::<NavDragLatch>();
     app.add_systems(
         Update,
-        (nav_input, nav_visuals).run_if(in_state(SplashState::Editor)),
+        (
+            nav_input,
+            // State test first in the same condition: its `Local` and change
+            // checks would otherwise be used up on the splash screen.
+            nav_visuals.run_if(in_state(SplashState::Editor).and_then(nav_visuals_stale)),
+        )
+            .run_if(in_state(SplashState::Editor)),
     );
 }
 
@@ -203,6 +209,26 @@ fn nav_btn(commands: &mut Commands, fonts: &EmberFonts, kind: NavButton, icon: &
     b
 }
 
+/// [`nav_visuals`]'s trigger. The drag latches are atomics, which change
+/// detection cannot see, so the last values are kept here and compared; the
+/// grid flag and a button's interaction (new buttons included) are the rest of
+/// what it reads.
+fn nav_visuals_stale(
+    nav: Res<NavOverlayState>,
+    settings: Option<Res<ViewportSettings>>,
+    buttons: Query<(), (With<NavButton>, Changed<UiInteraction>)>,
+    mut last: Local<Option<(bool, bool, bool)>>,
+) -> bool {
+    let key = (
+        nav.pan_dragging.load(Ordering::Relaxed),
+        nav.zoom_dragging.load(Ordering::Relaxed),
+        settings.as_ref().is_some_and(|s| s.show_grid),
+    );
+    let moved = *last != Some(key);
+    *last = Some(key);
+    moved || settings.is_some_and(|s| s.is_changed()) || !buttons.is_empty()
+}
+
 /// Recolor the buttons: accent fill while a drag is latched, hover wash on
 /// hover, and a lit Grid — brightened glyph over an [`ACTIVE_WASH`] of accent —
 /// while the grid is on.
@@ -233,12 +259,16 @@ fn nav_visuals(
         // Hover outranks the lit wash so the button still answers the cursor
         // while the grid is on — otherwise the one control you are most likely
         // to click twice in a row is the one that stops acknowledging you.
-        bg.0 = match (latched, hovered, lit) {
+        // Compared first: a blind write marked every button changed each frame.
+        let want = match (latched, hovered, lit) {
             (true, _, _) => rgb(accent()),
             (false, true, _) => rgb(hover_bg()),
             (false, false, true) => accent_wash(),
             (false, false, false) => Color::NONE,
         };
+        if bg.0 != want {
+            bg.0 = want;
+        }
 
         let tint = if lit { accent_glyph() } else { rgb(glyph()) };
         for child in children.iter() {

@@ -220,6 +220,16 @@ impl Plugin for DistanceFogPlugin {
     fn build(&self, app: &mut App) {
         info!("[runtime] DistanceFogPlugin");
         app.register_type::<DistanceFogSettings>();
-        app.add_systems(Update, reconcile_world_environment);
+        // Work comes only from the routing changing, an environment changing,
+        // or one being removed. The removal gate runs eagerly every frame, so
+        // the system runs on any frame its own reader has something to read.
+        app.add_systems(
+            Update,
+            reconcile_world_environment.run_if(
+                resource_changed::<renzora_scene_api::EffectRouting>
+                    .or_eager(any_match_filter::<Changed<WorldEnvironment>>)
+                    .or_eager(any_component_removed::<WorldEnvironment>),
+            ),
+        );
     }
 }

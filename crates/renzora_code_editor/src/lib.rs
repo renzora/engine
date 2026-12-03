@@ -487,7 +487,18 @@ impl Plugin for CodeEditorPlugin {
                 sync_selection_sources,
                 consume_open_code_editor_file,
                 reload_saved_ui_templates,
-                sync_asset_filter_for_scripting,
+                // Follows the dock's panel set alone; a filter someone else
+                // wrote is checked again too. The state test comes first, here
+                // and on the compile button: the executor checks these gates
+                // even while the set's state gate is shut, and a bare change
+                // test would use up the dock and toolbar the splash built.
+                sync_asset_filter_for_scripting.run_if(
+                    in_state(SplashState::Editor).and_then(
+                        resource_changed_or_removed::<renzora_ember::dock::Dock>.or_eager(
+                            resource_changed::<renzora_editor_framework::AssetBrowserExtensionFilter>,
+                        ),
+                    ),
+                ),
                 sync_settings_to_code_editor_prefs,
                 // Its key shortcuts act on a key going down, which the set's
                 // condition counts as well.
@@ -496,8 +507,14 @@ impl Plugin for CodeEditorPlugin {
                     .in_set(renzora_ember::UiInteractionReactions),
                 // Not gated on the panel being active: the toolbar is spawned
                 // once by the shell's host and its visibility has to be right
-                // the moment the panel is shown, not a frame later.
-                sync_compile_button,
+                // the moment the panel is shown, not a frame later. It depends
+                // only on the active tab and the button's own node.
+                sync_compile_button.run_if(
+                    in_state(SplashState::Editor).and_then(
+                        resource_changed_or_removed::<CodeEditorState>
+                            .or_eager(any_match_filter::<(Changed<Node>, With<CompileShaderBtn>)>),
+                    ),
+                ),
                 compile_shader_click.in_set(renzora_ember::UiInteractionReactions),
             )
                 .run_if(in_state(SplashState::Editor)),

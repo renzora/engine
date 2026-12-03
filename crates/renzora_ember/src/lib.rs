@@ -101,7 +101,18 @@ impl Plugin for EmberRuntimePlugin {
         // and could build no dropdown, label or text input.
         app.init_resource::<font::FontRegistry>()
             .add_message::<renzora_project_api::project_files::ProjectFileChanged>()
-            .add_systems(Update, (font::load_fonts, font::scan_project_fonts));
+            .add_systems(
+                Update,
+                (
+                    // A one-shot: it waits for the icon font, then builds
+                    // `EmberFonts` and never has anything to do again.
+                    font::load_fonts.run_if(
+                        not(resource_exists::<font::EmberFonts>)
+                            .and_then(resource_exists::<icons::PhosphorFont>),
+                    ),
+                    font::scan_project_fonts.run_if(font::project_fonts_may_have_changed),
+                ),
+            );
         // The screen-space cursor scroll-thumb drags follow (and, in the
         // editor, divider and tab drags and torn-off windows). Also once owned
         // by the dock, which left a game's scroll areas failing every frame.

@@ -94,5 +94,7 @@ fn drag_system(
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, drag_system);
+    // A drag's state lives on the `Draggable` itself, so with none there is
+    // neither a drag to start nor one to finish.
+    app.add_systems(Update, drag_system.run_if(any_with_component::<Draggable>));
 }

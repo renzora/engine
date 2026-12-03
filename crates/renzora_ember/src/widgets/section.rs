@@ -14,7 +14,7 @@ pub(crate) struct SectionPlugin;
 
 impl Plugin for SectionPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, section_toggle);
+        app.add_systems(Update, section_toggle.in_set(crate::UiInteractionReactions));
     }
 }
 

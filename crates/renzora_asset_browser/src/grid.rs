@@ -138,6 +138,37 @@ pub(crate) fn mark_listing_stale(
     }
 }
 
+/// The folder the listing is of, and the signature of everything that decides
+/// what it holds. `None` with no project open.
+fn listing_key(
+    state: &NativeAssets,
+    project: Option<&renzora_project_api::CurrentProject>,
+) -> Option<(PathBuf, u64)> {
+    let folder = state.current.clone().or_else(|| project.map(|p| p.path.clone()))?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    folder.hash(&mut h);
+    state.search.to_lowercase().hash(&mut h);
+    (state.sort as u8).hash(&mut h);
+    state.sort_desc.hash(&mut h);
+    let sig = h.finish();
+    Some((folder, sig))
+}
+
+/// Run condition for [`refresh_listing`] (and `track_visible_order`, which only
+/// mirrors what it writes): the listing is out of date. Compared from state
+/// rather than from change ticks on purpose. This is evaluated even while the
+/// panel is hidden and skipped, and a change tick consumed then would leave
+/// the listing stale when the panel comes back.
+pub(crate) fn listing_stale(
+    state: Res<NativeAssets>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
+) -> bool {
+    match listing_key(&state, project.as_deref()) {
+        Some((_, sig)) => sig != state.listing_sig || state.listing_dirty,
+        None => !state.listing.is_empty(),
+    }
+}
+
 /// Rescan the current folder into [`NativeAssets::listing`], but only when the
 /// folder/search/sort changed or something marked it dirty. This replaces a
 /// per-frame `read_dir` + a `metadata()` syscall per file — which, on a folder
@@ -147,23 +178,12 @@ pub(crate) fn refresh_listing(
     mut state: ResMut<NativeAssets>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
 ) {
-    let folder = state
-        .current
-        .clone()
-        .or_else(|| project.as_ref().map(|p| p.path.clone()));
-    let Some(folder) = folder else {
+    let Some((folder, sig)) = listing_key(&state, project.as_deref()) else {
         if !state.listing.is_empty() {
             state.listing = std::sync::Arc::new(Vec::new());
         }
         return;
     };
-
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    folder.hash(&mut h);
-    state.search.to_lowercase().hash(&mut h);
-    (state.sort as u8).hash(&mut h);
-    state.sort_desc.hash(&mut h);
-    let sig = h.finish();
 
     if sig == state.listing_sig && !state.listing_dirty {
         return;

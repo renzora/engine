@@ -53,7 +53,8 @@ pub(crate) fn register(app: &mut App) {
         Update,
         (
             toolbar_click.in_set(renzora_ember::UiInteractionReactions),
-            sync_toolbar_order,
+            // Needs the toolbar row; its `Local` only caches the saved order.
+            sync_toolbar_order.run_if(any_with_component::<UiToolbarRow>),
         )
             .run_if(in_state(SplashState::Editor)),
     );

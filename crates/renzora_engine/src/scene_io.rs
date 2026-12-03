@@ -35,8 +35,8 @@ mod sprites;
 // One flat public seam, unchanged by the split — every name here was a
 // top-level item of this file before.
 pub use cameras::{
-    enforce_single_active_camera, rehydrate_cameras, rehydrate_visibility, sync_play_mode_camera,
-    sync_scene_camera_to_editor_camera,
+    cameras_need_rehydrate, enforce_single_active_camera, rehydrate_cameras, rehydrate_visibility,
+    sync_play_mode_camera, sync_scene_camera_to_editor_camera, visibility_needs_rehydrate,
 };
 pub use events::{
     SceneLoadFailed, SceneLoadPhase, SceneLoadState, SceneLoaded, SceneLoadedWithSkippedTypes,
@@ -46,7 +46,7 @@ pub use instances::{
     save_all_scene_instances, scene_instance_added_in_game,
     save_prefab_source, spawn_scene_instance, would_create_reference_cycle, SceneReferenceCache,
 };
-pub use lights::{rehydrate_lights, rehydrate_suns};
+pub use lights::{lights_need_rehydrate, rehydrate_lights, rehydrate_suns, suns_present};
 pub use load::{load_current_scene, load_scene, load_scene_from_string};
 pub use meshes::MeshInstanceLoadFailed;
 pub use save::{
@@ -56,7 +56,10 @@ pub use save::{
 pub use snapshot::{snapshot_entity_subtrees, spawn_entities_from_snapshot};
 
 #[cfg(feature = "render_3d")]
-pub use meshes::{apply_edited_meshes, rebuild_changed_primitives, rehydrate_meshes};
+pub use meshes::{
+    apply_edited_meshes, edited_meshes_pending, meshes_need_rehydrate, rebuild_changed_primitives,
+    rehydrate_meshes,
+};
 
 #[cfg(all(feature = "render_3d", feature = "gltf"))]
 pub use meshes::{

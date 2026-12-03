@@ -19,6 +19,21 @@ use renzora_scene_api::{DefaultCamera, EditorCamera, SceneCamera};
 use renzora_project_api::{PlayModeCamera, PlayModeState, ViewportRenderTarget};
 use std::collections::BTreeSet;
 
+/// Run condition for [`rehydrate_visibility`]: a parent still missing
+/// `Visibility`.
+pub fn visibility_needs_rehydrate(missing: Query<(), (With<Children>, Without<Visibility>)>) -> bool {
+    !missing.is_empty()
+}
+
+/// Run condition for [`rehydrate_cameras`]: the same emptiness test it opens
+/// with.
+#[allow(clippy::type_complexity)]
+pub fn cameras_need_rehydrate(
+    missing: Query<(), (With<SceneCamera>, Without<Camera3d>, Without<Camera2d>)>,
+) -> bool {
+    !missing.is_empty()
+}
+
 /// Ensure parent entities have `Visibility` so transform/visibility propagation works.
 /// Fixes groups/empty parents that were saved without `Visibility`.
 pub fn rehydrate_visibility(

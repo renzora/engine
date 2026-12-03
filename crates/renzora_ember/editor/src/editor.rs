@@ -20,7 +20,9 @@ pub struct HuiEditorPlugin;
 impl Plugin for HuiEditorPlugin {
     fn build(&self, app: &mut App) {
         register_editor_entries(app);
-        app.add_systems(Update, tag_built_nodes);
+        // Reacts only to `Added<Tags>`, so with no bevy_hui node anywhere it
+        // has nothing to do and nothing to miss.
+        app.add_systems(Update, tag_built_nodes.run_if(any_with_component::<Tags>));
     }
 }
 

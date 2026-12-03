@@ -189,6 +189,32 @@ pub(crate) fn project_root(w: &Rx) -> Option<PathBuf> {
     w.get_resource::<renzora_project_api::CurrentProject>().map(|p| p.path.clone())
 }
 
+/// Run condition for [`publish_cwd`]: anything its answer is made of may have
+/// moved. That is the open folder or the project (both change-detected), the
+/// editor being entered (a change made on the splash, where this is skipped,
+/// would otherwise not be published), or an OS file drag being over the window
+/// now or on the last frame, since the hovered folder is read from pointer
+/// state that has no change tick of its own here.
+pub(crate) fn cwd_may_have_moved(
+    state: Res<NativeAssets>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
+    splash: Option<Res<State<renzora_editor_framework::SplashState>>>,
+    hovering: Option<Res<renzora_project_api::FileDragHovering>>,
+    cwd: Res<renzora_project_api::AssetBrowserCwd>,
+    mut was_dragging: Local<bool>,
+) -> bool {
+    let dragging = hovering.is_some_and(|h| h.0);
+    let was = std::mem::replace(&mut *was_dragging, dragging);
+    dragging
+        || was
+        || state.is_changed()
+        || splash.is_some_and(|s| s.is_changed())
+        || match project {
+            Some(p) => p.is_changed(),
+            None => cwd.0.is_some(),
+        }
+}
+
 /// Republish the current folder as a project-relative, forward-slashed path
 /// (`""` = project root) into [`AssetBrowserCwd`](renzora_project_api::AssetBrowserCwd)
 /// so the importer's drop handler targets it. Mirrors the relative-path

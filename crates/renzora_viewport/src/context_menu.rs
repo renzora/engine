@@ -26,7 +26,15 @@ const CLICK_SLOP_PX: f32 = 5.0;
 pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
-        open_viewport_menu.run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+        open_viewport_menu
+            .run_if(in_state(renzora_editor_framework::SplashState::Editor))
+            // It acts only on the right button going down, being held or
+            // coming up, so its `Local` press always sees the release.
+            .run_if(|m: Res<ButtonInput<MouseButton>>| {
+                m.pressed(MouseButton::Right)
+                    || m.just_pressed(MouseButton::Right)
+                    || m.just_released(MouseButton::Right)
+            }),
     );
 }
 

@@ -872,22 +872,44 @@ impl Plugin for TilemapPlugin {
             .register_type::<TileImageOffset>()
             .register_type::<TileShape>()
             .register_type::<GridShape>();
+        //
+        // Every system here works only on tilemap entities, so a scene without
+        // a tilemap skips them all. Those keyed on `Changed`/`Added` lose
+        // nothing: a change made while gated is still newer than their last run.
         app.add_systems(
             Update,
-            (sync_tilesets, sync_tileset_images, force_nearest_tileset_sampler).chain(),
+            (sync_tilesets, sync_tileset_images, force_nearest_tileset_sampler)
+                .chain()
+                .run_if(
+                    any_with_component::<TilemapLayer>
+                        .or_else(any_with_component::<TilesetHandle>)
+                        .or_else(any_with_component::<TilesetImages>),
+                ),
         );
         // Re-lay painted tiles when a layer's grid or tile offset changes.
-        app.add_systems(Update, relayout_tiles);
-        // Bake picked-cell objects into single sprites (editor + shipped game).
-        app.add_systems(Update, build_tile_object_sprites);
-        // Merged static colliders for solid-marked tiles (editor + shipped game).
-        app.add_systems(Update, rebuild_tile_colliders);
-        // Paint-layer opacity → tiles (editor + shipped game).
-        app.add_systems(Update, apply_paint_layer_visuals);
-        // Tall walls: stacked tier copies of each tile (editor + shipped game).
-        app.add_systems(Update, sync_tile_tiers.after(apply_paint_layer_visuals));
         // Older scenes: stack their layers by the old order numbers, once.
-        app.add_systems(Update, stack_layers_by_hierarchy);
+        app.add_systems(
+            Update,
+            (relayout_tiles, stack_layers_by_hierarchy).run_if(any_with_component::<TilemapLayer>),
+        );
+        // Bake picked-cell objects into single sprites (editor + shipped game).
+        app.add_systems(Update, build_tile_object_sprites.run_if(any_with_component::<TileObject>));
+        // Merged static colliders for solid-marked tiles (editor + shipped game).
+        // With no owner it builds nothing; a tile removal it misses while gated
+        // only asks for a recheck, which the content key makes a no-op.
+        app.add_systems(
+            Update,
+            rebuild_tile_colliders.run_if(any_match_filter::<
+                Or<(With<TilemapLayer>, With<TilemapPaintLayer>)>,
+            >),
+        );
+        // Paint-layer opacity → tiles (editor + shipped game).
+        // Tall walls: stacked tier copies of each tile (editor + shipped game).
+        app.add_systems(
+            Update,
+            (apply_paint_layer_visuals, sync_tile_tiers.after(apply_paint_layer_visuals))
+                .run_if(any_with_component::<TilemapPaintLayer>),
+        );
     }
 }
 

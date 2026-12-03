@@ -30,11 +30,26 @@ const LINE: Color = Color::srgb(1.0, 0.82, 0.25);
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<Measure2d>().add_systems(
         Update,
-        (track_measure_2d, draw_measure_2d)
+        (
+            track_measure_2d.run_if(measure_tool_live),
+            draw_measure_2d.run_if(measure_shown),
+        )
             .chain()
             .after(renzora_viewport_api::Camera2dControlSystems)
             .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
     );
+}
+
+/// [`track_measure_2d`]'s trigger: the tool is up, or a line it left has to
+/// be cleared. With neither it would return without touching anything.
+fn measure_tool_live(settings: Option<Res<ViewportSettings>>, measure: Res<Measure2d>) -> bool {
+    measure.start.is_some() || settings.is_some_and(|s| s.measure_2d)
+}
+
+/// [`draw_measure_2d`]'s trigger: a line to draw, or last frame's label to
+/// despawn.
+fn measure_shown(measure: Res<Measure2d>, labels: Query<(), With<MeasureLabel>>) -> bool {
+    measure.start.is_some() || !labels.is_empty()
 }
 
 /// Follow the left button while the tool is up.

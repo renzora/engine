@@ -47,8 +47,8 @@ pub use slide::{PendingKinematicSlides, PendingSlide};
 
 use bevy::prelude::*;
 use renzora_physics_api::physics::{
-    PhysicsBackends, PhysicsCommand, PhysicsCommands, PhysicsDim, PhysicsSet, PhysicsSettings,
-    ResolvedCollider,
+    BodyVelocity, PhysicsBackends, PhysicsCommand, PhysicsCommands, PhysicsContacts, PhysicsDim, PhysicsSet,
+    PhysicsSettings, ResolvedCollider,
 };
 use renzora_project_api::PlayModeState;
 
@@ -124,8 +124,8 @@ impl Plugin for PhysicsPlugin {
         app.add_systems(
             Update,
             (
-                auto_fit::mark_new_collision_shapes,
-                auto_fit::auto_fit_collision_shapes,
+                auto_fit::mark_new_collision_shapes.run_if(any_with_component::<CollisionShapeData>),
+                auto_fit::auto_fit_collision_shapes.run_if(any_with_component::<auto_fit::PendingAutoFit>),
             )
                 .chain()
                 .before(PhysicsSet::Prepare),
@@ -150,24 +150,53 @@ impl Plugin for PhysicsPlugin {
             Update,
             (
                 (
+                    // Reads `RemovedComponents`, so never gated.
                     handle_removed_physics_data,
-                    auto_init_physics,
-                    sync_physics_data,
-                    resolve::resolve_mesh_colliders,
-                    resolve::resolve_model_colliders,
+                    // Each of these only does per-entity work over the
+                    // entities its gate looks for (a `Changed` filter
+                    // included), so a shut gate means nothing to do and an
+                    // edit made meanwhile is still new when it opens.
+                    auto_init_physics.run_if(
+                        any_match_filter::<(
+                            Without<RuntimePhysics>,
+                            Or<(With<PhysicsBodyData>, With<CollisionShapeData>)>,
+                        )>,
+                    ),
+                    sync_physics_data.run_if(any_with_component::<RuntimePhysics>),
+                    resolve::resolve_mesh_colliders.run_if(any_with_component::<resolve::PendingMeshCollider>),
+                    // Its `Local` is per-root settle bookkeeping, pruned to the
+                    // live roots on every run, so pausing it with no root
+                    // anywhere loses nothing.
+                    resolve::resolve_model_colliders.run_if(any_match_filter::<resolve::ModelRootFilter>),
                 ),
-                read_state::auto_init_physics_read_state,
-                read_state::auto_init_collision_read_state,
+                read_state::auto_init_physics_read_state.run_if(
+                    any_match_filter::<(
+                        With<PhysicsBodyData>,
+                        Or<(Without<PhysicsReadState>, Without<BodyVelocity>)>,
+                    )>,
+                ),
+                read_state::auto_init_collision_read_state.run_if(
+                    any_match_filter::<(
+                        With<PhysicsBodyData>,
+                        Or<(Without<read_state::CollisionReadState>, Without<PhysicsContacts>)>,
+                    )>,
+                ),
             )
                 .in_set(PhysicsSet::Prepare),
         );
         app.add_systems(
             Update,
             (
-                read_state::update_physics_read_state,
-                read_state::update_collision_read_state,
-                apply_property_commands,
-                stats::count_physics_stats,
+                read_state::update_physics_read_state.run_if(any_with_component::<PhysicsReadState>),
+                read_state::update_collision_read_state
+                    .run_if(any_with_component::<read_state::CollisionReadState>),
+                // Work comes only from a panel edit queued in the state, or
+                // from the settings it mirrors moving. Eager so both change
+                // ticks advance on every check.
+                apply_property_commands.run_if(
+                    resource_changed::<PhysicsPropertiesState>.or_eager(resource_changed::<PhysicsSettings>),
+                ),
+                stats::count_physics_stats.run_if(stats::stats_may_have_changed),
             )
                 .in_set(PhysicsSet::Read),
         );

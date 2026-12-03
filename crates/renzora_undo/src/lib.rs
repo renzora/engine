@@ -77,7 +77,16 @@ impl Plugin for UndoPlugin {
             // RenzoraEditorPlugin also initialises it, but we can't rely on
             // that running first.
             .init_resource::<renzora_editor_framework::EditorActionHooks>()
-            .add_systems(Update, route_undo_context)
+            // The routed context follows the document context and the focused
+            // panel, nothing else; a stack written or replaced is re-checked too.
+            .add_systems(
+                Update,
+                route_undo_context.run_if(
+                    resource_changed_or_removed::<renzora_ui::EditorContext>
+                        .or_eager(resource_changed_or_removed::<renzora_ember::dock::FocusedPanel>)
+                        .or_eager(resource_changed::<UndoStacks>),
+                ),
+            )
             // The four exclusive systems below are each a sync point for their
             // whole schedule even on a frame they return at once, which is
             // nearly every frame. Each condition is the system's own opening

@@ -144,7 +144,9 @@ impl Plugin for AudioPlugin {
                 // it, so a plugin that loaded this frame is usable this frame.
                 .add_systems(
                     Update,
-                    runtime::adopt_backend.before(AudioSet::Commands),
+                    runtime::adopt_backend
+                        .before(AudioSet::Commands)
+                        .run_if(runtime::backend_waiting),
                 )
                 // After adoption, so the first frame of a shipped runtime — where
                 // the scene is already spawned and the backend arrives the same
@@ -157,14 +159,26 @@ impl Plugin for AudioPlugin {
                 )
                 .add_systems(
                     Update,
-                    systems::process_audio_commands.in_set(AudioSet::Commands),
+                    systems::process_audio_commands
+                        .in_set(AudioSet::Commands)
+                        .run_if(systems::has_audio_commands),
                 )
-                .add_systems(Update, systems::sync_spatial_audio.in_set(AudioSet::Sync))
-                // After the command pass, so a restart it queues is picked up on
-                // the next frame rather than racing this one's playback.
                 .add_systems(
                     Update,
-                    systems::apply_audio_player_edits.in_set(AudioSet::Sync),
+                    systems::sync_spatial_audio
+                        .in_set(AudioSet::Sync)
+                        .run_if(runtime::link_active.and_then(systems::has_entity_voices)),
+                )
+                // After the command pass, so a restart it queues is picked up on
+                // the next frame rather than racing this one's playback.
+                // Gated on a player existing: it reacts only to
+                // `Changed<AudioPlayer>`, and its `Local` remembers each
+                // player's clip as of its last change, so none is missed.
+                .add_systems(
+                    Update,
+                    systems::apply_audio_player_edits
+                        .in_set(AudioSet::Sync)
+                        .run_if(any_with_component::<components::AudioPlayer>),
                 )
                 // Reconcile the board with the settings store before pushing it
                 // at the backend, so a volume a script or settings menu set this
@@ -173,35 +187,63 @@ impl Plugin for AudioPlugin {
                 .add_systems(
                     Update,
                     (
-                        mixer::sync_mixer_with_settings,
-                        runtime::sync_mixer_to_backend,
-                        mixer::persist_audio_settings,
+                        // It returns at once unless one of the two changed
+                        // since it last ran (or it has never agreed), and
+                        // both start out changed, so this is the same test
+                        // made before dispatch. Eager so both ticks advance.
+                        mixer::sync_mixer_with_settings.run_if(
+                            resource_exists_and_changed::<renzora_project_api::CurrentProject>
+                                .or_eager(resource_exists_and_changed::<mixer::MixerState>),
+                        ),
+                        runtime::sync_mixer_to_backend.run_if(runtime::link_active),
+                        // Not gated on a change: a save held back by its
+                        // throttle is retried on a later, quiet frame.
+                        mixer::persist_audio_settings.run_if(|session: Option<Res<renzora_project_api::EditorSession>>| {
+                            mixer::may_write_project_file(session.as_deref())
+                        }),
                     )
                         .chain()
                         .in_set(AudioSet::Sync),
                 )
                 // The per-frame conversation last: it collects the meters and the
                 // finished voices, which every system above may have added to.
-                .add_systems(Update, runtime::audio_update.in_set(AudioSet::Cleanup))
+                .add_systems(
+                    Update,
+                    runtime::audio_update.in_set(AudioSet::Cleanup).run_if(runtime::link_active),
+                )
                 // After the update that drops finished voices, so the marker
                 // clears on the same frame a sound ends rather than a frame late.
                 .add_systems(
                     Update,
-                    runtime::mark_emitting_entities.after(runtime::audio_update),
+                    runtime::mark_emitting_entities
+                        .after(runtime::audio_update)
+                        .run_if(runtime::emitting_may_change),
                 )
-                .add_systems(Update, systems::preview_audio_system)
+                .add_systems(Update, systems::preview_audio_system.run_if(systems::preview_playing))
                 .add_systems(
                     Update,
-                    systems::drop_despawned_voices.in_set(AudioSet::Cleanup),
+                    systems::drop_despawned_voices
+                        .in_set(AudioSet::Cleanup)
+                        .run_if(systems::has_entity_voices),
                 )
-                .add_systems(Update, sync_audio_devices)
-                .add_systems(Update, timeline_scheduler::tick_transport)
+                // Its answer moves only when the link is adopted or lost, and
+                // both are writes to `AudioLink`.
+                .add_systems(Update, sync_audio_devices.run_if(resource_changed::<AudioLink>))
+                .add_systems(
+                    Update,
+                    timeline_scheduler::tick_transport.run_if(timeline_scheduler::transport_playing),
+                )
                 .add_systems(
                     Update,
                     timeline_scheduler::drive_clip_playback
-                        .after(timeline_scheduler::tick_transport),
+                        .after(timeline_scheduler::tick_transport)
+                        .run_if(timeline_scheduler::clips_need_driving),
                 )
-                .add_systems(Update, timeline_scheduler::cache_clip_durations);
+                .add_systems(
+                    Update,
+                    timeline_scheduler::cache_clip_durations
+                        .run_if(timeline_scheduler::clips_need_durations),
+                );
 
             // Consume audio ScriptActions (play_sound/play_music/etc.) emitted by
             // scripts, forwarding them to the command queue.

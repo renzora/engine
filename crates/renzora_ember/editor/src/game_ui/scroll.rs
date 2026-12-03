@@ -49,7 +49,15 @@ pub(crate) fn register(app: &mut App) {
     app.init_resource::<ThumbDrag>();
     app.add_systems(
         Update,
-        (position_scrollbars, drag_thumbs)
+        (
+            // Returns at once without the canvas area it measures against.
+            position_scrollbars.run_if(any_with_component::<RulerArea>),
+            // Its drag lives in `ThumbDrag`, and the gate stays open while
+            // one is recorded, so the release that ends it is always seen.
+            drag_thumbs.run_if(|mouse: Res<ButtonInput<MouseButton>>, drag: Res<ThumbDrag>| {
+                mouse.pressed(MouseButton::Left) || drag.0.is_some()
+            }),
+        )
             .after(crate::game_ui::geometry::snapshot_widgets)
             .run_if(in_state(renzora_project_api::SplashState::Editor)),
     );

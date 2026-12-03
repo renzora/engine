@@ -74,6 +74,12 @@ pub(crate) struct ToastStack {
     container: Option<Entity>,
 }
 
+/// Run condition for [`drain_toasts`]: a toast is queued, or one is on screen
+/// and has to be timed out.
+pub(crate) fn toasts_pending(queue: Res<ToastQueue>, live: Query<(), With<LiveToast>>) -> bool {
+    !queue.pending.is_empty() || !live.is_empty()
+}
+
 /// Show queued toasts up to [`MAX_VISIBLE`] and take down the expired ones.
 pub(crate) fn drain_toasts(
     mut commands: Commands,

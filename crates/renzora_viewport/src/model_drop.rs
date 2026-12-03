@@ -870,6 +870,28 @@ pub fn auto_discover_animations(
 
 // ── Drag-time mesh-only preview ────────────────────────────────────────────
 
+/// [`spawn_loaded_gltfs`] has loads to wait on.
+pub fn gltf_loads_pending(pending: Res<PendingGltfLoads>) -> bool {
+    !pending.loads.is_empty()
+}
+
+/// [`track_model_drag_preview`]'s trigger: an asset is being dragged, or the
+/// cursor flag a past drag left set still has to be cleared. Without a
+/// payload, clearing that flag is all it does.
+pub fn model_drag_live(payload: Option<Res<AssetDragPayload>>, state: Res<ModelDragPreviewState>) -> bool {
+    payload.is_some() || state.cursor_in_viewport
+}
+
+/// [`update_model_drag_ghost`]'s trigger: a ghost to move, a cursor over the
+/// viewport to spawn one under, or a stand-in left to despawn. With none of
+/// them it has nothing to touch.
+pub fn model_ghost_live(
+    state: Res<ModelDragPreviewState>,
+    placeholders: Query<(), With<ModelDragPlaceholder>>,
+) -> bool {
+    state.ghost_root.is_some() || state.cursor_in_viewport || !placeholders.is_empty()
+}
+
 /// System: track the active model drag, kick off the full Gltf load the
 /// first time it enters the viewport, and update the cursor ground position
 /// every frame.

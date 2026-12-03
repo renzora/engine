@@ -81,7 +81,15 @@ pub fn register(app: &mut App) {
         // panel, the game would stay drawn over whichever tab replaced it.
         .always(
             Update,
-            place_game_window.run_if(in_state(SplashState::Editor)),
+            // Without a game process it only resets its state, which is
+            // already reset unless the runtime was just written (the game
+            // having gone). State test first in the same condition, so a game
+            // that went while the splash screen was up is still seen.
+            place_game_window.run_if(
+                in_state(SplashState::Editor).and_then(|runtime: Res<ExternalRuntime>| {
+                    runtime.pid().is_some() || runtime.is_changed()
+                }),
+            ),
         );
 }
 

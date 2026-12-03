@@ -273,10 +273,13 @@ impl Plugin for UpdatePlugin {
                 .add_systems(
                     Update,
                     (
-                        watch_dev_mode,
-                        open_on_request,
-                        poll_check,
-                        poll_download,
+                        // Each returns at once unless this holds.
+                        watch_dev_mode
+                            .run_if(resource_exists_and_changed::<renzora_project_api::DevMode>),
+                        open_on_request
+                            .run_if(resource_exists::<renzora_project_api::UpdateRequested>),
+                        poll_check.run_if(|state: Res<UpdateState>| state.check_rx.is_some()),
+                        poll_download.run_if(|state: Res<UpdateState>| state.download.is_some()),
                     ),
                 );
             dialog::register(_app);

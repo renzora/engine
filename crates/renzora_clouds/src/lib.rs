@@ -766,7 +766,16 @@ impl Plugin for CloudsPlugin {
                 noise::CloudNoisePlugin,
             ))
             .init_resource::<CloudsState>()
-            .add_systems(Update, sync_clouds)
+            // With no `CloudsData` and no dome left to despawn there is nothing
+            // to build, move or tear down; only the change-logged diagnostics
+            // would have run.
+            .add_systems(
+                Update,
+                sync_clouds.run_if(
+                    any_with_component::<CloudsData>
+                        .or_else(|state: Res<CloudsState>| state.entity.is_some()),
+                ),
+            )
             .add_observer(add_to_world_environment);
         probe::build(app);
     }

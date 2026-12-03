@@ -14,7 +14,21 @@ use renzora_world_api::sun::CONTACT_SHADOW_STEPS;
 use crate::Sun;
 
 pub(crate) fn register(app: &mut App) {
-    app.add_systems(Update, (match_shadow_filtering, sync_contact_shadow_settings));
+    // The contact-shadow copy has work only when a Sun changed or went away, or
+    // a camera's `ContactShadows` changed (added counts); a change made while it
+    // is skipped is still newer than its last run. `match_shadow_filtering`
+    // stays ungated: any light of three kinds, changed or removed, can flip it.
+    app.add_systems(
+        Update,
+        (
+            match_shadow_filtering,
+            sync_contact_shadow_settings.run_if(
+                any_match_filter::<Changed<Sun>>
+                    .or_eager(any_match_filter::<Changed<ContactShadows>>)
+                    .or_eager(any_component_removed::<Sun>),
+            ),
+        ),
+    );
 }
 
 /// Switch every 3D camera to temporal shadow filtering while any light casts

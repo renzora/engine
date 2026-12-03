@@ -264,7 +264,7 @@ pub struct VirtualScrollPlugin;
 
 impl Plugin for VirtualScrollPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, update_virtual_metrics);
+        app.add_systems(Update, update_virtual_metrics.run_if(any_with_component::<VirtualList>));
     }
 }
 

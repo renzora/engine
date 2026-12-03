@@ -54,6 +54,22 @@ pub(crate) fn build_search_box(commands: &mut Commands, fonts: &EmberFonts) -> E
     input
 }
 
+/// Run condition for [`hier_search_placeholder`]: what the placeholder is made
+/// of may have moved. That is a new field, the hierarchy filter, or the
+/// language (a revision counter with no change tick, so it is compared here).
+/// A filter or language change made while the panel is hidden is still picked
+/// up: the field is despawned with the panel and a new one is `Added` when it
+/// comes back.
+pub(crate) fn hier_search_placeholder_stale(
+    added: Query<(), Added<HierSearchInput>>,
+    filter: Option<Res<renzora_editor_framework::HierarchyFilter>>,
+    mut last_lang: Local<Option<u64>>,
+) -> bool {
+    let rev = renzora_lang_api::revision();
+    let lang_moved = last_lang.replace(rev) != Some(rev);
+    lang_moved || !added.is_empty() || filter.is_some_and(|f| f.is_changed())
+}
+
 /// Keep the search box's placeholder honest about what it searches.
 ///
 /// Scoped to UI the tree holds a canvas and the nodes of its template, not

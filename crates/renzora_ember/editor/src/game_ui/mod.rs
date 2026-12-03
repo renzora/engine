@@ -142,7 +142,15 @@ impl Plugin for GameUiEditorPlugin {
         register::register_game_ui_editor(app);
         app.init_resource::<NativeCanvasState>();
         // panel-systems-ungated: game-UI runtime, not editor chrome — not tied to a panel's visibility
-        app.add_systems(Update, sync_active_canvas.run_if(in_state(SplashState::Editor)));
+        // With no canvas it only has a stale active canvas to forget.
+        app.add_systems(
+            Update,
+            sync_active_canvas.run_if(in_state(SplashState::Editor)).run_if(
+                |state: Res<NativeCanvasState>, canvases: Query<(), With<UiCanvas>>| {
+                    !canvases.is_empty() || state.active_canvas.is_some()
+                },
+            ),
+        );
         // The canvas geometry snapshot only runs while the panel is actually
         // mounted (the hit layer exists), so it costs nothing when closed/unwired.
         // panel-systems-ungated: game-UI runtime, not editor chrome — not tied to a panel's visibility

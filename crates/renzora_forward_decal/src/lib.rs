@@ -112,6 +112,14 @@ impl Plugin for DecalPlugin {
     fn build(&self, app: &mut App) {
         info!("[runtime] DecalPlugin");
         app.register_type::<DecalSettings>();
-        app.add_systems(Update, (sync_decals, cleanup_decals, ensure_depth_prepass));
+        // All three have work only while a decal exists, or (cleanup) on a
+        // removal its gate sees the same frame, so its reader never falls behind.
+        app.add_systems(
+            Update,
+            (
+                (sync_decals, ensure_depth_prepass).run_if(any_with_component::<DecalSettings>),
+                cleanup_decals.run_if(any_component_removed::<DecalSettings>),
+            ),
+        );
     }
 }

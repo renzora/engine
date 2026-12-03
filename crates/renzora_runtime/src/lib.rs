@@ -1569,7 +1569,13 @@ pub fn add_engine_plugins(app: &mut App, is_editor: bool) {
     {
         app.add_observer(handle_font_script_actions);
         // Shipped game adopts the project's default UI font.
-        app.add_systems(Update, apply_game_ui_font);
+        // A one-shot: once it has settled the font (or found nothing to do) it
+        // never has work again, so it stops being scheduled.
+        app.init_resource::<GameUiFontApplied>();
+        app.add_systems(
+            Update,
+            apply_game_ui_font.run_if(|done: Res<GameUiFontApplied>| !done.0),
+        );
     }
 
     // `[rendering_2d] image_filter` on sprites already loaded. Here rather than
@@ -1705,7 +1711,7 @@ fn handle_font_script_actions(
 /// after the project + fonts are ready.
 #[cfg(feature = "ui")]
 fn apply_game_ui_font(
-    mut done: Local<bool>,
+    mut done: ResMut<GameUiFontApplied>,
     session: Option<Res<renzora_project_api::EditorSession>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
     registry: Option<Res<renzora_ember::font::FontRegistry>>,
@@ -1713,20 +1719,17 @@ fn apply_game_ui_font(
     fonts: Option<ResMut<renzora_ember::font::EmberFonts>>,
     mut text_q: Query<&mut bevy::text::TextFont>,
 ) {
-    if *done {
-        return;
-    }
     // Editor uses EditorSettings.ui_font — only the shipped game adopts the
     // project default.
     if session.map(|s| s.0).unwrap_or(false) {
-        *done = true;
+        done.0 = true;
         return;
     }
     let Some(project) = project else {
         return; // wait for the project to load
     };
     let Some(name) = project.config.ui_font.clone() else {
-        *done = true; // no project default → keep the embedded font
+        done.0 = true; // no project default → keep the embedded font
         return;
     };
     let Some(mut fonts) = fonts else {
@@ -1741,8 +1744,14 @@ fn apply_game_ui_font(
             }
         }
     }
-    *done = true;
+    done.0 = true;
 }
+
+/// Set once [`apply_game_ui_font`] has nothing left to do, which also takes it
+/// off the schedule.
+#[cfg(feature = "ui")]
+#[derive(Resource, Default)]
+struct GameUiFontApplied(bool);
 
 /// Build the full runtime app (rendering + all engine plugins).
 pub fn build_runtime_app() -> App {

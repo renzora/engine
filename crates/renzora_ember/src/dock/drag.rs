@@ -115,6 +115,29 @@ fn as_ratio(v: Val) -> Option<f32> {
     }
 }
 
+/// Run condition for [`divider_drag`]: a drag (or a consumer's grab waiting to
+/// become one) is in flight, or the left button just went down or up. On any
+/// other frame it returns before touching anything.
+pub(crate) fn divider_drag_may_act(
+    dragged: Res<DraggedDivider>,
+    grab: Res<GrabRootDivider>,
+    mouse: Res<ButtonInput<MouseButton>>,
+) -> bool {
+    dragged.0.is_some()
+        || grab.0.is_some()
+        || mouse.just_pressed(MouseButton::Left)
+        || mouse.just_released(MouseButton::Left)
+}
+
+/// Run condition for [`tab_drag`]: a drag is in flight, or the left button
+/// just went down (a drag may start) or up (the release also clears
+/// [`DockDragWatch`], drag or not).
+pub(crate) fn tab_drag_may_act(drag: Res<TabDrag>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    drag.0.is_some()
+        || mouse.just_pressed(MouseButton::Left)
+        || mouse.just_released(MouseButton::Left)
+}
+
 /// Drag a divider handle to resize its split. Latches on press (continues off
 /// the handle), moves by cursor delta (no snap), resizes live + persists.
 ///

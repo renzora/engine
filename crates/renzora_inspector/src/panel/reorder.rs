@@ -82,6 +82,18 @@ impl SectionDrag {
     }
 }
 
+/// Run condition for [`section_reorder_drag`]: the button is held, or a press
+/// or drag is still recorded and waits for the release that ends it. With the
+/// button up and nothing recorded it would only hide a line already hidden.
+pub(super) fn section_drag_may_act(mouse: Res<ButtonInput<MouseButton>>, drag: Res<SectionDrag>) -> bool {
+    mouse.pressed(MouseButton::Left) || drag.active.is_some() || drag.press.is_some()
+}
+
+/// Run condition for [`section_reorder_autoscroll`]: a section is being carried.
+pub(super) fn section_dragging(drag: Res<SectionDrag>) -> bool {
+    drag.active.is_some()
+}
+
 /// Build the drag grip for a section header.
 pub(super) fn build_grip(commands: &mut Commands, fonts: &EmberFonts, root: Entity) -> Entity {
     let grip = super::phosphor_glyph(commands, fonts, "dots-six-vertical", text_muted(), 13.0);

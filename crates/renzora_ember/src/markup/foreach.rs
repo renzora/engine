@@ -95,5 +95,5 @@ fn update_foreach(
 }
 
 pub fn plugin(app: &mut App) {
-    app.add_systems(Update, update_foreach);
+    app.add_systems(Update, update_foreach.run_if(any_with_component::<ForEach>));
 }

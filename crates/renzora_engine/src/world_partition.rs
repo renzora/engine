@@ -322,6 +322,17 @@ pub fn reveal_ready_cells(world: &mut World, mut last_check: Local<f64>) {
     }
 }
 
+/// Run condition for [`manage_stream_upload_budget`]: a cell waiting to be
+/// revealed, or a budget in place that may be the one it set and must lift.
+/// With neither it would change nothing.
+#[cfg(feature = "render_3d")]
+pub fn upload_budget_may_change(
+    pending: Query<(), With<RevealPending>>,
+    budget: Option<Res<bevy::render::render_asset::RenderAssetBytesPerFrame>>,
+) -> bool {
+    !pending.is_empty() || budget.is_some_and(|b| b.max_bytes.is_some())
+}
+
 /// Spread GPU uploads across frames while cells stream in, and lift the limit
 /// again once they are done, so a scene opening behind the loading screen
 /// still uploads at full speed. Leaves a budget it did not set alone.

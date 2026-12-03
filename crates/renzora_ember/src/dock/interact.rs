@@ -306,6 +306,17 @@ pub(crate) fn apply_tab_switch(
     }
 }
 
+/// Run condition for [`tab_hover`]: a tab's hover changed (or a tab was just
+/// built), a leaf's active tab moved, or the theme changed. Those are all it
+/// reads, so on any other frame it would write the colours already there.
+pub(crate) fn tab_look_changed(
+    theme: Res<crate::style::Theme>,
+    tabs: Query<(), (With<DockTab>, Or<(Changed<UiInteraction>, Added<DockTab>)>)>,
+    leaves: Query<(), Changed<DockLeaf>>,
+) -> bool {
+    theme.is_changed() || !tabs.is_empty() || !leaves.is_empty()
+}
+
 /// Tab background follows hover + active state (active wins).
 pub(crate) fn tab_hover(
     leaves: Query<&DockLeaf>,

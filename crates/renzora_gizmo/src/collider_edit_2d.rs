@@ -201,6 +201,13 @@ fn record_collider_drag(
     });
 }
 
+/// [`collider_edit_2d_system`]'s trigger: edit mode is on (it owns the cursor
+/// request then, even outside the 2D view), or a drag is still to be recorded.
+/// Otherwise it only takes a drag that is not there.
+pub fn edit_or_drag_live(edit_mode: Option<Res<ColliderEditMode>>, drag: Res<ColliderDrag2d>) -> bool {
+    edit_mode.is_some_and(|m| m.active) || drag.0.is_some()
+}
+
 /// Hit-test + drag for the selected collider, plus the hover cursor while the
 /// edit mode owns the viewport. Runs only in 2D edit view; `picker_2d`'s
 /// systems all stand down while `ColliderEditMode.active`, so this is the sole

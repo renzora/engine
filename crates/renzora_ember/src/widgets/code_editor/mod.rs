@@ -157,13 +157,22 @@ impl Plugin for CodeEditorPlugin {
                     systems::code_scrollbar_sync,
                 )
                     .run_if(any_with_component::<CodeEditor>),
-                // Never gated: both read a message stream, and a reader that
-                // resumes when an editor opens would replay the keys or wheel
-                // turns from before it existed.
+                // Not gated on an editor existing: a reader that resumes when
+                // an editor opens would replay the keys from before it existed.
+                // (It also acts on held chord keys without a message, so it is
+                // not gated on its message either.)
                 systems::code_input,
-                systems::code_scroll,
-                // Never gated: it must clear the flag when the last editor goes.
-                track_code_editor_focus,
+                // Gated on exactly the message it reads, which never leaves a
+                // stale one unread for later.
+                systems::code_scroll.run_if(on_message::<bevy::input::mouse::MouseWheel>),
+                // Runs every frame while the flag is up, so it is lowered when
+                // the last editor goes; while down, only an editor changing
+                // (taking focus) can raise it.
+                track_code_editor_focus.run_if(
+                    |focused: Res<AnyCodeEditorFocused>, changed: Query<(), Changed<CodeEditor>>| {
+                        focused.0 || !changed.is_empty()
+                    },
+                ),
             ),
         );
     }

@@ -38,6 +38,22 @@ pub(crate) struct HierDrag {
     pub target: Option<(Entity, TreeDropZone)>,
 }
 
+/// Run condition for [`hier_drag`]: a recorded press or a live drag, or a press
+/// or release of the button. Every release gets through, so the drag is always
+/// applied or dropped and its edge markers hidden.
+pub(crate) fn hier_drag_may_act(drag: Res<HierDrag>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    drag.press.is_some()
+        || drag.active
+        || mouse.just_pressed(MouseButton::Left)
+        || mouse.just_released(MouseButton::Left)
+}
+
+/// Run condition for [`hier_drag_tooltip`]: a drag to describe, or a tooltip
+/// left over from one to despawn.
+pub(crate) fn hier_drag_tooltip_live(drag: Res<HierDrag>, tips: Query<(), With<HierDragTooltip>>) -> bool {
+    drag.active || !tips.is_empty()
+}
+
 pub(crate) fn hier_drag(
     mut drag: ResMut<HierDrag>,
     mouse: Res<ButtonInput<MouseButton>>,

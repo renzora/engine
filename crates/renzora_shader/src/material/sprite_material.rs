@@ -146,7 +146,20 @@ impl Plugin for SpriteGraphMaterialPlugin {
         app.add_plugins(SpriteMaterialPlugin::<SpriteGraphExt>::default())
             .register_type::<SpriteMaterial<SpriteGraphExt>>()
             .add_systems(PostStartup, setup_default_sprite_shader)
-            .add_systems(Update, (resolve_sprite_material_refs, clear_sprite_material_on_ref_removed));
+            // The resolver has work only while a sprite's ref is unresolved; the
+            // cleanup only on a removal its gate sees the same frame, so its
+            // reader never falls behind.
+            .add_systems(
+                Update,
+                (
+                    resolve_sprite_material_refs.run_if(any_match_filter::<(
+                        With<MaterialRef>,
+                        With<Sprite>,
+                        Without<MaterialResolved>,
+                    )>),
+                    clear_sprite_material_on_ref_removed.run_if(any_component_removed::<MaterialRef>),
+                ),
+            );
     }
 }
 

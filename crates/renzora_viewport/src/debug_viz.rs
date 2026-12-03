@@ -290,7 +290,15 @@ impl Plugin for DebugVizPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "debug_viz.wesl");
 
-        app.add_systems(Update, sync_debug_viz_mode);
+        // The mode comes from the settings, and a camera needs it when it
+        // appears. Nothing else adds or removes `DebugVizMode`.
+        app.add_systems(
+            Update,
+            sync_debug_viz_mode.run_if(
+                resource_exists_and_changed::<ViewportSettings>
+                    .or_eager(any_match_filter::<(With<Camera3d>, Or<(Added<Camera3d>, Changed<DebugVizMode>)>)>),
+            ),
+        );
         app.add_plugins(ExtractComponentPlugin::<DebugVizMode>::default());
 
         if let Some(render_app) = app.get_sub_app_mut(RenderApp) {

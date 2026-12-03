@@ -33,6 +33,16 @@ pub struct SceneIconCache {
     pub camera_icons: Vec<Vec3>,
 }
 
+/// The cached 2D camera entity no longer matches the camera carrying the
+/// marker. The same comparison the updater would make, without its write,
+/// which marked the cache changed every frame.
+pub fn editor_camera_2d_moved(
+    cache: Res<SceneIconCache>,
+    editor_camera_2d: Query<Entity, With<renzora_scene_api::EditorCamera2d>>,
+) -> bool {
+    cache.editor_camera_2d != editor_camera_2d.single().ok()
+}
+
 /// Always-on updater that just refreshes `SceneIconCache.editor_camera_2d`.
 /// Sibling of `update_scene_icon_cache`; lives outside that system so it
 /// can run even when the viewport is in 2D view (where the 3D cache

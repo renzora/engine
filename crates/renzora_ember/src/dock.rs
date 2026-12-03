@@ -25,7 +25,10 @@
 //! - [`routing`] — which of the three tree kinds a dock area belongs to
 //! - [`sizing`]: side panels keep their size in pixels as the window resizes
 
+use bevy::input::common_conditions::input_just_pressed;
 use bevy::prelude::*;
+
+use crate::UiInteraction;
 
 pub mod components;
 pub mod drag;
@@ -92,24 +95,37 @@ impl Plugin for DockPlugin {
                     // area's entity is known, its leaves look like the
                     // primary's to `area_tree_mut` and a drag would edit the
                     // wrong tree.
-                    track_fixed_dock_area,
-                    drag::divider_drag,
-                    drag::tab_drag,
+                    track_fixed_dock_area.run_if(any_match_filter::<Added<FixedDockArea>>),
+                    // Both drags live in resources, not `Local`s, so each gate
+                    // sees a drag in flight and keeps it running to its release.
+                    drag::divider_drag.run_if(drag::divider_drag_may_act),
+                    drag::tab_drag.run_if(drag::tab_drag_may_act),
                     // Grip-press tear-offs land before the spawn below, so the
                     // window appears the same frame, like the Ctrl+drag path.
-                    interact::tab_grip_interact,
+                    interact::tab_grip_interact.in_set(crate::UiInteractionReactions),
                     // Same frame as the tear-off gesture so the new window
-                    // appears on the very next present.
-                    windows::spawn_dock_windows,
+                    // appears on the very next present. It returns at once with
+                    // no request queued.
+                    windows::spawn_dock_windows.run_if(windows::dock_window_requested),
                     // After spawn (picks up the tear-off grab the same frame).
                     windows::float_window_drag,
                     // After the tear-off follow, so this frame's grace for a
                     // window being torn off is set before its moves are read.
                     os_frame::float_os_move_redock,
-                    interact::apply_focus_request,
-                    interact::apply_tab_switch,
-                    interact::tab_hover,
-                    interact::tab_close_hover,
+                    // Each takes its request out of a resource and returns at
+                    // once when there is none. In a chain, so a switch queued by
+                    // the request is seen by the second gate the same frame.
+                    interact::apply_focus_request
+                        .run_if(|req: Res<FocusPanelRequest>| req.0.is_some()),
+                    interact::apply_tab_switch
+                        .run_if(|pending: Res<drag::PendingSwitch>| pending.0.is_some()),
+                    // A pure function of the tabs' hover, their leaf's active tab
+                    // and the theme; all three show up as changes.
+                    interact::tab_hover.run_if(interact::tab_look_changed),
+                    interact::tab_close_hover.run_if(any_match_filter::<(
+                        With<components::TabClose>,
+                        Changed<crate::UiCursor>,
+                    )>),
                     // Keyed on a mouse press rather than `UiInteraction`, but a
                     // button going down is one of the set's triggers too.
                     interact::tab_close_click.in_set(crate::UiInteractionReactions),
@@ -121,21 +137,34 @@ impl Plugin for DockPlugin {
                     // user's ratio rather than one to hold against.
                     sizing::hold_panel_sizes,
                     // Toggle per-tab pane visibility after any rebuild.
-                    sync_panes,
+                    sync_panes.run_if(components::panes_may_need_sync),
                 )
                     .chain(),
             )
             .add_systems(
                 Update,
                 (
-                    reconcile::add_panel_click,
-                    interact::track_focused_panel,
-                    reconcile::tab_strip_wheel,
-                    reconcile::apply_dock_style,
-                    reconcile::pad_dock_edges,
-                    windows::float_window_controls,
-                    interact::tab_grip_hover,
-                    interact::tab_context_menu,
+                    reconcile::add_panel_click.in_set(crate::UiInteractionReactions),
+                    // Both return unless their button just went down.
+                    interact::track_focused_panel.run_if(input_just_pressed(MouseButton::Left)),
+                    // Gated on exactly the message it reads.
+                    reconcile::tab_strip_wheel.run_if(on_message::<bevy::input::mouse::MouseWheel>),
+                    // Both already skip everything unless the theme changed or a
+                    // part was just built; eager, so each condition's tick moves.
+                    reconcile::apply_dock_style.run_if(
+                        resource_changed::<crate::style::Theme>
+                            .or_eager(any_match_filter::<Added<reconcile::DockPart>>),
+                    ),
+                    reconcile::pad_dock_edges.run_if(
+                        resource_changed::<crate::style::Theme>
+                            .or_eager(any_match_filter::<(Added<DockArea>, Without<FixedDockArea>)>),
+                    ),
+                    windows::float_window_controls.in_set(crate::UiInteractionReactions),
+                    interact::tab_grip_hover.run_if(any_match_filter::<(
+                        Changed<UiInteraction>,
+                        Or<(With<reconcile::TabGrip>, With<components::DockTab>)>,
+                    )>),
+                    interact::tab_context_menu.run_if(input_just_pressed(MouseButton::Right)),
                     interact::bottom_collapse_click.in_set(crate::UiInteractionReactions),
                 ),
             )

@@ -40,6 +40,11 @@ pub(crate) struct ConflictKeepMine;
 #[derive(Component)]
 pub(crate) struct ConflictTakeDisk;
 
+/// Run condition for [`spawn_conflict_prompt`]: a conflict waiting to be asked.
+pub(crate) fn conflict_waiting(conflicts: Res<SceneConflicts>) -> bool {
+    !conflicts.pending.is_empty()
+}
+
 /// Raise a prompt for the first unanswered conflict.
 ///
 /// One at a time. Two overlays stacked on each other would be unreadable, and

@@ -136,14 +136,19 @@ impl Plugin for AnimationPlugin {
         app.add_systems(
             Update,
             (
-                systems::rehydrate_animators,
-                graph_init::initialize_animation_graphs,
-                systems::ensure_animation_targets,
+                // These three work only on animator entities; a change made while
+                // none exists is still newer than their last run once one does.
+                systems::rehydrate_animators.run_if(any_with_component::<AnimatorComponent>),
+                graph_init::initialize_animation_graphs
+                    .run_if(any_with_component::<AnimatorComponent>),
+                systems::ensure_animation_targets.run_if(any_with_component::<AnimatorState>),
                 // Not while editing: the default clip used to start looping the
                 // moment a model was dropped. The animation editor's preview
                 // starts its own playback, so previewing still works.
                 systems::auto_play_default.run_if(renzora_project_api::game_running),
-                systems::process_animation_commands,
+                // Only drains the queue.
+                systems::process_animation_commands
+                    .run_if(|queue: Res<AnimationCommandQueue>| !queue.commands.is_empty()),
                 systems::update_state_machines,
                 // Gameplay only for the same reason: a crossfade, a blend tree
                 // or a layer driving the player while editing fights the
@@ -184,7 +189,8 @@ impl Plugin for AnimationPlugin {
         app.add_systems(
             Update,
             (
-                read_state::auto_init_animator_read_state,
+                read_state::auto_init_animator_read_state
+                    .run_if(any_with_component::<AnimatorComponent>),
                 read_state::update_animator_read_state,
             )
                 .chain(),

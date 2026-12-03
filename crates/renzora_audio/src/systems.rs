@@ -107,6 +107,22 @@ fn emitter_of(player: &AudioPlayer, position: Vec3) -> EmitterState {
     }
 }
 
+/// Run condition for [`process_audio_commands`]: a command waiting.
+pub fn has_audio_commands(queue: Res<AudioCommandQueue>) -> bool {
+    !queue.is_empty()
+}
+
+/// Run condition: a voice playing on some entity, the only work
+/// [`sync_spatial_audio`] and [`drop_despawned_voices`] have.
+pub fn has_entity_voices(voices: Res<ActiveVoices>) -> bool {
+    !voices.is_empty()
+}
+
+/// Run condition for [`preview_audio_system`]: a preview whose end to notice.
+pub fn preview_playing(preview: Option<Res<AudioPreviewState>>) -> bool {
+    preview.is_some_and(|p| p.voice.is_some())
+}
+
 /// Process queued audio commands.
 #[allow(clippy::too_many_arguments)]
 pub fn process_audio_commands(

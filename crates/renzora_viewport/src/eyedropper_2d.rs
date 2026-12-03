@@ -32,7 +32,13 @@ pub(crate) fn register(app: &mut App) {
         Update,
         eyedropper_click
             .after(renzora_viewport_api::Camera2dControlSystems)
-            .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+            // Only works while the tool is up. The settings changing covers the
+            // frame it goes down, on which the run that resets its `Local`
+            // still has to happen. The state test shares the condition so that
+            // change is not used up on the splash screen.
+            .run_if(in_state(renzora_editor_framework::SplashState::Editor).and_then(
+                |s: Option<Res<ViewportSettings>>| s.is_some_and(|s| s.eyedropper_2d || s.is_changed()),
+            )),
     );
 }
 
@@ -44,7 +50,7 @@ pub(crate) fn register(app: &mut App) {
 fn eyedropper_click(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
-    mut settings: Option<ResMut<ViewportSettings>>,
+    settings: Option<ResMut<ViewportSettings>>,
     play: Option<Res<PlayModeState>>,
     focus: Option<Res<InputFocusState>>,
     viewport: Option<Res<ViewportState>>,
@@ -53,7 +59,9 @@ fn eyedropper_click(
     mut picked: Local<bool>,
     mut commands: Commands,
 ) {
-    let Some(settings) = settings.as_deref_mut() else { return };
+    // Kept as `ResMut` and read through it, so the settings are marked changed
+    // only by an actual write. `as_deref_mut` marked them changed every frame.
+    let Some(mut settings) = settings else { return };
     if !settings.eyedropper_2d {
         *picked = false;
         return;

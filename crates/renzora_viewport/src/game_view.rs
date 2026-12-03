@@ -17,7 +17,12 @@ pub fn register(app: &mut App) {
     use renzora_editor_framework::SplashState;
     app.add_systems(
         Update,
-        focus_viewport_on_play.run_if(in_state(SplashState::Editor)),
+        // Its edge can only move when the play state is written. One condition,
+        // state test first: as a separate `run_if` the change check would also
+        // run on the splash screen and use up a change the system never saw.
+        focus_viewport_on_play.run_if(
+            in_state(SplashState::Editor).and_then(resource_exists_and_changed::<PlayModeState>),
+        ),
     );
 }
 

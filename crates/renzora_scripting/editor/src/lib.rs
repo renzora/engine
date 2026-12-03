@@ -74,7 +74,14 @@ impl Plugin for ScriptingEditorPlugin {
                 (
                     toolchain_prompt::spawn_prompt
                         .run_if(in_state(renzora_project_api::SplashState::Editor)),
-                    toolchain_prompt::prompt_buttons,
+                    // Its buttons live under the prompt, and its other trigger
+                    // is the prompt's removal, which its gate sees the frame
+                    // it happens, so the reader never falls behind.
+                    toolchain_prompt::prompt_buttons.run_if(
+                        any_with_component::<toolchain_prompt::ToolchainPromptRoot>.or_eager(
+                            any_component_removed::<toolchain_prompt::ToolchainPromptRoot>,
+                        ),
+                    ),
                 ),
             );
     }

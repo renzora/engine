@@ -28,8 +28,9 @@ use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::ecs::query::QueryFilter;
 use bevy::prelude::*;
 use renzora_physics_api::physics::{
-    physics_backend_selected, AppPhysicsBackendExt, Caps, CastBatch, OverlapBatch, PhysicsBackend, PhysicsCommands,
-    PhysicsDim, PhysicsSet, PhysicsSettings, RuntimePhysics2d,
+    physics_backend_selected, AppPhysicsBackendExt, BodyVelocity, Caps, CastBatch, OverlapBatch, PhysicsBackend,
+    PhysicsCommands, PhysicsContacts, PhysicsDim, PhysicsJoint, PhysicsSet, PhysicsSettings, RuntimePhysics,
+    RuntimePhysics2d,
 };
 use crate::engine::{BodyHandle, ColliderHandle, Iso, World as CoreWorld, WorldSettings};
 
@@ -260,17 +261,56 @@ fn add_world<D: Dim>(app: &mut App) {
     let active = physics_backend_selected(NAME, D::DIM);
     app.add_systems(
         Update,
-        (sync::sync::<D>, sync::sync_joints::<D>).chain().in_set(PhysicsSet::Sync).run_if(active.clone()),
+        (sync::sync::<D>, sync::sync_joints::<D>)
+            .chain()
+            .in_set(PhysicsSet::Sync)
+            .run_if(active.clone())
+            .run_if(has_scene_physics::<D>),
     );
     app.add_systems(FixedPostUpdate, sync::step::<D>.run_if(active.clone()));
     app.add_systems(
         Update,
-        (sync::write_velocities::<D>, sync::write_contacts::<D>, sync::report_stats::<D>)
+        (
+            // Each only writes onto entities carrying its component.
+            sync::write_velocities::<D>.run_if(any_with_component::<BodyVelocity>),
+            sync::write_contacts::<D>.run_if(any_with_component::<PhysicsContacts>),
+            sync::report_stats::<D>.run_if(stats_to_report::<D>),
+        )
             .in_set(PhysicsSet::Writeback)
             .run_if(active.clone()),
     );
     app.add_systems(PostUpdate, sync::apply_commands::<D>.in_set(PhysicsSet::Commands).run_if(active.clone()));
     app.add_systems(FixedUpdate, sync::apply_fixed_commands::<D>.in_set(PhysicsSet::Commands).run_if(active));
+}
+
+/// Run condition for the sync: an entity to mirror into the world, or
+/// something still in the world to take out of it. With neither, `sync` and
+/// `sync_joints` have nothing to add, rebuild or remove; a stripped entity's
+/// data change is judged against their own last run, so it is still seen once
+/// the gate opens.
+#[allow(clippy::type_complexity)]
+fn has_scene_physics<D: Dim>(
+    physics: Res<RenzoraPhysics>,
+    scene: Query<(), Or<(With<RuntimePhysics>, With<PhysicsJoint>)>>,
+) -> bool {
+    let sim = physics.sim(D::DIM);
+    !scene.is_empty() || !sim.bodies.is_empty() || !sim.colliders.is_empty() || !sim.joints.is_empty()
+}
+
+/// Run condition for `report_stats`: a step to report, or the stats not yet
+/// showing the "no step this frame" line it would write. Paused, as the
+/// editor is, that line is written once and then left alone.
+fn stats_to_report<D: Dim>(
+    physics: Res<RenzoraPhysics>,
+    stats: Option<Res<renzora_physics_api::physics::PhysicsStats>>,
+) -> bool {
+    if physics.sim(D::DIM).frame.steps != 0 {
+        return true;
+    }
+    stats.is_some_and(|s| {
+        let w = s.world(D::DIM);
+        w.steps != 0 || w.step_ms != Some(0.0) || w.extra.is_empty()
+    })
 }
 
 /// Read-only access other crates (the editor's debug view) can use to see

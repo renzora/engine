@@ -487,6 +487,19 @@ pub fn forget_removed_materials<M: Material>(
     }
 }
 
+/// Whether [`apply_visualization_mode_for`] has work: a visualization mode is
+/// wanted (it then swaps any material that appeared since), or one was applied
+/// and has to be undone. With neither, it would return without touching
+/// anything.
+pub fn viz_swap_live<M: Material>(settings: Res<ViewportSettings>, last_viz: Res<LastVizState<M>>) -> bool {
+    desired_mode(&settings).is_some() || last_viz.mode.is_some()
+}
+
+/// [`viz_swap_live`] for [`apply_visualization_mode_for_custom`].
+pub fn viz_swap_live_custom<M: Material>(settings: Res<ViewportSettings>, last_viz: Res<LastVizState<M>>) -> bool {
+    desired_mode_custom(&settings).is_some() || last_viz.mode.is_some()
+}
+
 /// Viz-swap system for `StandardMaterial` — textures-off and lighting are both
 /// handled by mutating the material in place in `update_render_toggles` (strip
 /// texture maps / set `unlit`), so this swap only fires for visualization modes.

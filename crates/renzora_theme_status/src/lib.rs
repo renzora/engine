@@ -43,7 +43,12 @@ impl Plugin for ThemeStatusPlugin {
         app.init_resource::<ThemeStatusPending>();
         app.add_systems(
             Update,
-            apply_pending_theme.run_if(in_state(SplashState::Editor)),
+            apply_pending_theme
+                .run_if(in_state(SplashState::Editor))
+                // A poisoned lock answers yes, so the system meets it as before.
+                .run_if(|pending: Res<ThemeStatusPending>| {
+                    pending.next.lock().map_or(true, |slot| slot.is_some())
+                }),
         );
     }
 }

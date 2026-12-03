@@ -9,6 +9,21 @@ use renzora_physics_api::physics::{
     PhysicsStats, ResolvedCollider, RuntimePhysics, RuntimePhysics2d,
 };
 
+/// Run condition for [`count_physics_stats`]: something to count, a backend
+/// choice to report, or old counts still to zero. With none of them the
+/// recount would write back exactly what is there.
+#[allow(clippy::type_complexity)]
+pub(crate) fn stats_may_have_changed(
+    stats: Res<PhysicsStats>,
+    backends: Res<PhysicsBackends>,
+    counted: Query<(), Or<(With<RuntimePhysics>, With<PhysicsContacts>, With<PhysicsJoint>)>>,
+) -> bool {
+    let nonzero = |w: &renzora_physics_api::physics::WorldStats| {
+        w.dynamic + w.kinematic + w.fixed + w.asleep + w.colliders + w.joints + w.contacts != 0
+    };
+    !counted.is_empty() || backends.is_changed() || nonzero(&stats.d3) || nonzero(&stats.d2)
+}
+
 /// Recount bodies, colliders, joints and touching pairs for both worlds.
 ///
 /// A plain pass over components every frame. Even at 20 000 bodies it is a

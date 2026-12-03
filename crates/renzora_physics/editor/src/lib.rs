@@ -96,7 +96,10 @@ impl Plugin for PhysicsEditorPlugin {
         app.add_systems(Startup, |world: &mut World| renzora_physics::pause(world));
         app.init_resource::<renzora_physics::ColliderEditMode>();
         app.init_resource::<ColliderStampQueue>();
-        app.add_systems(Update, drain_collider_stamp_queue);
+        app.add_systems(
+            Update,
+            drain_collider_stamp_queue.run_if(|q: Res<ColliderStampQueue>| !q.remaining.is_empty()),
+        );
         inspector::register_physics_inspectors(app);
         stats_panel::register(app);
     }

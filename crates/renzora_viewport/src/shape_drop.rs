@@ -64,6 +64,37 @@ fn snap_translation(pos: Vec3, snap: &SnapSettings, min_offset: Vec3) -> Vec3 {
 
 // ── Native (bevy_ui) drop handler ──────────────────────────────────────────
 
+// Run conditions. Each is the system's own opening check, widened by whatever
+// a past drag left set that the system still has to clear, so a skipped frame
+// is one on which it would have changed nothing.
+
+/// [`native_shape_drop`]: a native shape drag is in progress.
+pub fn native_shape_drag_live(drag_state: Res<ShapeDragState>) -> bool {
+    drag_state.native_drag && drag_state.dragging_shape.is_some()
+}
+
+/// [`shape_drag_ground_tracking`]: a shape is dragged, or its ground point is
+/// left to clear.
+pub fn shape_ground_live(drag_state: Res<ShapeDragState>) -> bool {
+    drag_state.dragging_shape.is_some() || drag_state.drag_ground_position.is_some()
+}
+
+/// [`shape_drag_raycast_system`]: a dragged shape is over the viewport, or its
+/// surface hit is left to clear.
+pub fn shape_surface_live(drag_state: Res<ShapeDragState>) -> bool {
+    (drag_state.dragging_shape.is_some() && drag_state.drag_ground_position.is_some())
+        || drag_state.drag_surface_position.is_some()
+        || drag_state.drag_surface_normal != Vec3::ZERO
+}
+
+/// [`update_shape_drag_preview`]: a shape is dragged, or its placement or ghost
+/// is left to clear.
+pub fn shape_preview_live(drag_state: Res<ShapeDragState>, preview_state: Res<ShapeDragPreviewState>) -> bool {
+    drag_state.dragging_shape.is_some()
+        || drag_state.preview_position.is_some()
+        || preview_state.preview_entity.is_some()
+}
+
 /// On left-mouse release of a drag started from the native shape library
 /// (`native_drag`), drop the shape onto the viewport (or cancel). Only acts on
 /// native drags.

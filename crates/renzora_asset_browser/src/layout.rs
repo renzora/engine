@@ -37,6 +37,12 @@ pub(crate) fn splitter_drag(
     }
 }
 
+/// Run condition for [`splitter_drag`]: a drag in flight, or a press that may
+/// start one. A release with no drag in flight has nothing to clear.
+pub(crate) fn splitter_may_act(state: Res<NativeAssets>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    state.divider_drag.is_some() || mouse.just_pressed(MouseButton::Left)
+}
+
 /// Show the ew-resize cursor whenever the divider is hovered or being dragged.
 pub(crate) fn divider_cursor(
     splitter: Query<&UiInteraction, With<Splitter>>,

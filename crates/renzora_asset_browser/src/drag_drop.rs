@@ -145,6 +145,33 @@ pub(crate) fn asset_drag(
     }
 }
 
+/// Run condition for [`asset_drag`]: a press or release of the button, or a
+/// recorded press still waiting to cross the drag threshold. Every release gets
+/// through, so the drag is always ended and its payload removed.
+pub(crate) fn asset_drag_may_act(state: Res<NativeAssets>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    state.drag_press.is_some()
+        || mouse.just_pressed(MouseButton::Left)
+        || mouse.just_released(MouseButton::Left)
+}
+
+/// Run condition for [`drag_ghost`]: a drag to follow, or a ghost left to
+/// despawn.
+pub(crate) fn drag_ghost_live(state: Res<NativeAssets>, ghosts: Query<(), With<DragGhost>>) -> bool {
+    state.dragging || !ghosts.is_empty()
+}
+
+/// Run condition for [`asset_drag_tab_spring`]: a detached drag, now or on the
+/// last frame. The extra frame lets the system see the drag gone and clear its
+/// dwell, so the next drag does not inherit a half-run timer.
+pub(crate) fn tab_spring_live(
+    payload: Option<Res<renzora_editor_framework::AssetDragPayload>>,
+    mut was_live: Local<bool>,
+) -> bool {
+    let live = payload.is_some_and(|p| p.is_detached);
+    let was = std::mem::replace(&mut *was_live, live);
+    live || was
+}
+
 /// Spring-loaded tabs: while an asset drag is in flight, dwelling the cursor over
 /// a background dock tab brings that tab to the foreground — without releasing the
 /// drag. This lets you reveal a drop target that's hidden behind another tab (drop
@@ -370,6 +397,25 @@ pub(crate) fn drag_ghost(
 /// Edge length of the thumbnail preview in the drag ghost.
 const GHOST_THUMB: f32 = 32.0;
 
+/// How long [`scroll_grid_on_drop`] keeps the grid pinned to the bottom.
+const DROP_SCROLL_PIN_SECS: f32 = 1.2;
+
+/// Run condition for [`scroll_grid_on_drop`]: a request is waiting, or the pin
+/// window one opened is still running. Keeps its own copy of the deadline,
+/// opened on the same frame and from the same clock as the system's. A system
+/// left holding an expired deadline is harmless: the next request replaces it.
+pub(crate) fn drop_scroll_live(
+    time: Res<Time>,
+    req: Res<renzora_project_api::AssetDropScrollRequest>,
+    mut until: Local<Option<f32>>,
+) -> bool {
+    let now = time.elapsed_secs();
+    if req.0 {
+        *until = Some(now + DROP_SCROLL_PIN_SECS);
+    }
+    until.is_some_and(|deadline| now < deadline)
+}
+
 /// Consume [`AssetDropScrollRequest`](renzora_project_api::AssetDropScrollRequest) and
 /// pin the grid's scroll view to the bottom for ~1.2 s afterwards. The window
 /// (not a one-shot) matters because the dropped file isn't on disk / in the
@@ -385,7 +431,7 @@ pub(crate) fn scroll_grid_on_drop(
     let now = time.elapsed_secs();
     if req.0 {
         req.0 = false;
-        *until = Some(now + 1.2);
+        *until = Some(now + DROP_SCROLL_PIN_SECS);
     }
     let Some(deadline) = *until else { return };
     if now >= deadline {

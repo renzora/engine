@@ -227,14 +227,26 @@ impl Plugin for TonemappingPlugin {
         app.register_type::<TonemappingSettings>();
         app.register_type::<DebandDitherSettings>();
         register_color_grading_serde(app);
+        // Each sync acts only when the routing or its source component changed
+        // (a change made while it is skipped is still newer than its last run),
+        // and each cleanup only on a removal its gate sees the same frame.
+        type Routing = renzora_scene_api::EffectRouting;
         app.add_systems(
             Update,
             (
-                sync_tonemapping,
-                cleanup_tonemapping,
-                sync_color_grading,
-                sync_deband_dither,
-                cleanup_deband_dither,
+                sync_tonemapping.run_if(
+                    resource_changed::<Routing>
+                        .or_eager(any_match_filter::<Changed<TonemappingSettings>>),
+                ),
+                cleanup_tonemapping.run_if(any_component_removed::<TonemappingSettings>),
+                sync_color_grading.run_if(
+                    resource_changed::<Routing>.or_eager(any_match_filter::<Changed<ColorGrading>>),
+                ),
+                sync_deband_dither.run_if(
+                    resource_changed::<Routing>
+                        .or_eager(any_match_filter::<Changed<DebandDitherSettings>>),
+                ),
+                cleanup_deband_dither.run_if(any_component_removed::<DebandDitherSettings>),
             ),
         );
         // Catch LUT-based curves this crate did not choose. `Camera3d`/`Camera2d`

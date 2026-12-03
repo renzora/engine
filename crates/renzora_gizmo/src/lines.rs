@@ -91,6 +91,12 @@ pub(crate) fn slot_line_config(slot: usize, width: f32) -> GizmoConfig {
     }
 }
 
+/// Some viewport slot draws the tool lines. `draw_line_gizmos` skips every
+/// slot whose flag is off and keeps no state, so with none on it draws nothing.
+pub(crate) fn any_slot_draws(per_slot: Res<PerSlotGizmo>) -> bool {
+    per_slot.draw.iter().any(|&draw| draw)
+}
+
 pub(crate) fn draw_line_gizmos(
     // Per-slot transform-line groups (rotate rings / scale cubes) and plane-drag
     // groups, each bound to its slot's private overlay layer in the plugin

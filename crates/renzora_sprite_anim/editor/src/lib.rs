@@ -96,9 +96,15 @@ impl Plugin for SpriteAnimEditorPlugin {
 
         panel::register(app);
 
+        // The three syncs feed only this panel and reconcile from current state,
+        // so they can stand down while it is hidden and catch up when it opens.
         app.add_systems(
             Update,
-            (sync_target, sync_current_sheet, sync_grid_from_sheet, create_clip_button)
+            (
+                (sync_target, sync_current_sheet, sync_grid_from_sheet)
+                    .run_if(renzora_ember::dock::panel_active("sprite_anim")),
+                create_clip_button.in_set(renzora_ember::UiInteractionReactions),
+            )
                 .run_if(in_state(SplashState::Editor)),
         );
         palette::register(app);

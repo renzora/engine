@@ -218,6 +218,17 @@ pub(crate) struct WheelOverDragValue(pub bool);
 pub struct AnyDragValueEditing(pub bool);
 
 /// Keep [`AnyDragValueEditing`] in sync with whether any field is editing.
+/// Run condition for [`track_drag_value_editing`]. While the flag is up it runs
+/// every frame, so a field despawned mid-edit still lowers it. While it is down
+/// only a field starting to edit can raise it, and that is a change to the
+/// field.
+pub(crate) fn drag_value_editing_may_change(
+    editing: Res<AnyDragValueEditing>,
+    changed: Query<(), Changed<EmberDragValue>>,
+) -> bool {
+    editing.0 || !changed.is_empty()
+}
+
 pub(crate) fn track_drag_value_editing(
     values: Query<&EmberDragValue>,
     mut editing: ResMut<AnyDragValueEditing>,

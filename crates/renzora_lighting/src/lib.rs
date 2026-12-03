@@ -176,7 +176,7 @@ impl Plugin for LightingPlugin {
     fn build(&self, app: &mut App) {
         info!("[runtime] LightingPlugin");
         app.add_systems(Startup, size_light_clusters);
-        app.add_systems(Update, sync_sun);
+        app.add_systems(Update, sync_sun.run_if(any_with_component::<Sun>));
         #[cfg(any(test, feature = "render_3d"))]
         shadows::register(app);
         app.add_observer(handle_sun_script_actions);

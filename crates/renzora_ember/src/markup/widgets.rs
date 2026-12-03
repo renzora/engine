@@ -352,7 +352,7 @@ pub fn plugin(app: &mut App) {
             toggle_system.run_if(any_with_component::<Toggle>),
             drag_value_system.run_if(any_with_component::<DragValue>),
             value_fill_system.run_if(any_with_component::<ValueFill>),
-            disclosure_system,
+            disclosure_system.in_set(crate::UiInteractionReactions),
         ),
     );
 }

@@ -319,5 +319,9 @@ pub fn plugin(app: &mut App) {
             )
                 .chain(),
         )
-        .add_systems(Update, crate::markup::loader::apply_ui_font_to_markup_text);
+        .add_systems(
+            Update,
+            crate::markup::loader::apply_ui_font_to_markup_text
+                .run_if(crate::markup::loader::markup_font_may_need_applying),
+        );
 }

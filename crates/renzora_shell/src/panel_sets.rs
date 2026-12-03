@@ -722,6 +722,30 @@ pub(crate) fn bottom_set_drag(
     reorder_panel_sets(&mut sets, st.index, to);
 }
 
+/// Run condition for [`sync_bottom_set_menu`]: everything its rebuild key is
+/// made of. The set list and the rename row live in these two resources, and a
+/// respawned menu (theme or language switch) is a new entity.
+pub(crate) fn bottom_set_menu_stale(
+    sets: Res<BottomPanelSets>,
+    rename: Res<BottomSetRename>,
+    spawned: Query<(), Added<BottomSetMenu>>,
+) -> bool {
+    sets.is_changed() || rename.is_changed() || !spawned.is_empty()
+}
+
+/// Run condition for [`bottom_set_drag`]: a press that may start a drag, or a
+/// drag already in flight. With neither, every marker is already hidden (they
+/// spawn hidden and every path that ends a drag hides them).
+pub(crate) fn bottom_set_drag_may_act(drag: Res<BottomSetDrag>, mouse: Res<ButtonInput<MouseButton>>) -> bool {
+    drag.0.is_some() || mouse.just_pressed(MouseButton::Left)
+}
+
+/// Run condition for [`bottom_set_rename_commit`]: a rename in progress, or the
+/// frame one ended, so the system still clears its `had_focus` latch.
+pub(crate) fn bottom_set_rename_live(rename: Res<BottomSetRename>) -> bool {
+    rename.0.is_some() || rename.is_changed()
+}
+
 /// Focus the panel-set rename field the frame it spawns, so the pencil puts the
 /// caret in the name rather than only drawing a box.
 pub(crate) fn bottom_set_focus_rename(

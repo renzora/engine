@@ -60,7 +60,14 @@ pub(crate) fn register(app: &mut App) {
             // Play mode runs *inside* the editor (SplashState stays `Editor`), so
             // without this guard drag-to-move/resize/rotate would keep editing the
             // live UI layout while the user is playtesting. Mirrors the 3D gizmo.
-            .run_if(renzora_project_api::not_in_play_mode),
+            .run_if(renzora_project_api::not_in_play_mode)
+            // Without the canvas's hit layer it does exactly one thing: drop
+            // its drag on a left release. So it runs while the layer exists,
+            // and on every release, which keeps its `Local` drag honest even
+            // when the panel closed mid-gesture.
+            .run_if(|hit: Query<(), With<CanvasHitLayer>>, mouse: Res<ButtonInput<MouseButton>>| {
+                !hit.is_empty() || mouse.just_released(MouseButton::Left)
+            }),
     );
 }
 

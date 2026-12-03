@@ -12,7 +12,7 @@ pub(crate) struct CollapsiblePlugin;
 
 impl Plugin for CollapsiblePlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, collapsible_toggle);
+        app.add_systems(Update, collapsible_toggle.in_set(crate::UiInteractionReactions));
     }
 }
 

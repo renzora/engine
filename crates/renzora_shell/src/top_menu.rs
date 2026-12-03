@@ -34,13 +34,17 @@ pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
         (
-            top_menu_open,
-            top_menu_hover,
-            top_menu_sync,
-            update_chip_click.in_set(renzora_ember::UiInteractionReactions),
-            brand_mark_click.in_set(renzora_ember::UiInteractionReactions),
+            (top_menu_open, update_chip_click, brand_mark_click)
+                .in_set(renzora_ember::UiInteractionReactions),
+            // Both only act on a menu that is open; opening one is a write to
+            // `OpenTopMenu`, by `top_menu_open`.
+            (top_menu_hover, top_menu_sync).run_if(top_menu_is_open),
         ),
     );
+}
+
+fn top_menu_is_open(open: Res<OpenTopMenu>) -> bool {
+    open.kind.is_some() || open.menu.is_some()
 }
 
 /// The Renzora mark at the head of the top bar; opens the About overlay.

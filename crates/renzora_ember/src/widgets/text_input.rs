@@ -1105,6 +1105,32 @@ pub(crate) fn text_input_highlight(
     }
 }
 
+/// Run condition: some text input has focus.
+pub(crate) fn any_text_input_focused(inputs: Query<&EmberTextInput>) -> bool {
+    inputs.iter().any(|i| i.focused)
+}
+
+/// Run condition for [`caret_blink`]: it blinks while an input is focused, and
+/// otherwise only has to hide a caret after its input changed (lost focus, or
+/// was just built). With nothing focused and nothing changed every caret is
+/// already hidden.
+pub(crate) fn caret_needs_drive(
+    inputs: Query<&EmberTextInput>,
+    changed: Query<(), Changed<EmberTextInput>>,
+) -> bool {
+    !changed.is_empty() || inputs.iter().any(|i| i.focused)
+}
+
+/// Run condition for [`text_input_caret_pos`] and [`text_input_selection_pos`].
+/// Both place a node from the input's own fields and the IME composition
+/// alone, so when neither changed they would write what is already there.
+pub(crate) fn text_input_view_changed(
+    comp: Res<ImeComposition>,
+    changed: Query<(), Changed<EmberTextInput>>,
+) -> bool {
+    comp.is_changed() || !changed.is_empty()
+}
+
 /// Show the caret while its input is focused, blinking.
 ///
 /// `Display` follows focus only; the blink itself is `Visibility`. `Display` is

@@ -156,6 +156,16 @@ pub(crate) fn build_list_header(commands: &mut Commands, fonts: &EmberFonts) -> 
     header
 }
 
+/// Run condition for [`slide_list_knob`]: some knob is not yet where the
+/// selected segment puts it. The same test the system makes per knob, so at
+/// rest it is skipped rather than dispatched to find nothing to do.
+pub(crate) fn list_knob_moving(state: Res<NativeAssets>, knobs: Query<&Node, With<ListSwitchKnob>>) -> bool {
+    let target = knob_left(state.tree_tab) - 1.0;
+    knobs
+        .iter()
+        .any(|node| !matches!(node.left, Val::Px(left) if (left - target).abs() < 0.01))
+}
+
 /// Ease the knob toward the selected segment. Does nothing once it is there, so
 /// it costs a comparison per frame at rest.
 pub(crate) fn slide_list_knob(

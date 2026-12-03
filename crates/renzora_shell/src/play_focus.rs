@@ -441,6 +441,13 @@ impl PlayFocus {
     }
 }
 
+/// Run condition for [`hide_chrome`] and [`fit_window_to_game`]: focus is on,
+/// or has just turned on or off. Both act only while it is on or on the frame
+/// it leaves, and leaving is a write to [`PlayFocus`].
+pub(crate) fn play_focus_live(focus: Res<PlayFocus>) -> bool {
+    focus.active() || focus.is_changed()
+}
+
 /// Whether the running game is in the Game panel: a game is running, and it
 /// was started embedded. Embedding exists on Windows only; elsewhere the game
 /// has its own window and the editor's layout has no reason to change.

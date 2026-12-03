@@ -182,7 +182,9 @@ pub(crate) fn register(app: &mut App) {
         Update,
         (position_ticks, position_cursor_marks)
             .after(crate::game_ui::geometry::snapshot_widgets)
-            .run_if(in_state(renzora_project_api::SplashState::Editor)),
+            .run_if(in_state(renzora_project_api::SplashState::Editor))
+            // Both only place the rulers' own entities.
+            .run_if(any_match_filter::<Or<(With<RulerRoot>, With<CursorMark>)>>),
     );
 }
 

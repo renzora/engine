@@ -41,7 +41,14 @@ impl Plugin for ThemePlugin {
             .register_type::<BarStyle>()
             .register_type::<TimelineStyle>()
             .register_type::<Rgba>()
-            .add_systems(Update, (apply_theme, apply_themed_text));
+            // Both skip every widget unless the theme or its `Styled` changed,
+            // so they are gated on exactly that; eager, so each condition's
+            // tick keeps moving and neither reports an old change twice.
+            .add_systems(
+                Update,
+                (apply_theme, apply_themed_text)
+                    .run_if(resource_changed::<Theme>.or_eager(any_match_filter::<Changed<Styled>>)),
+            );
     }
 }
 

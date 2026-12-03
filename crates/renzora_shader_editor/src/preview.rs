@@ -310,9 +310,13 @@ impl Plugin for ShaderPreviewPlugin {
             .add_systems(
                 Update,
                 (
+                    // Ungated: it also has to switch the camera off when the
+                    // panel goes away, which no change flag reports reliably.
                     sync_shader_preview_camera,
-                    update_shader_preview,
-                    swap_preview_mesh,
+                    // Both act only on a change to the editor state (the mesh
+                    // swap's `Local` is the last mesh it applied from it).
+                    (update_shader_preview, swap_preview_mesh)
+                        .run_if(resource_changed::<ShaderEditorState>),
                 ),
             );
     }
