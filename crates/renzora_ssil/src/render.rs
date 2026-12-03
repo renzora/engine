@@ -9,9 +9,12 @@
 //! 3. **Composite**, at full resolution: the blurred result read bilinearly,
 //!    the blocked ambient light taken off and the bounce put on, both on the
 //!    pixel's diffuse colour from the G-buffer.
-//! 4. **History**: the finished frame copied into a full-resolution texture
+//! 4. **History**: the finished frame averaged into a half-resolution texture
 //!    and downsampled through its mips to 1x1, for the next frame's gather. It
 //!    holds this frame's bounce too, so light keeps bouncing over frames.
+//!
+//! Each step is timed on its own under the pass (`ssil/ssil_gather`,
+//! `ssil/ssil_blur`, ...), so a profile says which one the time goes to.
 
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::core_pipeline::FullscreenShader;
@@ -400,15 +403,23 @@ fn prepare(
         let world_from_view = view.world_from_view.to_matrix();
         let view_from_world = world_from_view.inverse();
         let clip_from_world = view.clip_from_view * view_from_world;
-        let history = histories.0.entry(entity).or_insert_with(|| History::new(&render_device, full, clip_from_world));
-        if history.size != full {
-            *history = History::new(&render_device, full, clip_from_world);
+        // Half resolution, the same size as the gather: its top level was a
+        // full-resolution copy of the frame that nothing ever read (the taps
+        // and the composite read the 1/32 level, the key the 1x1 one), which
+        // cost a full-screen pass and 13 MB at the editor's viewport size.
+        // Each level is still a 2x2 average of the one above it, so the levels
+        // that are read hold the same light as before.
+        let history = histories.0.entry(entity).or_insert_with(|| History::new(&render_device, half, clip_from_world));
+        if history.size != half {
+            *history = History::new(&render_device, half, clip_from_world);
         }
         // Last frame's matrix, taken before this frame's replaces it.
         let reprojection = history.clip_from_world * world_from_view;
         history.clip_from_world = clip_from_world;
         let average_mip = (history.mips.len() - 1) as u32;
-        let gather_mip = GATHER_MIP.min(average_mip) as f32;
+        // `GATHER_MIP` counts from full resolution; this texture starts a
+        // level down.
+        let gather_mip = (GATHER_MIP - 1).min(average_mip) as f32;
 
         // The near limit keeps the disk from outgrowing the screen up close.
         let tan_half_fov_y = 1.0 / view.clip_from_view.y_axis.y;
@@ -592,8 +603,8 @@ impl RenderPass for SsilPass {
         );
         draw(render_context, "ssil_composite", &[frame.destination], composite, &composite_group);
 
-        // Keep the finished frame for the next one's taps: a copy into mip 0,
-        // then each mip from the one above it.
+        // Keep the finished frame for the next one's taps: a 2x2 average into
+        // mip 0 (half resolution), then each mip from the one above it.
         let downsample_layout = pipeline_cache.get_bind_group_layout(&pipelines.downsample_layout);
         let downsample_group = |input: &TextureView| {
             device.create_bind_group(
@@ -635,6 +646,10 @@ fn draw(
             })
         })
         .collect();
+    use bevy::render::diagnostic::RecordDiagnostics;
+    let diagnostics = render_context.diagnostic_recorder();
+    let diagnostics = diagnostics.as_deref();
+    let span = diagnostics.time_span(render_context.command_encoder(), label);
     let mut pass = render_context.begin_tracked_render_pass(RenderPassDescriptor {
         label: Some(label),
         color_attachments: &attachments,
@@ -646,6 +661,8 @@ fn draw(
     pass.set_render_pipeline(pipeline);
     pass.set_bind_group(0, bind_group, &[]);
     pass.draw(0..3, 0..1);
+    drop(pass);
+    span.end(render_context.command_encoder());
 }
 
 #[cfg(test)]

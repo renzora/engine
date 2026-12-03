@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 17:22
+- perf(rendering): SSIL skips taps that cannot add light and keeps its history at half resolution
+- feat(profiler): SSIL's gather, blur, composite and history steps are timed separately
+
 ## 2026-12-03 17:16
 - perf(clouds): the clouds' sky-lighting probe no longer re-renders every frame while the sky lighting is settled
 

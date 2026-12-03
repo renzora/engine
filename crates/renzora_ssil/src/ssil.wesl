@@ -189,6 +189,15 @@ fn tap(centre: vec2<f32>, offset: vec2<f32>, p: vec3<f32>, n: vec3<f32>, falloff
     let reduce = clamp(max(0.0, delta.z) * ssil.extra.z + 2.0, 0.0, 1.0);
     let weight = (0.8 * reduce + 0.2) * weight_mod;
 
+    // Everything below is scaled by `obscurance`, which is zero for a tap past
+    // the radius or behind the receiver's plane: a large share of the 24 per
+    // pixel. Returning here gives the same sums (the light is clamped and
+    // stripped of NaN, so zero times it is zero) without the history sample
+    // and the 16-byte G-buffer load, the two most expensive reads in the pass.
+    if obscurance <= 0.0 {
+        return Tap(vec3(0.0), 0.0, weight);
+    }
+
     // Where this tap was last frame, read from a blurred mip of last frame.
     let prev = ssil.reprojection * vec4(hit, 1.0);
     let ndc = prev.xy / prev.w;

@@ -88,14 +88,18 @@ anti-aliasing, so TAA smooths it along with everything else.
    frame, compressed by `c / (1 + luma)` before averaging so one blown-out
    pixel cannot dominate. The compression works in units of last frame's
    average brightness, so it behaves the same under physical light units as
-   in a scene lit near 1. The gather also writes the obscurance and the depth
-   edges.
+   in a scene lit near 1. A tap with no obscurance (past the radius, or
+   behind the pixel's surface) adds nothing, so its light and normal are never
+   read. The gather also writes the obscurance and the depth edges.
 2. **Blur**, four passes, two wide and two narrow, stopping at depth edges.
 3. **Composite**, at full resolution: the sky light the obscurance blocks is
    taken off and the gathered light put on, both on the diffuse colour from
    the G-buffer.
-4. **History**: the finished frame is kept, with its mips, for the next
-   frame's gather.
+4. **History**: the finished frame is kept at half resolution, with its mips,
+   for the next frame's gather.
+
+The profiler times each step on its own, under `ssil`: `ssil_gather`,
+`ssil_blur`, `ssil_composite` and `ssil_history`.
 
 The gather, edges and blur are Intel's ASSAO (MIT licence) as converted to
 gather light.
