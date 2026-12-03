@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 09:29
+- fix(editor): a large scene no longer makes the editor hitch every two seconds while idle
+
 ## 2026-12-03 09:15
 - perf(editor): the timeline, viewport toolbar and dock layout saving no longer redo work every frame while idle
 

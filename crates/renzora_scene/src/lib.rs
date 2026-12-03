@@ -1283,9 +1283,9 @@ fn unreferenced_file_images(
     }
 }
 
-/// Report what the GPU allocator holds to the memory breakdown, every two
-/// seconds: what is allocated, what is reserved in memory blocks behind it,
-/// and the labels holding the most.
+/// Give the memory breakdown a row for what the GPU allocator holds: what is
+/// allocated, what is reserved in memory blocks behind it, and the labels
+/// holding the most.
 ///
 /// This is the one figure the editor's own rows cannot estimate. Buffers,
 /// render targets, acceleration structures and upload staging all come from
@@ -1293,25 +1293,34 @@ fn unreferenced_file_images(
 /// process's committed memory, which is where most of a project load's
 /// growth was showing up with nothing in the asset rows to explain it. Not
 /// every backend can report; then the row says so.
-fn measure_gpu_allocations(
+///
+/// Installed as a probe, measured only when the breakdown is read: the
+/// allocator report costs about 30 ms with a large scene loaded and holds
+/// the allocator's lock throughout. See `AssetMemory::set_probe`.
+fn install_gpu_allocations_probe(
     device: Option<Res<bevy::render::renderer::RenderDevice>>,
     memory: Option<ResMut<renzora_diagnostics_api::load_timeline::AssetMemory>>,
-    mut frames: Local<u32>,
 ) {
-    use renzora_diagnostics_api::load_timeline::AssetMemoryRow;
-    *frames = frames.wrapping_add(1);
-    let (Some(device), Some(mut memory)) = (device, memory.filter(|_| *frames % 120 == 2)) else {
+    let (Some(device), Some(mut memory)) = (device, memory) else { return };
+    if memory.has_probe(GPU_ALLOCATIONS) {
         return;
-    };
+    }
+    let device = device.clone();
+    memory.set_probe(GPU_ALLOCATIONS, Box::new(move || gpu_allocations_row(&device)));
+}
+
+const GPU_ALLOCATIONS: &str = "GPU allocations";
+
+fn gpu_allocations_row(device: &bevy::render::renderer::RenderDevice) -> renzora_diagnostics_api::load_timeline::AssetMemoryRow {
+    use renzora_diagnostics_api::load_timeline::AssetMemoryRow;
     let Some(report) = device.wgpu_device().generate_allocator_report() else {
-        memory.set(AssetMemoryRow {
-            kind: "GPU allocations",
+        return AssetMemoryRow {
+            kind: GPU_ALLOCATIONS,
             count: 0,
             bytes: 0,
             in_process: false,
             note: "this graphics backend gives no allocation report".to_string(),
-        });
-        return;
+        };
     };
     let mut by_label: std::collections::HashMap<&str, (usize, u64)> = std::collections::HashMap::new();
     for allocation in &report.allocations {
@@ -1327,8 +1336,8 @@ fn measure_gpu_allocations(
         .take(12)
         .map(|(label, (count, bytes))| format!("{} {label} x{count}", megabytes(*bytes)))
         .collect();
-    memory.set(AssetMemoryRow {
-        kind: "GPU allocations",
+    AssetMemoryRow {
+        kind: GPU_ALLOCATIONS,
         count: report.allocations.len(),
         bytes: report.total_allocated_bytes,
         in_process: false,
@@ -1338,7 +1347,7 @@ fn measure_gpu_allocations(
             report.blocks.len(),
             largest.join(", ")
         ),
-    });
+    }
 }
 
 /// Give the load timeline a way to read the GPU allocator's totals, once the
@@ -2611,7 +2620,7 @@ impl Plugin for ScenePlugin {
                     track_model_asset_events,
                     measure_asset_memory,
                     measure_material_memory,
-                    measure_gpu_allocations,
+                    install_gpu_allocations_probe,
                     install_gpu_probe,
                 ),
             )

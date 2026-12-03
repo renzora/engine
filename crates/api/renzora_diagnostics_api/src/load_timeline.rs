@@ -162,7 +162,12 @@ pub struct AssetMemoryRow {
 #[derive(Resource, Default)]
 pub struct AssetMemory {
     rows: Vec<AssetMemoryRow>,
+    /// Rows measured only when a report is asked for. See [`Self::set_probe`].
+    probes: Vec<(&'static str, AssetMemoryProbe)>,
 }
+
+/// Measures one row on demand. See [`AssetMemory::set_probe`].
+pub type AssetMemoryProbe = Box<dyn Fn() -> AssetMemoryRow + Send + Sync>;
 
 impl AssetMemory {
     /// Replace the row for `row.kind`.
@@ -173,13 +178,33 @@ impl AssetMemory {
         }
     }
 
+    /// Measure the row for `kind` only when [`Self::report`] runs, instead of
+    /// keeping it current with [`Self::set`].
+    ///
+    /// For a row too costly to take on a timer. The GPU allocator's report
+    /// lists every allocation under the allocator's lock: with a large scene
+    /// loaded that is 80,000 entries and 30 ms, and the render thread stalls
+    /// behind the lock for half of it, so taking it every two seconds put a
+    /// visible hitch in an idle editor for a figure read only when asked.
+    pub fn set_probe(&mut self, kind: &'static str, probe: AssetMemoryProbe) {
+        self.probes.retain(|(k, _)| *k != kind);
+        self.probes.push((kind, probe));
+    }
+
+    pub fn has_probe(&self, kind: &str) -> bool {
+        self.probes.iter().any(|(k, _)| *k == kind)
+    }
+
+    /// The rows kept current with [`Self::set`]; probed rows are not taken.
     pub fn rows(&self) -> &[AssetMemoryRow] {
         &self.rows
     }
 
     /// The rows, largest first, against the process's committed memory.
+    /// Probed rows are measured now.
     pub fn report(&self) -> String {
-        let mut rows: Vec<&AssetMemoryRow> = self.rows.iter().collect();
+        let probed: Vec<AssetMemoryRow> = self.probes.iter().map(|(_, probe)| probe()).collect();
+        let mut rows: Vec<&AssetMemoryRow> = self.rows.iter().chain(probed.iter()).collect();
         rows.sort_by_key(|r| std::cmp::Reverse(r.bytes));
         let line = |r: &AssetMemoryRow| {
             let note = if r.note.is_empty() { String::new() } else { format!("  ({})", r.note) };
@@ -512,6 +537,27 @@ mod tests {
         let report = memory.report();
         assert!(report.contains("50.0 MB"), "total is meshes + images only: {report}");
         assert!(report.find("meshes").unwrap() < report.find("images").unwrap(), "largest first: {report}");
+    }
+
+    #[test]
+    fn a_probed_row_is_measured_only_when_the_report_is_read() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::Arc;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let mut memory = AssetMemory::default();
+        let counter = calls.clone();
+        memory.set_probe(
+            "GPU allocations",
+            Box::new(move || {
+                counter.fetch_add(1, Ordering::Relaxed);
+                AssetMemoryRow { kind: "GPU allocations", count: 7, bytes: 3 << 20, in_process: false, note: String::new() }
+            }),
+        );
+        assert!(memory.has_probe("GPU allocations"));
+        assert_eq!(calls.load(Ordering::Relaxed), 0, "installing a probe measures nothing");
+        let report = memory.report();
+        assert_eq!(calls.load(Ordering::Relaxed), 1);
+        assert!(report.contains("GPU allocations") && report.contains("3.0 MB"), "{report}");
     }
 
     #[cfg(any(target_os = "windows", target_os = "linux"))]
