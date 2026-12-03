@@ -40,7 +40,17 @@ use renzora_scene_api::{DrawOrder2d, HideInHierarchy, HierarchyOrder, YSort};
 pub const SCENE_KEY_STEP: f32 = 1e-4;
 
 pub(crate) fn register(app: &mut App) {
-    app.add_systems(PostUpdate, compute_draw_order.after(TransformSystems::Propagate));
+    // The walk visits every scene entity to number the 2D drawables, about
+    // 0.6 ms in a 6,000-entity 3D scene that has none. Gated on a drawable
+    // existing outside editor chrome: the chrome is never under a scene root,
+    // so with none the walk numbers nothing. Conservative the other way: a
+    // drawable under a hidden root opens the gate though the walk skips it.
+    app.add_systems(
+        PostUpdate,
+        compute_draw_order
+            .after(TransformSystems::Propagate)
+            .run_if(any_match_filter::<(Drawable2d, Without<HideInHierarchy>, Without<Node>)>),
+    );
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
         render_app
             .init_resource::<ExtractedDrawOrders>()
@@ -51,6 +61,9 @@ pub(crate) fn register(app: &mut App) {
             );
     }
 }
+
+/// What gets a [`DrawOrder2d`].
+type Drawable2d = Or<(With<Sprite>, With<Mesh2d>, With<Text2d>)>;
 
 /// The scene's roots and their saved order, leaving out editor chrome and UI.
 type SceneRoots<'w, 's> = Query<
@@ -82,7 +95,7 @@ fn compute_draw_order(
     roots: SceneRoots,
     children: Query<&Children>,
     ysorted: Query<(&YSort, &GlobalTransform)>,
-    drawable: Query<(), Or<(With<Sprite>, With<Mesh2d>, With<Text2d>)>>,
+    drawable: Query<(), Drawable2d>,
     mut orders: Query<&mut DrawOrder2d>,
     mut commands: Commands,
 ) {

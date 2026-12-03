@@ -515,6 +515,16 @@ pub(crate) struct FullDetail {
 #[derive(Resource, Default)]
 pub(crate) struct FullDetailMeshes(HashMap<(AssetId<RvgFile>, u32), Handle<Mesh>>);
 
+/// The mesh this entity had when [`full_detail`] found it is not part of an
+/// `.rvg` model, so the next frames skip it without asking again.
+///
+/// Asking is a path lookup in the asset server per mesh, and nearly every
+/// mesh in a scene (terrain chunks, primitives, `.glb` models) is not from an
+/// `.rvg`: a 6,000-entity terrain scene spent about 0.5 ms a frame finding
+/// that out again. Keyed to the mesh, so a swapped `Mesh3d` is looked at anew.
+#[derive(Component)]
+pub(crate) struct NotRvgMesh(AssetId<Mesh>);
+
 /// Draw the full detail of every `.rvg` model mesh virtual geometry will not.
 ///
 /// Virtual geometry has decided not to draw a mesh when it is switched off or
@@ -533,7 +543,13 @@ pub(crate) fn full_detail(
     mut built: ResMut<FullDetailMeshes>,
     components: &bevy::ecs::component::Components,
     candidates: Query<
-        (Entity, &Mesh3d, Has<Checked>, &bevy::ecs::archetype::Archetype),
+        (
+            Entity,
+            &Mesh3d,
+            Has<Checked>,
+            Option<&NotRvgMesh>,
+            &bevy::ecs::archetype::Archetype,
+        ),
         (Without<VirtualGeometry>, Without<FullDetail>),
     >,
 ) {
@@ -545,17 +561,22 @@ pub(crate) fn full_detail(
         .as_ref()
         .map(|t| t.1.iter().filter_map(|&type_id| components.get_id(type_id)).collect())
         .unwrap_or_default();
-    for (entity, mesh, checked, archetype) in &candidates {
-        let Some((model, mesh_index, primitive_index)) =
-            asset_server.get_path(mesh.id()).as_ref().and_then(primitive_of)
-        else {
-            continue;
-        };
-        // Only a model stored as `.rvg` has a proxy for a mesh; a `.glb`
-        // beside an `.rvg` holds its own full detail.
-        if !is_rvg_model(&model) {
+    for (entity, mesh, checked, not_rvg, archetype) in &candidates {
+        if not_rvg.is_some_and(|n| n.0 == mesh.id()) {
             continue;
         }
+        // Only a model stored as `.rvg` has a proxy for a mesh; a `.glb`
+        // beside an `.rvg` holds its own full detail. A mesh's path is fixed
+        // when its handle is made, so a mesh that is not from one never will be.
+        let Some((model, mesh_index, primitive_index)) = asset_server
+            .get_path(mesh.id())
+            .as_ref()
+            .and_then(primitive_of)
+            .filter(|(model, _, _)| is_rvg_model(model))
+        else {
+            commands.entity(entity).try_insert(NotRvgMesh(mesh.id()));
+            continue;
+        };
         let registered = registered.iter().any(|&id| archetype.contains(id));
         let declined = active.is_none() || !settings.enabled || checked || !registered;
         if !declined {
