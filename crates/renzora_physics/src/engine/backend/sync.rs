@@ -15,7 +15,7 @@ use renzora_physics_api::physics::{
     RuntimePhysics,
 };
 use crate::engine::{
-    BodyDesc, BodyKind, ColliderDesc, CombineRule, Iso, JointDesc, JointKind as CoreJointKind, MassOverride,
+    Body, BodyDesc, BodyKind, ColliderDesc, CombineRule, Iso, JointDesc, JointKind as CoreJointKind, MassOverride,
 };
 
 use super::shapes::{collider_parts, flatten};
@@ -89,8 +89,16 @@ fn near(a: Iso, b: Iso) -> bool {
 
 // `Ref`s rather than plain borrows so a pass can tell what changed since the
 // last one, and skip what did not: see `untouched` in `sync`.
-type BodyItem<'a> =
-    (Entity, Ref<'a, PhysicsBodyData>, Ref<'a, Transform>, Option<Ref<'a, ChildOf>>, Ref<'a, GlobalTransform>);
+// `RuntimePhysics` is read for when it arrived: an entity can join the query
+// long after its other components last changed.
+type BodyItem<'a> = (
+    Entity,
+    Ref<'a, PhysicsBodyData>,
+    Ref<'a, Transform>,
+    Option<Ref<'a, ChildOf>>,
+    Ref<'a, GlobalTransform>,
+    Ref<'a, RuntimePhysics>,
+);
 type ColliderItem<'a> = (
     Entity,
     Ref<'a, ResolvedCollider>,
@@ -98,13 +106,14 @@ type ColliderItem<'a> = (
     Option<Ref<'a, ChildOf>>,
     Option<Ref<'a, CollisionShapeData>>,
     Ref<'a, GlobalTransform>,
+    Ref<'a, RuntimePhysics>,
 );
 
 /// Bring the world in line with the scene's bodies and colliders.
 pub(crate) fn sync<D: Dim>(
     mut physics: ResMut<RenzoraPhysics>,
-    bodies: Query<BodyItem, (With<RuntimePhysics>, D::Filter)>,
-    colliders: Query<ColliderItem, (With<RuntimePhysics>, D::Filter)>,
+    bodies: Query<BodyItem, D::Filter>,
+    colliders: Query<ColliderItem, D::Filter>,
     globals: Query<&GlobalTransform>,
     parents: Query<&ChildOf>,
     reparented: Query<(), (Changed<ChildOf>, With<Transform>)>,
@@ -121,7 +130,15 @@ pub(crate) fn sync<D: Dim>(
     // Bevy updates `GlobalTransform` after this runs, so a parent moved this
     // frame reaches its children next frame, the same frame late the exact
     // checks always were.
+    //
+    // Skipping also assumes the entity is still in the world, rather than
+    // looking it up: 42,000 lookups into maps that size are scattered memory
+    // reads, and were most of the 1.4 to 1.9 ms the town still cost. The few
+    // ways an entry leaves without its entity changing set `recheck`, and that
+    // pass looks every entity up as before.
     let untouched = |changes: &[bool]| !changes.iter().any(|c| *c);
+    let recheck = std::mem::take(&mut sim.recheck);
+    let any_stripped = !sim.stripped.is_empty();
 
     // A stripped entity comes back when its data changes; its shape coming
     // back counts for its body too, so both return in this one pass.
@@ -146,18 +163,19 @@ pub(crate) fn sync<D: Dim>(
     // Whether a body joined or left the world this pass: either can change
     // which body a collider further down belongs to.
     let mut bodies_changed = false;
-    for (entity, data, transform, parent, global) in &bodies {
-        if sim.stripped.contains(&entity) {
+    for (entity, data, transform, parent, global, runtime) in &bodies {
+        if any_stripped && sim.stripped.contains(&entity) {
             continue;
         }
         visited += 1;
         let changes = [
+            runtime.is_added(),
             data.is_changed(),
             transform.is_changed(),
             global.is_changed(),
             parent.as_ref().is_some_and(|p| p.is_changed()),
         ];
-        if untouched(&changes) && sim.bodies.contains_key(&entity) {
+        if untouched(&changes) && (!recheck || sim.bodies.contains_key(&entity)) {
             continue;
         }
         let transform: &Transform = &transform;
@@ -263,21 +281,23 @@ pub(crate) fn sync<D: Dim>(
     // Which body owns a collider is found by walking up its parents, so a
     // body coming or going, or anything anywhere being reparented, can change
     // it without touching the collider itself. Such a pass checks every one.
+    // A body leaving also drops its colliders' entries, which this covers too.
     let structure_changed = bodies_changed || !reparented.is_empty();
-    for (entity, resolved, transform, parent, data, global) in &colliders {
-        if sim.stripped.contains(&entity) {
+    for (entity, resolved, transform, parent, data, global, runtime) in &colliders {
+        if any_stripped && sim.stripped.contains(&entity) {
             continue;
         }
         visited += 1;
         let changes = [
             structure_changed,
+            runtime.is_added(),
             resolved.is_changed(),
             transform.is_changed(),
             global.is_changed(),
             parent.as_ref().is_some_and(|p| p.is_changed()),
             data.as_ref().is_some_and(|d| d.is_changed()),
         ];
-        if untouched(&changes) && sim.colliders.contains_key(&entity) {
+        if untouched(&changes) && (!recheck || sim.colliders.contains_key(&entity)) {
             continue;
         }
         let transform: &Transform = &transform;
@@ -570,14 +590,27 @@ fn write_placements(
     }
 }
 
+/// Copy each moving body's velocity and sleep state onto its entity.
+///
+/// Walks the world's bodies, not the entities: a static body never moves and
+/// never sleeps, so its `BodyVelocity` stays the zero it started as, and
+/// visiting it is a hash lookup for nothing. A town of 21,000 static slabs
+/// paid 1.5 ms a frame for those. What a skipped entity shows can then only go
+/// stale if it was moving and stopped being (made static, or its body taken
+/// out of the world), so `moving` remembers last frame's set and anything that
+/// dropped out of it is written once more from whatever the world now says.
 pub(crate) fn write_velocities<D: Dim>(
     physics: Res<RenzoraPhysics>,
-    mut q: Query<(Entity, &mut BodyVelocity, Has<BodyAsleep>), D::Filter>,
+    mut q: Query<(&mut BodyVelocity, Has<BodyAsleep>), D::Filter>,
     mut commands: Commands,
+    mut moving: Local<[EntityHashSet; 2]>,
 ) {
     let sim = physics.sim(D::DIM);
-    for (entity, mut velocity, marked) in &mut q {
-        let body = sim.bodies.get(&entity).and_then(|b| sim.world.body(b.handle));
+    let [now, before] = &mut *moving;
+    std::mem::swap(now, before);
+    now.clear();
+    let mut write = |entity: Entity, body: Option<&Body>| {
+        let Ok((mut velocity, marked)) = q.get_mut(entity) else { return };
         let asleep = body.is_some_and(|b| b.is_sleeping());
         if asleep != marked {
             if asleep {
@@ -593,6 +626,24 @@ pub(crate) fn write_velocities<D: Dim>(
             BodyVelocity { linear, angular }
         };
         velocity.set_if_neq(next);
+    };
+    for (handle, body) in sim.world.bodies() {
+        if body.kind == BodyKind::Static {
+            continue;
+        }
+        // The body's own record of its entity, checked against the sync's
+        // map so a body the world holds for anything else is left alone.
+        let Some(entity) = Entity::try_from_bits(body.user) else { continue };
+        if sim.bodies.get(&entity).is_none_or(|e| e.handle != handle) {
+            continue;
+        }
+        now.insert(entity);
+        write(entity, Some(body));
+    }
+    for &entity in before.iter() {
+        if !now.contains(&entity) {
+            write(entity, sim.bodies.get(&entity).and_then(|b| sim.world.body(b.handle)));
+        }
     }
 }
 

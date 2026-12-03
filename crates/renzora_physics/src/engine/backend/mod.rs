@@ -133,6 +133,11 @@ pub struct Sim {
     /// This frame's stepping so far, for `PhysicsStats`: wall time, how many
     /// steps, and the core's own split of it. Emptied when it is reported.
     pub(crate) frame: FrameSteps,
+    /// Set when entries left the maps above without their entities changing
+    /// (a new or reset world, a strip), so the next sync checks every entity
+    /// against them. Otherwise an unchanged entity is assumed to still be in
+    /// them, which is what lets the sync skip it without a lookup.
+    pub(crate) recheck: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -163,6 +168,7 @@ impl Sim {
             forces: EntityHashMap::default(),
             joints: EntityHashMap::default(),
             frame: FrameSteps::default(),
+            recheck: true,
         }
     }
 
@@ -173,6 +179,8 @@ impl Sim {
 
     /// Take an entity's body and colliders out of the world.
     pub(crate) fn remove_entity(&mut self, entity: Entity) {
+        // Its children's colliders can go with its body below.
+        self.recheck = true;
         if let Some(c) = self.colliders.remove(&entity) {
             for h in c.handles {
                 self.world.remove_collider(h);

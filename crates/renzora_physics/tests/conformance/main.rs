@@ -110,6 +110,7 @@ macro_rules! conformance_suite {
                 rolling_resistance_stops_a_ball_twisting_in_place,
                 friction_stops_a_box_spinning_flat,
                 sleep_and_wake_commands_and_never_sleep,
+                a_body_made_static_reports_still_and_awake,
             }
         }
     };

@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 23:31
+- perf(physics): scenes with tens of thousands of static bodies spend far less time keeping physics in step each frame
+
+## 2026-12-03 23:26
+- perf(physics): static bodies no longer cost anything each frame when velocities are reported
+
 ## 2026-12-03 23:06
 - perf(scripting): a scene whose only scripts are Rust scripts no longer slows down as it gains entities
 

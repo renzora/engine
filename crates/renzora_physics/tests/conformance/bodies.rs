@@ -6,7 +6,7 @@
 
 use bevy::prelude::*;
 use renzora_physics::auto_fit::SkipAutoFit;
-use renzora_physics::{CollisionShapeData, PhysicsBodyData};
+use renzora_physics::{CollisionShapeData, PhysicsBodyData, PhysicsBodyType};
 use renzora_physics_api::physics::{
     BodyAsleep, BodyVelocity, Caps, CoefficientCombine, PhysicsCommand, PhysicsCommands, PhysicsDim,
 };
@@ -366,4 +366,29 @@ pub fn sleep_and_wake_commands_and_never_sleep(install: Install) {
     step(&mut app, 300);
     assert!(asleep(&app, resting), "a box at rest falls asleep by itself");
     assert!(!asleep(&app, restless), "a never-sleep box at rest stays awake");
+}
+
+/// A body made static reports standing still and awake, even though a static
+/// body's velocity is no longer copied each frame: the last copy, made the
+/// frame it stopped moving, has to be the one that says so.
+pub fn a_body_made_static_reports_still_and_awake(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
+    let moving = body(&mut app, Vec3::new(0.0, 1.0, 0.0), PhysicsBodyData::default());
+    let sleeping = body(&mut app, Vec3::new(3.0, 1.0, 0.0), PhysicsBodyData::default());
+    step(&mut app, 2);
+    push(&mut app, PhysicsCommand::SetLinearVelocity { entity: moving, velocity: Vec3::X });
+    push(&mut app, PhysicsCommand::Sleep { entity: sleeping });
+    step(&mut app, 2);
+    assert!(velocity(&app, moving).linear.x > 0.9, "it moves first, got {:?}", velocity(&app, moving));
+    assert!(asleep(&app, sleeping), "and the other sleeps first");
+
+    for entity in [moving, sleeping] {
+        app.world_mut().get_mut::<PhysicsBodyData>(entity).unwrap().body_type = PhysicsBodyType::StaticBody;
+    }
+    step(&mut app, 3);
+    assert_eq!(velocity(&app, moving).linear, Vec3::ZERO, "made static, it reports standing still");
+    assert!(!asleep(&app, sleeping), "and a static body is never asleep");
 }
