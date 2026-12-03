@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 18:00
+- perf(rendering): virtual geometry no longer re-checks every converted mesh each frame, only the ones that changed
+
 ## 2026-12-03 17:50
 - perf(editor): with Realtime on, the viewport's gizmo overlay no longer redraws on frames where nothing changed
 
