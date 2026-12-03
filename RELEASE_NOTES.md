@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 19:36
+- perf(rendering): SSIL's gather reads a prepared half-resolution depth and normal texture, so it takes less GPU time
+
 ## 2026-12-03 19:12
 - perf(editor): Inspector fields update only when their component changes instead of every frame
 - feat(editor): `inspector_reads` lets a plugin's Inspector section say which components its fields read

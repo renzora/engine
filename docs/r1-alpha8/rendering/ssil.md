@@ -80,9 +80,12 @@ exactly their own colour and receive nothing either.
 The pass runs after the main pass has lit the frame and before temporal
 anti-aliasing, so TAA smooths it along with everything else.
 
-1. **Gather**, at half resolution. Each pixel takes mirrored pairs of taps on
+1. **Prepare**, at half resolution: the view-space depth and normal of every
+   pixel a tap can land on, packed so the gather's taps read a small texture
+   instead of scattered texels of the full-resolution depth and G-buffer.
+2. **Gather**, at half resolution. Each pixel takes mirrored pairs of taps on
    a rotated disk within the radius and rebuilds each tap's position from the
-   depth buffer. A tap counts by how much it rises above the pixel's surface
+   prepared depth. A tap counts by how much it rises above the pixel's surface
    (its obscurance), and sends light only if it faces the pixel. The light is
    read from where the tap was last frame, in a blurred 1/32-size copy of that
    frame, compressed by `c / (1 + luma)` before averaging so one blown-out
@@ -91,15 +94,15 @@ anti-aliasing, so TAA smooths it along with everything else.
    in a scene lit near 1. A tap with no obscurance (past the radius, or
    behind the pixel's surface) adds nothing, so its light and normal are never
    read. The gather also writes the obscurance and the depth edges.
-2. **Blur**, four passes, two wide and two narrow, stopping at depth edges.
-3. **Composite**, at full resolution: the sky light the obscurance blocks is
+3. **Blur**, four passes, two wide and two narrow, stopping at depth edges.
+4. **Composite**, at full resolution: the sky light the obscurance blocks is
    taken off and the gathered light put on, both on the diffuse colour from
    the G-buffer.
-4. **History**: the finished frame is kept at half resolution, with its mips,
+5. **History**: the finished frame is kept at half resolution, with its mips,
    for the next frame's gather.
 
-The profiler times each step on its own, under `ssil`: `ssil_gather`,
-`ssil_blur`, `ssil_composite` and `ssil_history`.
+The profiler times each step on its own, under `ssil`: `ssil_prepare`,
+`ssil_gather`, `ssil_blur`, `ssil_composite` and `ssil_history`.
 
 The gather, edges and blur are Intel's ASSAO (MIT licence) as converted to
 gather light.

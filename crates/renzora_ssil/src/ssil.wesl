@@ -1,4 +1,4 @@
-// Screen-space indirect lighting. Five entry points share this file, and so
+// Screen-space indirect lighting. Six entry points share this file, and so
 // one set of binding indices; each pass's layout lists only the ones it reads.
 // See render.rs for the order they run in.
 //
@@ -62,6 +62,11 @@ struct SsilUniform {
 @group(0) @binding(9) var edges_tex: texture_2d<f32>;
 @group(0) @binding(10) var mirror_sampler: sampler;
 @group(0) @binding(11) var env_tex: texture_cube<f32>;
+// Half resolution, written by `prepare` from the full-resolution pixel each
+// half-resolution one stands on: the view-space z (positive for the sky) and
+// the view-space normal, packed `n * 0.5 + 0.5`.
+@group(0) @binding(12) var view_z_tex: texture_2d<f32>;
+@group(0) @binding(13) var normal_tex: texture_2d<f32>;
 
 const PI: f32 = 3.14159265;
 // ASSAO's luma, used for its firefly compression.
@@ -95,18 +100,43 @@ fn view_position(pixel: vec2<f32>, depth: f32) -> vec3<f32> {
     return h.xyz / h.w;
 }
 
+// The same position from a pixel centre and its view-space z, by solving the
+// projection forward instead of multiplying by its inverse: a handful of
+// multiplies per tap where the inverse took a matrix product and a divide.
+// Exact for Bevy's perspective and orthographic projections (TAA's jitter
+// included), whose x and y rows hold no cross terms.
+fn position_from_z(pixel: vec2<f32>, z: f32) -> vec3<f32> {
+    let uv = pixel * ssil.full_size.zw;
+    let ndc = vec2(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
+    let m = ssil.clip_from_view;
+    let w = m[2][3] * z + m[3][3];
+    return vec3(
+        (ndc.x * w - m[2][0] * z - m[3][0]) / m[0][0],
+        (ndc.y * w - m[2][1] * z - m[3][1]) / m[1][1],
+        z,
+    );
+}
+
 fn full_max() -> vec2<i32> {
     return vec2<i32>(ssil.full_size.xy) - 1;
 }
 
-// Distance in front of the camera at a full-resolution pixel; the sky is FAR.
-fn linear_depth(pixel: vec2<i32>) -> f32 {
-    let p = clamp(pixel, vec2(0), full_max());
-    let depth = textureLoad(depth_tex, p, 0);
-    if depth <= 0.0 {
+fn half_max() -> vec2<i32> {
+    return vec2<i32>(ssil.half_size.xy) - 1;
+}
+
+// The view-space z `prepare` kept for a half-resolution pixel.
+fn view_z(half: vec2<i32>) -> f32 {
+    return textureLoad(view_z_tex, clamp(half, vec2(0), half_max()), 0).r;
+}
+
+// Distance in front of the camera at a half-resolution pixel; the sky is FAR.
+fn linear_depth(half: vec2<i32>) -> f32 {
+    let z = view_z(half);
+    if z > 0.0 {
         return FAR;
     }
-    return -view_position(vec2<f32>(p) + 0.5, depth).z;
+    return -z;
 }
 
 // The G-buffer's normal: oct24 in the low 24 bits of the last channel, in
@@ -167,16 +197,21 @@ struct Tap {
     weight: f32,
 };
 
-// One tap, `offset` half-resolution pixels from the receiver.
-fn tap(centre: vec2<f32>, offset: vec2<f32>, p: vec3<f32>, n: vec3<f32>, falloff_sq: f32, weight_mod: f32, key: f32) -> Tap {
-    let at = clamp(vec2<i32>(floor(centre + offset * 2.0)), vec2(0), full_max());
-    let depth = textureLoad(depth_tex, at, 0);
+// One tap, `offset` half-resolution pixels from the receiver at `gp`.
+//
+// Every tap lands on a full-resolution pixel with even coordinates, so it
+// reads what `prepare` kept for that pixel rather than the full-resolution
+// depth and G-buffer: the same values, packed four times tighter, so the
+// cache lines a tap pulls in are not three quarters pixels no tap reads.
+fn tap(gp: vec2<i32>, offset: vec2<f32>, p: vec3<f32>, n: vec3<f32>, falloff_sq: f32, weight_mod: f32, key: f32) -> Tap {
+    let at = clamp(gp + vec2<i32>(offset), vec2(0), half_max());
+    let z = textureLoad(view_z_tex, at, 0).r;
     // The sky: ASSAO's far plane, beyond any falloff, so it counts toward the
     // average with nothing in it.
-    if depth <= 0.0 {
+    if z > 0.0 {
         return Tap(vec3(0.0), 0.0, weight_mod);
     }
-    let hit = view_position(vec2<f32>(at) + 0.5, depth);
+    let hit = position_from_z(vec2<f32>(at * 2) + 0.5, z);
     let delta = hit - p;
     let length_sq = dot(delta, delta);
     if length_sq < 1e-12 {
@@ -193,7 +228,7 @@ fn tap(centre: vec2<f32>, offset: vec2<f32>, p: vec3<f32>, n: vec3<f32>, falloff
     // the radius or behind the receiver's plane: a large share of the 24 per
     // pixel. Returning here gives the same sums (the light is clamped and
     // stripped of NaN, so zero times it is zero) without the history sample
-    // and the 16-byte G-buffer load, the two most expensive reads in the pass.
+    // and the normal load, the two most expensive reads in the pass.
     if obscurance <= 0.0 {
         return Tap(vec3(0.0), 0.0, weight);
     }
@@ -215,7 +250,7 @@ fn tap(centre: vec2<f32>, offset: vec2<f32>, p: vec3<f32>, n: vec3<f32>, falloff
     light = min(light, vec3(MAX_LIGHT)) / key;
     light /= 1.0 + dot(light, LUMA);
 
-    let sender = view_normal(textureLoad(gbuffer_tex, at, 0));
+    let sender = normalize(textureLoad(normal_tex, at, 0).xyz * 2.0 - 1.0);
     let reject = mix(1.0, smoothstep(0.0, 0.1, -dot(sender, dir)), ssil.extra.x);
     return Tap(light * obscurance * weight * reject, obscurance * weight, weight);
 }
@@ -225,32 +260,54 @@ struct GatherOutput {
     @location(1) edges: vec4<f32>,
 };
 
+struct PrepareOutput {
+    @location(0) view_z: vec4<f32>,
+    @location(1) normal: vec4<f32>,
+};
+
+// Half resolution, before the gather: the view-space z and normal of the
+// full-resolution pixel each half-resolution one stands on, which is every
+// pixel the gather's taps can land on. ASSAO prepares its depths the same way.
+@fragment
+fn prepare(in: FullscreenVertexOutput) -> PrepareOutput {
+    let pixel = min(vec2<i32>(floor(in.position.xy)) * 2, full_max());
+    let depth = textureLoad(depth_tex, pixel, 0);
+    if depth <= 0.0 {
+        return PrepareOutput(vec4(1.0), vec4(0.5, 0.5, 1.0, 1.0));
+    }
+    let z = view_position(vec2<f32>(pixel) + 0.5, depth).z;
+    let n = view_normal(textureLoad(gbuffer_tex, pixel, 0));
+    return PrepareOutput(vec4(z), vec4(n * 0.5 + 0.5, 1.0));
+}
+
 // Half resolution. Writes the light in `rgb`, the obscurance in `a`, and the
 // packed depth edges the blur keeps to.
 @fragment
 fn gather(in: FullscreenVertexOutput) -> GatherOutput {
     let gp = vec2<i32>(floor(in.position.xy));
     let pixel = min(gp * 2, full_max());
-    let depth = textureLoad(depth_tex, pixel, 0);
-    if depth <= 0.0 {
+    let z = view_z(gp);
+    if z > 0.0 {
         return GatherOutput(vec4(0.0), vec4(pack_edges(vec4(0.0))));
     }
     let centre = vec2<f32>(pixel) + 0.5;
-    var p = view_position(centre, depth);
+    var p = position_from_z(centre, z);
+    // The receiver's own normal at full precision: one read a pixel, against
+    // the taps' 24.
     let n = view_normal(textureLoad(gbuffer_tex, pixel, 0));
     let pix_z = -p.z;
 
     let edges = calculate_edges(
         pix_z,
-        linear_depth(pixel + vec2(-2, 0)),
-        linear_depth(pixel + vec2(2, 0)),
-        linear_depth(pixel + vec2(0, -2)),
-        linear_depth(pixel + vec2(0, 2)),
+        linear_depth(gp + vec2(-1, 0)),
+        linear_depth(gp + vec2(1, 0)),
+        linear_depth(gp + vec2(0, -1)),
+        linear_depth(gp + vec2(0, 1)),
     );
 
     // The radius on screen, in half-resolution pixels, shrunk up close so the
     // disk cannot outgrow the screen.
-    let pixel_size = max(abs(view_position(centre + vec2(2.0, 0.0), depth).x - p.x), 1e-6);
+    let pixel_size = max(abs(position_from_z(centre + vec2(2.0, 0.0), z).x - p.x), 1e-6);
     let too_close = clamp(length(p) * ssil.extra.y, 0.0, 1.0) * 0.8 + 0.2;
     let radius = ssil.params.x * too_close;
     var lookup = 0.85 * radius / pixel_size;
@@ -283,8 +340,8 @@ fn gather(in: FullscreenVertexOutput) -> GatherOutput {
     for (var i = 0u; i < taps; i++) {
         let s = PATTERN[i];
         let offset = round(vec2(dot(s.xy, rot.xy), dot(s.xy, rot.zw)));
-        let a = tap(centre, offset, p, n, falloff_sq, s.z, key);
-        let b = tap(centre, -offset, p, n, falloff_sq, s.z, key);
+        let a = tap(gp, offset, p, n, falloff_sq, s.z, key);
+        let b = tap(gp, -offset, p, n, falloff_sq, s.z, key);
         color_sum += a.color + b.color;
         obscurance_sum += a.obscurance + b.obscurance;
         weight_sum += a.weight + b.weight;
@@ -308,10 +365,6 @@ fn gather(in: FullscreenVertexOutput) -> GatherOutput {
     color *= ssil.params.y * fade;
     let obscurance = clamp(obscurance_sum / weight_sum * ssil.misc.y, 0.0, 1.0);
     return GatherOutput(vec4(color, obscurance), vec4(pack_edges(edges)));
-}
-
-fn half_max() -> vec2<i32> {
-    return vec2<i32>(ssil.half_size.xy) - 1;
 }
 
 fn edges_at(pixel: vec2<i32>) -> vec4<f32> {

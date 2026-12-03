@@ -13,6 +13,9 @@
 //! pass-or-fail test, light added without any occlusion) came out an order of
 //! magnitude too faint and read as haze when turned up:
 //!
+//! - ASSAO's prepared depths: the view-space z and normal of each pixel a tap
+//!   can land on, written once at half resolution so the taps read a packed
+//!   texture instead of scattered full-resolution depth and G-buffer texels;
 //! - a half-resolution gather on the ASSAO disk, each tap mirrored, rotated by
 //!   one of twenty matrices chosen per pixel;
 //! - every tap reads **last frame's** final colour, reprojected, from the
