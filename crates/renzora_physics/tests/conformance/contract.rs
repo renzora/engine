@@ -649,6 +649,44 @@ pub fn a_3d_collider_offset_is_kept(install: Install) {
     assert!((y - 1.5).abs() < 0.1, "entity rests 1 m above its collider, y = {y}");
 }
 
+/// Scenery parented under a group entity follows the group when it moves:
+/// one slab with a static body of its own and one with only a shape, both
+/// under a group lowered 5 m while a ball falls toward each. A sync that skips
+/// colliders whose placement has not changed must still see a parent's move,
+/// or both balls would land on slabs that are no longer there.
+pub fn scenery_under_a_moved_group_moves_with_it(install: Install) {
+    let mut app = physics_app(install);
+    if !d3(&app, Caps::default()) {
+        return;
+    }
+    let group = app.world_mut().spawn((Name::new("Town"), Transform::default())).id();
+    app.world_mut().spawn((
+        Name::new("WithBody"),
+        SkipAutoFit,
+        PhysicsBodyData::static_body(),
+        CollisionShapeData::cuboid(Vec3::new(2.0, 0.5, 2.0)),
+        Transform::from_xyz(-5.0, -0.5, 0.0),
+        ChildOf(group),
+    ));
+    app.world_mut().spawn((
+        Name::new("ShapeOnly"),
+        SkipAutoFit,
+        CollisionShapeData::cuboid(Vec3::new(2.0, 0.5, 2.0)),
+        Transform::from_xyz(5.0, -0.5, 0.0),
+        ChildOf(group),
+    ));
+    let a = ball(&mut app, Vec3::new(-5.0, 8.0, 0.0), 1.0);
+    let b = ball(&mut app, Vec3::new(5.0, 8.0, 0.0), 1.0);
+    // Long enough for both slabs to be in the world, and placed, at the top.
+    step(&mut app, 5);
+    app.world_mut().get_mut::<Transform>(group).unwrap().translation.y = -5.0;
+    step(&mut app, 240);
+    for (name, ball) in [("with a body", a), ("shape only", b)] {
+        let y = pos(&app, ball).y;
+        assert!((y + 4.5).abs() < 0.1, "the ball rests on the lowered slab {name}, y = {y}");
+    }
+}
+
 /// `AddImpulse` is momentum, so a 2 kg body pushed with 4 N·s moves at 2 m/s;
 /// `SetAngularVelocity` spins it, and the spin reads back.
 pub fn impulses_divide_by_mass_and_spin_reads_back(install: Install) {

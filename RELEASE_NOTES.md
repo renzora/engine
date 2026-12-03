@@ -1,5 +1,12 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 23:06
+- perf(scripting): a scene whose only scripts are Rust scripts no longer slows down as it gains entities
+
+## 2026-12-03 20:49
+- perf(physics): bodies and colliders that have not moved or changed no longer cost anything each frame
+- fix(physics): a body under a group entity now follows the group when the group is moved
+
 ## 2026-12-03 20:27
 - fix(editor): the bottom panel keeps its tabs after stopping a game played in the Game panel
 

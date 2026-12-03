@@ -65,6 +65,7 @@ macro_rules! conformance_suite {
                 collision_layers_filter_from_either_side,
                 a_turned_collider_collides_turned,
                 a_3d_collider_offset_is_kept,
+                scenery_under_a_moved_group_moves_with_it,
                 impulses_divide_by_mass_and_spin_reads_back,
                 a_distance_joint_holds_a_body_at_its_length,
                 a_spherical_chain_stays_linked,
