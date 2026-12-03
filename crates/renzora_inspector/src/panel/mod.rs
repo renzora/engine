@@ -10,13 +10,11 @@
 //! signature). Ordinary field-value edits — scalars, `Vec3`, colours — do **not**
 //! rebuild; they are reactive via `bind_2way`.
 //!
-//! Two field reads DO feed the signature, so edits to them rebuild the whole
-//! panel, and the distinction is easy to lose:
-//!   * `is_enabled_fn` — 37 of 39 implementations read a component *field*
-//!     (`s.enabled`, `l.active`, …), so flipping any effect's enable switch
-//!     rebuilds every section, not just that one.
-//!   * `DynamicEnum` field options — recomputed and hashed each frame, so an
-//!     edit that grows or shrinks an option list rebuilds too.
+//! What reshapes one section's rows (its enable switch, a `DynamicEnum`'s
+//! options, a `CheckedEnum`'s warnings, a group appearing) is that section's
+//! own signature, checked by `section::reconcile_section_bodies`, which refills
+//! only that body. These used to be in the panel's signature, so flipping any
+//! effect's switch rebuilt every section and jolted the scroll view.
 //!
 //! Layout: component sections with a header (caret · icon · title · enable
 //! toggle · trash) and field rows with a right-aligned label column + boxed

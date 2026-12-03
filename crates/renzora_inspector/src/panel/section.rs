@@ -100,6 +100,29 @@ pub(super) struct SectionBodySpec {
     pub(super) native_drawer: Option<NativeInspectorDrawer>,
     pub(super) custom: bool,
     pub(super) filled: bool,
+    /// The section's enable switch reader, for [`body_signature`].
+    pub(super) enabled: Option<super::Pred>,
+    /// [`body_signature`] when the rows were last built; `None` until the
+    /// reconciler first records it. See [`reconcile_section_bodies`].
+    pub(super) rows_sig: Option<u64>,
+}
+
+/// What a section's rows depend on besides its own fields' values: its enable
+/// switch, and its world-dependent fields (enum options and warnings, whether a
+/// group shows). When this changes, that section's rows are built again.
+fn body_signature(world: &World, spec: &SectionBodySpec) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    if let Some(read) = &spec.enabled {
+        read(world, spec.entity).hash(&mut h);
+    }
+    if let Some(entry) = world
+        .get_resource::<renzora_editor_framework::InspectorRegistry>()
+        .and_then(|reg| reg.iter().find(|entry| entry.type_id == spec.type_id))
+    {
+        super::rebuild::hash_world_dependent_fields(world, spec.entity, &entry.fields, &mut h);
+    }
+    h.finish()
 }
 
 /// Build the declarative field rows for a section body (shared by the initial
@@ -161,6 +184,15 @@ fn card_edge() -> Color {
 /// Keep each section body's contents in sync with its header's open flag: fill
 /// on expand, throw the rows away on collapse.
 ///
+/// Also refills one body when its [`body_signature`] changes: its enable
+/// switch flipped (some sections insert or remove a component from it, which
+/// changes the rows they can show), or a world-dependent field changed (an
+/// enum's options or warnings, a group appearing). Both used to be folded into
+/// the whole panel's rebuild signature, so flipping any effect's switch rebuilt
+/// every section, and the scroll view, measuring the new rows short for a
+/// frame, jumped. Every row's value is already a live binding; only the one
+/// body whose shape changed needs building again.
+///
 /// Reconciliation rather than click handling, deliberately — `set_section_open`
 /// (expand/collapse-all, and the expand-default policy) moves sections without
 /// any click, and observing the resulting *state* covers every path at once.
@@ -183,13 +215,46 @@ pub(super) fn reconcile_section_bodies(
     // rather than giving it its own despawn path means there is still exactly one
     // place that builds and one that throws away, so the two can't drift.
     let mut todo: Vec<(Entity, bool)> = Vec::new();
+    // Bodies whose signature moved (or was never recorded), with the new one and
+    // whether there was an old one to move from.
+    let mut resigned: Vec<(Entity, u64, bool)> = Vec::new();
     for sec in headers.iter(world) {
         let body = sec.body();
         let culled = world.get::<SectionCull>(body).is_some_and(|c| c.culled);
         let want = sec.is_open() && !culled;
         if let Some(spec) = world.get::<SectionBodySpec>(body) {
+            if world.get_entity(spec.entity).is_ok() {
+                let sig = body_signature(world, spec);
+                if spec.rows_sig != Some(sig) {
+                    let was_recorded = spec.rows_sig.is_some();
+                    resigned.push((body, sig, was_recorded));
+                    // A filled body is rebuilt from scratch: the reconcile
+                    // below throws its rows away before filling, as for an
+                    // expand. The first recording is the build's own state.
+                    if was_recorded && spec.filled && want {
+                        todo.push((body, true));
+                        continue;
+                    }
+                }
+            }
             if spec.filled != want {
                 todo.push((body, want));
+            }
+        }
+    }
+    for (body, sig, was_recorded) in resigned {
+        // The row list was collected at build: which rows show, and an enum's
+        // options and warnings, were read from the world then. A moved
+        // signature means that reading is stale, so collect it again, collapsed
+        // or not, for whenever the body next fills.
+        let fresh = was_recorded
+            .then(|| world.get::<SectionBodySpec>(body).map(|s| (s.entity, s.type_id)))
+            .flatten()
+            .and_then(|(ent, type_id)| super::collect::recollect_fields(world, ent, type_id));
+        if let Some(mut spec) = world.get_mut::<SectionBodySpec>(body) {
+            spec.rows_sig = Some(sig);
+            if let Some(fields) = fresh {
+                spec.fields = fields;
             }
         }
     }
@@ -314,6 +379,8 @@ pub(super) fn build_section(
             native_drawer: sec.native_drawer,
             custom: sec.custom,
             filled: sec.open,
+            enabled: sec.enable.as_ref().map(|(read, _)| read.clone()),
+            rows_sig: None,
         },
         // Starts unmeasured, so a freshly built section is never culled before
         // it has a height to reserve. See `SectionCull::placeholder_h`.

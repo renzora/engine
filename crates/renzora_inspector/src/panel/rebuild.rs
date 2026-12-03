@@ -480,15 +480,11 @@ fn hash_entity(world: &Rx, e: Entity, h: &mut impl Hasher) {
         for entry in reg.iter() {
             if (entry.has_fn)(world.untracked(), e) {
                 entry.type_id.hash(h);
-                // Presence-toggled sections (their enable switch
-                // inserts/removes the underlying component, e.g. 2D
-                // Lighting on a camera) change their rows without
-                // changing the section set, so fold the enabled bit in
-                // so flipping the switch rebuilds the body.
-                if let Some(is_enabled) = entry.is_enabled_fn {
-                    is_enabled(world.untracked(), e).hash(h);
-                }
-                hash_world_dependent_fields(world.untracked(), e, &entry.fields, h);
+                // Only which sections exist. What reshapes one section's rows
+                // (its enable switch, an enum's options or warnings, a group
+                // appearing) is that section's own signature, and a change
+                // there refills just its body (`section::body_signature`).
+                // Hashing them here rebuilt every section whenever one moved.
             }
         }
     }
@@ -502,8 +498,8 @@ fn hash_entity(world: &Rx, e: Entity, h: &mut impl Hasher) {
 }
 
 /// Fold in what a field shows that comes from outside its own component, so
-/// a change there rebuilds the row. Looks inside groups too.
-fn hash_world_dependent_fields(
+/// a change there rebuilds its section's rows. Looks inside groups too.
+pub(super) fn hash_world_dependent_fields(
     world: &World,
     e: Entity,
     fields: &[renzora_editor_framework::FieldDef],

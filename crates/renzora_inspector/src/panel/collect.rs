@@ -177,6 +177,24 @@ pub(crate) fn collect_sections(
 
 /// The [`FieldSpec`]s for a section's (or a group's) `defs`, leaving out the
 /// ones that do not apply right now. Calls itself for a group's fields.
+/// One registry section's field rows collected again from the world as it is
+/// now, for a body whose rows changed shape (see
+/// `section::reconcile_section_bodies`). `None` for a section the registry does
+/// not declare (a reflected one), whose rows are fixed at build.
+pub(super) fn recollect_fields(
+    world: &World,
+    entity: Entity,
+    type_id: &'static str,
+) -> Option<Vec<FieldSpec>> {
+    let entry = world
+        .get_resource::<InspectorRegistry>()?
+        .iter()
+        .find(|entry| entry.type_id == type_id)?;
+    let cid = component_id_for(world, type_id);
+    let groups_open = world.get_resource::<InspectorGroupsOpen>();
+    Some(field_specs(world, entity, type_id, cid, groups_open, &entry.fields))
+}
+
 fn field_specs(
     world: &World,
     entity: Entity,
