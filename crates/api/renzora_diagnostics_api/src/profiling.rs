@@ -382,19 +382,33 @@ impl NameTable {
 /// for a span the [`NameTable`] had no room for.
 struct SpanName(u32);
 
-/// Pulls a span's `name` field out, which is where Bevy puts the system name.
+/// Pulls a span's `name` field out, which is where Bevy puts the system name,
+/// or failing that its `system` field.
+///
+/// `system` is where the renderer names the pass a span works for:
+/// `finish_command_buffer` is one span per command encoder, and without the
+/// field every encoder of the frame (37 of them in an empty editor scene)
+/// summed into one line that could not say which pass cost what.
 #[derive(Default)]
 struct NameField(Option<String>);
 
-impl Visit for NameField {
-    fn record_str(&mut self, field: &Field, value: &str) {
-        if field.name() == "name" {
-            self.0 = Some(value.to_string());
+impl NameField {
+    fn take(&mut self, field: &Field, value: String) {
+        match field.name() {
+            "name" => self.0 = Some(value),
+            "system" if self.0.is_none() => self.0 = Some(value),
+            _ => {}
         }
     }
+}
+
+impl Visit for NameField {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.take(field, value.to_string());
+    }
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        if field.name() == "name" && self.0.is_none() {
-            self.0 = Some(format!("{value:?}").trim_matches('"').to_string());
+        if matches!(field.name(), "name" | "system") {
+            self.take(field, format!("{value:?}").trim_matches('"').to_string());
         }
     }
 }

@@ -212,18 +212,30 @@ fn time_unspanned_schedules(app: &mut App) {
     }
 }
 
+/// What [`count_ui`] reads from each UI node.
+type UiNodeData = (
+    &'static ComputedNode,
+    &'static InheritedVisibility,
+    &'static bevy::ui::UiGlobalTransform,
+    Option<&'static bevy::ui::CalculatedClip>,
+    Option<&'static bevy::text::TextLayoutInfo>,
+);
+
 /// Close the frame that just ended, if recording.
 ///
 /// In `First`, so the mark sits between one frame's last system and the next
 /// frame's first. The render world runs on its own thread and its spans land
 /// in whichever frame they finish in, with their real times.
+#[allow(clippy::too_many_arguments)]
 pub fn collect_frame(
     mut profiler: ResMut<Profiler>,
     diagnostics: Option<Res<DiagnosticsStore>>,
     entities: &Entities,
     schedules: Option<Res<Schedules>>,
+    ui_nodes: Query<UiNodeData>,
     mut system_counts: Local<(u32, Vec<Counter>)>,
     mut last_counts: Local<(Vec<Counter>, usize)>,
+    mut ui_counts: Local<Vec<Counter>>,
 ) {
     if !profiling::is_recording() {
         if profiler.mark_ns.is_some() {
@@ -304,8 +316,12 @@ pub fn collect_frame(
                 profiler.systems_revision += 1;
             }
         }
+        if *frames == 0 || ui_counts.is_empty() {
+            *ui_counts = count_ui(&ui_nodes);
+        }
         *frames = (*frames + 1) % 60;
         counters.extend(cached.iter().cloned());
+        counters.extend(ui_counts.iter().cloned());
     }
 
     let index = profiler.next_index;
@@ -321,6 +337,52 @@ pub fn collect_frame(
         gpu,
         counters,
     }));
+}
+
+/// How much UI the renderer draws: the visible nodes, the glyphs of their
+/// text, and the visible nodes their clip has cut away entirely.
+///
+/// The UI renderer rebuilds its vertices for every drawn node and glyph each
+/// frame, changed or not, so its cost follows these counts and not how much
+/// of the UI moved. A node clipped away entirely (a list row scrolled out of
+/// its panel) is still prepared and then drawn as nothing, which is why it is
+/// counted on its own. Counted from the main world, so it is what extraction
+/// will hand the renderer, not the renderer's own count.
+fn count_ui(nodes: &Query<UiNodeData>) -> Vec<Counter> {
+    let (mut drawn, mut glyphs, mut clipped_out, mut clipped_glyphs) = (0usize, 0usize, 0usize, 0usize);
+    for (node, visible, transform, clip, text) in nodes {
+        if !visible.get() || node.is_empty() {
+            continue;
+        }
+        drawn += 1;
+        let n_glyphs = text.map_or(0, |t| t.glyphs.len());
+        glyphs += n_glyphs;
+        // Fully clipped by its own state, or by any one ancestor's clip rect.
+        // Unrotated UI is assumed when mapping the node into a clip's space,
+        // which is all the editor has.
+        let half = node.size() * 0.5;
+        let center = transform.translation;
+        let cut_away = clip.is_some_and(|c| match c.rects() {
+            None => true,
+            Some(rects) => rects.iter().any(|r| {
+                let at = r.world_to_clip_local.transform_point2(center);
+                Rect::from_center_half_size(at, half).intersect(r.rect).is_empty()
+            }),
+        });
+        if cut_away {
+            clipped_out += 1;
+            clipped_glyphs += n_glyphs;
+        }
+    }
+    [
+        ("UI nodes drawn", drawn),
+        ("UI glyphs drawn", glyphs),
+        ("UI nodes clipped out", clipped_out),
+        ("UI glyphs clipped out", clipped_glyphs),
+    ]
+    .into_iter()
+    .map(|(name, value)| Counter { name: profiling::intern(name), value: value as f64 })
+    .collect()
 }
 
 /// Every system of every schedule in `schedules`, named as its spans are.
