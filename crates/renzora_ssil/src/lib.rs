@@ -171,19 +171,33 @@ pub fn stood_down_by_solari(world: &World, source: Entity) -> bool {
         .any(|(target, sources)| sources.contains(&source) && world.get::<SolariLit>(*target).is_some())
 }
 
+/// Whether the project renders forward, where SSIL is unavailable and its
+/// switch cannot be turned on (see [`sync_ssil`]).
+pub fn forward_rendering(world: &World) -> bool {
+    world
+        .get_resource::<renzora_project_api::ResolvedRenderingMode>()
+        .is_some_and(|mode| mode.is_forward())
+}
+
 /// Give every routed camera the [`Ssil`] its settings ask for, and take it off
 /// every camera that should not draw it.
 ///
 /// A camera draws it when its first routed source with [`SsilSettings`] has it
-/// enabled, the quality tier allows it, the camera renders deferred, and
-/// Solari is not lighting it. The component is only rewritten when the answer
-/// changes, so a still scene does not re-extract it every frame.
+/// enabled, the quality tier allows it, the project and the camera render
+/// deferred, and Solari is not lighting it. The component is only rewritten
+/// when the answer changes, so a still scene does not re-extract it every frame.
+///
+/// The project's mode counts, not only `DeferredPrepass` on the camera: in a
+/// forward project a camera can still carry the prepass (Solari adds it while
+/// it runs), but forward materials never write the G-buffer the composite
+/// reads, so SSIL added nothing while its switch read on.
 #[allow(clippy::type_complexity)]
 pub fn sync_ssil(
     mut commands: Commands,
     sources: Query<&SsilSettings>,
     routing: Option<Res<EffectRouting>>,
     quality: Option<Res<ResolvedGraphicsQuality>>,
+    mode: Option<Res<renzora_project_api::ResolvedRenderingMode>>,
     cameras: Query<(
         Option<&Ssil>,
         Has<DeferredPrepass>,
@@ -193,6 +207,7 @@ pub fn sync_ssil(
     drawing: Query<Entity, With<Ssil>>,
 ) {
     let tier_allows = quality.is_none_or(|q| q.0.ssil());
+    let forward = mode.is_some_and(|mode| mode.is_forward());
     let mut routed = Vec::new();
     if let Some(routing) = routing.as_deref() {
         for (target, source_list) in routing.iter() {
@@ -203,7 +218,7 @@ pub fn sync_ssil(
             let want = source_list
                 .iter()
                 .find_map(|&s| sources.get(s).ok())
-                .filter(|s| s.enabled && tier_allows && deferred && !solari)
+                .filter(|s| s.enabled && tier_allows && deferred && !forward && !solari)
                 .map(|s| Ssil::from_settings(s, ambient));
             match want {
                 Some(ssil) if current != Some(&ssil) => {
@@ -270,6 +285,23 @@ mod tests {
         app.world_mut().entity_mut(camera).remove::<DeferredPrepass>();
         app.update();
         assert!(!drawing(&app, camera));
+    }
+
+    /// A forward project gets none even on a camera that carries the deferred
+    /// prepass: forward materials never fill the G-buffer, so the composite
+    /// would add nothing while the switch read on.
+    #[test]
+    fn a_forward_project_does_not_even_with_the_prepass() {
+        use renzora_project_api::{RenderingMode, ResolvedRenderingMode};
+        let (mut app, source, camera) = app();
+        app.insert_resource(ResolvedRenderingMode(RenderingMode::Forward));
+        app.update();
+        assert!(!drawing(&app, camera));
+        assert!(forward_rendering(app.world()));
+        app.insert_resource(ResolvedRenderingMode(RenderingMode::Deferred));
+        app.update();
+        assert!(drawing(&app, camera));
+        assert!(app.world().get::<SsilSettings>(source).unwrap().enabled);
     }
 
     /// Solari traces its own bounce: SSIL stands down while it lights the

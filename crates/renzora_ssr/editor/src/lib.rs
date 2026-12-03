@@ -10,6 +10,11 @@ use bevy::prelude::*;
 use renzora_editor_api::{AppEditorExt, InspectorEntry};
 use renzora_ssr::SsrSettings;
 
+/// SSR is held off on this source whatever its switch says.
+fn stood_down(world: &World, entity: Entity) -> bool {
+    renzora_ssr::stood_down_by_solari(world, entity) || renzora_ssr::forward_rendering(world)
+}
+
 fn ssr_entry() -> InspectorEntry {
     InspectorEntry {
         type_id: "ssr",
@@ -25,15 +30,16 @@ fn ssr_entry() -> InspectorEntry {
                 .entity_mut(entity)
                 .remove::<(SsrSettings, ScreenSpaceReflections)>();
         }),
-        // While Solari lights the camera SSR is stood down (see
-        // `renzora_ssr::sync_ssr`), so the switch reads off and does nothing.
-        // The stored setting is left alone and returns when Solari goes off.
+        // While Solari lights the camera, or the project renders forward, SSR
+        // is stood down (see `renzora_ssr::sync_ssr`), so the switch reads off
+        // and cannot be turned on. The stored setting is left alone and
+        // returns when Solari goes off or the project moves to deferred.
         is_enabled_fn: Some(|world, entity| {
-            !renzora_ssr::stood_down_by_solari(world, entity)
+            !stood_down(world, entity)
                 && world.get::<SsrSettings>(entity).is_some_and(|s| s.enabled)
         }),
         set_enabled_fn: Some(|world, entity, val| {
-            if renzora_ssr::stood_down_by_solari(world, entity) {
+            if stood_down(world, entity) {
                 return;
             }
             if let Some(mut s) = world.get_mut::<SsrSettings>(entity) {
@@ -48,6 +54,19 @@ fn ssr_entry() -> InspectorEntry {
                     renzora_ssr::stood_down_by_solari(world, entity).then(|| {
                         renzora_editor_api::FieldValue::ReadOnly(
                             "Off while Solari ray-traced GI is on: it traces its own reflections."
+                                .to_string(),
+                        )
+                    })
+                },
+                set_fn: |_, _, _| {},
+            },
+            renzora_editor_api::FieldDef {
+                name: "Renderer",
+                field_type: renzora_editor_api::FieldType::ReadOnly,
+                get_fn: |world, _| {
+                    renzora_ssr::forward_rendering(world).then(|| {
+                        renzora_editor_api::FieldValue::ReadOnly(
+                            "Needs deferred rendering (Project Settings > Rendering)."
                                 .to_string(),
                         )
                     })

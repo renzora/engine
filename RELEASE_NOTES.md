@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 14:16
+- perf(inspector): flipping a section's switch or changing an enum rebuilds only that section, so the inspector no longer jumps its scroll
+
+## 2026-12-03 14:06
+- fix(rendering): SSR and SSIL can no longer be switched on in a forward project, where SSR blacked out or flickered the picture
+
 ## 2026-12-03 12:57
 - perf(clouds): clouds are marched at half resolution, so looking up at a cloudy sky no longer halves the frame rate
 

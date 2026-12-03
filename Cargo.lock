@@ -8613,6 +8613,7 @@ name = "renzora_ssr"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "renzora_project_api",
  "renzora_render_api",
  "renzora_scene_api",
  "serde",

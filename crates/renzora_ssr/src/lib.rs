@@ -57,8 +57,23 @@ pub fn stood_down_by_solari(world: &World, source: Entity) -> bool {
     })
 }
 
+/// Whether the project renders forward, where SSR is unavailable and its
+/// switch cannot be turned on (see [`sync_ssr`]).
+pub fn forward_rendering(world: &World) -> bool {
+    world
+        .get_resource::<renzora_project_api::ResolvedRenderingMode>()
+        .is_some_and(|mode| mode.is_forward())
+}
+
 /// Drive `ScreenSpaceReflections` on every routed camera from its
 /// [`SsrSettings`].
+///
+/// **A forward project gets no SSR.** Bevy's SSR reads the deferred G-buffer,
+/// and forward materials never write one, so in forward it blacked out or
+/// flickered the picture with nothing logged. It looked as if Solari were
+/// still on, because Solari switches the renderer to deferred while it runs
+/// and SSR broke the moment Solari handed it back. A scene saved with SSR on
+/// keeps its setting, so it comes back if the project moves to deferred.
 ///
 /// **Solari stands SSR down.** A camera carrying [`renzora_render_api::SolariLit`] gets no
 /// SSR whatever the settings say: Solari traces its own reflections, and
@@ -81,8 +96,12 @@ fn sync_ssr(
     jittered: Query<(), With<TemporalJitter>>,
     gained_jitter: Query<(), Added<TemporalJitter>>,
     mut lost_jitter: RemovedComponents<TemporalJitter>,
+    mode: Option<Res<renzora_project_api::ResolvedRenderingMode>>,
 ) {
-    let routing_changed = routing.is_changed();
+    let forward = mode.as_ref().is_some_and(|mode| mode.is_forward());
+    // The mode resolves when a project loads, so anything set up before then
+    // is decided again against the project's real mode.
+    let routing_changed = routing.is_changed() || mode.is_some_and(|mode| mode.is_changed());
     let lost: Vec<Entity> = lost_solari.read().collect();
     let lost_jitter: Vec<Entity> = lost_jitter.read().collect();
     for (target, source_list) in routing.iter() {
@@ -97,7 +116,7 @@ fn sync_ssr(
                     found = true;
                     break;
                 }
-                if settings.enabled && !solari.contains(*target) {
+                if settings.enabled && !solari.contains(*target) && !forward {
                     // Bevy 0.18's SSR is part of the deferred lighting
                     // path: inserting `ScreenSpaceReflections` switches
                     // the camera into deferred shading, which needs
@@ -185,6 +204,9 @@ impl Plugin for SsrPlugin {
             (
                 sync_ssr.run_if(
                     resource_changed::<renzora_scene_api::EffectRouting>
+                        .or_eager(
+                            resource_exists_and_changed::<renzora_project_api::ResolvedRenderingMode>,
+                        )
                         .or_eager(any_match_filter::<Changed<SsrSettings>>)
                         .or_eager(any_match_filter::<Added<renzora_render_api::SolariLit>>)
                         .or_eager(any_component_removed::<renzora_render_api::SolariLit>)

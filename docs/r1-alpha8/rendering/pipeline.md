@@ -333,6 +333,16 @@ virtual_geometry = true       # see Virtual Geometry
 virtual_geometry_budget_mb = 512   # GPU memory streamed virtual geometry may use
 ```
 
+### Effects that need deferred
+
+**SSR** and **SSIL** read the deferred G-buffer, which forward materials never
+write. In a project whose `mode` is `forward` (which is what `auto` gives), their
+switches stay off and cannot be turned on, and their Inspector sections say
+**Needs deferred rendering**. A scene saved with either one on keeps the
+setting, and the effect comes back once the project is switched to `deferred`
+and reopened. SSR used to black out or flicker the picture in forward, and SSIL
+did nothing while its switch read on.
+
 ### The integrated-GPU hint
 
 The tier defaults to `Medium`, and the users who most need `Low` are the least

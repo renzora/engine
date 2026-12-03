@@ -11,6 +11,7 @@ renzora_scene_api = { path = "../api/renzora_scene_api" }
 bevy = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 renzora_render_api = { path = "../api/renzora_render_api" }
+renzora_project_api = { path = "../api/renzora_project_api" }
 
 [lints]
 workspace = true

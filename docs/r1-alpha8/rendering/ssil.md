@@ -19,8 +19,10 @@ use **Add Component > Post Process > SSIL**.
 
 SSIL draws only when all of these hold:
 
-- the camera renders **Deferred**: the bounce is multiplied by each pixel's
-  diffuse colour, which only the deferred G-buffer has;
+- the project renders **Deferred** (see
+  [Effects that need deferred](./pipeline.md#effects-that-need-deferred)):
+  the bounce is multiplied by each pixel's diffuse colour, which only the
+  deferred G-buffer has. In a forward project the switch cannot be turned on;
 - the **Graphics Quality** tier is **High** (see
   [the tier table](./pipeline.md#graphics-quality-tiers)); below that the
   section's header shows the amber gate warning;
