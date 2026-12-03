@@ -11,16 +11,18 @@ use renzora_network_api::{NetOutbox, RpcTarget};
 use renzora_scripting_api::{IncomingRpc, ScriptRpcInbox};
 
 /// Deliver queued RPCs locally when there is neither a server nor a client.
-pub fn route_offline(world: &mut World) {
-    if world.contains_resource::<crate::server::NetServer>() || world.contains_resource::<crate::client::NetClient>() {
+/// Ordinary parameters rather than `&mut World`, because an exclusive system
+/// stalls every other system each frame just to find its queue empty.
+pub fn route_offline(
+    server: Option<Res<crate::server::NetServer>>,
+    client: Option<Res<crate::client::NetClient>>,
+    mut outbox: ResMut<NetOutbox>,
+    mut inbox: ResMut<ScriptRpcInbox>,
+) {
+    if server.is_some() || client.is_some() || outbox.rpcs.is_empty() {
         return;
     }
-    let rpcs = std::mem::take(&mut world.resource_mut::<NetOutbox>().rpcs);
-    if rpcs.is_empty() {
-        return;
-    }
-    let mut inbox = world.resource_mut::<ScriptRpcInbox>();
-    for rpc in rpcs {
+    for rpc in std::mem::take(&mut outbox.rpcs) {
         if matches!(rpc.target, RpcTarget::Server | RpcTarget::All) {
             inbox.pending.push(IncomingRpc { name: rpc.name, args: rpc.args, from: 0 });
         }

@@ -14,7 +14,17 @@ pub struct PendingAvatars(pub Vec<u64>);
 
 /// Spawn the avatars owed, once a spawner exists. Server only, by
 /// construction: only the server queues anything.
-pub fn spawn_avatars(world: &mut World) {
+///
+/// An ordinary system that queues the spawning as a command when there is
+/// any: as an exclusive system it stalled every other system each frame just
+/// to see the queue was empty, which outside a server it always is.
+pub fn spawn_avatars(pending: Res<PendingAvatars>, mut commands: Commands) {
+    if !pending.0.is_empty() {
+        commands.queue(spawn_pending_avatars);
+    }
+}
+
+fn spawn_pending_avatars(world: &mut World) {
     if world.resource::<PendingAvatars>().0.is_empty() {
         return;
     }

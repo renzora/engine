@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 18:13
+- perf(network): networking no longer holds up the other systems each frame when there is no session
+
+## 2026-12-03 18:11
+- perf(editor): the viewport's per-frame check for scene changes takes less time
+
 ## 2026-12-03 18:00
 - perf(rendering): virtual geometry no longer re-checks every converted mesh each frame, only the ones that changed
 

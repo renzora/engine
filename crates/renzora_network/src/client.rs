@@ -55,11 +55,24 @@ pub struct NetClient {
 
 /// Drain connect/disconnect requests. A process that is a server ignores
 /// them; a client already connected is told so.
-pub fn process_requests(world: &mut World) {
-    if world.contains_resource::<crate::server::NetServer>() {
+///
+/// An ordinary system that hands the work to a command, not an exclusive one:
+/// the executor stops every other system to start an exclusive system before
+/// it can even see there is nothing to do, and with no session this ran,
+/// empty, every frame of every editor.
+pub fn process_requests(
+    server: Option<Res<crate::server::NetServer>>,
+    mut outbox: ResMut<NetOutbox>,
+    mut commands: Commands,
+) {
+    if server.is_some() || outbox.requests.is_empty() {
         return;
     }
-    let requests = std::mem::take(&mut world.resource_mut::<NetOutbox>().requests);
+    let requests = std::mem::take(&mut outbox.requests);
+    commands.queue(move |world: &mut World| apply_requests(world, requests));
+}
+
+fn apply_requests(world: &mut World, requests: Vec<NetRequest>) {
     for request in requests {
         match request {
             NetRequest::Connect { address, port } => connect(world, address, port),
