@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 17:50
+- perf(editor): with Realtime on, the viewport's gizmo overlay no longer redraws on frames where nothing changed
+
 ## 2026-12-03 17:34
 - perf(clouds): clouds are no longer marched behind buildings and terrain that hide them
 

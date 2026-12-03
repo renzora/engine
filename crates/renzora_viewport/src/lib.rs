@@ -1098,7 +1098,8 @@ fn sync_viewport_camera_activation(
         || redraw.as_ref().is_some_and(|r| r.is_paused());
     let realtime = settings.as_ref().is_some_and(|s| s.realtime) && !game_running;
     let render_ok = !game_running && (realtime || redraw.as_ref().is_none_or(|r| r.should_render()));
-    let overlay_ok = !game_running && (realtime || redraw.as_ref().is_none_or(|r| r.should_render_overlay()));
+    // Not forced on by Realtime: the gate decides the overlay in both modes.
+    let overlay_ok = !game_running && redraw.as_ref().is_none_or(|r| r.should_render_overlay());
     // Which slots' 3D scene cameras would render, before the redraw gate: their
     // overlays are on show exactly then.
     let mut scene_wants = [false; renzora_viewport_api::VIEWPORT_COUNT];
