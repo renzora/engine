@@ -10,19 +10,19 @@
 // gradient, and the deck curves down to the horizon on its own because the
 // march is against real shell geometry rather than a painted gradient.
 //
-// The mesh is still a dome centred on the camera, but only as a way to get one
-// fragment per sky pixel — nothing about the shading uses its surface. The
-// march starts at the camera, so flying up through the deck works: the entry
-// interval is solved for all three cases (below, inside, above).
+// The march starts at the camera, so flying up through the deck works: the
+// entry interval is solved for all three cases (below, inside, above).
+//
+// Not a module of its own and has no entry point. `lib.rs`
+// (`compute_shader_source`) appends one of the two that call `march_clouds`:
+// `lowres.wesl`, which marches each camera's sky at half resolution, and
+// `probe.wesl`, which marches the environment cubemap. Both bind the deck
+// below as group 0 and their own inputs as group 1.
 //
 // Everything here is in KILOMETRES with y = altitude above the surface. At a
 // 6371 km planet radius, `length(planet_space_position) - radius` in metres
 // loses the whole 1.15 km deck to f32 rounding; kilometres plus the analytic
 // height expansion in `height_at` keeps every intermediate small.
-
-import bevy_pbr::render::forward_io::VertexOutput;
-import bevy_pbr::render::mesh_view_bindings::view;
-import bevy_pbr::render::mesh_view_bindings::globals;
 
 struct CloudsUniform {
     // xyz = unit vector toward the sun, w unused.
@@ -68,11 +68,11 @@ struct CloudsUniform {
     day_factor: f32,
 }
 
-@group(3) @binding(0) var<uniform> clouds: CloudsUniform;
-@group(3) @binding(1) var base_texture: texture_2d<f32>;
-@group(3) @binding(2) var base_sampler: sampler;
-@group(3) @binding(3) var detail_texture: texture_3d<f32>;
-@group(3) @binding(4) var detail_sampler: sampler;
+@group(0) @binding(0) var<uniform> clouds: CloudsUniform;
+@group(0) @binding(1) var base_texture: texture_2d<f32>;
+@group(0) @binding(2) var base_sampler: sampler;
+@group(0) @binding(3) var detail_texture: texture_3d<f32>;
+@group(0) @binding(4) var detail_sampler: sampler;
 
 // The camera exposure the authored cloud colours were tuned against: EV100 9.7,
 // a new scene camera's default, as `1 / (1.2 * 2^ev100)`. Cloud radiance is
@@ -493,46 +493,15 @@ fn sun_optical_depth(
     return optical_depth * clouds.extinction;
 }
 
-// ── Fragment ─────────────────────────────────────────────────────────────────
-
-@fragment
-fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    // The dome is centred on the camera, so the view direction is the offset
-    // from the eye to this fragment — not the fragment's own position, which
-    // would shear the whole sky once the camera leaves the world origin.
-    let dir = normalize(in.world_position.xyz - view.world_position);
-
-    // Dither the ray start so the step boundaries do not read as concentric
-    // bands, and move the dither every frame so the temporal AA averages the
-    // steps away.
-    //
-    // It used to hash the view direction alone, pinning one pattern to the sky
-    // on the reasoning that a still pattern is one TAA can resolve. It is the
-    // opposite: TAA averages what changes from frame to frame, and a pattern
-    // that never changes is passed straight through. The steps stayed on screen
-    // as a fixed grain, read as aliased patches on every cloud, and at grazing
-    // angles as the same cloud shape stacked over itself once per step.
-    // Interleaved gradient noise over the pixel, shifted by the frame number,
-    // spreads each pixel's start across the whole step within a few frames.
-    let frame = f32(globals.frame_count % 64u);
-    let pixel = in.position.xy + frame * 5.588238;
-    let dither = fract(52.9829189 * fract(dot(pixel, vec2<f32>(0.06711056, 0.00583715))));
-
-    // The camera's exposure applies here as it does to the sky behind. The
-    // authored colours were tuned at `REFERENCE_EXPOSURE`, so only the ratio
-    // is applied: at that exposure nothing changes. Without it the clouds
-    // ignored exposure and the sky did not, so any EV but the one they were
-    // tuned at put white clouds on a black sky (or grey ones on a white sky).
-    let c = march_clouds(view.world_position, dir, dither);
-    return vec4<f32>(c.rgb * (view.exposure / REFERENCE_EXPOSURE), c.a);
-}
+// ── March ────────────────────────────────────────────────────────────────────
 
 /// The cloud deck along one view ray: premultiplied colour in the authored
 /// (reference-exposure) scale, and coverage. `eye` is in world metres,
 /// `dither` in [0, 1) places the first sample within a fine step.
 ///
-/// Shared by the dome and by the sky probe (`probe.rs`), which marches the
-/// same deck into the environment cubemap so reflections and sky light see it.
+/// Shared by the half-resolution sky pass (`lowres.wesl`) and by the sky probe
+/// (`probe.wesl`), which marches the same deck into the environment cubemap so
+/// reflections and sky light see it.
 fn march_clouds(eye: vec3<f32>, dir: vec3<f32>, dither: f32) -> vec4<f32> {
     let camera_km = eye * 0.001;
     let altitude = camera_km.y;

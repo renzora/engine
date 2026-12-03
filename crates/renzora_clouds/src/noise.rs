@@ -224,7 +224,7 @@ fn bake_cloud_noise(
 }
 
 /// Owns the render-world half of the bake. The handles themselves live in
-/// [`CloudNoiseTextures`], which the dome material reads from the main world.
+/// [`CloudNoiseTextures`], which the deck's data asset reads from the main world.
 pub struct CloudNoisePlugin;
 
 impl Plugin for CloudNoisePlugin {

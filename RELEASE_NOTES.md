@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 12:57
+- perf(clouds): clouds are marched at half resolution, so looking up at a cloudy sky no longer halves the frame rate
+
 ## 2026-12-03 12:33
 - perf(ui): the UI draw order is only rebuilt on frames where a node, its parent or its z-index changed
 

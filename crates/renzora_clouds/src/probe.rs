@@ -16,7 +16,7 @@
 //! bake and lost. With a texture of its own the order only decides whether the
 //! clouds are a frame behind, which nothing can see.
 //!
-//! The march is the dome's: `probe.wesl` is appended to `clouds.wesl` and
+//! The march is the sky's: `probe.wesl` is appended to `clouds.wesl` and
 //! calls its `march_clouds`. Under Solari one face is refreshed a frame, so a
 //! full cube takes six; without Solari the whole cube is rewritten every frame
 //! (see [`CloudSkyProbe::full_refresh`]). The first time a cube is made all six
@@ -73,10 +73,10 @@ pub struct CloudSkyProbe {
     full_refresh: bool,
 }
 
-/// The deck's uniform and noise, as the dome material has them this frame.
-/// `None` while there is no deck.
+/// The deck's uniform and noise this frame, in both worlds. `None` while there
+/// is no deck. Read by the probe and by the sky pass ([`crate::render`]).
 #[derive(Resource, Clone, Default)]
-struct CloudProbeInputs(Option<(CloudsUniform, Handle<Image>, Handle<Image>)>);
+pub(crate) struct CloudProbeInputs(pub(crate) Option<(CloudsUniform, Handle<Image>, Handle<Image>)>);
 
 /// Whether [`sync_cloud_sky_probe`] has anything to do: a deck to march, or a
 /// probe still on a camera to hand back, or inputs still to clear. With none
@@ -120,30 +120,10 @@ pub(crate) fn finish(app: &mut App) {
         .add_render_pass("cloud_sky_probe", RenderPhase::Gi, -100.0, CloudSkyProbePass);
 }
 
-/// The compute shader: the cloud shader with its material bindings moved to
-/// group 0, stubs for what only its fragment entry reads, and the probe entry.
-///
-/// Built from the same text the dome compiles, so the probe cannot drift from
-/// the sky. The stubs are never bound: the probe entry does not reach them,
-/// and a compute pipeline only binds what its entry point uses.
+/// The compute shader: the march with the probe entry appended. Built from
+/// the same text as the sky pass, so the probe cannot drift from the sky.
 pub(crate) fn probe_source() -> String {
-    const PRELUDE: &str = "
-struct VertexOutput {
-    @builtin(position) position: vec4<f32>,
-    @location(0) world_position: vec4<f32>,
-}
-struct ProbeUnusedView { world_position: vec3<f32>, exposure: f32 }
-@group(2) @binding(0) var<uniform> view: ProbeUnusedView;
-struct ProbeUnusedGlobals { frame_count: u32 }
-@group(2) @binding(1) var<uniform> globals: ProbeUnusedGlobals;
-";
-    let clouds = include_str!("clouds.wesl")
-        .lines()
-        .filter(|line| !line.trim_start().starts_with("import "))
-        .map(|line| line.replace("@group(3)", "@group(0)"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    format!("{PRELUDE}\n{clouds}\n{}", include_str!("probe.wesl"))
+    crate::compute_shader_source(include_str!("probe.wesl"))
 }
 
 /// Keep each sky camera's probe in step with the deck, and its environment

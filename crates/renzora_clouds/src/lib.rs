@@ -6,17 +6,18 @@
 //! with no vertical detail into flat-bottomed billowing cumulus, and a second
 //! march toward the sun gives every sample its own shadow.
 //!
-//! Three pieces:
+//! The pieces:
 //!
 //! * [`noise`] bakes the two noise fields once, on the GPU.
 //! * [`sky`] reads the scene's atmosphere so the deck relights with it.
-//! * [`material`] carries them plus one uniform block to the shader.
-//! * `sync_clouds` here keeps a camera-centred dome alive and packs the uniform.
+//! * [`material`] carries them plus one uniform block to the shaders.
+//! * `sync_clouds` here packs the uniform from the World Environment.
+//! * [`render`] marches the deck at half resolution for every camera and lays
+//!   it over the sky; [`probe`] marches it into the environment cubemap.
 //!
-//! The dome is *only* a way to get one fragment per sky pixel; `clouds.wesl`
-//! marches from the camera against real shell geometry and never touches the
-//! dome surface. That is what lets the deck curve down to the horizon by itself
-//! and what lets a camera climb up through it.
+//! `clouds.wesl` marches from the camera against real shell geometry. That is
+//! what lets the deck curve down to the horizon by itself and what lets a
+//! camera climb up through it.
 //!
 //! The engine core names no cloud type: a World Environment gets its clouds
 //! from `add_to_world_environment`, an observer on
@@ -31,6 +32,7 @@ pub mod data;
 pub mod material;
 pub mod noise;
 pub mod probe;
+pub mod render;
 pub mod sky;
 
 pub use data::CloudsData;
@@ -101,43 +103,19 @@ const DETAIL_MORPH_RATE: f32 = 0.0004;
 /// moving.
 const MORPH_BEARING_OFFSET: f32 = 55.0;
 
-/// Fallback dome radius when no camera reports a usable far plane.
-const DEFAULT_DOME_RADIUS: f32 = 4000.0;
-
 // ============================================================================
-// Marker & State
+// State
 // ============================================================================
 
-#[derive(Component)]
-struct CloudDomeMarker;
-
-/// Change-only diagnostics for the cloud dome's lifecycle.
+/// Change-only diagnostics for which deck is drawn.
 ///
-/// The three explanations for a flickering deck each leave a different trace,
-/// and they are hard to tell apart by eye:
-///
-/// * **A respawn loop** — something despawns the dome and `sync_clouds` builds a
-///   new one next frame. Shows up as repeated `dome spawned` / `dome gone`.
-/// * **The wrong source or camera** — two `CloudsData` or two active `Camera3d`,
-///   picked from an unordered query, alternating frame to frame. Shows up as
-///   `source ->` / `camera ->` lines repeating between the same two ids.
-/// * **Re-centre lag** — the dome only follows the camera once it has moved more
-///   than a unit, so a continuously moving player camera leaves the deck
-///   trailing and snapping. Shows up as a high `recentres/s` with a large
-///   `max jump`, and is the one that would be invisible in an editor whose
-///   camera mostly sits still.
-///
-/// None of it fires on a steady scene, so this is safe to leave in while the
-/// question is open.
+/// Two `CloudsData` enabled at once, picked from an unordered query, alternate
+/// frame to frame and read as a flickering deck. That shows up as `source ->`
+/// lines repeating between the same two ids. Nothing fires on a steady scene.
 #[derive(Default)]
 struct Diag {
     source: Option<Option<Entity>>,
-    camera: Option<Option<Entity>>,
     allowed: Option<bool>,
-    spawned: bool,
-    recentres: u32,
-    max_jump: f32,
-    next_report: f32,
 }
 
 impl Diag {
@@ -152,20 +130,11 @@ impl Diag {
 
 #[derive(Resource, Default)]
 struct CloudsState {
-    entity: Option<Entity>,
+    /// The deck's uniform and noise while there is a deck to draw. What the
+    /// render pass and the sky probe both read; `None` draws no clouds.
     material_handle: Option<Handle<CloudMaterial>>,
-    mesh_handle: Option<Handle<Mesh>>,
-    /// Last camera position the dome was re-centred on. The dome is a sphere
-    /// centred on the camera, so it only needs re-centring when the camera
-    /// actually moves — re-inserting `Transform` every frame otherwise re-marks
-    /// it changed and forces transform propagation + a mesh re-extract for
-    /// nothing.
-    last_cam_pos: Option<Vec3>,
-    last_radius: f32,
-    /// Diagnostics for the "flickers in an exported game, fine in the editor"
-    /// report. Everything here logs on **change** only, plus one throttled
-    /// summary a second — a per-frame log line in this system would itself
-    /// stall frames and change what is being measured.
+    /// Logs on **change** only: a per-frame log line in this system would
+    /// itself stall frames and change what is being measured.
     diag: Diag,
     /// Accumulated wind displacement in km, wrapped to the noise period.
     wind_offset: Vec3,
@@ -199,41 +168,18 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Whether a `DirectionalLight` can light the scene the cloud dome is in.
-///
-/// The dome carries no `RenderLayers`, so it sits on the default layer; a light
-/// that shares no layer with it cannot illuminate it and must not be mistaken
-/// for the sun. A light with no `RenderLayers` is on the default layer too, so
-/// `None` counts as scene lighting.
+/// Whether something on these render layers is part of the scene the clouds
+/// are in: the default layer, which is also where [`render`] draws the deck.
+/// A light that shares no layer with it cannot illuminate it and must not be
+/// mistaken for the sun. A light with no `RenderLayers` is on the default
+/// layer too, so `None` counts as scene lighting.
 ///
 /// This exists because the editor keeps several preview rigs alive in the same
 /// World, each with its own key and fill lights on its own layer. See the call
 /// site for what that cost us.
-///
-/// The same test picks the camera the dome follows: a camera on no shared layer
-/// cannot see the dome either, so it must not be the one to place it.
-fn lights_the_scene(layers: Option<&bevy::camera::visibility::RenderLayers>) -> bool {
+pub(crate) fn lights_the_scene(layers: Option<&bevy::camera::visibility::RenderLayers>) -> bool {
     let scene = bevy::camera::visibility::RenderLayers::default();
     layers.is_none_or(|layers| layers.intersects(&scene))
-}
-
-/// Radius to give the dome: just inside the tightest active far plane.
-///
-/// This has to track the camera rather than be a constant, because the dome is
-/// depth-tested against the scene. Too small and terrain further away than the
-/// dome still gets clouds painted over it; too large and the dome is clipped by
-/// the far plane and the sky goes empty.
-fn dome_radius(projection: Option<&Projection>) -> f32 {
-    let far = match projection {
-        Some(Projection::Perspective(p)) => p.far,
-        Some(Projection::Orthographic(p)) => p.far,
-        _ => return DEFAULT_DOME_RADIUS,
-    };
-    if far.is_finite() && far > 1.0 {
-        far * 0.9
-    } else {
-        DEFAULT_DOME_RADIUS
-    }
 }
 
 /// Resolve what the sky is currently doing to the cloud lighting, rebuilding the
@@ -318,22 +264,11 @@ fn atmosphere_transfer(
 
 #[allow(clippy::too_many_arguments)]
 fn sync_clouds(
-    mut commands: Commands,
     time: Res<Time>,
     mut clouds_state: ResMut<CloudsState>,
-    // `Entity` on both purely so the diagnostics can say *which* source and
-    // *which* camera were picked — an alternating id is the whole signal.
+    // `Entity` purely so the diagnostics can say *which* source was picked: an
+    // alternating id is the whole signal.
     clouds_query: Query<(Entity, &CloudsData)>,
-    camera_query: Query<
-        (
-            Entity,
-            &GlobalTransform,
-            &Camera,
-            Option<&Projection>,
-            Option<&bevy::camera::visibility::RenderLayers>,
-        ),
-        With<Camera3d>,
-    >,
     sun_query: Query<(
         &GlobalTransform,
         &DirectionalLight,
@@ -347,18 +282,17 @@ fn sync_clouds(
     quality: Option<Res<renzora_project_api::ResolvedGraphicsQuality>>,
     wind: Option<Res<renzora_world_api::WindState>>,
     noise: Option<Res<CloudNoiseTextures>>,
-    mut meshes: ResMut<Assets<Mesh>>,
     mut cloud_materials: ResMut<Assets<CloudMaterial>>,
 ) {
     // Two per-pixel marches make this the single largest scene-independent
     // raster cost on a weak GPU, so the graphics-quality tier can switch it off
     // entirely (the `Low` tier does). Treated exactly like the inspector toggle:
-    // no active clouds ⇒ the dome is despawned below.
+    // no active clouds ⇒ the deck is dropped below.
     let tier = quality.as_ref().map(|q| q.0);
     let clouds_allowed = tier.map(|t| t.clouds()).unwrap_or(true);
 
-    // First *enabled* clouds component. Honors the inspector toggle — without
-    // the `enabled` check, switching clouds off left the dome rendering.
+    // First *enabled* clouds component. Honors the inspector toggle: without
+    // the `enabled` check, switching clouds off left the deck rendering.
     let active_clouds = clouds_query
         .iter()
         .find(|(_, c)| c.enabled)
@@ -375,13 +309,8 @@ fn sync_clouds(
     );
 
     let Some((_, clouds_data)) = active_clouds else {
-        // No active clouds — despawn dome if it exists.
-        if let Some(dome_entity) = clouds_state.entity.take() {
-            info!("[clouds] dome despawned (no enabled CloudsData, or quality gate)");
-            commands.entity(dome_entity).despawn();
-            clouds_state.material_handle = None;
-            clouds_state.mesh_handle = None;
-            clouds_state.last_cam_pos = None;
+        if clouds_state.material_handle.take().is_some() {
+            info!("[clouds] deck removed (no enabled CloudsData, or quality gate)");
         }
         return;
     };
@@ -391,42 +320,6 @@ fn sync_clouds(
     let Some(noise) = noise else {
         return;
     };
-
-    // Only a camera that can see the dome may place it: one on the default
-    // layer, like the sun below. The editor keeps offscreen rigs on their own
-    // layers, and while the Shape Library rendered its thumbnails at startup
-    // ten of them were active `Camera3d`s that `find` met first. The dome went
-    // to one of those, 400 units off, and sat in the viewport as a floating
-    // half-sphere of cloud until the thumbnails finished and it jumped to the
-    // editor camera.
-    let Some((camera_entity, camera_transform, _, projection, _)) = camera_query
-        .iter()
-        .find(|(_, _, cam, _, layers)| cam.is_active && lights_the_scene(*layers))
-        .or_else(|| camera_query.iter().find(|(_, _, _, _, layers)| lights_the_scene(*layers)))
-    else {
-        return;
-    };
-
-    // An id that alternates frame to frame means two active `Camera3d` and an
-    // unordered `find` — the dome would be re-centred on a different eye each
-    // frame, which reads exactly as flicker.
-    let active_cameras = camera_query
-        .iter()
-        .filter(|(_, _, c, _, layers)| c.is_active && lights_the_scene(*layers))
-        .count();
-    Diag::track(
-        &mut clouds_state.diag.camera,
-        if active_cameras > 1 { "camera (MULTIPLE active!)" } else { "camera" },
-        Some(camera_entity),
-    );
-
-    // `GlobalTransform`, not `Transform`: a camera parented to a rig — which is
-    // what a flying player camera usually is — has a local translation relative
-    // to that rig, and centring the dome on it would leave the deck somewhere
-    // else entirely the moment the rig moved. The shader reads the true eye
-    // position from the view uniform, so the two have to agree.
-    let camera_pos = camera_transform.translation();
-    let radius = dome_radius(projection);
 
     // ── Wind ──
     // Bearing and drift come from the world wind unless the deck opts out. The
@@ -475,7 +368,7 @@ fn sync_clouds(
     // `Sun` onto the light anyway, and plenty of scenes carry only the light.
     // Brightest wins: a scene with fill lights should still be read by its key.
     //
-    // Restricted to lights that share the dome's render layer, which is the
+    // Restricted to lights that share the deck's render layer, which is the
     // default one. The editor keeps several *preview* rigs alive in the same
     // World — the material, model-thumbnail, particle and animation-studio
     // previews each spawn their own key and fill lights at 2000–12000 lux, on
@@ -611,129 +504,27 @@ fn sync_clouds(
         day_factor: day,
     };
 
-    if let Some(dome_entity) = clouds_state.entity {
-        if commands.get_entity(dome_entity).is_ok() {
-            if let Some(ref mat_handle) = clouds_state.material_handle {
-                // Only touch the material when a uniform actually changed. A bare
-                // `get_mut` marks the asset `Modified` every frame, which rebuilds
-                // the bind group + re-uploads the uniforms — pure waste on a still
-                // sky. The wind offset does move every frame while `speed` is
-                // non-zero, which is exactly when a re-upload is earned.
-                let changed = cloud_materials
-                    .get(mat_handle)
-                    .map(|m| m.uniform != uniform)
-                    .unwrap_or(true);
-                if changed {
-                    if let Some(mut mat) = cloud_materials.get_mut(mat_handle) {
-                        mat.uniform = uniform;
-                    }
+    match &clouds_state.material_handle {
+        Some(handle) => {
+            // Only touch the asset when a uniform actually changed. A bare
+            // `get_mut` marks it `Modified` every frame for nothing on a still
+            // sky. The wind offset does move every frame while `speed` is
+            // non-zero, which is exactly when a re-upload is earned.
+            let changed = cloud_materials.get(handle).is_none_or(|m| m.uniform != uniform);
+            if changed {
+                if let Some(mut material) = cloud_materials.get_mut(handle) {
+                    material.uniform = uniform;
                 }
             }
-            // Re-centre the dome only when the camera has actually moved, or the
-            // far plane changed under it.
-            let moved = clouds_state
-                .last_cam_pos
-                .map(|p| p.distance_squared(camera_pos) > 1.0)
-                .unwrap_or(true)
-                || (clouds_state.last_radius - radius).abs() > 1.0;
-            if moved {
-                // How far the dome had drifted from the eye before it caught up.
-                // The threshold is 1 unit, so anything approaching that is the
-                // deck visibly trailing the camera and then snapping.
-                let jump = clouds_state
-                    .last_cam_pos
-                    .map(|p| p.distance(camera_pos))
-                    .unwrap_or(0.0);
-                clouds_state.diag.recentres += 1;
-                clouds_state.diag.max_jump = clouds_state.diag.max_jump.max(jump);
-
-                let transform =
-                    Transform::from_translation(camera_pos).with_scale(Vec3::splat(radius));
-                commands.entity(dome_entity).insert(transform);
-                clouds_state.last_cam_pos = Some(camera_pos);
-                clouds_state.last_radius = radius;
-            }
-        } else {
-            // The dome we built is gone and we did not despawn it. Something
-            // else in the app removed it, and the block below will build another
-            // — that pair repeating every frame IS the flicker.
-            warn!("[clouds] dome entity vanished (despawned by something else) — respawning");
-            clouds_state.entity = None;
-            clouds_state.material_handle = None;
-            clouds_state.mesh_handle = None;
-            clouds_state.last_cam_pos = None;
         }
-    }
-
-    if clouds_state.entity.is_none() {
-        // A fine tessellation, because the view direction is interpolated from
-        // the dome's vertices: a coarse sphere is a faceted approximation of one,
-        // and the resulting directions warp the sky along the facet seams.
-        let mesh_handle = meshes.add(Sphere::new(1.0).mesh().uv(96, 48));
-        let material_handle = cloud_materials.add(CloudMaterial {
-            uniform,
-            base_noise: noise.base.clone(),
-            detail_noise: noise.detail.clone(),
-        });
-
-        let transform = Transform::from_translation(camera_pos).with_scale(Vec3::splat(radius));
-
-        let dome_entity = commands
-            .spawn((
-                Mesh3d(mesh_handle.clone()),
-                MeshMaterial3d(material_handle.clone()),
-                transform,
-                CloudDomeMarker,
-                // Its material moves with the wind every frame; the viewport's
-                // render-on-change holds animated clouds still while idle.
-                renzora_scene_api::ViewportRedrawExempt,
-                // REQUIRED, not cosmetic. `reject_unnamed_entities` despawns
-                // anything with a `Transform` and no `Name`, and it enforces
-                // **always** in a shipped game (and in the editor's play mode) —
-                // so without this the dome was despawned and rebuilt every
-                // frame, which is what the flickering deck in an exported build
-                // actually was.
-                //
-                // `HideInHierarchy` rather than a `Name`: this is engine-drawn
-                // chrome, not scene content. Naming it would also serialise it
-                // into saved scenes, and a camera-centred dome rebuilt on every
-                // run has no business being in a scene file.
-                renzora_scene_api::HideInHierarchy,
-                bevy::light::NotShadowCaster,
-                bevy::light::NotShadowReceiver,
-            ))
-            .id();
-
-        // First spawn is expected and says so once; any *later* one means the
-        // dome is being rebuilt, which should not happen on a steady scene.
-        if clouds_state.diag.spawned {
-            warn!("[clouds] dome RE-spawned (radius {radius:.0}) — this should not repeat");
-        } else {
-            info!("[clouds] dome spawned (radius {radius:.0}, camera {camera_entity})");
-            clouds_state.diag.spawned = true;
+        None => {
+            info!("[clouds] deck created");
+            clouds_state.material_handle = Some(cloud_materials.add(CloudMaterial {
+                uniform,
+                base_noise: noise.base.clone(),
+                detail_noise: noise.detail.clone(),
+            }));
         }
-
-        clouds_state.entity = Some(dome_entity);
-        clouds_state.mesh_handle = Some(mesh_handle);
-        clouds_state.material_handle = Some(material_handle);
-        clouds_state.last_cam_pos = Some(camera_pos);
-        clouds_state.last_radius = radius;
-    }
-
-    // One throttled line a second, only while the dome is actually moving.
-    // `recentres` near the frame rate with a `max jump` close to the 1.0
-    // threshold is the re-centre-lag explanation; a low count is not.
-    let now = time.elapsed_secs();
-    if now >= clouds_state.diag.next_report {
-        if clouds_state.diag.recentres > 0 {
-            info!(
-                "[clouds] {} recentres/s, max jump {:.2} units (threshold 1.00)",
-                clouds_state.diag.recentres, clouds_state.diag.max_jump
-            );
-        }
-        clouds_state.diag.recentres = 0;
-        clouds_state.diag.max_jump = 0.0;
-        clouds_state.diag.next_report = now + 1.0;
     }
 }
 
@@ -748,6 +539,13 @@ fn add_to_world_environment(spawned: On<renzora_world_api::WorldEnvironmentSpawn
     commands.entity(spawned.entity).insert(CloudsData { coverage, ..default() });
 }
 
+/// A compute shader that marches the deck: `clouds.wesl` with `entry`
+/// appended. Both marches are built this way from one text, so the sky and its
+/// reflections cannot drift apart.
+pub(crate) fn compute_shader_source(entry: &str) -> String {
+    format!("{}\n{entry}", include_str!("clouds.wesl"))
+}
+
 // ============================================================================
 // Plugin
 // ============================================================================
@@ -758,30 +556,28 @@ pub struct CloudsPlugin;
 impl Plugin for CloudsPlugin {
     fn build(&self, app: &mut App) {
         info!("[runtime] CloudsPlugin");
-        bevy::asset::embedded_asset!(app, "clouds.wesl");
         bevy::asset::embedded_asset!(app, "clouds_bake.wesl");
         app.register_type::<CloudsData>()
-            .add_plugins((
-                MaterialPlugin::<CloudMaterial>::default(),
-                noise::CloudNoisePlugin,
-            ))
+            .init_asset::<CloudMaterial>()
+            .add_plugins(noise::CloudNoisePlugin)
             .init_resource::<CloudsState>()
-            // With no `CloudsData` and no dome left to despawn there is nothing
-            // to build, move or tear down; only the change-logged diagnostics
-            // would have run.
+            // With no `CloudsData` and no deck left to drop there is nothing to
+            // build or tear down; only the change-logged diagnostics would run.
             .add_systems(
                 Update,
                 sync_clouds.run_if(
                     any_with_component::<CloudsData>
-                        .or_else(|state: Res<CloudsState>| state.entity.is_some()),
+                        .or_else(|state: Res<CloudsState>| state.material_handle.is_some()),
                 ),
             )
             .add_observer(add_to_world_environment);
         probe::build(app);
+        render::build(app);
     }
 
     fn finish(&self, app: &mut App) {
         probe::finish(app);
+        render::finish(app);
     }
 }
 
@@ -815,7 +611,7 @@ mod tests {
         for layer in [1, 2, 3, 17, 20] {
             assert!(
                 !lights_the_scene(Some(&RenderLayers::layer(layer))),
-                "a light confined to layer {layer} cannot light the dome"
+                "a light confined to layer {layer} cannot light the deck"
             );
         }
 
@@ -932,32 +728,32 @@ mod tests {
         validate("clouds_bake", include_str!("clouds_bake.wesl"));
     }
 
-    /// The dome shader imports two Bevy modules that naga cannot resolve on its
-    /// own, so they are swapped for the minimum this shader actually reads. That
-    /// leaves the raymarch itself — the part with the arithmetic in it — under
-    /// exactly the validation wgpu would apply.
+    /// The sky pass's compute shader, the march with its entry appended, under
+    /// exactly the validation wgpu would apply. It is spliced text, and nothing
+    /// else checks it before the editor builds the pipeline, where a failure
+    /// only logs.
     #[test]
-    fn dome_shader_compiles() {
+    fn sky_march_shader_compiles() {
+        validate("clouds lowres", &super::render::lowres_source());
+    }
+
+    #[test]
+    fn sky_composite_shader_compiles() {
         const STUB: &str = "
-            struct View { world_position: vec3<f32>, exposure: f32 }
-            @group(0) @binding(0) var<uniform> view: View;
-            struct Globals { time: f32, delta_time: f32, frame_count: u32 }
-            @group(0) @binding(1) var<uniform> globals: Globals;
-            struct VertexOutput {
+            struct FullscreenVertexOutput {
                 @builtin(position) position: vec4<f32>,
-                @location(0) world_position: vec4<f32>,
+                @location(0) uv: vec2<f32>,
             }
         ";
         let source: String = std::iter::once(STUB.to_string())
             .chain(
-                include_str!("clouds.wesl")
+                include_str!("composite.wesl")
                     .lines()
                     .filter(|line| !line.trim_start().starts_with("import "))
                     .map(|line| line.to_string()),
             )
             .collect::<Vec<_>>()
-            .join("
-");
-        validate("clouds", &source);
+            .join("\n");
+        validate("clouds composite", &source);
     }
 }

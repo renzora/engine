@@ -1,12 +1,12 @@
-//! The cloud dome material: one uniform block plus the two baked noise volumes.
+//! The deck's data: one uniform block plus the two baked noise volumes.
 //!
-//! The dome is only a way to get a fragment per sky pixel; see `clouds.wesl`
-//! for what actually happens per fragment.
+//! An asset rather than a resource so the sky probe and the sky pass can both
+//! name it by handle, and so a deck that goes away takes its data with it. It
+//! was the material of a camera-centred dome until the march moved to a
+//! half-resolution pass (`render.rs`); the name stayed with it.
 
-use bevy::pbr::Material;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
-use bevy::shader::ShaderRef;
+use bevy::render::render_resource::ShaderType;
 
 /// Everything `clouds.wesl` reads, in the order its `CloudsUniform` declares.
 ///
@@ -53,57 +53,13 @@ pub struct CloudsUniform {
     pub day_factor: f32,
 }
 
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
+#[derive(Asset, TypePath, Debug, Clone)]
 pub struct CloudMaterial {
-    #[uniform(0)]
     pub uniform: CloudsUniform,
 
-    /// Weather/shape atlas — see [`crate::noise`].
-    #[texture(1)]
-    #[sampler(2)]
+    /// Weather/shape atlas, see [`crate::noise`].
     pub base_noise: Handle<Image>,
 
     /// High-frequency erosion volume.
-    #[texture(3, dimension = "3d")]
-    #[sampler(4)]
     pub detail_noise: Handle<Image>,
-}
-
-impl Material for CloudMaterial {
-    fn fragment_shader() -> ShaderRef {
-        // The crate name is part of an `embedded://` path. A wrong name is not a
-        // compile error: the shader just fails to resolve at runtime.
-        ShaderRef::Path("embedded://renzora_clouds/clouds.wesl".into())
-    }
-
-    /// The raymarch accumulates *premultiplied* radiance: each step adds
-    /// `transmittance * radiance * (1 - step_transmittance)`, which is already
-    /// weighted by how much of the pixel that step covers. Dividing it back out
-    /// to straight alpha only to have the blender multiply it in again loses
-    /// precision in exactly the thin rim pixels the powder term exists for.
-    fn alpha_mode(&self) -> AlphaMode {
-        AlphaMode::Premultiplied
-    }
-
-    /// The dome is centred on the camera, so its transparent-sort distance is
-    /// ~0 — the nearest item in the phase — making it draw *last* and blend
-    /// clouds over every transparent that doesn't write depth (gaussian
-    /// splats). Bias the sort distance to -inf so the dome always draws first,
-    /// as sky background; it still depth-tests against opaque geometry.
-    fn depth_bias(&self) -> f32 {
-        f32::NEG_INFINITY
-    }
-
-    fn specialize(
-        _pipeline: &bevy::pbr::MaterialPipeline,
-        descriptor: &mut bevy::render::render_resource::RenderPipelineDescriptor,
-        _layout: &bevy::mesh::MeshVertexBufferLayoutRef,
-        _key: bevy::pbr::MaterialPipelineKey<Self>,
-    ) -> Result<(), bevy::render::render_resource::SpecializedMeshPipelineError> {
-        // A camera inside the deck sees its own dome from within, and a camera
-        // above it looks down through the far side. Neither survives backface
-        // culling.
-        descriptor.primitive.cull_mode = None;
-        Ok(())
-    }
 }

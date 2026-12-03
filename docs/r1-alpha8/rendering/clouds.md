@@ -24,6 +24,12 @@ is empty and the Clouds header shows an amber warning, that is the tier, not a
 fault (**Settings > Project > Rendering**). Below **High**, the march takes
 fewer steps.
 
+The march runs at half resolution, one ray for every 2x2 block of screen
+pixels, and is filtered back up over the sky. The temporal anti-aliasing fills
+in the detail, and edges against buildings and terrain stay at full
+resolution. The profiler's GPU passes list its cost as `clouds`, which grows
+with how much of the screen is sky.
+
 The clouds follow the camera's exposure (**EV100** in its Camera section)
 the same way the sky does, so changing the exposure brightens or dims both
 together. Their colours are tuned for a 40,000 lux sun at EV100 9.7, and they

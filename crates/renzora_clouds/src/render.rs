@@ -1,0 +1,530 @@
+//! The cloud deck in each camera's sky, marched at half resolution.
+//!
+//! The deck used to be the material of a sphere centred on the camera, a way
+//! to run the march once per sky pixel. At full resolution that was the most
+//! expensive thing on screen whenever the camera looked up: up to 42 view
+//! steps per pixel, each with a march toward the sun, took a sky-filling view
+//! from about 8 ms a frame to 20. It was also invisible to the profiler, being
+//! one draw inside the transparent pass.
+//!
+//! Two steps per camera now:
+//!
+//! 1. [`march_cloud_sky`], a compute pass named `clouds`, marches one ray per
+//!    2x2 block of screen pixels into a texture of its own (`lowres.wesl`).
+//!    It runs before the main pass, as nothing it reads comes from the scene.
+//! 2. [`DrawCloudSky`], a fullscreen item at the front of the transparent pass
+//!    (where the dome drew), filters that texture back up over the sky
+//!    (`composite.wesl`). Its depth test passes only where nothing was drawn,
+//!    so edges against buildings stay at full resolution.
+//!
+//! The march already moves its start every frame for the temporal AA to
+//! average, and at half resolution that same averaging fills in the detail the
+//! smaller texture leaves out.
+//!
+//! Drawn for every 3D camera that sees the default render layer, as the dome
+//! was; the editor's preview rigs on their own layers get no sky.
+
+use bevy::asset::{load_embedded_asset, AssetServer};
+use bevy::camera::visibility::RenderLayers;
+use bevy::core_pipeline::{
+    core_3d::{Transparent3d, TransparentSortingInfo3d},
+    Core3d, Core3dSystems, FullscreenShader,
+};
+use bevy::ecs::{
+    query::ROQueryItem,
+    system::{lifetimeless::Read, SystemParamItem},
+};
+use bevy::prelude::*;
+use bevy::render::{
+    camera::ExtractedCamera,
+    diagnostic::RecordDiagnostics,
+    render_asset::RenderAssets,
+    render_phase::{
+        AddRenderCommand, DrawFunctions, PhaseItem, PhaseItemExtraIndex, RenderCommand,
+        RenderCommandResult, SetItemPipeline, TrackedRenderPass, ViewSortedRenderPhases,
+    },
+    render_resource::{
+        binding_types::{sampler, texture_2d, texture_3d, texture_storage_2d, uniform_buffer},
+        encase::UniformBuffer,
+        AddressMode, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
+        BlendState, BufferInitDescriptor, BufferUsages, CachedComputePipelineId, ColorTargetState,
+        ColorWrites, CompareFunction, ComputePassDescriptor, ComputePipelineDescriptor,
+        DepthStencilState, Extent3d, FilterMode, FragmentState, MultisampleState, PipelineCache,
+        PrimitiveState, RenderPipelineDescriptor, Sampler, SamplerBindingType, SamplerDescriptor,
+        ShaderStages, ShaderType, SpecializedRenderPipeline, SpecializedRenderPipelines,
+        StorageTextureAccess, TextureDescriptor, TextureDimension, TextureFormat, TextureSampleType,
+        TextureUsages,
+    },
+    renderer::{RenderContext, RenderDevice, ViewQuery},
+    texture::{GpuImage, TextureCache},
+    view::{ExtractedView, Msaa},
+    Render, RenderApp, RenderSystems,
+};
+
+use crate::material::CloudsUniform;
+use crate::probe::CloudProbeInputs;
+
+/// Workgroup edge in `lowres.wesl`.
+const WORKGROUP: u32 = 8;
+
+/// The march shader: `clouds.wesl` with the sky pass's entry appended.
+pub(crate) fn lowres_source() -> String {
+    crate::compute_shader_source(include_str!("lowres.wesl"))
+}
+
+/// Registered from `CloudsPlugin::build`, as an embedded asset must be.
+pub(crate) fn build(app: &mut App) {
+    bevy::asset::embedded_asset!(app, "composite.wesl");
+}
+
+/// Deferred to `finish`, because it adds to `Assets<Shader>` and needs the
+/// render device.
+pub(crate) fn finish(app: &mut App) {
+    let march = app
+        .world_mut()
+        .resource_mut::<Assets<Shader>>()
+        .add(renzora_shader_api::shader_source::shader(lowres_source(), "renzora_clouds/lowres.wgsl"));
+    let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
+        return;
+    };
+    render_app
+        .insert_resource(MarchShader(march))
+        .init_resource::<CloudSkyPipelines>()
+        .init_resource::<SpecializedRenderPipelines<CloudSkyPipelines>>()
+        .add_render_command::<Transparent3d, DrawCloudSky>()
+        .add_systems(
+            Render,
+            (
+                queue_cloud_sky.in_set(RenderSystems::Queue),
+                prepare_cloud_sky.in_set(RenderSystems::PrepareBindGroups),
+            ),
+        )
+        // Nothing the march reads comes from the scene, so it goes ahead of
+        // the main pass, beside the atmosphere's own lookup tables.
+        .add_systems(
+            Core3d,
+            march_cloud_sky
+                .after(Core3dSystems::Prepass)
+                .before(Core3dSystems::MainPass),
+        );
+}
+
+#[derive(Resource)]
+struct MarchShader(Handle<Shader>);
+
+/// The march's per-camera inputs, as `lowres.wesl` declares them.
+#[derive(ShaderType)]
+struct CloudViewUniform {
+    world_from_clip: Mat4,
+    eye: Vec4,
+    viewport: Vec4,
+}
+
+/// The composite's per-camera inputs, as `composite.wesl` declares them.
+#[derive(ShaderType)]
+struct CompositeUniform {
+    viewport: Vec4,
+}
+
+/// A camera's clouds for this frame: the march's bind groups and the texture
+/// it fills, read by the composite.
+#[derive(Component)]
+pub(crate) struct CloudSky {
+    deck: BindGroup,
+    march: BindGroup,
+    composite: BindGroup,
+    texels: UVec2,
+}
+
+#[derive(Resource)]
+struct CloudSkyPipelines {
+    deck_layout: BindGroupLayoutDescriptor,
+    march_layout: BindGroupLayoutDescriptor,
+    march: CachedComputePipelineId,
+    composite_layout: BindGroupLayoutDescriptor,
+    composite_shader: Handle<Shader>,
+    fullscreen_shader: FullscreenShader,
+    sampler: Sampler,
+}
+
+impl FromWorld for CloudSkyPipelines {
+    fn from_world(world: &mut World) -> Self {
+        let filterable = || TextureSampleType::Float { filterable: true };
+        // Bindings 0 to 4 of `clouds.wesl`, the same as the sky probe's.
+        let deck_layout = BindGroupLayoutDescriptor::new(
+            "cloud_sky_deck_layout",
+            &BindGroupLayoutEntries::sequential(
+                ShaderStages::COMPUTE,
+                (
+                    uniform_buffer::<CloudsUniform>(false),
+                    texture_2d(filterable()),
+                    sampler(SamplerBindingType::Filtering),
+                    texture_3d(filterable()),
+                    sampler(SamplerBindingType::Filtering),
+                ),
+            ),
+        );
+        let march_layout = BindGroupLayoutDescriptor::new(
+            "cloud_sky_march_layout",
+            &BindGroupLayoutEntries::sequential(
+                ShaderStages::COMPUTE,
+                (
+                    uniform_buffer::<CloudViewUniform>(false),
+                    texture_storage_2d(TextureFormat::Rgba16Float, StorageTextureAccess::WriteOnly),
+                ),
+            ),
+        );
+        let composite_layout = BindGroupLayoutDescriptor::new(
+            "cloud_sky_composite_layout",
+            &BindGroupLayoutEntries::sequential(
+                ShaderStages::FRAGMENT,
+                (
+                    texture_2d(filterable()),
+                    sampler(SamplerBindingType::Filtering),
+                    uniform_buffer::<CompositeUniform>(false),
+                ),
+            ),
+        );
+
+        let march_shader = world.resource::<MarchShader>().0.clone();
+        let march = world
+            .resource::<PipelineCache>()
+            .queue_compute_pipeline(ComputePipelineDescriptor {
+                label: Some("cloud_sky_march".into()),
+                layout: vec![deck_layout.clone(), march_layout.clone()],
+                shader: march_shader,
+                entry_point: Some("lowres_main".into()),
+                ..default()
+            });
+        let composite_shader = load_embedded_asset!(world.resource::<AssetServer>(), "composite.wesl");
+        let fullscreen_shader = world.resource::<FullscreenShader>().clone();
+        // Bilinear, clamped: a filtered half-resolution sky, with the last
+        // texel standing in past the edge rather than wrapping to the far side.
+        let sampler = world.resource::<RenderDevice>().create_sampler(&SamplerDescriptor {
+            label: Some("cloud_sky"),
+            address_mode_u: AddressMode::ClampToEdge,
+            address_mode_v: AddressMode::ClampToEdge,
+            mag_filter: FilterMode::Linear,
+            min_filter: FilterMode::Linear,
+            ..default()
+        });
+
+        Self {
+            deck_layout,
+            march_layout,
+            march,
+            composite_layout,
+            composite_shader,
+            fullscreen_shader,
+            sampler,
+        }
+    }
+}
+
+#[derive(Hash, PartialEq, Eq, Clone, Copy)]
+struct CompositeKey {
+    target_format: TextureFormat,
+    sample_count: u32,
+}
+
+impl SpecializedRenderPipeline for CloudSkyPipelines {
+    type Key = CompositeKey;
+
+    fn specialize(&self, key: Self::Key) -> RenderPipelineDescriptor {
+        RenderPipelineDescriptor {
+            label: Some("cloud_sky_composite".into()),
+            layout: vec![self.composite_layout.clone()],
+            vertex: self.fullscreen_shader.to_vertex_state(),
+            primitive: PrimitiveState::default(),
+            // The triangle sits at depth 0, the far plane under reverse-Z, so
+            // `GreaterEqual` passes only where the scene left the depth clear:
+            // the sky. The dome drew under the same test at its own radius.
+            depth_stencil: Some(DepthStencilState {
+                format: TextureFormat::Depth32Float,
+                depth_write_enabled: Some(false),
+                depth_compare: Some(CompareFunction::GreaterEqual),
+                stencil: Default::default(),
+                bias: Default::default(),
+            }),
+            multisample: MultisampleState {
+                count: key.sample_count,
+                ..Default::default()
+            },
+            fragment: Some(FragmentState {
+                shader: self.composite_shader.clone(),
+                targets: vec![Some(ColorTargetState {
+                    format: key.target_format,
+                    // The march accumulates premultiplied radiance; see the
+                    // integration in `clouds.wesl`.
+                    blend: Some(BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: ColorWrites::ALL,
+                })],
+                ..Default::default()
+            }),
+            ..Default::default()
+        }
+    }
+}
+
+/// Whether a camera gets clouds: one that sees the scene's default layer,
+/// which is where the sun the deck is lit by lives too.
+fn sees_the_sky(layers: Option<&RenderLayers>) -> bool {
+    crate::lights_the_scene(layers)
+}
+
+type SkyView = (
+    Entity,
+    &'static ExtractedView,
+    &'static Msaa,
+    Option<&'static RenderLayers>,
+);
+
+/// Put the composite at the front of every sky camera's transparent pass.
+///
+/// Queued before [`prepare_cloud_sky`] runs (Bevy queues before it prepares),
+/// so this decides from the same inputs and the draw skips a camera whose
+/// [`CloudSky`] did not get made.
+fn queue_cloud_sky(
+    pipeline_cache: Res<PipelineCache>,
+    draw_functions: Res<DrawFunctions<Transparent3d>>,
+    pipelines: Res<CloudSkyPipelines>,
+    mut specialized: ResMut<SpecializedRenderPipelines<CloudSkyPipelines>>,
+    inputs: Res<CloudProbeInputs>,
+    mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
+    views: Query<SkyView, With<ExtractedCamera>>,
+) {
+    if inputs.0.is_none() {
+        return;
+    }
+    let Some(draw_function) = draw_functions.read().get_id::<DrawCloudSky>() else {
+        return;
+    };
+    for (entity, view, msaa, layers) in &views {
+        if !sees_the_sky(layers) {
+            continue;
+        }
+        let Some(phase) = phases.get_mut(&view.retained_view_entity) else {
+            continue;
+        };
+        let pipeline = specialized.specialize(
+            &pipeline_cache,
+            &pipelines,
+            CompositeKey {
+                target_format: view.target_format,
+                sample_count: msaa.samples(),
+            },
+        );
+        // Transient: dropped at the end of the frame and queued again while
+        // the deck lasts, so a deck switched off stops drawing.
+        phase.add_transient(Transparent3d {
+            pipeline,
+            entity: (entity, view.retained_view_entity.main_entity),
+            draw_function,
+            distance: f32::NEG_INFINITY,
+            batch_range: 0..1,
+            extra_index: PhaseItemExtraIndex::None,
+            indexed: false,
+            // The distance is recomputed from this before the sort; an
+            // infinite negative bias keeps it first, as the sky behind every
+            // other transparent, as the dome's material did.
+            sorting_info: TransparentSortingInfo3d::Sorted {
+                mesh_center: Vec3::ZERO,
+                depth_bias: f32::NEG_INFINITY,
+            },
+        });
+    }
+}
+
+type PreparedView = (
+    Entity,
+    &'static ExtractedView,
+    &'static ExtractedCamera,
+    Option<&'static RenderLayers>,
+    Has<CloudSky>,
+);
+
+/// Size each sky camera's half-resolution texture and build its bind groups.
+///
+/// A camera that stops qualifying loses its [`CloudSky`]: the render world
+/// keeps a view's components from frame to frame, and a stale one would keep
+/// the march dispatching for a deck that is gone.
+#[allow(clippy::too_many_arguments)]
+fn prepare_cloud_sky(
+    mut commands: Commands,
+    render_device: Res<RenderDevice>,
+    pipeline_cache: Res<PipelineCache>,
+    pipelines: Res<CloudSkyPipelines>,
+    inputs: Res<CloudProbeInputs>,
+    gpu_images: Res<RenderAssets<GpuImage>>,
+    phases: Res<ViewSortedRenderPhases<Transparent3d>>,
+    mut texture_cache: ResMut<TextureCache>,
+    views: Query<PreparedView>,
+    mut frame: Local<u32>,
+) {
+    // The dither's frame number. Wrapped, as the dome's was, so it stays
+    // exact as a float.
+    *frame = (*frame + 1) % 64;
+
+    let deck = inputs.0.as_ref().and_then(|(uniform, base, detail)| {
+        let (base, detail) = (gpu_images.get(base)?, gpu_images.get(detail)?);
+        let buffer = uniform_buffer_with(&render_device, "cloud_sky_deck", uniform)?;
+        Some(render_device.create_bind_group(
+            "cloud_sky_deck",
+            &pipeline_cache.get_bind_group_layout(&pipelines.deck_layout),
+            &BindGroupEntries::sequential((
+                buffer.as_entire_binding(),
+                &base.texture_view,
+                &base.sampler,
+                &detail.texture_view,
+                &detail.sampler,
+            )),
+        ))
+    });
+
+    for (entity, view, camera, layers, had_sky) in &views {
+        let size = view.viewport.zw();
+        let qualifies = deck.is_some()
+            && sees_the_sky(layers)
+            && phases.contains_key(&view.retained_view_entity)
+            && size.x > 0
+            && size.y > 0;
+        let Some(deck) = deck.as_ref().filter(|_| qualifies) else {
+            if had_sky {
+                commands.entity(entity).remove::<CloudSky>();
+            }
+            continue;
+        };
+
+        let texels = UVec2::new(size.x.div_ceil(2), size.y.div_ceil(2));
+        let texture = texture_cache.get(
+            &render_device,
+            TextureDescriptor {
+                label: Some("cloud_sky"),
+                size: Extent3d {
+                    width: texels.x,
+                    height: texels.y,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: TextureDimension::D2,
+                format: TextureFormat::Rgba16Float,
+                usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            },
+        );
+
+        let march_uniform = CloudViewUniform {
+            world_from_clip: view.world_from_view.to_matrix() * view.clip_from_view.inverse(),
+            eye: view.world_from_view.translation().extend(camera.exposure),
+            viewport: Vec4::new(size.x as f32, size.y as f32, *frame as f32, 0.0),
+        };
+        let composite_uniform = CompositeUniform {
+            viewport: Vec4::new(
+                view.viewport.x as f32,
+                view.viewport.y as f32,
+                texels.x as f32,
+                texels.y as f32,
+            ),
+        };
+        let (Some(march_buffer), Some(composite_buffer)) = (
+            uniform_buffer_with(&render_device, "cloud_sky_march", &march_uniform),
+            uniform_buffer_with(&render_device, "cloud_sky_composite", &composite_uniform),
+        ) else {
+            continue;
+        };
+
+        let march = render_device.create_bind_group(
+            "cloud_sky_march",
+            &pipeline_cache.get_bind_group_layout(&pipelines.march_layout),
+            &BindGroupEntries::sequential((march_buffer.as_entire_binding(), &texture.default_view)),
+        );
+        let composite = render_device.create_bind_group(
+            "cloud_sky_composite",
+            &pipeline_cache.get_bind_group_layout(&pipelines.composite_layout),
+            &BindGroupEntries::sequential((
+                &texture.default_view,
+                &pipelines.sampler,
+                composite_buffer.as_entire_binding(),
+            )),
+        );
+        commands.entity(entity).insert(CloudSky {
+            deck: deck.clone(),
+            march,
+            composite,
+            texels,
+        });
+    }
+}
+
+/// A uniform buffer holding `value`, or `None` if it would not encode.
+fn uniform_buffer_with<T: ShaderType + bevy::render::render_resource::encase::internal::WriteInto>(
+    render_device: &RenderDevice,
+    label: &'static str,
+    value: &T,
+) -> Option<bevy::render::render_resource::Buffer> {
+    let mut bytes = UniformBuffer::new(Vec::<u8>::new());
+    bytes.write(value).ok()?;
+    Some(render_device.create_buffer_with_data(&BufferInitDescriptor {
+        label: Some(label),
+        contents: bytes.as_ref(),
+        usage: BufferUsages::UNIFORM,
+    }))
+}
+
+/// March the deck for the current camera, into its half-resolution texture.
+/// Skipped by the schedule for a camera without a [`CloudSky`].
+fn march_cloud_sky(
+    view: ViewQuery<&CloudSky>,
+    pipelines: Res<CloudSkyPipelines>,
+    pipeline_cache: Res<PipelineCache>,
+    mut ctx: RenderContext,
+) {
+    let sky = view.into_inner();
+    let Some(pipeline) = pipeline_cache.get_compute_pipeline(pipelines.march) else {
+        return;
+    };
+    let diagnostics = ctx.diagnostic_recorder();
+    let diagnostics = diagnostics.as_deref();
+    let encoder = ctx.command_encoder();
+    let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
+        label: Some("clouds"),
+        timestamp_writes: None,
+    });
+    // Named so the profiler times the clouds on their own; as one draw in the
+    // transparent pass they had no GPU time of their own.
+    let span = diagnostics.pass_span(&mut pass, "clouds");
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, &sky.deck, &[]);
+    pass.set_bind_group(1, &sky.march, &[]);
+    pass.dispatch_workgroups(sky.texels.x.div_ceil(WORKGROUP), sky.texels.y.div_ceil(WORKGROUP), 1);
+    span.end(&mut pass);
+}
+
+struct DrawCloudSkyCommand;
+
+impl<P: PhaseItem> RenderCommand<P> for DrawCloudSkyCommand {
+    type Param = ();
+    type ViewQuery = Option<Read<CloudSky>>;
+    type ItemQuery = ();
+
+    #[inline]
+    fn render<'w>(
+        _item: &P,
+        sky: ROQueryItem<'w, '_, Self::ViewQuery>,
+        _entity: Option<ROQueryItem<'w, '_, Self::ItemQuery>>,
+        _param: SystemParamItem<'w, '_, Self::Param>,
+        pass: &mut TrackedRenderPass<'w>,
+    ) -> RenderCommandResult {
+        // Queued before the camera's `CloudSky` is made, so a camera whose
+        // inputs were not ready this frame has an item and nothing to draw.
+        let Some(sky) = sky else {
+            return RenderCommandResult::Skip;
+        };
+        pass.set_bind_group(0, &sky.composite, &[]);
+        pass.draw(0..3, 0..1);
+        RenderCommandResult::Success
+    }
+}
+
+type DrawCloudSky = (SetItemPipeline, DrawCloudSkyCommand);
