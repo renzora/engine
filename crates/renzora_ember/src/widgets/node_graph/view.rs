@@ -55,16 +55,20 @@ pub(crate) struct NodeGraphViewPlugin;
 
 impl Plugin for NodeGraphViewPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (ngv_cable_attach, ngv_drag, ngv_connect, ngv_box, ngv_apply_selection, ngv_keys, ngv_port_rmb, ngv_preview, ngv_highlight_slots, ngv_context, ngv_open_key, ngv_pin_fill));
+        // All of these work on a view's own entities, so each group stands down
+        // while no graph view exists. None reads a message stream; the drag
+        // `Local`s they keep clear on the mouse release they next see.
+        let any_view = any_with_component::<NodeGraphView>;
+        app.add_systems(Update, (ngv_cable_attach, ngv_drag, ngv_connect, ngv_box, ngv_apply_selection, ngv_keys, ngv_port_rmb, ngv_preview, ngv_highlight_slots, ngv_context, ngv_open_key, ngv_pin_fill).run_if(any_view));
         // A fit measures the nodes that are mounted *now*. Loading a different
         // graph swaps the whole node set through the keyed list, so running
         // before it would frame the outgoing graph and then clear the request.
-        app.add_systems(Update, ngv_view_ops.after(crate::reactive::run_keyed_lists));
-        app.add_systems(Update, (ngv_comment_drag, ngv_comment_resize, ngv_comment_title, ngv_comment_delete, ngv_comment_key, ngv_comment_request.after(ngv_comment_key)));
+        app.add_systems(Update, ngv_view_ops.after(crate::reactive::run_keyed_lists).run_if(any_view));
+        app.add_systems(Update, (ngv_comment_drag, ngv_comment_resize, ngv_comment_title, ngv_comment_delete, ngv_comment_key, ngv_comment_request.after(ngv_comment_key)).run_if(any_view));
         // `ngv_apply_selection` bumps a selected node's tier, so it has to land
         // before the rebase turns tiers into the depths the renderer sees.
         app.configure_sets(Update, ZTierSet.after(ngv_apply_selection));
-        app.add_systems(PostUpdate, ngv_endpoints.after(bevy::ui::UiSystems::Layout));
+        app.add_systems(PostUpdate, ngv_endpoints.after(bevy::ui::UiSystems::Layout).run_if(any_view));
     }
 }
 

@@ -48,7 +48,7 @@ pub(crate) struct ProjectModels {
 pub(super) fn register(app: &mut App) {
     app.init_resource::<ProjectModels>().add_systems(
         Update,
-        read_models.run_if(in_state(renzora_editor_framework::SplashState::Editor)).run_if(super::stage_mounted),
+        read_models.in_set(super::StageMounted),
     );
 }
 

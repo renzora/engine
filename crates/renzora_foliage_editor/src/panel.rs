@@ -45,7 +45,11 @@ impl Plugin for FoliagePanel {
     fn build(&self, app: &mut App) {
         app.init_resource::<FoliageCounts>().add_systems(
             Update,
-            (foliage_tile_click, foliage_add_type, foliage_remove_type, count_foliage).run_if(in_state(SplashState::Editor)),
+            (
+                (foliage_tile_click, foliage_add_type, foliage_remove_type).in_set(renzora_ember::UiInteractionReactions),
+                count_foliage,
+            )
+                .run_if(in_state(SplashState::Editor)),
         );
     }
 }

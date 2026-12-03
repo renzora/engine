@@ -94,8 +94,12 @@ impl Plugin for LibraryPanel {
     fn build(&self, app: &mut App) {
         app.init_resource::<HubLibraryData>();
         app.register_shell_panel(PANEL_ID, "Library", "books", "Marketplace");
+        // `always`, not `systems`: the scope's default gate wraps the whole
+        // group in `panel_active`, which would pause the poll and the sign-in
+        // prefetch below whenever the tab is hidden. Each system carries its own
+        // gate instead, the panel-content ones on `panel_active` explicitly.
         app.register_panel_content(PANEL_ID, true, build)
-            .systems(
+            .always(
             Update,
             (
                 // The receiver is drained only here, so an empty one is a frame

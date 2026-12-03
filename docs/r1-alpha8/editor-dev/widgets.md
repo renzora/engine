@@ -593,6 +593,29 @@ Update the value by mutating the material via its handle in a system (`materials
 
 A `.wgsl` written in the old `#import` dialect still loads, because the engine translates it to WESL as it loads; see [Shaders](../rendering/shaders.md).
 
+## Keeping an unused widget free
+
+A widget's systems run every frame for every editor and game that has `EmberPlugin`, whether or not that widget is anywhere on screen. Each one the scheduler starts costs something even when it finds nothing to do, so the built-in widgets gate theirs, in groups, on the one thing that can give them work:
+
+- **The widget existing**: `(knob_drag, knob_apply).run_if(any_with_component::<EmberKnob>)`. Use this for drag, apply and animation systems that only ever touch the widget's own entities.
+- **A press or hover changing**: the handlers whose only query is filtered on `Changed<UiInteraction>` share one gate, `any_match_filter::<Changed<UiInteraction>>`, so on a frame where the pointer does nothing they all stand down together.
+
+Put the condition on the tuple, not on each system: a tuple's condition is checked once for the whole group.
+
+The same goes for a panel's or tool's click handlers, across crates. A system in `Update` whose only trigger is a `Changed<UiInteraction>` query joins the shared set `renzora_ember::UiInteractionReactions`:
+
+```rust
+app.add_systems(Update, (settings_btn_click, palette_btn_click).in_set(UiInteractionReactions));
+```
+
+The set runs only on a frame where some `UiInteraction` changed, or a key, mouse or gamepad button went down or up (keyboard and gamepad navigation write `Pressed` directly during `Update`, so input counts too). On an idle frame its condition is checked once and every handler in it is skipped. The three kinds of system below stay out of it, for the same reasons.
+
+Three kinds of system stay ungated, and a new widget's systems should follow the same rules:
+
+- one that resets a shared flag every frame (the "pointer is over an overlay" flag, the "a number field is being edited" flag), since a gated one would leave it stuck;
+- one holding a `Local` drag that has to see the mouse release even after its widget is gone;
+- one reading a message stream such as `KeyboardInput` or `MouseWheel`. A gated reader picks up again on messages from before its widget existed, so a shortcut that opens a search box would type its own key into it.
+
 ## Where widgets live
 
 Widgets are contributed by plugins. Editor-only widgets and panels ride in editor-scope plugins (`scope = "Editor"` in the crate's `[[package.metadata.renzora.plugin]]` table), linked into the removable `renzora_editor` bundle; game HUD widgets ride in runtime-scope plugins and ship inside the game. Either way you import builders from `renzora_ember::widgets` and theme helpers from `renzora_ember::theme` / `renzora_ember::style`. There is no `renzora::prelude` — use `use renzora::*;` or import individual items.

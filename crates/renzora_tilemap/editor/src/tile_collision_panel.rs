@@ -30,7 +30,11 @@ struct OneWayBtn;
 pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
-        (sync_visibility, one_way_click, one_way_highlight).run_if(in_state(SplashState::Editor)),
+        (sync_visibility, one_way_click, one_way_highlight)
+            .run_if(in_state(SplashState::Editor))
+            // The section lives in the Tilemap panel and all three only touch
+            // its widgets; both syncs recompute from state when it shows again.
+            .run_if(renzora_ember::dock::panel_active(crate::panel::PANEL)),
     );
 }
 

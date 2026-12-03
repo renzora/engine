@@ -365,42 +365,84 @@ impl Plugin for TilemapEditorPlugin {
         // Chained so painting and the ghost preview see this frame's active
         // tilemap + resolved paint mode (a drop/tab click/mode switch one
         // frame earlier would otherwise lag).
+        //
+        // Every system carries the condition its own body opens with (a key
+        // or button edge, paint mode, a pending drag), so an editor with no
+        // tilemap in use starts almost none of them. A condition is evaluated
+        // when its system is about to run, so one that reads a resource an
+        // earlier system in the chain just wrote sees the new value.
+        use bevy::input::common_conditions::{input_just_pressed, input_just_released, input_pressed};
         app.add_systems(
             Update,
             (
-                sync_active_tilemap,
-                toggle_paint_mode_shortcut,
-                escape_to_scene_mode,
-                right_click_to_select,
-                sync_paint_mode,
-                sync_brush_active,
+                // Has work when the selection moved (it may pick a tilemap,
+                // or drop the brush) or while a tilemap is active (it may
+                // have been despawned).
+                sync_active_tilemap.run_if(resource_changed::<EditorSelection>.or_eager(tilemap_active)),
+                toggle_paint_mode_shortcut.run_if(input_just_pressed(KeyCode::Tab)),
+                escape_to_scene_mode.run_if(input_just_pressed(KeyCode::Escape)),
+                // Any right-button activity: press, hold or release. Its
+                // press-and-drag `Local`s are therefore seen on every frame
+                // that could change them, so they never go stale.
+                right_click_to_select.run_if(input_pressed(MouseButton::Right).or_else(input_just_released(MouseButton::Right))),
+                // `or_eager` wherever a `resource_changed` term is one side, so
+                // that term runs every frame and its "since last run" never
+                // reaches back to a change the other side already covered.
+                //
+                // Both are pure functions of their inputs, so they only have
+                // work on a frame an input changed. `sync_brush_active` is the
+                // only writer of `ViewportBrushActive`, so nothing can move it
+                // out of step between changes.
+                sync_paint_mode.run_if(
+                    resource_changed::<ActiveTilemap>.or_eager(resource_exists_and_changed::<ViewportSettings>),
+                ),
+                sync_brush_active.run_if(resource_changed::<TilemapPaintMode>),
                 // Both stroke ends are exclusive, so each is a sync point for
                 // the whole schedule even on the frames it returns at once.
                 // Each opens on the left button's edge, which is the condition.
-                tilemap_stroke_begin.run_if(
-                    bevy::input::common_conditions::input_just_pressed(MouseButton::Left),
-                ),
-                rotate_brush_shortcut,
+                // The end is not gated on paint mode: a stroke that began
+                // painting must still be recorded if the mode changed mid-drag.
+                tilemap_stroke_begin.run_if(input_just_pressed(MouseButton::Left).and_then(paint_mode_on)),
+                rotate_brush_shortcut.run_if(input_just_pressed(KeyCode::KeyZ)),
                 // Between the stroke ends, so a fill is one undo step.
-                fill_and_pick_tiles.run_if(
-                    bevy::input::common_conditions::input_just_pressed(MouseButton::Left),
-                ),
-                terrain::paint_terrain.run_if(
-                    bevy::input::common_conditions::input_pressed(MouseButton::Left),
-                ),
-                paint_tiles,
-                tilemap_stroke_end.run_if(
-                    bevy::input::common_conditions::input_just_released(MouseButton::Left),
-                ),
-                preview::update_brush_preview,
-                preview::draw_ghost_outline,
-                arm_tileset_drop,
-                commit_tileset_drop,
+                fill_and_pick_tiles.run_if(input_just_pressed(MouseButton::Left).and_then(paint_mode_on)),
+                terrain::paint_terrain.run_if(input_pressed(MouseButton::Left)),
+                // Also while a rectangle drag is pending, so leaving paint mode
+                // mid-drag still runs the branch that drops it. Without that,
+                // the next release after re-entering Paint would commit it.
+                // Its stroke `Local`s are cleared on every release frame while
+                // painting, so pausing it between strokes leaves none stale.
+                paint_tiles.run_if(paint_mode_on.or_else(rect_drag_pending)),
+                tilemap_stroke_end.run_if(input_just_released(MouseButton::Left)),
+                // Also on the frame paint mode changes, which is the one frame
+                // it has to hide the ghost after painting stops.
+                preview::update_brush_preview.run_if(paint_mode_on.or_eager(resource_changed::<TilemapPaintMode>)),
+                preview::draw_ghost_outline.run_if(preview::ghost_outline_shown),
+                // Arming keeps the last snapshot when there is no payload, and
+                // committing opens on the release edge: each condition is the
+                // system's own first check.
+                arm_tileset_drop.run_if(resource_exists::<AssetDragPayload>),
+                commit_tileset_drop.run_if(input_just_released(MouseButton::Left)),
             )
                 .chain()
                 .run_if(in_state(SplashState::Editor)),
         );
     }
+}
+
+/// Run condition: painting is live (Paint or Erase mode with a tilemap active).
+pub(crate) fn paint_mode_on(paint: Res<TilemapPaintMode>) -> bool {
+    paint.active
+}
+
+/// Run condition: a tilemap is the paint target.
+fn tilemap_active(active: Res<ActiveTilemap>) -> bool {
+    active.0.is_some()
+}
+
+/// Run condition: a Shift or Line/Rectangle drag is waiting for its release.
+fn rect_drag_pending(drag: Res<PaintRectDrag>) -> bool {
+    drag.0.is_some()
 }
 
 

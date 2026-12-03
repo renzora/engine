@@ -75,7 +75,17 @@ impl Plugin for ExportPlugin {
             _app.init_resource::<ExportOverlayState>()
                 .init_resource::<TemplateManager>()
                 .init_resource::<renzora_viewport_api::ViewportHold>()
-                .add_systems(Update, (export_open_on_request, overlay::hold_viewport_while_open));
+                .add_systems(
+                    Update,
+                    (
+                        export_open_on_request
+                            .run_if(resource_exists::<renzora_project_api::ExportRequested>),
+                        // The hold follows `visible` alone, so it only needs a
+                        // look when the overlay state changes.
+                        overlay::hold_viewport_while_open
+                            .run_if(resource_changed::<ExportOverlayState>),
+                    ),
+                );
             dialog::register(_app);
         }
     }

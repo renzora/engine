@@ -235,9 +235,15 @@ fn set_target_time(world: &mut World, t: f32) {
 // ── The card ─────────────────────────────────────────────────────────────────
 
 /// Open the card a key click asked for (closing any card already open).
-pub(super) fn open_requested_popover(world: &mut World) {
+pub(super) fn open_requested_popover(
+    world: &mut World,
+    // A parameter, not `world.query_filtered`: this runs every frame the
+    // timeline is open, and a query built inside it is matched against every
+    // archetype each time.
+    cards: &mut QueryState<Entity, With<KeyPopoverCard>>,
+) {
     let request = world.get_resource_mut::<PopoverState>().and_then(|mut p| p.request.take());
-    let still_open = world.query_filtered::<(), With<KeyPopoverCard>>().iter(world).next().is_some();
+    let still_open = cards.iter(world).next().is_some();
     if let Some(mut p) = world.get_resource_mut::<PopoverState>() {
         if p.open != still_open {
             p.open = still_open;
@@ -266,7 +272,7 @@ pub(super) fn open_requested_popover(world: &mut World) {
     let is_bool = matches!(k.lane, Lane::Prop { track } if clip.property_tracks.get(track).and_then(|p| p.keys.get(k.index)).is_some_and(|key| matches!(key.value, TrackValue::Bool(_))))
         || fx_key(cache, k).is_some_and(|key| matches!(key.value, PinValue::Bool(_)));
 
-    let old: Vec<Entity> = world.query_filtered::<Entity, With<KeyPopoverCard>>().iter(world).collect();
+    let old: Vec<Entity> = cards.iter(world).collect();
     for e in old {
         if let Ok(em) = world.get_entity_mut(e) {
             em.despawn();

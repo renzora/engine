@@ -1,5 +1,29 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 09:15
+- perf(editor): the timeline, viewport toolbar and dock layout saving no longer redo work every frame while idle
+
+## 2026-12-03 07:53
+- perf(ecs): systems that take only a few microseconds run in batches spread over the thread pool, and the scheduler only re-checks systems whose blockers changed
+- perf(editor): button click handlers are skipped on frames where nothing was hovered, pressed or typed
+
+## 2026-12-03 07:24
+- perf(ecs): systems that take only a few microseconds run directly in the scheduler instead of as separate tasks
+
+## 2026-12-03 06:49
+- feat(companion): each step of a critical path says why it waited: ordering, conflicting data access, an exclusive system, a sync point, or the executor
+
+## 2026-12-03 06:14
+- feat(companion): the profiler marks sync points, exclusive systems and the executor in the timeline and shows how busy each thread was
+- feat(companion): a frame breakdown panel shows each thread's work, scheduling and idle time and each schedule's critical path
+- feat(companion): `profiler_frame` lays out how one frame ran for an AI assistant, critical paths included
+
+## 2026-12-03 05:12
+- perf(editor): the editor's widgets skip their per-frame work while they are not on screen or nothing is being pressed
+- perf(editor): the export dialog and the animation, tilemap and particle editors stop running their systems while they are closed or idle
+- fix(marketplace): the Library keeps fetching and installing while its tab is hidden
+- feat(companion): `profiler_summary` can list every system instead of stopping at 100
+
 ## 2026-12-02 22:53
 - fix(sdk): `renzora::grid` resolves again in plugins, holding both the ground grid and the 2D tile grid
 

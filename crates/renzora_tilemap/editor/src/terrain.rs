@@ -56,8 +56,25 @@ pub(crate) fn register(app: &mut App) {
         .init_resource::<TerrainStroke>();
     app.add_systems(
         Update,
-        (keep_active_terrain_valid, draw_terrain_cursor).run_if(in_state(renzora_project_api::SplashState::Editor)),
+        (
+            keep_active_terrain_valid.run_if(terrain_pick_held),
+            draw_terrain_cursor.run_if(terrain_tool_live),
+        )
+            .run_if(in_state(renzora_project_api::SplashState::Editor)),
     );
+}
+
+/// Run condition for [`keep_active_terrain_valid`]: something it could find
+/// stale. With no terrain picked, editing off and the pick already following
+/// the active tilemap, its body has nothing to drop.
+fn terrain_pick_held(tilemap: Res<ActiveTilemap>, active: Res<ActiveTerrain>, editing: Res<TerrainEditing>) -> bool {
+    active.index.is_some() || active.tilemap != tilemap.0 || editing.0
+}
+
+/// Run condition for the Terrain tool's viewport work: the tool is up and
+/// painting is live, the first thing its systems check.
+fn terrain_tool_live(tool: Res<TilemapTool>, paint: Res<TilemapPaintMode>) -> bool {
+    *tool == TilemapTool::Terrain && paint.active
 }
 
 /// Drop the active terrain when its tilemap is no longer the active one or the

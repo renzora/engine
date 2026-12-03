@@ -122,6 +122,12 @@ pub fn start_scan(project: Option<Res<CurrentProject>>, mut scan: ResMut<LegacyS
     scan.task = root.map(|root| IoTaskPool::get().spawn(async move { convert_project(&root) }));
 }
 
+/// Run condition for [`finish_scan`]: a pass is in flight, the only case its
+/// body does anything in.
+pub fn scan_in_flight(scan: Res<LegacyScan>) -> bool {
+    scan.task.is_some()
+}
+
 /// Report a finished pass in the Console.
 pub fn finish_scan(mut scan: ResMut<LegacyScan>, project: Option<Res<CurrentProject>>) {
     let Some(task) = scan.task.as_mut() else { return };

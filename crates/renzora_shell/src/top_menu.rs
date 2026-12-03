@@ -37,8 +37,8 @@ pub(crate) fn register(app: &mut App) {
             top_menu_open,
             top_menu_hover,
             top_menu_sync,
-            update_chip_click,
-            brand_mark_click,
+            update_chip_click.in_set(renzora_ember::UiInteractionReactions),
+            brand_mark_click.in_set(renzora_ember::UiInteractionReactions),
         ),
     );
 }

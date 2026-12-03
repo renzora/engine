@@ -33,7 +33,8 @@ impl Plugin for GaugePlugin {
         }
         bevy::asset::embedded_asset!(app, "gauge.wesl");
         app.add_plugins(UiMaterialPlugin::<ArcMaterial>::default());
-        app.add_systems(Update, (gauge_attach, arc_sync));
+        // Both work on a gauge's own entities: idle without one.
+        app.add_systems(Update, (gauge_attach, arc_sync).run_if(any_with_component::<ArcData>));
     }
 }
 

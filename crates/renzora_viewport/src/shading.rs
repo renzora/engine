@@ -186,7 +186,7 @@ pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
         (
-            shading_clicks,
+            shading_clicks.in_set(renzora_ember::UiInteractionReactions),
             shading_visuals,
             restore_environment_in_play_mode,
         )

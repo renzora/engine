@@ -352,7 +352,9 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<UiFocus>().add_systems(
         Update,
         (
-            focus_on_click,
+            // Its other trigger, a press elsewhere ending the focus, is a mouse
+            // button going down, which the set's condition also counts.
+            focus_on_click.in_set(crate::UiInteractionReactions),
             commit_on_leave,
             type_into_focused,
             sync_inputs,

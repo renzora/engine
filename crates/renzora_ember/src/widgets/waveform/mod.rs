@@ -25,7 +25,8 @@ impl Plugin for WaveformPlugin {
         }
         bevy::asset::embedded_asset!(app, "waveform.wesl");
         app.add_plugins(UiMaterialPlugin::<WaveMaterial>::default());
-        app.add_systems(Update, (waveform_attach, waveform_sync));
+        // Both work on a waveform's own entities: idle without one.
+        app.add_systems(Update, (waveform_attach, waveform_sync).run_if(any_with_component::<WaveData>));
     }
 }
 

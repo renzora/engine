@@ -20,7 +20,11 @@ impl Plugin for CurveEditorPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "curve.wesl");
         app.add_plugins(UiMaterialPlugin::<CurveMaterial>::default());
-        app.add_systems(Update, (curve_attach, curve_sync, curve_drag).chain());
+        // All three work on a curve widget's own entities: idle without one.
+        app.add_systems(
+            Update,
+            (curve_attach, curve_sync, curve_drag).chain().run_if(any_with_component::<CurveData>),
+        );
     }
 }
 

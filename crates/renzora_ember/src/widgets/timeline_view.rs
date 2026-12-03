@@ -721,7 +721,10 @@ impl Plugin for TimelineViewPlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(
             Update,
-            (timeline_view_playhead, timeline_view_scrub, timeline_view_splitter, timeline_view_geometry).chain(),
+            (timeline_view_playhead, timeline_view_scrub, timeline_view_splitter, timeline_view_geometry)
+                .chain()
+                // Each works on a view's own entities; none is wanted without one.
+                .run_if(any_with_component::<TimelineView>),
         );
     }
 }

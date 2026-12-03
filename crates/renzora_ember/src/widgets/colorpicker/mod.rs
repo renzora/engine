@@ -22,7 +22,11 @@ impl Plugin for ColorPickerPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "colorpicker.wesl");
         app.add_plugins(UiMaterialPlugin::<PickerMaterial>::default());
-        app.add_systems(Update, (picker_attach, picker_sync, hsv_drag));
+        // All three work on a picker's own entities: idle without one.
+        app.add_systems(
+            Update,
+            (picker_attach, picker_sync, hsv_drag).run_if(any_with_component::<PickerData>),
+        );
     }
 }
 

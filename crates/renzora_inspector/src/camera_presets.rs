@@ -27,7 +27,7 @@ use renzora_editor_framework::EditorCommands;
 use renzora_ember::font::{ui_font, EmberFonts};
 use renzora_ember::theme::{rgb, section_bg, text_muted};
 use renzora_ember::widgets::{bind_text_input, icon_button, icon_label_button, text_input};
-use renzora_ember::UiInteraction;
+use renzora_ember::{UiInteraction, UiInteractionReactions};
 
 pub fn register(app: &mut App) {
     use renzora_editor_framework::{AppEditorExt, SplashState};
@@ -38,10 +38,13 @@ pub fn register(app: &mut App) {
             // Exclusive, a sync point for the schedule even when it finds
             // nothing, and it walks `PresetsRoot`s only.
             rebuild_camera_presets.run_if(any_with_component::<PresetsRoot>),
-            capture_preset_click,
-            goto_preset_click,
-            snap_preset_click,
-            delete_preset_click,
+            (
+                capture_preset_click,
+                goto_preset_click,
+                snap_preset_click,
+                delete_preset_click,
+            )
+                .in_set(UiInteractionReactions),
         )
             .run_if(in_state(SplashState::Editor))
             .run_if(renzora_ember::dock::panel_active("inspector")),

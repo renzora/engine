@@ -28,7 +28,7 @@ use renzora_ember::dock::{Dock, DockArea, DockDirty};
 use renzora_ember::font::{icon_text, EmberFonts};
 use renzora_ember::theme::{divider, header_bg, panel_bg, rgb, text_muted, window_bg};
 use renzora_ember::interaction::BLOCK;
-use renzora_ember::{EmberPlugin, UiInteraction};
+use renzora_ember::{EmberPlugin, UiInteraction, UiInteractionReactions};
 
 pub mod dock;
 
@@ -296,16 +296,16 @@ impl Plugin for ShellPlugin {
                 ribbon_rename_commit,
                 content_dispatch,
                 (
-                    play_btn_click,
+                    play_btn_click.in_set(UiInteractionReactions),
                     update_play_button,
-                    play_controls::play_caret_click,
+                    play_controls::play_caret_click.in_set(UiInteractionReactions),
                     play_controls::update_play_caret,
                     scene_switcher::scene_switcher_open,
                     scene_switcher::switcher_interact,
                 ),
                 plugin_install::install_buttons,
                 top_menu::reset_defaults_buttons,
-                palette_btn_click,
+                palette_btn_click.in_set(UiInteractionReactions),
                 // `bump_theme_revision` first: an edit to a theme shader this
                 // frame should re-apply this frame, not next.
                 (bump_theme_revision, theme_bridge, sync_theme_menu_open).chain(),
@@ -320,8 +320,10 @@ impl Plugin for ShellPlugin {
                     sync_active_doc_to_workspace,
                     persist_dock_layout,
                 ),
-                (workspace_add_click, workspace_drop_to_new),
-                (window_btn_click, window_drag, window_resize_start, update_maximize_icon),
+                (workspace_add_click.in_set(UiInteractionReactions), workspace_drop_to_new),
+                // Only the button click is gated: `window_drag` keeps a
+                // double-click timer in a `Local`.
+                (window_btn_click.in_set(UiInteractionReactions), window_drag, window_resize_start, update_maximize_icon),
                 // `exit_on_os_close` first: an Alt+F4 this frame should be
                 // answered this frame, not next.
                 (exit_on_os_close, process_exit_request, exit_prompt_buttons, pending_exit_after_save).chain(),
@@ -333,8 +335,8 @@ impl Plugin for ShellPlugin {
             Update,
             (
                 about::process_about_request,
-                about::about_credit_click,
-                status_bar::status_segment_click,
+                about::about_credit_click.in_set(UiInteractionReactions),
+                status_bar::status_segment_click.in_set(UiInteractionReactions),
                 (
                     contributors::poll_contributors,
                     about::about_contributors_fill,
@@ -353,7 +355,7 @@ impl Plugin for ShellPlugin {
                 #[cfg(target_arch = "wasm32")]
                 (web_fullscreen_click, sync_web_fullscreen_icon),
                 relocalize_on_language_change,
-                (settings_btn_click, shell_action_press, shell_action_chip),
+                (settings_btn_click.in_set(UiInteractionReactions), shell_action_press, shell_action_chip),
                 sync_hierarchy_filter_to_workspace,
                 toggle_bottom_panel,
                 (
@@ -361,12 +363,12 @@ impl Plugin for ShellPlugin {
                     // before anything else this frame reads or writes it.
                     clamp_bottom_dock_on_load,
                     sync_collapsed_bottom_bar,
-                    collapsed_bottom_tab_click,
-                    collapsed_bottom_open_click,
+                    collapsed_bottom_tab_click.in_set(UiInteractionReactions),
+                    collapsed_bottom_open_click.in_set(UiInteractionReactions),
                     collapsed_bottom_bar_drag,
                     collapsed_bottom_tab_hover,
-                    bottom_dock_close_click,
-                    bottom_dock_mode_click,
+                    bottom_dock_close_click.in_set(UiInteractionReactions),
+                    bottom_dock_mode_click.in_set(UiInteractionReactions),
                     // Act, then rebuild the menu, so a switch or a new set is
                     // reflected in the same frame it was asked for. The rename
                     // commit runs first for the same reason: its result is one
@@ -376,7 +378,7 @@ impl Plugin for ShellPlugin {
                     // decides whether a release was a pick or a reorder, and
                     // both change the list the rebuild reads.
                     bottom_set_drag,
-                    bottom_set_menu_click,
+                    bottom_set_menu_click.in_set(UiInteractionReactions),
                     sync_bottom_set_menu,
                     bottom_set_focus_rename,
                     // Press before drag, so a grip press and the first motion
@@ -979,23 +981,36 @@ fn persist_dock_layout(
     focus: Res<play_focus::PlayFocus>,
     mut pending: Local<bool>,
     mut last_saved: Local<Option<String>>,
+    mut last_snapshot: Local<Option<std::time::Instant>>,
+    mut changed_streak: Local<[u32; 6]>,
 ) {
     // Floating-window geometry changes arrive as window events, not resource
-    // mutations — fold them into the trigger so an OS move/resize of a tear-off
+    // mutations: fold them into the trigger so an OS move/resize of a tear-off
     // window persists once it settles.
     let float_geo_changed = moved
         .read()
         .map(|m| m.window)
         .chain(resized.read().map(|r| r.window))
         .any(|w| floats.0.iter().any(|s| s.window == w));
-    if dock.is_changed()
-        || layouts.is_changed()
-        || bottom.is_changed()
-        || bottom_sets.is_changed()
-        || fixed.is_changed()
-        || floats.is_changed()
-        || float_geo_changed
-    {
+    let changed = [
+        dock.is_changed(),
+        layouts.is_changed(),
+        bottom.is_changed(),
+        bottom_sets.is_changed(),
+        fixed.is_changed(),
+        floats.is_changed(),
+    ];
+    // A resource that reads as changed on every frame is being written
+    // through `ResMut` when nothing changed, which costs every system that
+    // watches it (this one included). Say which, once.
+    const NAMES: [&str; 6] = ["Dock", "ShellLayouts", "BottomDock", "BottomPanelSets", "FixedDock", "DockWindows"];
+    for (i, c) in changed.iter().enumerate() {
+        changed_streak[i] = if *c { changed_streak[i].saturating_add(1) } else { 0 };
+        if changed_streak[i] == 120 {
+            warn!("{} has been marked changed on 120 frames in a row without the layout settling; something writes it every frame", NAMES[i]);
+        }
+    }
+    if changed.iter().any(|c| *c) || float_geo_changed {
         *pending = true;
     }
     // Not while the game has the workspace to itself: the live tree is then
@@ -1004,6 +1019,14 @@ fn persist_dock_layout(
     if !*pending || mouse.pressed(MouseButton::Left) || focus.active() {
         return;
     }
+    // At most once a second: the snapshot below clones every workspace tree
+    // and serializes the lot, and a layout only has to reach the disk, not
+    // follow every frame of a change. A change in the meantime stays pending.
+    let now = std::time::Instant::now();
+    if last_snapshot.is_some_and(|t| now.duration_since(t) < std::time::Duration::from_secs(1)) {
+        return;
+    }
+    *last_snapshot = Some(now);
     *pending = false;
 
     // Snapshot all workspaces with the active slot's tree taken from the live

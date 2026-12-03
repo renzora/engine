@@ -106,7 +106,9 @@ pub fn register_physics_inspectors(app: &mut App) {
     app.register_native_inspector_ui("collision_shape", collision_shape_native);
     app.add_systems(
         bevy::prelude::Update,
-        (edit_collider_click, stamp_strip_click).run_if(bevy::prelude::in_state(renzora_project_api::SplashState::Editor)),
+        (edit_collider_click, stamp_strip_click)
+            .in_set(renzora_ember::UiInteractionReactions)
+            .run_if(bevy::prelude::in_state(renzora_project_api::SplashState::Editor)),
     );
 
     // No shelf or strip entry for Edit Collider. It is the Collision Shape

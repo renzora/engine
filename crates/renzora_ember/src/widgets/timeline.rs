@@ -51,14 +51,15 @@ pub(crate) struct TimelinePlugin;
 
 impl Plugin for TimelinePlugin {
     fn build(&self, app: &mut App) {
+        // Stood down while no timeline exists. `timeline_zoom` stays ungated:
+        // it reads the wheel messages, and a reader resuming when a timeline
+        // opens would apply the wheel turns from before it existed.
         app.add_systems(
             Update,
             (
-                timeline_layout,
+                (timeline_layout, timeline_pan, timeline_scrub, timeline_drag)
+                    .run_if(any_with_component::<TimelineRoot>),
                 timeline_zoom,
-                timeline_pan,
-                timeline_scrub,
-                timeline_drag,
             ),
         );
     }

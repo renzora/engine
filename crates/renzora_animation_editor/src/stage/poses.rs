@@ -35,7 +35,7 @@ pub(crate) struct PoseLibrary {
 pub(super) fn register(app: &mut App) {
     app.init_resource::<PoseLibrary>().add_systems(
         Update,
-        load_library.run_if(in_state(renzora_editor_framework::SplashState::Editor)).run_if(super::stage_mounted),
+        load_library.in_set(super::StageMounted),
     );
 }
 

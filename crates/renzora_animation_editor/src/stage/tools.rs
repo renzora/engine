@@ -70,8 +70,7 @@ pub(super) fn register(app: &mut App) {
         (pointer, place_marker, draw)
             .chain()
             .after(super::view::StageInputSet)
-            .run_if(in_state(renzora_editor_framework::SplashState::Editor))
-            .run_if(super::stage_mounted)
+            .in_set(super::StageMounted)
             .run_if(renzora_project_api::not_in_play_mode),
     );
 }

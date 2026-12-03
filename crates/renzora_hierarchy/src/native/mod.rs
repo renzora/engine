@@ -31,6 +31,7 @@ use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 
 use renzora_ember::panel::RegisterPanelContent;
+use renzora_ember::UiInteractionReactions;
 
 const PANEL_ID: &str = "hierarchy";
 
@@ -195,15 +196,22 @@ pub fn register_native_hierarchy(app: &mut App) {
         Update,
         (
             tree::update_flatten_cache,
-            systems::hierarchy_row_click,
+            // The `.in_set(UiInteractionReactions)` members only answer a press,
+            // so an idle frame skips them on one condition check. The row
+            // click's double-click `Local` is written on a press and compared
+            // against the clock, so skipping idle frames loses nothing.
+            systems::hierarchy_row_click.in_set(UiInteractionReactions),
             systems::hierarchy_reveal_selection,
             systems::hierarchy_scroll_to_selection,
             pin::hierarchy_parent_stack,
-            pin::hierarchy_pin_click,
-            (systems::hierarchy_caret_click, systems::hierarchy_arrow_keys),
-            systems::hierarchy_vis_toggle,
-            systems::hierarchy_lock_toggle,
-            systems::hierarchy_badge_click,
+            pin::hierarchy_pin_click.in_set(UiInteractionReactions),
+            (
+                systems::hierarchy_caret_click.in_set(UiInteractionReactions),
+                systems::hierarchy_arrow_keys,
+            ),
+            systems::hierarchy_vis_toggle.in_set(UiInteractionReactions),
+            systems::hierarchy_lock_toggle.in_set(UiInteractionReactions),
+            systems::hierarchy_badge_click.in_set(UiInteractionReactions),
             (
                 drag::hier_drag,
                 drag::hier_drag_tooltip,
@@ -223,13 +231,13 @@ pub fn register_native_hierarchy(app: &mut App) {
                 asset_drop::commit_hier_asset_drop,
             ),
             context_menu::hier_context_menu,
-            add_entity::hier_add_entity_open,
-            filter::hier_filter_toggle,
-            filter::hier_filter_clear,
+            add_entity::hier_add_entity_open.in_set(UiInteractionReactions),
+            filter::hier_filter_toggle.in_set(UiInteractionReactions),
+            filter::hier_filter_clear.in_set(UiInteractionReactions),
             filter::hier_search_sync,
             filter::hier_search_placeholder,
             (
-                footer::hier_footer_click,
+                footer::hier_footer_click.in_set(UiInteractionReactions),
                 footer::hier_footer_hover,
                 footer::take_rename_request,
                 rename::focus_rename_field,

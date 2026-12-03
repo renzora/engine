@@ -46,6 +46,7 @@ use renzora_ember::interaction::PASS_THROUGH;
 use renzora_ember::panel::RegisterPanelContent;
 use renzora_ember::reactive::Rx;
 use renzora_ember::widgets::scroll_view;
+use renzora_ember::UiInteractionReactions;
 
 pub(crate) mod assets;
 pub(crate) mod collect;
@@ -340,25 +341,28 @@ pub fn register(app: &mut App) {
     app.add_systems(
         Update,
         (
-            systems::remove_click,
-            systems::add_button_click,
-            systems::field_button_click,
-            systems::reset_click,
-            systems::add_keyframe_click,
-            systems::lock_click,
+            // The `.in_set(UiInteractionReactions)` members do nothing but answer
+            // a press, so an idle frame skips them on one condition check; the
+            // rest track drags, hover or other state every frame.
+            systems::remove_click.in_set(UiInteractionReactions),
+            systems::add_button_click.in_set(UiInteractionReactions),
+            systems::field_button_click.in_set(UiInteractionReactions),
+            systems::reset_click.in_set(UiInteractionReactions),
+            systems::add_keyframe_click.in_set(UiInteractionReactions),
+            systems::lock_click.in_set(UiInteractionReactions),
             // Deliberately unordered against `screen_menu_dismiss`: an ordering
             // edge inserts an `ApplyDeferred` before dismiss, which flushes the
             // menu this system just queued and lets dismiss despawn it on the
             // frame it appeared — that once broke every right-click menu in the
             // editor. Dismiss skips freshly-added menus on its own.
-            crate::entity_header::entity_icon_menu_open,
-            crate::entity_header::entity_visibility_click,
+            crate::entity_header::entity_icon_menu_open.in_set(UiInteractionReactions),
+            crate::entity_header::entity_visibility_click.in_set(UiInteractionReactions),
             assets::asset_drop,
-            assets::asset_clear_click,
-            assets::asset_create_click,
+            assets::asset_clear_click.in_set(UiInteractionReactions),
+            assets::asset_create_click.in_set(UiInteractionReactions),
             assets::asset_drop_highlight,
             rebuild::inspector_filter_sync,
-            systems::expand_all_click,
+            systems::expand_all_click.in_set(UiInteractionReactions),
             systems::sync_expand_glyph,
             systems::paint_section_headers,
             systems::remember_inspector_sections,
@@ -367,15 +371,15 @@ pub fn register(app: &mut App) {
             (
                 reorder::section_reorder_drag,
                 reorder::section_reorder_autoscroll,
-                pages::rail_click,
+                pages::rail_click.in_set(UiInteractionReactions),
                 pages::page_strip_wheel,
                 crate::entity_header::entity_name_edit,
-                crate::entity_header::entity_custom_colour_toggle,
+                crate::entity_header::entity_custom_colour_toggle.in_set(UiInteractionReactions),
                 crate::entity_header::entity_icon_search,
                 scene_page::refresh_scene_stats,
-                scene_page::set_boot_scene_click,
-                scene_page::add_world_env_click,
-                group::group_header_click,
+                scene_page::set_boot_scene_click.in_set(UiInteractionReactions),
+                scene_page::add_world_env_click.in_set(UiInteractionReactions),
+                group::group_header_click.in_set(UiInteractionReactions),
             ),
         )
             .run_if(in_state(SplashState::Editor))

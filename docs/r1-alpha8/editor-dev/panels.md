@@ -279,7 +279,13 @@ app.register_panel_content("my_panel", true, build_content)
 
 For work that must continue while the panel is hidden, use `.always(..)` on the same chain, or `.app()` to drop back to the raw `&mut App`.
 
+`.systems(..)` does more than add a run condition. A system behind a false condition is still visited by the scheduler every frame (its access checked, its condition run, its dependents signalled), so the systems of a closed panel used to cost an idle frame something each. Instead they go into a schedule of the panel's own, `PanelSchedule { outer, id }`, and one dispatcher in `outer` runs that schedule only while the panel is visible. A hidden panel costs one lookup a frame, however many systems it has.
+
+That has one consequence: a system added through `.systems(..)` cannot be ordered against a system outside the panel, because that system is in another schedule. `.chain()` and `.after`/`.before` between the panel's own systems work as usual. If a panel system has to run at a particular point of `Update` (after another crate's set, say), register it with `.always(..)` and gate it yourself with `.run_if(panel_active("my_panel"))`.
+
 Gate only **view** systems. Leave always-on work ungated — a console that must keep capturing logs while hidden, an async poll that has to drain in-flight requests, or a flag another panel reads each frame.
+
+`run_if(in_state(SplashState::Editor))` is not a visibility gate. It is true for the whole of an editor session once the dashboard is gone, so a system behind it alone runs every frame whether its panel is open or not. Use it to keep a system off the dashboard, and add `panel_active` (or `.systems(..)`) for the panel. The same goes for a whole workspace's worth of systems: an Animation or Particles workspace that is not the current one should cost an idle frame nothing.
 
 Note that no panel exists at all until the dashboard is gone: the editor shell is spawned on entering `SplashState::Editor` and despawned on leaving it, so a panel's content is built the frame the project opens, not at startup. Don't reach for a panel entity from `Startup`, and don't assume one survives a project switch.
 

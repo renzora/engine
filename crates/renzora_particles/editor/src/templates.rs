@@ -282,7 +282,19 @@ pub struct TemplateGalleryPlugin;
 
 impl Plugin for TemplateGalleryPlugin {
     fn build(&self, app: &mut App) {
-        app.add_systems(Update, (open_gallery, card_click, new_effect_click).run_if(in_state(SplashState::Editor)));
+        // Each waits for the one thing it acts on: a pending request, a card
+        // in an open gallery, a New Effect button on screen. The request is a
+        // resource rather than a message, so a frame spent gated off cannot
+        // lose it.
+        app.add_systems(
+            Update,
+            (
+                open_gallery.run_if(resource_exists::<GalleryRequest>),
+                card_click.run_if(any_with_component::<TemplateCard>),
+                new_effect_click.run_if(any_with_component::<NewEffectButton>),
+            )
+                .run_if(in_state(SplashState::Editor)),
+        );
         // The Assets panel's create menu, through the registry every plugin
         // uses. The entry opens the gallery; the starter text is a blank 3D
         // effect for any route that cannot show one.

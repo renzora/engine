@@ -71,7 +71,11 @@ pub(crate) fn register(app: &mut App) {
             // opens by returning when no dialog exists.
             lifecycle::manage_export_modal.run_if(export_modal_live),
             settings::rebuild_right_pane.run_if(any_with_component::<ExportRoot>),
-            interaction::preset_click,
+            // Every click handler below answers a press on the dialog's own
+            // controls, so none has anything to do while it is closed, which
+            // is nearly always.
+            (
+                interaction::preset_click,
             interaction::preset_dup_click,
             interaction::preset_del_click,
             interaction::output_browse_click,
@@ -87,6 +91,8 @@ pub(crate) fn register(app: &mut App) {
             interaction::open_folder_click,
             interaction::close_click,
             interaction::section_toggle_click,
+            )
+                .run_if(any_with_component::<ExportRoot>),
         ),
     );
     app.add_systems(
@@ -97,7 +103,8 @@ pub(crate) fn register(app: &mut App) {
             interaction::check_action_click,
             interaction::feature_filter_click,
             interaction::features_reset_click,
-        ),
+        )
+            .run_if(any_with_component::<ExportRoot>),
     );
 }
 

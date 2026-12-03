@@ -30,6 +30,7 @@ use bevy::prelude::*;
 use renzora_viewport_api::ViewportSettings;
 use renzora_ember::font::EmberFonts;
 use renzora_ember::interaction::PASS_THROUGH;
+use renzora_ember::UiInteractionReactions;
 
 pub(crate) mod actions;
 pub(crate) mod camera;
@@ -553,31 +554,34 @@ pub(crate) fn register(app: &mut App) {
     // [`build_side_toolbar`]. The shared strip is still there for the panels
     // that do use it (code editor, material graph, …).
 
+    // The `*_click` systems act only on a changed `UiInteraction`, so an idle
+    // frame skips them (`UiInteractionReactions`). `update_click_rows` stays
+    // out: it repaints hover from the theme, which can change on its own.
     app.add_systems(
         Update,
         (
             actions::update_header_visuals,
-            actions::header_action_click,
+            actions::header_action_click.in_set(UiInteractionReactions),
             actions::viewport_maximize_dock,
             view::update_mode_options,
-            display::display_option_click,
-            display::grid_div_click,
+            display::display_option_click.in_set(UiInteractionReactions),
+            display::grid_div_click.in_set(UiInteractionReactions),
             sync_toolbar_order,
             display::update_display_visuals,
-            snap::snap_toggle_click,
+            snap::snap_toggle_click.in_set(UiInteractionReactions),
             snap::update_snap_toggles,
             view::update_three_d_only,
             snap::update_header_chrome,
-            camera::header_click,
+            camera::header_click.in_set(UiInteractionReactions),
             rows::update_click_rows,
             rows::update_panel_buttons,
-            crate::tool_buttons::tool_button_click,
+            crate::tool_buttons::tool_button_click.in_set(UiInteractionReactions),
             // Nested tuple: keeps the top-level system count within Bevy's
             // 20-element tuple limit for `add_systems`.
             (
-                shapes::shape_spawn_click,
+                shapes::shape_spawn_click.in_set(UiInteractionReactions),
                 shapes::update_shape_menu,
-                view::space_toggle_click,
+                view::space_toggle_click.in_set(UiInteractionReactions),
                 view::update_space_toggle,
                 view::sanitize_mode_for_view,
                 view::update_two_d_only,

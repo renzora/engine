@@ -128,7 +128,8 @@ pub(crate) fn register(app: &mut App) {
         |x| x.flip_y,
         |x| x.flip_y = !x.flip_y,
     ));
-    app.add_systems(Update, tool_shortcuts);
+    // Paint mode is the first thing it checks; outside it there is no key to take.
+    app.add_systems(Update, tool_shortcuts.run_if(crate::paint_mode_on));
     // Which layer strokes go to, while painting. The panel's highlighted row
     // says it too, but the panel is often not where you are looking.
     use renzora_shell_api::RenzoraShellExt;

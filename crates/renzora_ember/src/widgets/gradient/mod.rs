@@ -22,7 +22,13 @@ impl Plugin for GradientEditorPlugin {
     fn build(&self, app: &mut App) {
         bevy::asset::embedded_asset!(app, "gradient.wesl");
         app.add_plugins(UiMaterialPlugin::<GradientMaterial>::default());
-        app.add_systems(Update, (gradient_attach, gradient_sync, gradient_drag).chain());
+        // All three work on a gradient widget's own entities: idle without one.
+        app.add_systems(
+            Update,
+            (gradient_attach, gradient_sync, gradient_drag)
+                .chain()
+                .run_if(any_with_component::<GradientData>),
+        );
     }
 }
 

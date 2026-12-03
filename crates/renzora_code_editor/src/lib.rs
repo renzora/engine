@@ -489,12 +489,16 @@ impl Plugin for CodeEditorPlugin {
                 reload_saved_ui_templates,
                 sync_asset_filter_for_scripting,
                 sync_settings_to_code_editor_prefs,
-                code_zoom_input.run_if(renzora_ember::dock::panel_active("code_editor")),
+                // Its key shortcuts act on a key going down, which the set's
+                // condition counts as well.
+                code_zoom_input
+                    .run_if(renzora_ember::dock::panel_active("code_editor"))
+                    .in_set(renzora_ember::UiInteractionReactions),
                 // Not gated on the panel being active: the toolbar is spawned
                 // once by the shell's host and its visibility has to be right
                 // the moment the panel is shown, not a frame later.
                 sync_compile_button,
-                compile_shader_click,
+                compile_shader_click.in_set(renzora_ember::UiInteractionReactions),
             )
                 .run_if(in_state(SplashState::Editor)),
         );

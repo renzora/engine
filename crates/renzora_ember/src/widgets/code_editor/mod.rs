@@ -136,25 +136,34 @@ impl Plugin for CodeEditorPlugin {
                 // Exclusive, so a sync point for the schedule even when it walks
                 // nothing; it touches only bound editors, so it waits for one.
                 binding::code_sync.run_if(any_with_component::<binding::CodeBinding>),
-                // Recompute derived metrics (and measure the font advance) before
-                // anything reads char_w / line_h this frame.
-                systems::code_metrics,
-                systems::code_probe,
-                systems::code_measure,
-                // Fold-chevron clicks before the text click handler so a chevron
-                // press doesn't also move the caret.
-                systems::code_fold_click,
-                systems::code_pointer,
+                // Gated on an editor existing, so an editor with no code panel
+                // open pays nothing for them.
+                (
+                    // Recompute derived metrics (and measure the font advance)
+                    // before anything reads char_w / line_h this frame.
+                    systems::code_metrics,
+                    systems::code_probe,
+                    systems::code_measure,
+                    // Fold-chevron clicks before the text click handler so a
+                    // chevron press doesn't also move the caret.
+                    systems::code_fold_click,
+                    systems::code_pointer,
+                    systems::code_theme_watch,
+                    systems::code_render,
+                    systems::code_caret,
+                    systems::code_ime_position,
+                    // After the wheel and after `code_measure`, so the thumb is
+                    // placed from this frame's scroll index and row count.
+                    systems::code_scrollbar_sync,
+                )
+                    .run_if(any_with_component::<CodeEditor>),
+                // Never gated: both read a message stream, and a reader that
+                // resumes when an editor opens would replay the keys or wheel
+                // turns from before it existed.
                 systems::code_input,
-                track_code_editor_focus,
                 systems::code_scroll,
-                systems::code_theme_watch,
-                systems::code_render,
-                systems::code_caret,
-                systems::code_ime_position,
-                // After the wheel and after `code_measure`, so the thumb is
-                // placed from this frame's scroll index and row count.
-                systems::code_scrollbar_sync,
+                // Never gated: it must clear the flag when the last editor goes.
+                track_code_editor_focus,
             ),
         );
     }

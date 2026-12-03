@@ -873,15 +873,24 @@ pub(super) fn build_hover_readout(commands: &mut Commands, fonts: &EmberFonts) -
 }
 
 /// The channel and value nearest the cursor, as "1.68s · X -18.0°" beside it.
-pub(super) fn curves_hover(world: &mut World) {
+///
+/// The queries are parameters rather than `world.query_filtered` calls: a
+/// query built inside the system is matched against every archetype each
+/// time, and this runs every frame the timeline is open, mostly just to keep
+/// the hover box hidden.
+pub(super) fn curves_hover(
+    world: &mut World,
+    lanes: &mut QueryState<(&UiCursor, &ComputedNode), With<KeyLane>>,
+    boxes: &mut QueryState<&mut Node, With<HoverBox>>,
+    texts: &mut QueryState<&mut Text, With<HoverText>>,
+) {
     let readout = (|| {
         let mode = world.get_resource::<TimelineMode>()?;
         if !mode.curves {
             return None;
         }
         let p = {
-            let mut q = world.query_filtered::<(&UiCursor, &ComputedNode), With<KeyLane>>();
-            let (rcp, cn) = q.iter(world).next()?;
+            let (rcp, cn) = lanes.iter(world).next()?;
             if !rcp.cursor_over {
                 return None;
             }
@@ -902,7 +911,6 @@ pub(super) fn curves_hover(world: &mut World) {
         let label = if ch.label.is_empty() { String::new() } else { format!("{} ", ch.label) };
         Some((format!("{:.2}s · {}{:.1}{}", t, label, v, set.unit), p))
     })();
-    let mut boxes = world.query_filtered::<&mut Node, With<HoverBox>>();
     let Some((s, p)) = readout else {
         for mut n in boxes.iter_mut(world) {
             if n.display != Display::None {
@@ -911,7 +919,6 @@ pub(super) fn curves_hover(world: &mut World) {
         }
         return;
     };
-    let mut texts = world.query_filtered::<&mut Text, With<HoverText>>();
     for mut text in texts.iter_mut(world) {
         if text.0 != s {
             text.0 = s.clone();

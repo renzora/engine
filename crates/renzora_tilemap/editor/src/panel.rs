@@ -284,13 +284,18 @@ fn nearest_zoom_index(z: f32) -> usize {
         .unwrap_or(2)
 }
 
+/// The Tilemap panel's id. One constant, because the Terrains and tile shape
+/// sections gate their systems on it too, and a misspelt id would switch them
+/// off for good without a word.
+pub(crate) const PANEL: &str = "tilemap";
+
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<TilemapZoom>();
     app.init_resource::<GridOn>();
     app.init_resource::<TilemapList>();
     app.init_resource::<PaintLayerList>();
-    app.register_shell_panel("tilemap", "Tilemap", "grid-four", "2D");
-    app.register_panel_content("tilemap", false, build)
+    app.register_shell_panel(PANEL, "Tilemap", "grid-four", "2D");
+    app.register_panel_content(PANEL, false, build)
         .systems(
         Update,
         (

@@ -75,17 +75,43 @@ pub(crate) fn register(app: &mut App) {
         .init_resource::<TilePasting>()
         // After the input systems, which write this frame's presses: before
         // them there is nothing to take yet.
+        //
+        // Both pointer and key systems are exclusive, so an ungated one is a
+        // sync point for its whole schedule every frame. Each is gated on the
+        // Select tool being up, plus the one piece of state its body clears
+        // when the tool is down (the paste flag, the drag flag), so that
+        // clearing still happens on the frame the tool is put away.
         .add_systems(
             PreUpdate,
-            select_keys.after(bevy::input::InputSystems).run_if(in_state(SplashState::Editor)),
+            select_keys
+                .after(bevy::input::InputSystems)
+                .run_if(in_state(SplashState::Editor))
+                .run_if(select_tool_live.or_else(pasting)),
         )
         .add_systems(
             Update,
-            (select_pointer, draw_selection)
+            (
+                select_pointer.run_if(select_tool_live.or_else(dragging_selection)),
+                draw_selection.run_if(select_tool_live),
+            )
                 .chain()
                 .after(renzora_viewport_api::Camera2dControlSystems)
                 .run_if(in_state(SplashState::Editor)),
         );
+}
+
+/// Run condition: the Select tool is up while painting. Looser than
+/// [`selecting`] (no view or play check), which the systems still make.
+fn select_tool_live(tool: Res<TilemapTool>, paint: Res<TilemapPaintMode>) -> bool {
+    *tool == TilemapTool::Select && paint.active
+}
+
+fn pasting(pasting: Res<TilePasting>) -> bool {
+    pasting.0
+}
+
+fn dragging_selection(selection: Res<TileSelection>) -> bool {
+    selection.dragging
 }
 
 /// The Select tool is up in Paint mode in the 2D view, outside play.

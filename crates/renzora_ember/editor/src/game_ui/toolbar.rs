@@ -51,7 +51,11 @@ struct UiToolbarRow;
 pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
-        (toolbar_click, sync_toolbar_order).run_if(in_state(SplashState::Editor)),
+        (
+            toolbar_click.in_set(renzora_ember::UiInteractionReactions),
+            sync_toolbar_order,
+        )
+            .run_if(in_state(SplashState::Editor)),
     );
 }
 

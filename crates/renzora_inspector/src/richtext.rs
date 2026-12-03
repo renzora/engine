@@ -26,7 +26,7 @@ use renzora_ember::theme::{rgb, section_bg, text_muted};
 use renzora_ember::widgets::{
     bind_text_input, drag_value, icon_button, icon_label_button, text_input, DragRange,
 };
-use renzora_ember::UiInteraction;
+use renzora_ember::{UiInteraction, UiInteractionReactions};
 
 pub fn register(app: &mut App) {
     use renzora_editor_framework::{AppEditorExt, SplashState};
@@ -37,8 +37,7 @@ pub fn register(app: &mut App) {
             // Exclusive, a sync point for the schedule even when it finds
             // nothing, and it walks `SpansRoot`s only.
             rebuild_text_spans.run_if(any_with_component::<SpansRoot>),
-            add_span_click,
-            remove_span_click,
+            (add_span_click, remove_span_click).in_set(UiInteractionReactions),
         )
             .run_if(in_state(SplashState::Editor))
             .run_if(renzora_ember::dock::panel_active("inspector")),

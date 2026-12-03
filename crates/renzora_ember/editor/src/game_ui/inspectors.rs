@@ -13,7 +13,7 @@ use renzora_ember::inspector::{color_field_rgba, inspector_body, inspector_row};
 use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display};
 use renzora_ember::theme::{accent, rgb, text_muted, text_primary};
 use renzora_ember::widgets::{bind_text_input, checkbox, drag_value, dropdown, icon_label_button, text_input, DragRange};
-use renzora_ember::UiInteraction;
+use renzora_ember::{UiInteraction, UiInteractionReactions};
 
 use renzora_ember::game_ui::components::{
     DropdownData, GradientStop, UiCursor, UiFill, UiInteractionStyle, UiStateStyle, UiStroke, UiTransition,
@@ -27,16 +27,19 @@ pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
         (
-            stroke_side_click,
             // Both rebuilds are exclusive, a sync point for the schedule even
             // when they find nothing, and each walks only its own root; with no
             // such drawer in the inspector there is nothing to rebuild.
             rebuild_dropdown.run_if(any_with_component::<DropdownRoot>),
-            dropdown_add_click,
-            dropdown_remove_click,
             rebuild_fill.run_if(any_with_component::<FillRoot>),
-            fill_add_stop_click,
-            fill_remove_stop_click,
+            (
+                stroke_side_click,
+                dropdown_add_click,
+                dropdown_remove_click,
+                fill_add_stop_click,
+                fill_remove_stop_click,
+            )
+                .in_set(UiInteractionReactions),
         )
             .run_if(in_state(SplashState::Editor)),
     );

@@ -59,13 +59,16 @@ pub(crate) struct StageInputSet;
 
 pub(super) fn register(app: &mut App) {
     app.init_resource::<StageCursor>().init_resource::<StageNav>();
-    app.register_panel_content(STAGE_PANEL, false, build).systems(
+    // `always` with an explicit gate, not `systems`: the stage tools in `Update`
+    // order themselves `.after(StageInputSet)`, and `systems` would move these
+    // into the panel's own schedule where that ordering has nothing to bind to.
+    app.register_panel_content(STAGE_PANEL, false, build).always(
         Update,
         (update_cursor, navigate, tool_keys)
             .chain()
             .in_set(StageInputSet)
-            .run_if(in_state(renzora_editor_framework::SplashState::Editor))
-            .run_if(super::stage_mounted),
+            .in_set(super::StageMounted)
+            .run_if(renzora_ember::dock::panel_active(STAGE_PANEL)),
     );
 }
 

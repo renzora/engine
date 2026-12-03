@@ -124,6 +124,15 @@ pub(crate) fn stage_mounted(dock: Option<Res<renzora_ember::dock::Dock>>) -> boo
     dock.is_some_and(|d| d.tree.contains_panel(STAGE_PANEL))
 }
 
+/// Every `Update` system that works only while the stage is in the dock.
+///
+/// The gate is on the set, not on each system, because a set's run conditions
+/// are evaluated once a frame for all of its members: eight system groups each
+/// carrying their own `in_state` and [`stage_mounted`] paid sixteen condition
+/// checks a frame in every workspace, for a panel only one workspace shows.
+#[derive(SystemSet, Clone, PartialEq, Eq, Hash, Debug)]
+pub(crate) struct StageMounted;
+
 pub(crate) fn mode(world: &World) -> StageMode {
     world.get_resource::<StageUi>().map(|u| u.mode).unwrap_or_default()
 }
@@ -133,6 +142,12 @@ pub struct StagePlugin;
 impl Plugin for StagePlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StageUi>();
+        app.configure_sets(
+            Update,
+            StageMounted
+                .run_if(in_state(renzora_editor_framework::SplashState::Editor))
+                .run_if(stage_mounted),
+        );
         clone::register(app);
         models::register(app);
         view::register(app);

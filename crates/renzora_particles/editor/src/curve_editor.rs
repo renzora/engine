@@ -55,9 +55,18 @@ pub struct CurveEditorPlugin;
 
 impl Plugin for CurveEditorPlugin {
     fn build(&self, app: &mut App) {
+        // Nothing to open without a curve or gradient preview on a node, and
+        // nothing to drag or dismiss without an open popover; the popover is
+        // spawned at the root, so it is counted on its own in case the graph
+        // that opened it goes away. A `TableEdit` target or drag left over
+        // when both vanish is harmless once they run again: `drag_keys` finds
+        // no key handle to move, and `dismiss` sees no popover and clears it.
         app.init_resource::<TableEdit>().add_systems(
             Update,
-            (open_on_click, drag_keys, dismiss).chain().run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+            (open_on_click, drag_keys, dismiss)
+                .chain()
+                .run_if(in_state(renzora_editor_framework::SplashState::Editor))
+                .run_if(any_with_component::<TableButton>.or_else(any_with_component::<TablePopover>)),
         );
     }
 }

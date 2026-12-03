@@ -33,6 +33,7 @@ use bevy::prelude::*;
 
 use renzora_editor_framework::SplashState;
 use renzora_ember::panel::RegisterPanelContent;
+use renzora_ember::UiInteractionReactions;
 
 pub(crate) mod build;
 pub(crate) mod clip;
@@ -182,7 +183,10 @@ impl Plugin for TimelinePanel {
         // data, so none of them goes stale while the tab is hidden. Only the
         // loaders that notice a new selection or effect (`resolve_target`,
         // `cache_clip`, `sync_fx`) and `rebuild_layout` (whose rows `sync_fx`
-        // reads to focus a track) start every frame.
+        // reads to focus a track) are left, and they wait on a selection, a
+        // target or a loaded clip rather than on the panel, because the
+        // inspector and the effect editor read what they produce while the
+        // timeline tab is hidden.
         // panel-systems-ungated: publishes ActiveTimeline (read by the inspector's add-keyframe buttons), applies KeyframeRequests queued by those buttons, and runs autosave
         app.add_systems(
             Update,
@@ -190,8 +194,15 @@ impl Plugin for TimelinePanel {
                 (
                     // Which effect, then which clip (an effect alone gets a
                     // stand-in clip), then the effect's copy for that clip.
-                    (fx::resolve_target, clip::cache_clip, fx::sync_fx).chain(),
-                    layout::rebuild_layout,
+                    // One gate for the three: with nothing selected, no effect
+                    // targeted and nothing loaded or published, each of them
+                    // provably changes nothing (see `timeline_source_live`).
+                    // `sync_fx` is exclusive, so leaving it ungated cost a
+                    // whole-schedule sync point every frame of an idle editor.
+                    (fx::resolve_target, clip::cache_clip, fx::sync_fx)
+                        .chain()
+                        .run_if(timeline_source_live),
+                    layout::rebuild_layout.run_if(layout_live),
                     // Moved ahead of `auto_fit_clip` and `rebuild_runs`, which
                     // it used to follow: it reads only the clip cache, and
                     // neither of them writes it.
@@ -199,13 +210,17 @@ impl Plugin for TimelinePanel {
                     (
                         edit::auto_fit_clip,
                         runs::rebuild_runs,
-                        edit::anim_btn_click,
-                        menus::clip_picker_open,
-                        menus::overflow_open,
-                        menus::empty_card_click,
-                        edit::track_row_click,
-                        (curves::mode_click, graph::graph_buttons, graph::graph_sync).chain(),
-                        curves::interp_click,
+                        // The `*_click` systems in these blocks act only on a
+                        // changed `UiInteraction`, so an idle frame skips them
+                        // (`UiInteractionReactions`); their neighbours drag,
+                        // hover or read input and must run every frame.
+                        edit::anim_btn_click.in_set(UiInteractionReactions),
+                        menus::clip_picker_open.in_set(UiInteractionReactions),
+                        menus::overflow_open.in_set(UiInteractionReactions),
+                        menus::empty_card_click.in_set(UiInteractionReactions),
+                        edit::track_row_click.in_set(UiInteractionReactions),
+                        (curves::mode_click.in_set(UiInteractionReactions), graph::graph_buttons, graph::graph_sync).chain(),
+                        curves::interp_click.in_set(UiInteractionReactions),
                         // The scrollbars claim their press before anything else;
                         // key_drag runs before ruler_drag because a press on the
                         // playhead needle in the lanes hands its scrub to
@@ -233,10 +248,10 @@ impl Plugin for TimelinePanel {
                         (edit::key_context_menu, graph::graph_context_menu).chain(),
                         edit::track_context_menu,
                         edit::timeline_cursor,
-                        clip::save_clip_click,
-                        edit::add_marker_click,
-                        edit::new_clip_click,
-                        menus::rename_clip_click,
+                        clip::save_clip_click.in_set(UiInteractionReactions),
+                        edit::add_marker_click.in_set(UiInteractionReactions),
+                        edit::new_clip_click.in_set(UiInteractionReactions),
+                        menus::rename_clip_click.in_set(UiInteractionReactions),
                     )
                         .chain()
                         .run_if(timeline_ui_live),
@@ -245,14 +260,14 @@ impl Plugin for TimelinePanel {
                     clip::auto_save_clip.run_if(|c: Res<clip::TimelineClip>| c.dirty),
                     (
                         (edit::timeline_wheel, graph::graph_wheel_read, graph::graph_wheel).chain(),
-                        menus::row_height_click,
+                        menus::row_height_click.in_set(UiInteractionReactions),
                         edit::timeline_shortcuts,
                         edit::timeline_delete_guard,
                         popover::open_requested_popover,
                         popover::popover_escape,
                         curves::curves_hover,
-                        props::prop_header_click,
-                        fx::fx_header_click,
+                        props::prop_header_click.in_set(UiInteractionReactions),
+                        fx::fx_header_click.in_set(UiInteractionReactions),
                     )
                         .chain()
                         .run_if(timeline_ui_live),
@@ -344,6 +359,58 @@ fn timeline_ui_live(
         || popover.open
         || popover.request.is_some()
         || focus.is_some_and(|f| f.suppress_entity_delete)
+}
+
+/// Run condition for the timeline's loaders (`fx::resolve_target`,
+/// `clip::cache_clip`, `fx::sync_fx`): is there a subject, an effect or a
+/// leftover to clear?
+///
+/// Each term is something one of the three reads or has to undo:
+///
+/// - a raw selection, the resolved subject, or a `.vfx` document tab:
+///   `resolve_target` picks its effect from these;
+/// - a current target (entity or document mode): `resolve_target` must see it
+///   go, and `cache_clip` keys the stand-in clip on it;
+/// - a cached clip key: `cache_clip` must notice the selection went away
+///   (and autosave the clip it is leaving);
+/// - an effect copy in the buffer, or a path published to the effect editor:
+///   `sync_fx` drops the one and retracts the other.
+///
+/// With all of them empty, `resolve_target` computes "no effect, not document
+/// mode" over a target that already says so, `cache_clip` compares `None` with
+/// `None` and returns, and `sync_fx` finds no effect and publishes `None` over
+/// `None`. So skipping them then is exactly what running them would do.
+fn timeline_source_live(
+    state: Option<Res<crate::AnimationEditorState>>,
+    selection: Option<Res<renzora_editor_framework::EditorSelection>>,
+    context: Option<Res<renzora_editor_framework::EditorContext>>,
+    target: Res<fx::FxTarget>,
+    cache: Res<clip::TimelineClip>,
+    link: Option<Res<renzora_particles_editor::timeline::TimelineLink>>,
+) -> bool {
+    selection.is_some_and(|s| s.get().is_some())
+        || state.is_some_and(|s| s.selected_entity.is_some())
+        || target.entity.is_some()
+        || target.doc_mode
+        || renzora_particles_editor::state::active_vfx_path(context.as_deref()).is_some()
+        || cache.key.is_some()
+        || cache.fx.is_some()
+        || link.is_some_and(|l| l.shown.is_some())
+}
+
+/// Run condition for `layout::rebuild_layout`: a clip to lay out, rows to
+/// clear, or the panel's lane or filter box to measure.
+///
+/// Without a clip it only clears stale rows and copies the lane size and the
+/// filter text from widgets that exist only while the panel shows; with no
+/// rows and no such widgets that is nothing. The size and filter catch up on
+/// the first frame the panel is back, since its widgets then satisfy this.
+fn layout_live(
+    cache: Res<clip::TimelineClip>,
+    layout: Res<layout::TrackLayout>,
+    widgets: Query<(), Or<(With<KeyLane>, With<TrackFilterField>)>>,
+) -> bool {
+    cache.clip.is_some() || !layout.rows.is_empty() || !widgets.is_empty()
 }
 
 // ── Markers ──────────────────────────────────────────────────────────────────

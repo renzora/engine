@@ -35,10 +35,70 @@ struct PanelBuilder {
 #[derive(Resource, Default)]
 pub struct NativePanelBuilders(HashMap<String, PanelBuilder>);
 
+/// The schedule holding one panel's systems for one outer schedule: what
+/// [`PanelScope::systems`] adds to instead of `outer` itself.
+///
+/// A system behind a false run condition is not free. The executor still walks
+/// it every frame: checks its access against what is running, evaluates the
+/// condition, marks it skipped and signals everything ordered after it. Gating a
+/// hidden panel's systems therefore only made them cheaper, and an idle editor
+/// was paying that for every system of every closed panel. Kept in a schedule of
+/// their own, they are not in `outer` at all: the one dispatcher for `outer`
+/// (see [`run_visible_panel_schedules`]) looks the panel up once and runs its
+/// schedule only while it is on screen. This is the shape Bevy's own
+/// `FixedMain` has, for the same reason.
+#[derive(bevy::ecs::schedule::ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PanelSchedule {
+    /// The schedule the systems were registered for, e.g. `Update`.
+    pub outer: bevy::ecs::intern::Interned<dyn bevy::ecs::schedule::ScheduleLabel>,
+    /// The panel id they belong to.
+    pub id: &'static str,
+}
+
+/// Every panel schedule, grouped by the outer schedule whose dispatcher runs it.
+#[derive(Resource, Default)]
+struct PanelSchedules(
+    HashMap<bevy::ecs::intern::Interned<dyn bevy::ecs::schedule::ScheduleLabel>, Vec<&'static str>>,
+);
+
+/// The exclusive system that runs, from inside `outer`, the schedule of every
+/// panel that is visible right now.
+///
+/// One per outer schedule, however many panels: this is the whole per-frame cost
+/// of a hidden panel. Exclusive because running a schedule takes the `World`; the
+/// panel systems it replaces were unordered against the rest of `outer` anyway,
+/// so where in `outer` they now run changes nothing they could rely on. Each
+/// panel schedule keeps the multithreaded executor, so its own systems still run
+/// in parallel with one another.
+fn run_visible_panel_schedules(
+    outer: bevy::ecs::intern::Interned<dyn bevy::ecs::schedule::ScheduleLabel>,
+) -> impl FnMut(&mut World) {
+    let mut visible: Vec<&'static str> = Vec::new();
+    move |world: &mut World| {
+        visible.clear();
+        {
+            let Some(ids) = world.resource::<PanelSchedules>().0.get(&outer) else {
+                return;
+            };
+            let dock = world.get_resource::<crate::dock::Dock>();
+            let fixed = world.get_resource::<crate::dock::FixedDock>();
+            let wins = world.get_resource::<crate::dock::DockWindows>();
+            visible.extend(
+                ids.iter()
+                    .copied()
+                    .filter(|id| crate::dock::panel_visible_anywhere(id, dock, fixed, wins)),
+            );
+        }
+        for &id in &visible {
+            world.run_schedule(PanelSchedule { outer, id });
+        }
+    }
+}
+
 /// A panel-scoped handle on the `App`, returned by
 /// [`RegisterPanelContent::register_panel_content`].
 ///
-/// **Systems added through this are gated on the panel being visible, by
+/// **Systems added through this run only while the panel is visible, by
 /// default.** That default is the entire point. Panel systems that keep running
 /// while their tab is hidden are the largest avoidable cost in the editor's idle
 /// frame, and asking every panel author to remember `.run_if(panel_active(id))`
@@ -46,8 +106,8 @@ pub struct NativePanelBuilders(HashMap<String, PanelBuilder>);
 /// several with *zero* gating, and no pattern beyond who happened to think of it.
 /// A default you have to opt into is a default that is wrong most of the time.
 ///
-/// Work that genuinely must keep running while the panel is backgrounded — an
-/// in-flight load, autosave, teardown that has to observe a despawn — goes
+/// Work that genuinely must keep running while the panel is backgrounded (an
+/// in-flight load, autosave, teardown that has to observe a despawn) goes
 /// through [`PanelScope::always`]. That is deliberately more to type than the
 /// gated path, and deliberately reads as a claim at the call site.
 pub struct PanelScope<'a> {
@@ -56,17 +116,38 @@ pub struct PanelScope<'a> {
 }
 
 impl<'a> PanelScope<'a> {
-    /// Add systems that only run while this panel is the active tab somewhere.
+    /// Add systems that only run while this panel is the active tab somewhere:
+    /// the main dock, the bottom panel or a torn-off dock window, the same test
+    /// as [`crate::dock::panel_active`].
     ///
-    /// The gate is [`crate::dock::panel_active`], which covers both the main dock
-    /// and torn-off dock windows.
+    /// They go into the panel's own [`PanelSchedule`], not into `schedule`, so
+    /// a hidden panel's systems cost the frame nothing at all. The one thing
+    /// this rules out is ordering them against a system outside the panel
+    /// (`.after(some_other_crate_system)`): that system is in another schedule,
+    /// so the constraint would have nothing to order against. Ordering within
+    /// the panel's own systems (`.chain()`, `.after` between them) works as
+    /// usual. Something that must run at a particular point of `schedule`
+    /// belongs in [`Self::always`] with its own condition.
     pub fn systems<M>(
         &mut self,
         schedule: impl bevy::ecs::schedule::ScheduleLabel,
         systems: impl IntoScheduleConfigs<bevy::ecs::system::ScheduleSystem, M>,
     ) -> &mut Self {
-        self.app
-            .add_systems(schedule, systems.run_if(crate::dock::panel_active(self.id)));
+        let outer = schedule.intern();
+        let first_for_outer = {
+            let world = self.app.world_mut();
+            let mut registry = world.get_resource_or_insert_with(PanelSchedules::default);
+            let first = !registry.0.contains_key(&outer);
+            let ids = registry.0.entry(outer).or_default();
+            if !ids.contains(&self.id) {
+                ids.push(self.id);
+            }
+            first
+        };
+        if first_for_outer {
+            self.app.add_systems(outer, run_visible_panel_schedules(outer));
+        }
+        self.app.add_systems(PanelSchedule { outer, id: self.id }, systems);
         self
     }
 

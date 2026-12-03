@@ -79,7 +79,13 @@ pub(crate) fn register(app: &mut App) {
             update_terrain_marks,
             edit_terrain_on_palette,
         )
-            .run_if(in_state(SplashState::Editor)),
+            .run_if(in_state(SplashState::Editor))
+            // Every one of these reads or redraws the section inside the
+            // Tilemap panel (its chips, controls, and the marks on its
+            // palette), so a hidden panel has nothing for them to do. The two
+            // sync systems recompute from state, and the marks keep a content
+            // key, so both catch up on the first frame the panel shows again.
+            .run_if(renzora_ember::dock::panel_active(crate::panel::PANEL)),
     );
 }
 

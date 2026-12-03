@@ -110,7 +110,9 @@ impl Plugin for DockPlugin {
                     interact::apply_tab_switch,
                     interact::tab_hover,
                     interact::tab_close_hover,
-                    interact::tab_close_click,
+                    // Keyed on a mouse press rather than `UiInteraction`, but a
+                    // button going down is one of the set's triggers too.
+                    interact::tab_close_click.in_set(crate::UiInteractionReactions),
                     // Rebuild last, in the same frame the model mutates, so the
                     // dock doesn't show a stale layout for a frame (flicker).
                     reconcile::rebuild_dock,
@@ -134,7 +136,7 @@ impl Plugin for DockPlugin {
                     windows::float_window_controls,
                     interact::tab_grip_hover,
                     interact::tab_context_menu,
-                    interact::bottom_collapse_click,
+                    interact::bottom_collapse_click.in_set(crate::UiInteractionReactions),
                 ),
             )
             // In PostUpdate, before `camera_system` evaluates render targets: a

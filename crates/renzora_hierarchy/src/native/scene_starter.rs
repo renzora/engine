@@ -29,7 +29,7 @@ use renzora_ember::reactive::Rx;
 use renzora_ember::reactive::tracked::{bind_display, bind_text, keyed_list};
 use renzora_ember::theme::*;
 use renzora_ember::widgets::{scroll_view, HoverTint};
-use renzora_ember::UiInteraction;
+use renzora_ember::{UiInteraction, UiInteractionReactions};
 use renzora_undo::{execute, SpawnEntityCmd, SpawnEntityKind, SpawnShapeCmd, UndoContext};
 
 use crate::cache::HierarchyTreeCache;
@@ -64,7 +64,9 @@ const COMMON: [(&str, &str, QuickAdd); 6] = [
 pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
-        (starter_click, quick_add_click).run_if(in_state(SplashState::Editor)),
+        (starter_click, quick_add_click)
+            .in_set(UiInteractionReactions)
+            .run_if(in_state(SplashState::Editor)),
     );
 }
 

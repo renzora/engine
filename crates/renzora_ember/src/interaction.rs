@@ -93,6 +93,41 @@ pub const BLOCK: Pickable = Pickable { should_block_lower: true, is_hoverable: t
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct UiInteractionSystems;
 
+/// For `Update` systems that do nothing unless a widget's pointer state
+/// changed: the many `*_click` handlers that read
+/// `Query<.., Changed<UiInteraction>>` and return. The set runs only on a
+/// frame where [`ui_interaction_may_have_changed`]: on an idle frame its
+/// condition is checked once and every member is skipped, where otherwise
+/// each would be started only to find its query empty.
+///
+/// Only a system whose sole trigger is that query belongs here. Not one that
+/// keeps a drag or a hover going in a `Local`, reads messages (a skipped
+/// reader replays stale ones when it resumes), or resets a flag every frame.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct UiInteractionReactions;
+
+/// Whether any [`UiInteraction`] may have changed since this last ran.
+///
+/// A change made in `PreUpdate`, where the state is derived, shows up as a
+/// change. A system may also write `Pressed` itself during `Update` (Enter
+/// on a form, keyboard and gamepad navigation), possibly after this has
+/// been checked; every such write comes from a key, mouse or gamepad button
+/// going down or up this frame, so any of those counts as well.
+pub fn ui_interaction_may_have_changed(
+    changed: Query<(), Changed<UiInteraction>>,
+    keys: Option<Res<ButtonInput<KeyCode>>>,
+    mouse: Option<Res<ButtonInput<MouseButton>>>,
+    gamepads: Query<&Gamepad>,
+) -> bool {
+    fn moved<T: Copy + Eq + core::hash::Hash + Send + Sync>(input: &ButtonInput<T>) -> bool {
+        input.get_just_pressed().next().is_some() || input.get_just_released().next().is_some()
+    }
+    !changed.is_empty()
+        || keys.is_some_and(|k| moved(&k))
+        || mouse.is_some_and(|m| moved(&m))
+        || gamepads.iter().any(|g| moved(g.digital()))
+}
+
 pub struct UiInteractionPlugin;
 
 impl Plugin for UiInteractionPlugin {
@@ -116,6 +151,7 @@ impl Plugin for UiInteractionPlugin {
                 PreUpdate,
                 UiInteractionSystems.in_set(UiSystems::Focus).after(PickingSystems::Last),
             )
+            .configure_sets(Update, UiInteractionReactions.run_if(ui_interaction_may_have_changed))
             .add_systems(PreUpdate, derive_ui_interaction.in_set(UiInteractionSystems))
             .add_systems(Last, release_presses);
     }
@@ -288,6 +324,34 @@ mod tests {
         for e in [a, b] {
             assert!(app.world().get::<Pickable>(e).unwrap().should_block_lower);
         }
+    }
+
+    /// The set runs on a frame with a change or with input, and is skipped
+    /// on an idle one.
+    #[test]
+    fn reactions_run_only_when_something_may_have_changed() {
+        #[derive(Resource, Default)]
+        struct Runs(u32);
+        let mut app = app();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Runs>()
+            .add_systems(Update, (|mut r: ResMut<Runs>| r.0 += 1).in_set(UiInteractionReactions));
+        let e = app.world_mut().spawn(UiInteraction::default()).id();
+        app.update(); // spawned: a change
+        let runs = |app: &App| app.world().resource::<Runs>().0;
+        assert_eq!(runs(&app), 1);
+        app.update();
+        app.update();
+        assert_eq!(runs(&app), 1, "idle frames skip the set");
+        app.world_mut().entity_mut(e).insert(Hovered(true));
+        app.update();
+        assert_eq!(runs(&app), 2, "a hover is a change");
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().press(KeyCode::Enter);
+        app.update();
+        assert_eq!(runs(&app), 3, "a key going down counts");
+        app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
+        app.update();
+        assert_eq!(runs(&app), 3);
     }
 
     #[test]

@@ -125,9 +125,14 @@ pub(crate) fn tool_separator(commands: &mut Commands) -> Entity {
 }
 
 /// Per-frame: evaluate each tool's `visible` (show/hide) and `is_active`
-/// (accent highlight). Exclusive because the predicates take `&World`.
-pub(crate) fn update_tool_buttons(world: &mut World) {
-    let mut q = world.query::<(Entity, &ToolButton, &UiInteraction)>();
+/// (accent highlight). Exclusive because the predicates take `&World`. The
+/// query is a parameter so it is not matched against every archetype anew
+/// each frame, as a `world.query` built here would be.
+pub(crate) fn update_tool_buttons(
+    world: &mut World,
+    q: &mut QueryState<(Entity, &ToolButton, &UiInteraction)>,
+    sq: &mut QueryState<(Entity, &ToolSepVis)>,
+) {
     let collected: Vec<(Entity, ToolButton, UiInteraction)> = q
         .iter(world)
         .map(|(e, b, i)| (e, b.clone(), *i))
@@ -211,7 +216,6 @@ pub(crate) fn update_tool_buttons(world: &mut World) {
         results.iter().map(|(e, v, ..)| (*e, *v)).collect();
     let any_visible =
         |ents: &[Entity]| ents.iter().any(|e| vis.get(e).copied().unwrap_or(false));
-    let mut sq = world.query::<(Entity, &ToolSepVis)>();
     let seps: Vec<(Entity, bool)> = sq
         .iter(world)
         .map(|(e, s)| (e, any_visible(&s.before) && any_visible(&s.after)))

@@ -102,8 +102,7 @@ pub(super) fn register(app: &mut App) {
         Update,
         (drop_when_subject_changes, click, draw)
             .chain()
-            .run_if(in_state(renzora_editor_framework::SplashState::Editor))
-            .run_if(super::stage_mounted),
+            .in_set(super::StageMounted),
     );
 }
 

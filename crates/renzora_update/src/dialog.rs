@@ -15,7 +15,7 @@ use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text, bind_te
 use renzora_ember::reactive::Rx;
 use renzora_ember::theme::*;
 use renzora_ember::widgets::{overlay_sized, scroll_view};
-use renzora_ember::UiInteraction;
+use renzora_ember::{UiInteraction, UiInteractionReactions};
 
 use crate::UpdateState;
 
@@ -35,15 +35,18 @@ pub(crate) fn register(app: &mut App) {
             manage_modal.run_if(update_modal_live),
             rebuild_version_list.run_if(any_with_component::<VersionList>),
             rebuild_plugin_updates.run_if(any_with_component::<PluginUpdateList>),
-            plugin_updates_click,
-            version_row_click,
             action_label_sync,
-            action_click,
-            channel_click,
-            browse_click,
-            skip_click,
-            notes_link_click,
-            close_click,
+            (
+                plugin_updates_click,
+                version_row_click,
+                action_click,
+                channel_click,
+                browse_click,
+                skip_click,
+                notes_link_click,
+                close_click,
+            )
+                .in_set(UiInteractionReactions),
         ),
     );
 }

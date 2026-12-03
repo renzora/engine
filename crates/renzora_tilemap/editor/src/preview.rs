@@ -52,6 +52,11 @@ const OVERLAY_COLOR: Color = Color::srgba(1.0, 1.0, 1.0, 0.18);
 #[derive(Resource, Default)]
 pub(crate) struct GhostOutline(Option<(Vec<[Vec2; 2]>, Color)>);
 
+/// Run condition for [`draw_ghost_outline`]: there is an outline to draw.
+pub(crate) fn ghost_outline_shown(outline: Res<GhostOutline>) -> bool {
+    outline.0.is_some()
+}
+
 /// Traced picture outlines, by image and crop (see
 /// `renzora_viewport_api::outline`), so the eraser does not re-read a tile's
 /// pixels every frame it hovers it.

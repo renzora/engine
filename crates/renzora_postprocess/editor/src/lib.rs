@@ -508,7 +508,7 @@ impl Plugin for PostProcessEditorPlugin {
                 // Exclusive, a sync point for the schedule even when it finds
                 // nothing, and it walks `EffectsRoot`s only.
                 rebuild.run_if(any_with_component::<EffectsRoot>),
-                button_clicks,
+                button_clicks.in_set(renzora_ember::UiInteractionReactions),
                 drop_effect,
                 drop_highlight,
             )

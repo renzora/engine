@@ -263,18 +263,37 @@ impl Plugin for ParticlesEditorPlugin {
         // for search, keyframing and anything else that reads them.
         app.register_native_inspector_ui("particle_system", inspector_ui::particle_system_ui);
         app.register_entity_preset(particle_system_preset());
-        app.add_systems(Update, (gizmo::draw_particle_gizmos, inspector_ui::transport_click, inspector_ui::edit_effect_click));
+        // Each gated on the thing it iterates: with no effect in the scene and
+        // no Particle System inspector open, none of them has anything to do,
+        // and an empty scene should not pay three system starts a frame for it.
+        app.add_systems(
+            Update,
+            (
+                gizmo::draw_particle_gizmos.run_if(any_with_component::<renzora_particles::ParticleAsset>),
+                inspector_ui::transport_click.run_if(any_with_component::<inspector_ui::TransportBtn>),
+                inspector_ui::edit_effect_click.run_if(any_with_component::<inspector_ui::EditEffectBtn>),
+            ),
+        );
         convert_actions::register(app);
         // Old effects: the project-open conversion, then scene effects moved
         // onto what it wrote. Not gated on the editor state: they key off
         // `CurrentProject`, which exists exactly when there is a project.
+        //
+        // `start_scan` stays ungated: it is what notices a project opening or
+        // closing, and a gate that missed the close would leave it believing
+        // the old project was still scanned. The rest wait for their work:
+        // a pass in flight, an inline effect to write out, an effect to
+        // repoint. `repoint_old_effects` reads `is_changed`, which compares
+        // against its own last run, so an effect added while it was skipped is
+        // still seen as changed on the first frame it runs again.
         app.init_resource::<legacy::LegacyScan>().add_systems(
             Update,
             (
                 legacy::start_scan,
-                legacy::finish_scan,
-                legacy::write_inline_effects,
-                legacy::repoint_old_effects,
+                legacy::finish_scan.run_if(legacy::scan_in_flight),
+                legacy::write_inline_effects
+                    .run_if(any_with_component::<renzora_particles::legacy::InlineLegacyEffect>),
+                legacy::repoint_old_effects.run_if(any_with_component::<ParticleSystem>),
             )
                 .chain(),
         );
@@ -307,13 +326,29 @@ impl Plugin for ParticlesEditorPlugin {
                 // own opening check. No particle tab is the usual answer.
                 legacy::open_particle_documents_as_vfx.run_if(particle_tab_active),
                 state::load_active_document.run_if(state::active_document_unloaded),
+                // Left running: it drains a message stream, and skipping it
+                // would hand the next run stale reload events to sort out.
                 state::adopt_external_changes,
                 state::observe_edits.run_if(|s: Res<state::VfxEditorState>| s.is_open()),
-                workspace::ensure_panels,
+                // A pure function of the active document, so it only has work
+                // on a frame the context changed. Not gated on the effect
+                // panels being visible: this is what brings them forward.
+                // `EditorContext` is initialised by the editor framework and
+                // never removed, so a removal can't slip past the gate.
+                workspace::ensure_panels
+                    .run_if(resource_exists_and_changed::<renzora_editor_framework::EditorContext>),
             )
                 .chain()
                 .run_if(in_state(SplashState::Editor)),
         );
-        app.add_systems(Update, animate::pin_context_menu.run_if(in_state(SplashState::Editor)));
+        // Only a hovered value field opens the menu, and those exist only while
+        // an effect's fields are built. The press it remembers is overwritten
+        // by the next right press, so pausing between gestures loses nothing.
+        app.add_systems(
+            Update,
+            animate::pin_context_menu
+                .run_if(in_state(SplashState::Editor))
+                .run_if(any_with_component::<animate::AnimatablePin>),
+        );
     }
 }

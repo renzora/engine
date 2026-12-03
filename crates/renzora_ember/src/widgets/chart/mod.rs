@@ -34,7 +34,8 @@ impl Plugin for ChartPlugin {
         }
         bevy::asset::embedded_asset!(app, "chart.wesl");
         app.add_plugins(UiMaterialPlugin::<ChartMaterial>::default());
-        app.add_systems(Update, (chart_attach, chart_sync));
+        // Both work on a chart's own entities: idle without one.
+        app.add_systems(Update, (chart_attach, chart_sync).run_if(any_with_component::<ChartData>));
     }
 }
 

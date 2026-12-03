@@ -32,7 +32,7 @@ use renzora_ember::widgets::{
     text_input, toggle_switch, EmberTextInput, HoverTooltip, MenuAction, ScreenMenu, Section,
 };
 use renzora_ember::theme::{accent, faint_bg, rgb, section_bg, text_muted, text_primary};
-use renzora_ember::UiInteraction;
+use renzora_ember::{UiInteraction, UiInteractionReactions};
 use renzora_scripting::{ScriptComponent, ScriptEngine, ScriptValue};
 
 pub fn register(app: &mut App) {
@@ -66,9 +66,8 @@ pub fn register(app: &mut App) {
             // nothing, and it walks `ScriptsRoot`s only.
             rebuild_scripts.run_if(any_with_component::<ScriptsRoot>),
             remember_script_sections,
-            script_remove_click,
-            script_preview_click,
-            script_open_click,
+            (script_remove_click, script_preview_click, script_open_click)
+                .in_set(UiInteractionReactions),
             add_script_drop,
             add_script_drop_highlight,
             add_script_open,

@@ -33,7 +33,7 @@ pub mod icons;
 pub mod inspector;
 /// Hovered / pressed state from Bevy's picking: [`UiInteraction`].
 pub mod interaction;
-pub use interaction::UiInteraction;
+pub use interaction::{UiInteraction, UiInteractionReactions};
 pub mod ui_cursor;
 pub use ui_cursor::UiCursor;
 // The in-game `.html` UI runtime. Gated so the lean export can drop it (and its

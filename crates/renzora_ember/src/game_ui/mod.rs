@@ -190,9 +190,16 @@ impl Plugin for GameUiPlugin {
         //
         // Split across two calls only because a system tuple maxes out at 20
         // elements; there is no ordering relationship between the groups.
+        //
+        // Gated on a game UI existing at all: every one of these works on game
+        // UI widgets, which the healers above keep under a canvas, and most
+        // scenes (and the editor itself) have none. None keeps a `Local` or
+        // reads a message stream, and a theme or tween change made while the
+        // gate was shut is still newer than their last run when it opens.
+        let any_game_ui = any_match_filter::<Or<(With<UiCanvas>, With<UiWidget>)>>;
         app.add_systems(
             Update,
-            (systems::apply_bar_fill, systems::apply_image_fill),
+            (systems::apply_bar_fill, systems::apply_image_fill).run_if(any_game_ui),
         );
         app.add_systems(
             Update,
@@ -216,7 +223,8 @@ impl Plugin for GameUiPlugin {
                 systems::ui_tween_system,
                 systems::ensure_style_components,
                 systems::apply_widget_style_system,
-            ),
+            )
+                .run_if(any_game_ui),
         );
 
         info!("[runtime] GameUiPlugin");
