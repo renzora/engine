@@ -104,7 +104,16 @@ pub fn clear_transient_dirty_flags(mut computed_layout_query: Query<&mut Compute
     computed_layout_query
         .par_iter_mut()
         .for_each(|mut computed_layout| {
-            computed_layout.clear_transient_dirty_flags();
+            // RENZORA PATCH: clear only a node that has a flag set. Writing
+            // `false` over `false` through the mutable access marked every
+            // node's `ComputedLayout` changed every frame, and the editor has
+            // thousands of nodes of which a handful are dirty on any frame.
+            if computed_layout.layout_dirty()
+                || computed_layout.self_dirty()
+                || computed_layout.subtree_dirty()
+            {
+                computed_layout.clear_transient_dirty_flags();
+            }
         });
 }
 

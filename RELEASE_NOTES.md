@@ -1,5 +1,12 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 12:33
+- perf(ui): the UI draw order is only rebuilt on frames where a node, its parent or its z-index changed
+
+## 2026-12-03 12:24
+- perf(engine): 2D draw order is no longer worked out in scenes with no 2D content
+- perf(virtual-geometry): meshes that are not from an `.rvg` model are no longer looked up again every frame
+
 ## 2026-12-03 12:21
 - perf(editor): about 500 editor and engine systems no longer run on frames where they have nothing to do
 - fix(viewport): the 2D eyedropper no longer marks the viewport settings changed every frame

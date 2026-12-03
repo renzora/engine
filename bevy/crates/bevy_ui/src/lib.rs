@@ -82,6 +82,9 @@ use bevy_camera::CameraUpdateSystems;
 use bevy_ecs::prelude::*;
 use layout::clipping::update_clipping_system;
 use stack::ui_stack_system;
+// RENZORA PATCH: public so `renzora_ember/tests/ui_stack_gate.rs` can test the
+// gate (bevy_ui's own tests never run in our workspace).
+pub use stack::ui_stack_needs_update;
 pub use stack::{ComputedStackIndex, UiStack};
 use update::propagate_ui_target_cameras;
 
@@ -203,7 +206,10 @@ impl Plugin for UiPlugin {
                 )
                     .chain()
                     .in_set(UiSystems::Layout),
-                ui_stack_system.in_set(UiSystems::Stack),
+                // RENZORA PATCH: see `stack::ui_stack_needs_update`.
+                ui_stack_system
+                    .run_if(ui_stack_needs_update)
+                    .in_set(UiSystems::Stack),
                 update_clipping_system.in_set(UiSystems::Clipping),
                 // Potential conflicts: `Assets<Image>`
                 // They run independently since `widget::image_node_system` will only ever observe

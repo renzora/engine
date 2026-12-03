@@ -81,6 +81,52 @@ pub(crate) struct StackRoot {
 }
 
 /// Generates the render stack for UI nodes.
+/// RENZORA PATCH: whether [`ui_stack_system`] has anything to do.
+///
+/// The stack depends only on which UI nodes exist, how they are parented, in
+/// what order, which are ghosts, and their `ZIndex` and `GlobalZIndex`. The
+/// system walks the whole UI tree every frame to look for a change in any of
+/// those, and on almost every frame finds none: about 0.35 to 0.9 ms in the
+/// editor. This asks the same question of change detection instead.
+///
+/// A change made while the system is skipped is still newer than its last run
+/// when it next runs, so nothing is lost by skipping. Each removal reader is
+/// drained, so one removal opens the gate once (`any_component_removed` does
+/// the same), and none short-circuits, so none keeps a stale removal for a
+/// later frame. `ChildOf` and `Children` removals are counted on any entity,
+/// which is conservative: a scene entity losing its parent runs the system once.
+#[allow(clippy::type_complexity, reason = "one filter per input of the stack")]
+pub fn ui_stack_needs_update(
+    changed: Query<
+        (),
+        (
+            With<ComputedStackIndex>,
+            Or<(
+                Added<ComputedStackIndex>,
+                Changed<ZIndex>,
+                Changed<GlobalZIndex>,
+                Changed<ChildOf>,
+                Changed<Children>,
+                Added<GhostNode>,
+            )>,
+        ),
+    >,
+    mut removed_nodes: RemovedComponents<ComputedStackIndex>,
+    mut removed_zindices: RemovedComponents<ZIndex>,
+    mut removed_global_zindices: RemovedComponents<GlobalZIndex>,
+    mut removed_parents: RemovedComponents<ChildOf>,
+    mut removed_children: RemovedComponents<Children>,
+    mut removed_ghosts: RemovedComponents<GhostNode>,
+) -> bool {
+    let removed = removed_nodes.read().count()
+        + removed_zindices.read().count()
+        + removed_global_zindices.read().count()
+        + removed_parents.read().count()
+        + removed_children.read().count()
+        + removed_ghosts.read().count();
+    removed > 0 || !changed.is_empty()
+}
+
 pub fn ui_stack_system(
     mut local_cache: Local<Vec<(Entity, i32, Option<&'static Children>, bool, Option<i32>)>>,
     mut stack_roots: Local<Vec<((Entity, Option<i32>), StackRoot, Range<usize>)>>,
