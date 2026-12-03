@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 16:54
+- perf(rendering): virtual geometry no longer rebuilds its instance list on frames where nothing in the scene changed
+- perf(editor): the editor window no longer renders into an unused multisampled buffer
+
 ## 2026-12-03 15:08
 - fix(rendering): SSR no longer washes out rough surfaces such as foliage and stone or makes them look metallic
 

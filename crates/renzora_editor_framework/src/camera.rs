@@ -83,6 +83,13 @@ pub fn spawn_ui_camera(mut commands: Commands) {
             ..default()
         },
         EditorUiCamera,
+        // `Camera2d` brings `Msaa::Sample4` with it, which gave the window a
+        // 4x multisampled colour target, cleared and resolved every frame.
+        // Nothing drawn here needs it: Bevy's UI shader antialiases its own
+        // edges and draws to the resolved target, and text is rasterized
+        // glyphs. At the editor's window size that was about 38 MB of GPU
+        // memory and a full-screen resolve for no visible difference.
+        Msaa::Off,
         // Make this the default target for bevy_ui roots that don't set their
         // own `UiTargetCamera`. The bevy_ui editor shell (`renzora_shell`)
         // renders onto this existing camera so we don't add a second active

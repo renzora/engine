@@ -6,6 +6,11 @@
 //! rewritten every frame; they are small (192 bytes each). A skinned instance
 //! also gets a skin job, which `skin.wesl` turns into this frame's deformed
 //! copy of its vertices.
+//!
+//! "Every frame" means every frame something changed: when the extracted
+//! instances, their materials' bind group slots and the mesh slots are all as
+//! the last build left them, the list on the GPU is already right and
+//! `prepare` keeps it (see `GpuScene::built_from`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -383,6 +388,41 @@ pub(crate) struct GpuScene {
     pub skin_jobs: Option<Buffer>,
     pub skin_params: Option<Buffer>,
     pub skinned_vertex_count: u32,
+    /// Everything `prepare` read to build the current instance list, one entry
+    /// per extracted instance. A static scene extracts the same list every
+    /// frame, and rebuilding it anyway cost about a millisecond of render
+    /// thread on the Bistro (thousands of matrix inverses, a fresh map of
+    /// previous transforms, two new buffers and a megabyte upload) to produce
+    /// bytes identical to the ones already on the GPU.
+    built_from: Vec<InstanceKey>,
+    /// The scratch list the next frame's keys are gathered into, swapped with
+    /// `built_from` so neither is reallocated per frame.
+    keys_scratch: Vec<InstanceKey>,
+    /// The last build left every instance's previous transform equal to its
+    /// current one. Until it does, a repeat of the same list still has to be
+    /// rebuilt once more: the frame after a move must write the new transform
+    /// as "previous" too, or TAA and motion blur keep seeing the move forever.
+    settled: bool,
+}
+
+/// What one instance's GPU entries are made from: the extracted instance plus
+/// what `prepare` looked up for it, so a material re-prepared into another
+/// bind group slot, or a skin given another joint range, counts as a change.
+#[derive(PartialEq)]
+struct InstanceKey {
+    main: MainEntity,
+    mesh: MeshKey,
+    transform: Affine3A,
+    not_shadow_receiver: bool,
+    double_sided: bool,
+    masked: bool,
+    material: UntypedAssetId,
+    layers: [u32; 2],
+    skinned: bool,
+    transparent: bool,
+    center: Vec3,
+    binding: Option<(MaterialBindGroupIndex, u32)>,
+    joint_base: Option<u32>,
 }
 
 impl GpuScene {
@@ -409,6 +449,21 @@ impl GpuScene {
     /// Each bucket's first slot, masked ones first.
     pub fn bucket_bases(&self) -> impl Iterator<Item = u32> + '_ {
         self.masked.iter().map(|b| b.base).chain(self.transparent.iter().map(|t| t.base))
+    }
+
+    /// Forget the instance list, before building a new one or when nothing is
+    /// left to draw.
+    fn reset_frame(&mut self) {
+        self.materials.clear();
+        self.masked.clear();
+        self.transparent.clear();
+        self.masked_total = 0;
+        self.instance_count = 0;
+        self.pair_count = 0;
+        self.layers = [0; 2];
+        self.skinned_vertex_count = 0;
+        self.skin_jobs = None;
+        self.skin_params = None;
     }
 
     /// A stable id per material, 1-based: 0 is "no virtual geometry" in the
@@ -544,18 +599,11 @@ pub(crate) fn prepare(
     settings: Option<Res<VirtualGeometrySettingsRender>>,
 ) {
     let gpu = &mut *gpu;
-    gpu.materials.clear();
-    gpu.masked.clear();
-    gpu.transparent.clear();
-    gpu.masked_total = 0;
-    gpu.instance_count = 0;
-    gpu.pair_count = 0;
-    gpu.layers = [0; 2];
-    gpu.skinned_vertex_count = 0;
-    gpu.skin_jobs = None;
-    gpu.skin_params = None;
     if scene.instances.is_empty() {
+        gpu.reset_frame();
         gpu.previous.clear();
+        gpu.built_from.clear();
+        gpu.settled = false;
         // Nothing converted is left (its scene closed): let go of the cluster
         // pool and every buffer built from it, which streaming only ever
         // frees while some instance still keeps the scene running. The
@@ -571,8 +619,43 @@ pub(crate) fn prepare(
         return;
     }
     let budget = settings.map_or(DEFAULT_BUDGET, |s| s.budget_bytes);
+    let generation = gpu.generation;
     gpu.update_geometry(&scene, budget, &device, &queue);
 
+    // Streaming runs every frame regardless (above); the instance list only
+    // when something it is built from moved. A new generation means a buffer
+    // or the mesh slots were replaced, which the list's offsets depend on.
+    let mut keys = std::mem::take(&mut gpu.keys_scratch);
+    keys.clear();
+    keys.extend(scene.instances.iter().map(|inst| InstanceKey {
+        main: inst.main,
+        mesh: inst.mesh,
+        transform: inst.transform,
+        not_shadow_receiver: inst.not_shadow_receiver,
+        double_sided: inst.double_sided,
+        masked: inst.masked,
+        material: inst.material,
+        layers: inst.layers,
+        skinned: inst.skinned,
+        transparent: inst.transparent,
+        center: inst.center,
+        binding: render_materials
+            .get(inst.material)
+            .map(|m| (m.binding.group, u32::from(m.binding.slot))),
+        joint_base: if inst.skinned {
+            skins.as_ref().and_then(|s| s.skin_index(inst.main))
+        } else {
+            None
+        },
+    }));
+    if gpu.settled && generation == gpu.generation && keys == gpu.built_from {
+        gpu.keys_scratch = keys;
+        return;
+    }
+    gpu.keys_scratch = std::mem::replace(&mut gpu.built_from, keys);
+    gpu.reset_frame();
+
+    let mut settled = true;
     let mut instances: Vec<GpuInstance> = Vec::with_capacity(scene.instances.len());
     let mut previous = HashMap::with_capacity(scene.instances.len());
     let mut pairs = 0u32;
@@ -618,6 +701,7 @@ pub(crate) fn prepare(
             .get(&inst.main)
             .copied()
             .unwrap_or(world_from_local);
+        settled &= previous_world_from_local == world_from_local;
         previous.insert(inst.main, world_from_local);
         let (transpose_a, transpose_b) = affine.inverse_transpose_3x3();
 
@@ -764,6 +848,7 @@ pub(crate) fn prepare(
         usage: BufferUsages::STORAGE,
     }));
     gpu.previous = previous;
+    gpu.settled = settled;
     gpu.instance_count = instances.len() as u32;
     gpu.pair_count = pairs;
     if instances.is_empty() {
