@@ -175,7 +175,11 @@ impl Plugin for AntiAliasingEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] AntiAliasingEditorPlugin");
         app.extend_inspector("camera", camera_rows());
-        app.register_inspector(anti_aliasing_entry());
-        app.register_inspector(cas_entry());
+        app.register_inspector(anti_aliasing_entry())
+            .inspector_reads::<AntiAliasing>("anti_aliasing")
+            .inspector_reads::<Camera>("anti_aliasing")
+            .inspector_reads::<Camera2d>("anti_aliasing");
+        app.register_inspector(cas_entry())
+            .inspector_reads::<CasSettings>("cas");
     }
 }

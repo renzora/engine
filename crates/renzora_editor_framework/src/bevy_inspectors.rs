@@ -393,16 +393,39 @@ pub fn register_bevy_inspectors(registry: &mut InspectorRegistry) {
     // (`renzora_inspector::native`), which is where a component list has no
     // business being anyway — none of them are components you can add or remove.
     registry.register(transform_entry());
+    registry
+        .reads::<Transform>("transform")
+        .reads::<renzora_animation_api::EditorEulerCache>("transform");
     registry.register(directional_light_entry());
+    // The Sun hides the shadow switches; the cascade fields read their config.
+    registry
+        .reads::<DirectionalLight>("directional_light")
+        .reads::<renzora_world_api::Sun>("directional_light")
+        .reads::<CascadeShadowConfig>("directional_light");
     registry.register(point_light_entry());
+    registry.reads::<PointLight>("point_light");
     registry.register(spot_light_entry());
+    registry.reads::<SpotLight>("spot_light");
     registry.register(rect_light_entry());
+    registry.reads::<RectLight>("rect_light");
     registry.register(ambient_light_entry());
+    registry.reads::<AmbientLight>("ambient_light");
     registry.register(generated_environment_map_entry());
+    registry.reads::<GeneratedEnvironmentMapLight>("generated_environment_map_light");
     registry.register(text_font_entry());
+    registry.reads::<TextFont>("text_font");
     registry.register(text_rich_entry());
+    registry
+        .reads::<Text>("text_rich")
+        .reads::<Text2d>("text_rich");
     registry.register(camera_entry());
+    registry
+        .reads::<Camera>("camera")
+        .reads::<Projection>("camera")
+        .reads::<bevy::camera::Exposure>("camera")
+        .reads::<renzora_scene_api::CameraRenderResolution>("camera");
     registry.register(camera_presets_entry());
+    registry.reads::<Camera3d>("camera_presets");
     // No `camera3d` section either, for the same reason as `mesh3d` below: its
     // one field was a read-only "Perspective 3D", on an entity the Camera
     // section above it is already describing. It said the entity is a 3D camera
@@ -410,10 +433,19 @@ pub fn register_bevy_inspectors(registry: &mut InspectorRegistry) {
     // No `mesh3d` section: its one field was a read-only "Mesh attached", which
     // told you nothing the Material section and the viewport didn't already.
     registry.register(environment_map_light_entry());
+    registry
+        .reads::<EnvironmentMapLight>("environment_map_light")
+        .reads::<renzora_animation_api::EditorEulerCache>("environment_map_light");
     registry.register(light_probe_entry());
+    registry
+        .reads::<LightProbe>("light_probe")
+        .reads::<renzora_scene_api::ReflectionProbeSource>("light_probe");
     registry.register(parallax_correction_entry());
+    registry.reads::<ParallaxCorrection>("parallax_correction");
     registry.register(lightmap_entry());
+    registry.reads::<Lightmap>("lightmap");
     registry.register(volumetric_light_entry());
+    registry.reads::<VolumetricLight>("volumetric_light");
     // `volumetric_fog_entry()` removed -- `renzora_volumetric_fog` now
     // provides the inspector entry (same `type_id: "volumetric_fog"`)
     // backed by a Settings wrapper that routes from the
@@ -421,8 +453,11 @@ pub fn register_bevy_inspectors(registry: &mut InspectorRegistry) {
     // The sheet grid (H/V Frames, Frame) is merged into the Sprite Image
     // section — there is no separate Sprite Sheet section. Same for Y Sort:
     // its toggle + fields live in the Sprite Image card.
+    // No reads for `sprite_image`: its size fields fall back to the loaded
+    // image's size, which lives in `Assets<Image>`.
     registry.register(sprite_image_entry());
     registry.register(mesh_lod_entry());
+    registry.reads::<renzora_scene_api::MeshLod>("mesh_lod");
     // The Mesh section (swap a shape or a model) is `renzora_scene`'s, since
     // the swap needs the engine's rehydration.
 }

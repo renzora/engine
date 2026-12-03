@@ -435,8 +435,10 @@ impl Plugin for AnimationEditorPlugin {
 
         {
             use renzora_editor_api::AppEditorExt;
-            app.register_inspector(inspector::animator_inspector_entry());
-            app.register_inspector(inspector::follow_node_inspector_entry());
+            app.register_inspector(inspector::animator_inspector_entry())
+                .inspector_reads::<renzora_animation::AnimatorComponent>("animator");
+            app.register_inspector(inspector::follow_node_inspector_entry())
+                .inspector_reads::<renzora_scene_api::FollowNode>("follow_node");
         }
         inspector_ui::register(app);
 

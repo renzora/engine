@@ -99,8 +99,13 @@ pub fn register_physics_inspectors(app: &mut App) {
     use renzora_editor_api::{AppEditorExt, EntityPreset};
 
     app.register_inspector(physics_body_entry())
+        .inspector_reads::<PhysicsBodyData>("physics_body")
         .register_inspector(collision_shape_entry())
-        .register_inspector(crate::vehicle_inspector::vehicle_entry());
+        .inspector_reads::<CollisionShapeData>("collision_shape")
+        // The axle dropdowns' options walk the children, but those are the
+        // section's own signature; every field value reads `Vehicle` alone.
+        .register_inspector(crate::vehicle_inspector::vehicle_entry())
+        .inspector_reads::<renzora_physics_api::vehicle::Vehicle>("vehicle");
     // Native (bevy_ui) inspector drawers.
     app.register_native_inspector_ui("physics_body", physics_body_native);
     app.register_native_inspector_ui("collision_shape", collision_shape_native);

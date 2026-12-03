@@ -70,6 +70,7 @@ pub struct AutoExposureEditorPlugin;
 
 impl Plugin for AutoExposureEditorPlugin {
     fn build(&self, app: &mut App) {
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<AutoExposureSettings>("auto_exposure");
     }
 }

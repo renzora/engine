@@ -55,6 +55,7 @@ pub struct DepthOfFieldEditorPlugin;
 impl Plugin for DepthOfFieldEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] DepthOfFieldEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<DepthOfFieldSettings>("depth_of_field");
     }
 }

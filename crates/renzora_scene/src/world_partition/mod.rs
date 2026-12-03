@@ -299,7 +299,8 @@ pub(crate) fn register(app: &mut App) {
     use renzora_shell_api::{EntityAction, RegisterEntityAction};
     use renzora_editor_framework::AppEditorExt;
 
-    app.register_inspector(world_partition_entry());
+    app.register_inspector(world_partition_entry())
+        .inspector_reads::<WorldPartition>("world_partition");
     app.register_entity_action(
         EntityAction::new("partition_into_cells", partition_from_hierarchy)
             .label("hierarchy.action.partition_into_cells", "Partition into cells")

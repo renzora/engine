@@ -258,7 +258,9 @@ pub struct ParticlesEditorPlugin;
 impl Plugin for ParticlesEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] ParticlesEditorPlugin");
-        app.register_inspector(particle_system_entry());
+        app.register_inspector(particle_system_entry())
+            .inspector_reads::<ParticleSystem>("particle_system")
+            .inspector_reads::<ParticlePlayback>("particle_system");
         // The drawn layout; the declarative fields stay registered under it
         // for search, keyframing and anything else that reads them.
         app.register_native_inspector_ui("particle_system", inspector_ui::particle_system_ui);

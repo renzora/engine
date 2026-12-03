@@ -200,6 +200,7 @@ pub struct CloudsEditorPlugin;
 impl Plugin for CloudsEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] CloudsEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<CloudsData>("clouds");
     }
 }

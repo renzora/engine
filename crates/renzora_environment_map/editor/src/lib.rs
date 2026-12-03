@@ -60,6 +60,7 @@ pub struct EnvironmentMapEditorPlugin;
 impl Plugin for EnvironmentMapEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] EnvironmentMapEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<EnvironmentMapComponentSettings>("environment_map");
     }
 }

@@ -41,6 +41,7 @@ impl Plugin for TerrainEditorPlugin {
         // the component body (`panel`); the old Landscape Material section
         // and the Generate / Resize / Edit Terrain entry points are folded in.
         app.register_inspector(terrain_data_entry())
+            .inspector_reads::<TerrainData>("terrain_data")
             .init_resource::<TerrainInspectorTab>()
             .init_resource::<ShownTerrainTab>()
             .init_resource::<systems::HeightPick>()

@@ -32,6 +32,8 @@ const DEFAULT_SHAPE: &str = "cube";
 pub(crate) fn register(app: &mut App) {
     use renzora_editor_framework::AppEditorExt;
     app.register_inspector(mesh_entry())
+        .inspector_reads::<MeshPrimitive>("mesh_source")
+        .inspector_reads::<MeshInstanceData>("mesh_source")
         .register_native_inspector_ui("mesh_source", mesh_source_ui);
 }
 

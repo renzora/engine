@@ -87,7 +87,7 @@ pub(super) fn build_field_row_with_label(
             entity,
             field_name: field.name,
             type_id,
-            cid: field.cid,
+            cid: super::spec::primary(&field.cid),
         };
         let reset = build_reset_button(commands, fonts, btn);
         commands.entity(value).add_child(reset);
@@ -122,9 +122,9 @@ pub(super) fn build_field_row_with_label(
     // after the section is built (Solari's DLSS Mode, once the denoiser is
     // switched away from DLSS) has to go too, or it stays on screen with its
     // control fallen back to a default.
-    let (get_fn, cid) = (field.get_fn.clone(), field.cid);
+    let (get_fn, cid) = (field.get_fn.clone(), field.cid.clone());
     bind_display(commands, row, move |w| {
-        tracked_read(w, entity, cid, |world| get_fn(world, entity)).is_some()
+        tracked_read(w, entity, &cid, |world| get_fn(world, entity)).is_some()
     });
     row
 }
@@ -282,7 +282,7 @@ fn build_field_value(
 ) {
     // Which component this field reads, for the dependency the value closures
     // declare — see [`tracked_read`].
-    let cid = field.cid;
+    let cid = field.cid.clone();
     match field.kind {
         FieldKind::Float { speed, min, max } => {
             let init = if let FieldInit::Float(v) = field.init { v } else { 0.0 };
@@ -295,7 +295,7 @@ fn build_field_value(
             bind_2way(
                 commands,
                 dv,
-                move |w| match tracked_read(w, entity, cid, |world| get_r(world, entity)) {
+                move |w| match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                     Some(FieldValue::Float(v)) => v,
                     _ => 0.0,
                 },
@@ -319,7 +319,7 @@ fn build_field_value(
             bind_2way(
                 commands,
                 dv,
-                move |w| match tracked_read(w, entity, cid, |world| get_r(world, entity)) {
+                move |w| match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                     Some(FieldValue::Float(v)) => v,
                     _ => 0.0,
                 },
@@ -342,11 +342,11 @@ fn build_field_value(
             for (i, (axis, color)) in AXES.iter().enumerate() {
                 let dv = drag_value(commands, &fonts.ui, axis, *color, init[i], speed.max(0.001));
                 let (get_fn, set_fn, name) = (field.get_fn.clone(), field.set_fn.clone(), field.name);
-                let get_r = get_fn.clone();
+                let (get_r, cid) = (get_fn.clone(), cid.clone());
                 bind_2way(
                     commands,
                     dv,
-                    move |w| match tracked_read(w, entity, cid, |world| get_r(world, entity)) {
+                    move |w| match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                         Some(FieldValue::Vec3(a)) => a[i],
                         _ => 0.0,
                     },
@@ -372,7 +372,7 @@ fn build_field_value(
             bind_2way(
                 commands,
                 sw,
-                move |w| matches!(tracked_read(w, entity, cid, |world| get_r(world, entity)), Some(FieldValue::Bool(true))),
+                move |w| matches!(tracked_read(w, entity, &cid, |world| get_r(world, entity)), Some(FieldValue::Bool(true))),
                 move |w, v: &bool| record_field_change(w, entity, name, get_fn.clone(), set_fn.clone(), FieldValue::Bool(*v)),
             );
             commands.entity(value_parent).add_child(sw);
@@ -382,7 +382,7 @@ fn build_field_value(
             let get_r = get_fn.clone();
             let editor = renzora_ember::inspector::color_field(
                 commands,
-                move |w| match tracked_read(w, entity, cid, |world| get_r(world, entity)) {
+                move |w| match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                     Some(FieldValue::Color(c)) => c,
                     _ => [0.0; 3],
                 },
@@ -395,7 +395,7 @@ fn build_field_value(
             let get_r = get_fn.clone();
             let editor = renzora_ember::inspector::color_field_rgba(
                 commands,
-                move |w| match tracked_read(w, entity, cid, |world| get_r(world, entity)) {
+                move |w| match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                     Some(FieldValue::ColorRgba(c)) => c,
                     _ => [0.0; 4],
                 },
@@ -415,7 +415,7 @@ fn build_field_value(
             bind_text_input(
                 commands,
                 ti,
-                move |w| match tracked_read(w, entity, cid, |world| get_r(world, entity)) {
+                move |w| match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                     Some(FieldValue::String(s)) => s,
                     _ => String::new(),
                 },
@@ -444,7 +444,7 @@ fn build_field_value(
                 commands,
                 dd,
                 move |w| {
-                    let cur = match tracked_read(w, entity, cid, |world| get_r(world, entity)) {
+                    let cur = match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                         Some(FieldValue::Enum(s)) => s,
                         _ => String::new(),
                     };
@@ -480,7 +480,7 @@ fn build_field_value(
                 commands,
                 dd,
                 move |w| {
-                    let cur = match tracked_read(w, entity, cid, |world| get_r(world, entity)) {
+                    let cur = match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                         Some(FieldValue::Enum(s)) => s,
                         _ => String::new(),
                     };
@@ -534,7 +534,7 @@ fn build_field_value(
             bind_2way(
                 commands,
                 dd,
-                move |w| match tracked_read(w, entity, cid, |world| get_r(world, entity)) {
+                move |w| match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                     Some(FieldValue::Float(v)) => v.round().max(0.0) as usize,
                     _ => 0,
                 },

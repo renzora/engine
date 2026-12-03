@@ -57,6 +57,7 @@ pub struct OitEditorPlugin;
 impl Plugin for OitEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] OitEditorPlugin");
-        app.register_inspector(oit_entry());
+        app.register_inspector(oit_entry())
+            .inspector_reads::<OitSettings>("oit");
     }
 }

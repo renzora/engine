@@ -295,7 +295,8 @@ pub struct SkyboxEditorPlugin;
 impl Plugin for SkyboxEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] SkyboxEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<SkyboxData>("skybox");
         app.register_native_inspector_ui("skybox", native_inspector::skybox_native);
         app.add_systems(
             Update,

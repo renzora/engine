@@ -79,12 +79,25 @@ pub struct HuiInspectorPlugin;
 
 impl Plugin for HuiInspectorPlugin {
     fn build(&self, app: &mut App) {
-        app.register_inspector(node_entry());
-        app.register_inspector(background_color_entry());
-        app.register_inspector(border_color_entry());
-        app.register_inspector(text_font_entry());
-        app.register_inspector(text_color_entry());
-        app.register_inspector(image_node_entry());
+        app.register_inspector(node_entry())
+            .inspector_reads::<MarkupSource>("hui_node")
+            .inspector_reads::<Node>("hui_node");
+        app.register_inspector(background_color_entry())
+            .inspector_reads::<MarkupSource>("hui_background_color")
+            .inspector_reads::<BackgroundColor>("hui_background_color");
+        app.register_inspector(border_color_entry())
+            .inspector_reads::<MarkupSource>("hui_border_color")
+            .inspector_reads::<BorderColor>("hui_border_color");
+        app.register_inspector(text_font_entry())
+            .inspector_reads::<MarkupSource>("hui_text_font")
+            .inspector_reads::<TextFont>("hui_text_font");
+        app.register_inspector(text_color_entry())
+            .inspector_reads::<MarkupSource>("hui_text_color")
+            .inspector_reads::<TextColor>("hui_text_color");
+        // The Source field shows a constant empty slot, so only `has_fn` reads.
+        app.register_inspector(image_node_entry())
+            .inspector_reads::<MarkupSource>("hui_image_node")
+            .inspector_reads::<MarkupImage>("hui_image_node");
     }
 }
 

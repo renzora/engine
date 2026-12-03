@@ -169,7 +169,8 @@ pub struct SsaoEditorPlugin;
 impl Plugin for SsaoEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] SsaoEditorPlugin");
-        app.register_inspector(ssao_entry());
+        app.register_inspector(ssao_entry())
+            .inspector_reads::<WorldEnvironment>("world_env_ssao");
         app.register_native_inspector_ui("world_env_ssao", ssao_native_ui);
     }
 }

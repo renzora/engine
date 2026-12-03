@@ -80,6 +80,7 @@ pub struct AtmosphereEditorPlugin;
 impl Plugin for AtmosphereEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] AtmosphereEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<AtmosphereComponentSettings>("atmosphere");
     }
 }

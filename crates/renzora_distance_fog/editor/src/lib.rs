@@ -117,7 +117,8 @@ pub struct DistanceFogEditorPlugin;
 impl Plugin for DistanceFogEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] DistanceFogEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<WorldEnvironment>("world_env_fog");
         app.register_native_inspector_ui("world_env_fog", fog_native_ui);
     }
 }

@@ -65,19 +65,20 @@ pub(crate) struct FieldSpec {
     pub(crate) extensions: Vec<String>,
     /// `AssetCreatable` fields only: the "+" button's create-in-place action.
     pub(crate) create_fn: Option<Mutate>,
-    /// The component this field reads, when it could be resolved from the
-    /// section's type path.
+    /// The components this field reads on the inspected entity, when known.
     ///
     /// `get_fn` is a contract-crate `fn(&World, Entity)` and cannot take an
     /// `&Rx`, so the binding around it would otherwise have to give up on
-    /// tracking entirely — which is what pinned most of the inspector dirty.
-    /// Naming the component lets the binding *declare* the dependency instead:
-    /// of 248 `get_fn` definitions in the workspace, 247 are literally
-    /// `|w, e| w.get::<C>(e).map(..)` and the one exception ignores both
-    /// arguments, so `(entity, component)` is what they read.
+    /// tracking entirely, which is what pinned most of the inspector dirty.
+    /// Naming the components lets the binding *declare* the dependency
+    /// instead. A registry section's come from `InspectorRegistry::reads`
+    /// (its `type_id` is a short id like `"clouds"`, not a type path, so it
+    /// cannot be resolved; for a long time every registry field silently fell
+    /// back to untracked because of that), a reflected section's from its
+    /// type path. Rows another crate added with `extend` get `None`.
     ///
-    /// `None` falls back to untracked — unchanged behaviour.
-    pub(crate) cid: Option<ComponentId>,
+    /// `None` falls back to untracked: unchanged behaviour.
+    pub(crate) cid: Option<Reads>,
     /// A group's fields; empty for every other kind.
     pub(crate) children: Vec<FieldSpec>,
 }
@@ -90,38 +91,63 @@ pub(crate) struct FieldSpec {
 pub(crate) fn tracked_read<T>(
     rx: &Rx,
     entity: Entity,
-    cid: Option<ComponentId>,
+    cid: &Option<Reads>,
     f: impl FnOnce(&World) -> T,
 ) -> T {
     match cid {
-        Some(cid) => {
-            rx.track_component_id(entity, cid);
+        Some(reads) => {
+            for &id in reads.iter() {
+                rx.track_component_id(entity, id);
+            }
             f(rx.manually_tracked())
         }
-        // Unknown component: stay conservative, exactly as before.
+        // Unknown components: stay conservative, exactly as before.
         None => f(rx.untracked()),
     }
 }
 
-/// Resolve a reflected type path (`"bevy_transform::components::Transform"`) to
-/// the `ComponentId` the world knows it by, so a binding can depend on it.
+/// The components a section's fields read, shared by every field binding in
+/// it. Never empty: a section with nothing declared has `None` instead.
+pub(crate) type Reads = std::sync::Arc<[ComponentId]>;
+
+/// The first of a section's components, which the reset button tries first
+/// as the field's owner.
+pub(crate) fn primary(cid: &Option<Reads>) -> Option<ComponentId> {
+    cid.as_ref().and_then(|reads| reads.first().copied())
+}
+
+/// The components a section's fields read, so their bindings can depend on
+/// them: those its registry entry declared with `InspectorRegistry::reads`,
+/// else, for a reflected section whose id is a type path
+/// (`"bevy_transform::components::Transform"`), that type.
 ///
-/// `None` for anything not registered or not a component — the caller then
-/// falls back to untracked, which is always safe.
-pub(crate) fn component_id_for(world: &World, type_path: &str) -> Option<ComponentId> {
+/// `None` when neither applies, or a declared type is not registered as a
+/// component yet. The caller then falls back to untracked, which is always
+/// safe.
+pub(crate) fn component_id_for(world: &World, type_id: &str) -> Option<Reads> {
+    if let Some(registry) = world.get_resource::<renzora_editor_framework::InspectorRegistry>() {
+        let declared: Vec<std::any::TypeId> = registry.section_reads(type_id).collect();
+        if !declared.is_empty() {
+            // All or nothing: tracking only the components that resolved
+            // would miss changes to the others.
+            let ids: Option<Vec<ComponentId>> =
+                declared.iter().map(|t| world.components().get_id(*t)).collect();
+            return ids.map(Into::into);
+        }
+    }
     let registry = world.get_resource::<AppTypeRegistry>()?.clone();
     let type_id = {
         let r = registry.read();
-        r.get_with_type_path(type_path)?.type_id()
+        r.get_with_type_path(type_id)?.type_id()
     };
-    world.components().get_id(type_id)
+    world.components().get_id(type_id).map(|id| std::sync::Arc::from([id]))
 }
 
 pub(crate) struct SectionSpec {
     pub(crate) title: &'static str,
-    /// The component this section is for, when resolvable — lets the enable
-    /// toggle declare its dependency instead of pinning itself dirty.
-    pub(crate) cid: Option<ComponentId>,
+    /// The components this section's fields read, when known: lets the
+    /// enable toggle declare its dependencies instead of pinning itself dirty.
+    pub(crate) cid: Option<Reads>,
     pub(crate) icon: &'static str, // phosphor icon name (resolved via icon_glyph)
     pub(crate) type_id: &'static str,
     pub(crate) custom: bool,

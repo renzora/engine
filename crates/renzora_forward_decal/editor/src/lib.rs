@@ -57,6 +57,7 @@ pub struct DecalEditorPlugin;
 impl Plugin for DecalEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] DecalEditorPlugin");
-        app.register_inspector(decal_entry());
+        app.register_inspector(decal_entry())
+            .inspector_reads::<DecalSettings>("forward_decal");
     }
 }

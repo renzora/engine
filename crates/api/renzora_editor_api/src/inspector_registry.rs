@@ -1,5 +1,7 @@
 //! Data-driven inspector registry — components register fields declaratively.
 
+use std::any::TypeId;
+
 use bevy::prelude::*;
 
 /// A value that can be read from or written to a component field.
@@ -200,9 +202,48 @@ pub struct InspectorRegistry {
     /// apart from the entries so they survive whichever order the plugins
     /// build in, and an entry being registered again. See [`Self::extend`].
     extensions: Vec<(&'static str, FieldDef)>,
+    /// The components each section's own fields read, by `type_id`. See
+    /// [`Self::reads`].
+    reads: Vec<(&'static str, TypeId)>,
 }
 
 impl InspectorRegistry {
+    /// Declare that the `type_id` section's own fields read component `C` on
+    /// the inspected entity. Call it once per component they read.
+    ///
+    /// The inspector re-runs a field's binding every frame unless it knows
+    /// what the field reads, and an entry names its section by a short id
+    /// (`"clouds"`), not by its component, so this is how it finds out. With
+    /// the components declared, a field runs only on a frame where one of
+    /// them changed; without, it runs every frame, which is always correct
+    /// and costs a little more.
+    ///
+    /// Declare every component any of the section's fields (and its enable
+    /// toggle) read, and only if they read nothing else: no asset, no
+    /// resource, no other entity. A field reading something undeclared would
+    /// stop updating when only that changed. Rows another crate adds with
+    /// [`Self::extend`] are not covered and always run, since they read their
+    /// own components.
+    pub fn reads<C: Component>(&mut self, type_id: &'static str) -> &mut Self {
+        let ty = TypeId::of::<C>();
+        if !self.reads.iter().any(|(t, r)| *t == type_id && *r == ty) {
+            self.reads.push((type_id, ty));
+        }
+        self
+    }
+
+    /// The components declared for the `type_id` section with [`Self::reads`].
+    pub fn section_reads(&self, type_id: &str) -> impl Iterator<Item = TypeId> + '_ {
+        let type_id = type_id.to_owned();
+        self.reads.iter().filter(move |(t, _)| *t == type_id).map(|(_, r)| *r)
+    }
+
+    /// Whether the `type_id` section's `field` came from [`Self::extend`],
+    /// so it reads components the section did not declare.
+    pub fn is_extension(&self, type_id: &str, field: &str) -> bool {
+        self.extensions.iter().any(|(t, f)| *t == type_id && f.name == field)
+    }
+
     /// Add `fields` to the end of the `type_id` entry's section, from a crate
     /// that does not own that entry.
     ///

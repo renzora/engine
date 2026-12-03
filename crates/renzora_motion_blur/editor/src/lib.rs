@@ -90,6 +90,7 @@ pub struct MotionBlurEditorPlugin;
 impl Plugin for MotionBlurEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] MotionBlurEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<MotionBlurSettings>("motion_blur");
     }
 }

@@ -519,11 +519,11 @@ fn build_section_rest(
         // (same reason the lock/trash glyphs above carry `BLOCK`).
         commands.entity(sw).insert(BLOCK);
         let g = sec.enable.clone().unwrap().0;
-        let sec_cid = sec.cid;
+        let sec_cid = sec.cid.clone();
         bind_2way(
             commands,
             sw,
-            move |w| tracked_read(w, entity, sec_cid, |world| g(world, entity)),
+            move |w| tracked_read(w, entity, &sec_cid, |world| g(world, entity)),
             move |w, v: &bool| {
                 let target = *v;
                 let ctx = renzora_undo::active_context(w);

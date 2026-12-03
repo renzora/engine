@@ -500,7 +500,8 @@ pub struct PostProcessEditorPlugin;
 impl Plugin for PostProcessEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] PostProcessEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<PostEffects>(TYPE_ID);
         app.register_native_inspector_ui(TYPE_ID, drawer);
         app.add_systems(
             Update,

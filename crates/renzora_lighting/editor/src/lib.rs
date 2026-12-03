@@ -76,6 +76,7 @@ pub struct LightingEditorPlugin;
 impl Plugin for LightingEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] LightingEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<Sun>("sun");
     }
 }

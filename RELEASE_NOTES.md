@@ -1,5 +1,13 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 19:12
+- perf(editor): Inspector fields update only when their component changes instead of every frame
+- feat(editor): `inspector_reads` lets a plugin's Inspector section say which components its fields read
+- perf(editor): the status bar redraws its readouts only when one of them changes
+
+## 2026-12-03 18:36
+- feat(editor): `RENZORA_UI_CHURN` also prints the UI's reactive binding costs to the Console
+
 ## 2026-12-03 18:13
 - perf(network): networking no longer holds up the other systems each frame when there is no session
 

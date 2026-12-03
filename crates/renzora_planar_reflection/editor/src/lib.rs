@@ -208,7 +208,8 @@ pub struct PlanarReflectionEditorPlugin;
 impl Plugin for PlanarReflectionEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] PlanarReflectionEditorPlugin");
-        app.register_inspector(planar_reflection_entry());
+        app.register_inspector(planar_reflection_entry())
+            .inspector_reads::<PlanarReflection>("planar_reflection");
         app.add_systems(Update, gizmo::draw_reflection_gizmos);
         app.register_entity_preset(mirror_preset());
     }

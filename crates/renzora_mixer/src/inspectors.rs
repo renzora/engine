@@ -6,7 +6,9 @@ use renzora_editor_api::{FieldDef, FieldType, FieldValue, InspectorEntry, Inspec
 
 pub fn register_audio_inspectors(registry: &mut InspectorRegistry) {
     registry.register(audio_player_entry());
+    registry.reads::<AudioPlayer>("audio_player");
     registry.register(audio_listener_entry());
+    registry.reads::<AudioListener>("audio_listener");
 }
 
 /// Rolloff options, indexed to match the dropdown order below.

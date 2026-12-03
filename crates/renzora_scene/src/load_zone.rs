@@ -9,8 +9,10 @@ use renzora_asset_api::{LoadZone, LoadZoneTarget};
 use renzora_editor_api::{AppEditorExt, InspectorEntry};
 
 pub(crate) fn register(app: &mut App) {
-    app.register_inspector(load_zone_entry());
-    app.register_inspector(load_zone_target_entry());
+    app.register_inspector(load_zone_entry())
+        .inspector_reads::<LoadZone>("load_zone");
+    app.register_inspector(load_zone_target_entry())
+        .inspector_reads::<LoadZoneTarget>("load_zone_target");
 }
 
 fn load_zone_entry() -> InspectorEntry {

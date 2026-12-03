@@ -258,8 +258,15 @@ impl Plugin for TonemappingEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] TonemappingEditorPlugin");
         app.extend_inspector("camera", vec![camera_row()]);
-        app.register_inspector(inspector_entry());
-        app.register_inspector(deband_dither_entry());
-        app.register_inspector(color_grading_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<TonemappingSettings>("tonemapping")
+            .inspector_reads::<Camera>("tonemapping")
+            .inspector_reads::<Camera2d>("tonemapping");
+        app.register_inspector(deband_dither_entry())
+            .inspector_reads::<DebandDitherSettings>("deband_dither");
+        app.register_inspector(color_grading_entry())
+            .inspector_reads::<ColorGrading>("color_grading")
+            .inspector_reads::<Camera>("color_grading")
+            .inspector_reads::<Camera2d>("color_grading");
     }
 }

@@ -171,9 +171,13 @@ impl Plugin for NetworkEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] NetworkEditorPlugin");
         app.add_plugins(panels::NetworkPanels);
-        app.register_inspector(networked_inspector());
-        app.register_inspector(network_transform_inspector());
-        app.register_inspector(network_owner_inspector());
-        app.register_inspector(player_spawner_inspector());
+        app.register_inspector(networked_inspector())
+            .inspector_reads::<Networked>("networked");
+        app.register_inspector(network_transform_inspector())
+            .inspector_reads::<NetworkTransform>("network_transform");
+        app.register_inspector(network_owner_inspector())
+            .inspector_reads::<NetworkOwner>("network_owner");
+        app.register_inspector(player_spawner_inspector())
+            .inspector_reads::<NetworkPlayerSpawner>("network_player_spawner");
     }
 }

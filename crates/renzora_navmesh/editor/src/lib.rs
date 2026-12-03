@@ -31,9 +31,12 @@ impl Plugin for NavMeshEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] NavMeshEditorPlugin");
 
-        app.register_inspector(inspectors::inspector_entry());
-        app.register_inspector(inspectors::obstacle_inspector_entry());
-        app.register_inspector(inspectors::agent_inspector_entry());
+        app.register_inspector(inspectors::inspector_entry())
+            .inspector_reads::<renzora_navmesh::NavMeshVolume>("nav_mesh_volume");
+        app.register_inspector(inspectors::obstacle_inspector_entry())
+            .inspector_reads::<renzora_navmesh::NavMeshObstacle>("nav_mesh_obstacle");
+        app.register_inspector(inspectors::agent_inspector_entry())
+            .inspector_reads::<renzora_navmesh::NavAgent>("nav_agent");
 
         {
             use renzora_editor_api::{EntityPreset, SpawnRegistry};

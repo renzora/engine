@@ -202,7 +202,11 @@ pub struct VolumetricFogEditorPlugin;
 impl Plugin for VolumetricFogEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] VolumetricFogEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<VolumetricFogSettings>("volumetric_fog")
+            .inspector_reads::<FogVolume>("volumetric_fog");
+        // Not `fog_volume`: its Light Shafts row looks for a `VolumetricLight`
+        // on any entity in the world.
         app.register_inspector(fog_volume_entry());
         app.register_entity_preset(fog_volume_preset());
     }

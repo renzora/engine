@@ -33,6 +33,12 @@ pub trait AppEditorExt {
         &mut self,
     ) -> &mut Self;
 
+    /// Declare that the `type_id` section's own fields read component `C` on
+    /// the inspected entity, so their bindings run only when it changes. See
+    /// [`InspectorRegistry::reads`] for exactly what may be declared.
+    /// `register_inspectable` does this by itself.
+    fn inspector_reads<C: Component>(&mut self, type_id: &'static str) -> &mut Self;
+
     /// Register an `EntityPreset` with the `SpawnRegistry`.
     fn register_entity_preset(&mut self, preset: EntityPreset) -> &mut Self;
 
@@ -100,7 +106,19 @@ impl AppEditorExt for App {
         &mut self,
     ) -> &mut Self {
         self.register_type::<T>();
-        self.register_inspector(T::inspector_entry())
+        let entry = T::inspector_entry();
+        let type_id = entry.type_id;
+        // Every field the derive writes reads `T` and nothing else, so the
+        // section can say so: see `InspectorRegistry::reads`.
+        self.register_inspector(entry).inspector_reads::<T>(type_id)
+    }
+
+    fn inspector_reads<C: Component>(&mut self, type_id: &'static str) -> &mut Self {
+        self.init_resource::<InspectorRegistry>();
+        self.world_mut()
+            .resource_mut::<InspectorRegistry>()
+            .reads::<C>(type_id);
+        self
     }
 
     fn register_entity_preset(&mut self, preset: EntityPreset) -> &mut Self {

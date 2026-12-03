@@ -58,7 +58,8 @@ impl Plugin for VirtualGeometryEditorPlugin {
         renzora_project_api::install_model_file_builder(|glb| {
             renzora_rvg::bake::build_model(glb).map(|file| file.to_bytes())
         });
-        app.register_inspector(standard_geometry_entry());
+        app.register_inspector(standard_geometry_entry())
+            .inspector_reads::<StandardGeometry>("standard_geometry");
         converter::build(app);
         migrate::build(app);
     }

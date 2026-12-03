@@ -23,8 +23,10 @@ pub struct Camera2dFollowEditorPlugin;
 
 impl Plugin for Camera2dFollowEditorPlugin {
     fn build(&self, app: &mut App) {
+        // Not the follow card: its Target row lists the scene's entities.
         app.register_inspector(inspector::entry());
-        app.register_inspector(parallax::entry());
+        app.register_inspector(parallax::entry())
+            .inspector_reads::<renzora_camera_2d::Parallax2d>("parallax_2d");
         limits::register(app);
     }
 }

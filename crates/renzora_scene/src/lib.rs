@@ -2667,7 +2667,8 @@ impl Plugin for ScenePlugin {
             priority: 80,
             dynamic_icon_fn: None,
         });
-        app.register_inspector(scene_instance_entry());
+        app.register_inspector(scene_instance_entry())
+            .inspector_reads::<renzora_scene_api::SceneInstance>("scene_instance");
         world_partition::register(app);
         mesh_source::register(app);
         load_zone::register(app);

@@ -135,7 +135,7 @@ pub(crate) fn collect_sections(
         }
         let cid = component_id_for(world.untracked(), entry.type_id);
         let groups_open = world.get_resource::<InspectorGroupsOpen>();
-        let fields = field_specs(world.untracked(), entity, entry.type_id, cid, groups_open, &entry.fields);
+        let fields = field_specs(world.untracked(), entity, entry.type_id, cid.clone(), groups_open, &entry.fields);
         out.push(SectionSpec {
             title: entry.display_name,
             cid,
@@ -199,12 +199,21 @@ fn field_specs(
     world: &World,
     entity: Entity,
     type_id: &'static str,
-    cid: Option<bevy::ecs::component::ComponentId>,
+    section_cid: Option<super::spec::Reads>,
     groups_open: Option<&InspectorGroupsOpen>,
     defs: &[renzora_editor_framework::FieldDef],
 ) -> Vec<FieldSpec> {
+    let registry = world.get_resource::<InspectorRegistry>();
     let mut fields = Vec::new();
     for f in defs {
+            // A row another crate added with `extend` reads its own
+            // components, which the section did not declare, so it stays
+            // untracked rather than going stale.
+            let cid = if registry.is_some_and(|r| r.is_extension(type_id, f.name)) {
+                None
+            } else {
+                section_cid.clone()
+            };
             let val = (f.get_fn)(world, entity);
             // A `None` read means "row not applicable right now" — the section's
             // component is toggled off, or the field only applies to some
@@ -224,7 +233,7 @@ fn field_specs(
             let mut children = Vec::new();
             let (kind, init) = match (&f.field_type, &val) {
                 (FieldType::Group { fields: inner }, _) => {
-                    children = field_specs(world, entity, type_id, cid, groups_open, inner);
+                    children = field_specs(world, entity, type_id, cid.clone(), groups_open, inner);
                     let switch = matches!(val, Some(FieldValue::Bool(_)));
                     let open = groups_open.is_some_and(|g| g.is_open(type_id, f.name));
                     (

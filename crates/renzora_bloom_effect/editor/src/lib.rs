@@ -148,6 +148,7 @@ pub struct BloomEditorPlugin;
 impl Plugin for BloomEditorPlugin {
     fn build(&self, app: &mut App) {
         info!("[editor] BloomEditorPlugin");
-        app.register_inspector(inspector_entry());
+        app.register_inspector(inspector_entry())
+            .inspector_reads::<BloomSettings>("bloom");
     }
 }

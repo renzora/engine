@@ -198,7 +198,9 @@ fn register_editor_entries(app: &mut App) {
                 }
             },
         }],
-    });
+    })
+    .inspector_reads::<UiCanvas>("html_template")
+    .inspector_reads::<HtmlTemplatePath>("html_template");
 }
 
 // `AutoCanvasTemplate` + `ensure_canvas_template` lived here. Adding a UI Canvas

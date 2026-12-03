@@ -188,7 +188,8 @@ fn core_inspectors(app: &mut App) {
                 },
             },
         ],
-    });
+    })
+    .inspector_reads::<components::UiCanvas>("ui_canvas");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_widget",
         display_name: "UI Widget",
@@ -200,7 +201,8 @@ fn core_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::widget_fields(),
-    });
+    })
+    .inspector_reads::<components::UiWidget>("ui_widget");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_layout",
         display_name: "Layout",
@@ -230,6 +232,8 @@ fn core_inspectors(app: &mut App) {
         set_enabled_fn: None,
         fields: inspector::layout_fields(),
     });
+    // No `inspector_reads` for "ui_layout": X / Y / Width / Height convert
+    // through the reference size of the parent canvas, another entity.
 }
 
 /// Fill, stroke, shadow and the rest — one collapsible each, so a label that
@@ -265,7 +269,8 @@ fn style_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: Vec::new(),
-    });
+    })
+    .inspector_reads::<components::UiFill>("ui_fill");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_stroke",
         display_name: "UI Border",
@@ -290,7 +295,8 @@ fn style_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: Vec::new(),
-    });
+    })
+    .inspector_reads::<components::UiStroke>("ui_stroke");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_border_radius",
         display_name: "UI Border Radius",
@@ -312,7 +318,8 @@ fn style_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::border_radius_fields(),
-    });
+    })
+    .inspector_reads::<components::UiBorderRadius>("ui_border_radius");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_text",
         display_name: "UI Text",
@@ -332,7 +339,10 @@ fn style_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::text_fields(),
-    });
+    })
+    // Content reads Bevy's `Text`, the rest `UiTextStyle`.
+    .inspector_reads::<components::UiTextStyle>("ui_text")
+    .inspector_reads::<bevy::ui::widget::Text>("ui_text");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_padding",
         display_name: "UI Padding",
@@ -352,7 +362,8 @@ fn style_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::padding_fields(),
-    });
+    })
+    .inspector_reads::<components::UiPadding>("ui_padding");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_opacity",
         display_name: "UI Opacity",
@@ -368,7 +379,8 @@ fn style_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::opacity_fields(),
-    });
+    })
+    .inspector_reads::<components::UiOpacity>("ui_opacity");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_shadow",
         display_name: "UI Shadow",
@@ -386,7 +398,8 @@ fn style_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::shadow_fields(),
-    });
+    })
+    .inspector_reads::<components::UiBoxShadow>("ui_shadow");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_clip",
         display_name: "UI Clip Content",
@@ -406,7 +419,8 @@ fn style_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::clip_content_fields(),
-    });
+    })
+    .inspector_reads::<components::UiClipContent>("ui_clip");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_cursor",
         display_name: "UI Cursor",
@@ -424,7 +438,8 @@ fn style_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::cursor_fields(),
-    });
+    })
+    .inspector_reads::<components::UiCursor>("ui_cursor");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_interaction",
         display_name: "UI Interaction States",
@@ -448,7 +463,8 @@ fn style_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: Vec::new(),
-    });
+    })
+    .inspector_reads::<components::UiInteractionStyle>("ui_interaction");
 }
 
 /// The payload a widget type carries — a slider's range, a tooltip's text.
@@ -473,7 +489,8 @@ fn widget_data_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::slider_fields(),
-    });
+    })
+    .inspector_reads::<components::SliderData>("ui_slider_data");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_checkbox_data",
         display_name: "Checkbox",
@@ -493,7 +510,8 @@ fn widget_data_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::checkbox_fields(),
-    });
+    })
+    .inspector_reads::<components::CheckboxData>("ui_checkbox_data");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_toggle_data",
         display_name: "Toggle",
@@ -511,7 +529,8 @@ fn widget_data_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::toggle_fields(),
-    });
+    })
+    .inspector_reads::<components::ToggleData>("ui_toggle_data");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_radio_data",
         display_name: "Radio Button",
@@ -531,7 +550,8 @@ fn widget_data_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::radio_fields(),
-    });
+    })
+    .inspector_reads::<components::RadioButtonData>("ui_radio_data");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_dropdown_data",
         display_name: "Dropdown",
@@ -551,7 +571,8 @@ fn widget_data_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: Vec::new(),
-    });
+    })
+    .inspector_reads::<components::DropdownData>("ui_dropdown_data");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_text_input_data",
         display_name: "Text Input",
@@ -571,7 +592,8 @@ fn widget_data_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::text_input_fields(),
-    });
+    })
+    .inspector_reads::<components::TextInputData>("ui_text_input_data");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_scroll_view_data",
         display_name: "Scroll View",
@@ -591,7 +613,8 @@ fn widget_data_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::scroll_view_fields(),
-    });
+    })
+    .inspector_reads::<components::ScrollViewData>("ui_scroll_view_data");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_tooltip_data",
         display_name: "Tooltip",
@@ -609,7 +632,8 @@ fn widget_data_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::tooltip_fields(),
-    });
+    })
+    .inspector_reads::<components::TooltipData>("ui_tooltip_data");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_modal_data",
         display_name: "Modal",
@@ -627,7 +651,8 @@ fn widget_data_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::modal_fields(),
-    });
+    })
+    .inspector_reads::<components::ModalData>("ui_modal_data");
     app.register_inspector(renzora_editor_api::InspectorEntry {
         type_id: "ui_draggable_window_data",
         display_name: "Draggable Window",
@@ -651,7 +676,8 @@ fn widget_data_inspectors(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: inspector::draggable_window_fields(),
-    });
+    })
+    .inspector_reads::<components::DraggableWindowData>("ui_draggable_window_data");
 
 }
 

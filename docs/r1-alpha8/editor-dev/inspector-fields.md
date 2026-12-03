@@ -207,8 +207,31 @@ fn register_spawn_config(app: &mut App) {
             },
         ],
     });
+    // Every field above reads SpawnConfig on the inspected entity and
+    // nothing else, so the section can say so.
+    app.inspector_reads::<SpawnConfig>("spawn_config");
 }
 ```
+
+### Declaring what a section reads
+
+Each field in the Inspector is a live binding to its `get_fn`. A `get_fn` is a
+plain `fn(&World, Entity)`, so the Inspector cannot see what it reads and runs
+every field of an undeclared section on every frame. That is always correct,
+just not free. `app.inspector_reads::<C>("type_id")` (or
+`InspectorRegistry::reads::<C>`) tells it: the section's fields then run only on
+a frame where one of the declared components changed on that entity.
+
+- Call it once for each component any of the section's fields, or its enable
+  toggle, read. Several calls stack.
+- Declare only when every field reads **nothing else**: no resource, no asset,
+  no other entity. A field that also reads something undeclared would stop
+  updating when only that changes. When in doubt, leave it out.
+- `register_inspectable::<T>()` declares `T` by itself, since every field the
+  derive writes reads only `T`.
+- Rows another crate adds with `extend_inspector` are never covered by the
+  section's declaration and keep running every frame, because they read their
+  own components.
 
 > Inspector entries sort with `type_id == "name"` first, `"transform"` second, `"material_ref"` third, and everything else appended in registration order. `add_fn`/`remove_fn` being `Some` is what makes a component show up in the **Add Component** overlay and gain a trash button; leave them `None` to register a read-only, non-removable card.
 

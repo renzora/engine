@@ -121,7 +121,10 @@ impl Plugin for MaterialEditorPlugin {
         );
 
         // Register the material inspector entry
-        app.register_inspector(material_inspector::material_entry());
+        app.register_inspector(material_inspector::material_entry())
+            .inspector_reads::<renzora_shader::material::material_ref::MaterialRef>("material_ref")
+            .inspector_reads::<bevy::pbr::MeshMaterial3d<bevy::pbr::StandardMaterial>>("material_ref")
+            .inspector_reads::<Mesh3d>("material_ref");
 
         // A Sprite material has to be written as one: a new `.material` from
         // the Assets panel's own Material entry is `{}`, which loads as a 3D
