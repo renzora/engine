@@ -6,12 +6,20 @@
 //! picks one, and the timeline shows every thread's spans around it, zoomed
 //! with the wheel and panned by dragging, following the newest frame twice a
 //! second while recording.
+//!
+//! The focused frame is also laid out by `renzora_companion_proto::timeline`:
+//! sync points, exclusive systems and the executor get colours of their own
+//! in the timeline, each lane says how busy its thread was, the spans on each
+//! schedule's critical path are outlined, and the panel on the right totals
+//! it per thread and per schedule.
 
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke};
 
 use renzora_companion_proto::frame::{ProfileFrame, Span};
+use renzora_companion_proto::timeline::{self, FrameReport, Hold, SpanKind, ThreadUse};
 
 use super::{fmt_ms, short, ACCENT, FAINT, HOVER, MUTED, PANEL, WARN};
 use crate::capture::{frame_ms, is_wrapper, slowest_in, Capture};
@@ -40,6 +48,14 @@ const OVERLAPPED: Color32 = Color32::from_rgb(96, 98, 112);
 const OVERLAPPED_STRIP: Color32 = Color32::from_rgb(150, 152, 170);
 const SLOW: Color32 = Color32::from_rgb(185, 138, 74);
 const GPU_BAR: Color32 = Color32::from_rgb(106, 79, 181);
+/// A sync point: every thread of its schedule waits for it.
+const SYNC_BAR: Color32 = Color32::from_rgb(196, 70, 60);
+/// An exclusive system: nothing else in its schedule runs beside it.
+const EXCLUSIVE_BAR: Color32 = Color32::from_rgb(214, 120, 30);
+/// The executor starting tasks and checking run conditions.
+const EXECUTOR_BAR: Color32 = Color32::from_rgb(84, 88, 100);
+/// The outline on spans of a critical path.
+const PATH: Color32 = Color32::from_rgb(255, 226, 110);
 
 /// The timeline's window onto time, in the recorder's nanoseconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -71,6 +87,12 @@ pub(super) struct Profiler {
     pub view: TimelineView,
     followed_at: Option<Instant>,
     drag_lanes: f32,
+    /// The focused frame laid out, with what it was worked out from: the
+    /// frame, whether its successor had arrived (late spans are in it) and
+    /// the systems list's size. Redone only when one of those changes.
+    report: Option<(u64, bool, usize, FrameReport)>,
+    /// Leave the critical path unmarked.
+    hide_path: bool,
 }
 
 impl Profiler {
@@ -83,6 +105,7 @@ impl Profiler {
         if live {
             self.follow_newest(capture);
         }
+        self.refresh_report(capture);
         egui::Panel::top("frame-graph").resizable(false).exact_size(160.0).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("Frames  ·  click one to inspect it").color(MUTED));
@@ -93,8 +116,137 @@ impl Profiler {
             self.frame_graph(ui, capture);
         });
         egui::Panel::bottom("slowest").resizable(false).show(ui, |ui| self.slowest(ui, capture));
+        egui::Panel::right("frame-breakdown")
+            .resizable(true)
+            .default_size(330.0)
+            .min_size(220.0)
+            .show(ui, |ui| self.breakdown(ui, capture));
         self.toolbar(ui, capture);
         self.timeline(ui, capture);
+    }
+
+    /// Lay out the focused frame again if it, its successor or the systems
+    /// list changed since last time.
+    fn refresh_report(&mut self, capture: &Capture) {
+        let Some(frame) = self.focus(capture) else {
+            self.report = None;
+            return;
+        };
+        // The newest frame has no successor yet while recording; the
+        // following one is shown, and it fills in once the next arrives.
+        // The shapes come in a packet after the systems list, so either one
+        // arriving redoes the layout.
+        let key = (frame.index, capture.frame(frame.index + 1).is_some(), capture.systems.len() + capture.shapes.len());
+        if self.report.as_ref().is_some_and(|(i, n, s, _)| (*i, *n, *s) == key) {
+            return;
+        }
+        self.report = capture.analyze(frame.index).map(|r| (key.0, key.1, key.2, r));
+    }
+
+    /// The focused frame's breakdown: each thread's share of it, and each
+    /// schedule's wall time, critical path, sync points and exclusive
+    /// systems. A schedule's name zooms the timeline onto it.
+    fn breakdown(&mut self, ui: &mut egui::Ui, capture: &Capture) {
+        let Some((_, _, _, report)) = &self.report else {
+            ui.label(RichText::new("How the focused frame ran appears here.").color(MUTED));
+            return;
+        };
+        let frame_ns = report.end_ns.saturating_sub(report.start_ns).max(1);
+        let ms = |ns: u64| fmt_ms(ns as f64 / 1e6);
+        let mut zoom_to = None;
+        let mut toggle_path = false;
+        let index = report.index;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(format!("Frame {index}")).strong());
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let label = if self.hide_path { "Show path" } else { "Hide path" };
+                if ui.button(label).on_hover_text("Outline each schedule's critical path in the timeline").clicked() {
+                    toggle_path = true;
+                }
+            });
+        });
+        if capture.systems.is_empty() {
+            ui.label(
+                RichText::new("No systems list from this game: exclusive systems are not marked and every path is approximate.")
+                    .color(WARN)
+                    .size(11.0),
+            );
+        }
+        legend(ui);
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+            ui.add_space(4.0);
+            ui.label(RichText::new("Threads  ·  work / scheduling / idle").color(MUTED));
+            let mut threads: Vec<&ThreadUse> = report.threads.iter().filter(|t| t.work_ns + t.scheduling_ns > 0).collect();
+            threads.sort_by_cached_key(|t| lane_order(capture.thread_name(t.thread)));
+            egui::Grid::new("threads").num_columns(2).striped(true).show(ui, |ui| {
+                for t in threads {
+                    ui.monospace(RichText::new(short_thread(capture.thread_name(t.thread))).size(11.0));
+                    usage_bar(ui, t, frame_ns);
+                    ui.end_row();
+                }
+            });
+
+            ui.add_space(8.0);
+            ui.label(RichText::new("Schedules  ·  by wall time").color(MUTED));
+            let mut runs: Vec<_> = report.schedules.iter().filter(|r| r.wall_ns() >= 20_000).collect();
+            runs.sort_by_key(|r| std::cmp::Reverse(r.wall_ns()));
+            for run in runs {
+                let name = capture.name(run.name).trim_start_matches("schedule: ");
+                ui.horizontal(|ui| {
+                    let title = RichText::new(format!("{name}{}", if run.approximate { " ~" } else { "" })).strong();
+                    if ui.link(title).on_hover_text("Zoom the timeline onto it").clicked() {
+                        zoom_to = Some((run.start_ns, run.end_ns));
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.monospace(ms(run.wall_ns()));
+                    });
+                });
+                let wait = run.path_wait_ns();
+                let lines = [
+                    format!(
+                        "path {} work + {} waiting ({:.0}%) over {} steps",
+                        ms(run.path_work_ns()),
+                        ms(wait),
+                        wait as f64 * 100.0 / run.wall_ns().max(1) as f64,
+                        run.path.len()
+                    ),
+                    format!(
+                        "{} spans, {:.2}x parallel  ·  {} sync ({})  ·  {} exclusive ({})",
+                        run.spans,
+                        run.work_ns as f64 / run.wall_ns().max(1) as f64,
+                        run.sync_points,
+                        ms(run.sync_ns),
+                        run.exclusive_runs,
+                        ms(run.exclusive_ns)
+                    ),
+                ];
+                for line in lines {
+                    ui.label(RichText::new(line).color(MUTED).size(11.0));
+                }
+                // Why the path's steps waited, when the game sent its shape.
+                let holds: Vec<String> = run
+                    .waits_by_hold()
+                    .iter()
+                    .filter(|(hold, _, _)| !matches!(hold, Hold::Unknown | Hold::Start))
+                    .map(|(hold, steps, ns)| format!("{} {steps} ({})", hold_label(*hold), ms(*ns)))
+                    .collect();
+                if !holds.is_empty() {
+                    ui.label(RichText::new(format!("waits: {}", holds.join("  ·  "))).color(MUTED).size(11.0));
+                }
+                ui.add_space(3.0);
+            }
+        });
+        if toggle_path {
+            self.hide_path = !self.hide_path;
+        }
+        if let Some((start, end)) = zoom_to {
+            let pad = (end - start) / 40;
+            self.view.start_ns = start.saturating_sub(pad);
+            self.view.width_ns = (end - start + pad * 2).max(10_000);
+            self.view.follow = false;
+            // Hold the frame the schedule is in, rather than following on.
+            self.selected = Some(index);
+        }
     }
 
     /// The frame the view is about: the selected one, or the newest.
@@ -261,7 +413,8 @@ impl Profiler {
         let (rect, response) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         self.timeline_input(ui, rect, &response);
         let painter = ui.painter_at(rect);
-        draw_timeline(&painter, rect, capture, &self.view);
+        let report = self.report.as_ref().map(|(_, _, _, r)| r);
+        draw_timeline(&painter, rect, capture, &self.view, report, !self.hide_path);
     }
 
     /// Wheel zoom around the pointer, Shift+wheel and drag to pan, Ctrl+wheel
@@ -343,6 +496,71 @@ impl Profiler {
     }
 }
 
+/// A [`Hold`] in the breakdown's words.
+fn hold_label(hold: Hold) -> &'static str {
+    match hold {
+        Hold::Unknown => "unknown",
+        Hold::Start => "start",
+        Hold::Ordered => "ordered",
+        Hold::Conflict => "conflict",
+        Hold::Exclusive => "exclusive",
+        Hold::Sync => "sync",
+        Hold::Free => "free",
+    }
+}
+
+/// What each colour in the timeline means.
+fn legend(ui: &mut egui::Ui) {
+    ui.horizontal_wrapped(|ui| {
+        for (color, text) in [
+            (SYNC_BAR, "sync point"),
+            (EXCLUSIVE_BAR, "exclusive"),
+            (EXECUTOR_BAR, "executor"),
+            (PATH, "critical path"),
+        ] {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), Sense::hover());
+            if color == PATH {
+                ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.5, PATH), egui::StrokeKind::Inside);
+            } else {
+                ui.painter().rect_filled(rect, 0.0, color);
+            }
+            ui.label(RichText::new(text).color(MUTED).size(11.0));
+        }
+    });
+}
+
+/// One thread's frame as a bar: work, then scheduling, then idle, with the
+/// busy share written after it.
+fn usage_bar(ui: &mut egui::Ui, t: &ThreadUse, frame_ns: u64) {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(130.0, 12.0), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 0.0, FAINT);
+    let share = |ns: u64| (ns as f32 / frame_ns as f32).clamp(0.0, 1.0) * rect.width();
+    let work = share(t.work_ns);
+    let scheduling = share(t.scheduling_ns);
+    painter.rect_filled(Rect::from_min_size(rect.min, egui::vec2(work, rect.height())), 0.0, ACCENT);
+    painter.rect_filled(
+        Rect::from_min_size(Pos2::new(rect.left() + work, rect.top()), egui::vec2(scheduling, rect.height())),
+        0.0,
+        EXECUTOR_BAR,
+    );
+    let busy = (t.work_ns + t.scheduling_ns) as f64 * 100.0 / frame_ns as f64;
+    ui.monospace(RichText::new(format!("{busy:>3.0}%")).size(11.0));
+    response.on_hover_text(format!(
+        "work {}  ·  scheduling {}  ·  idle {}\nsync points {}  ·  exclusive {}",
+        fmt_ms(t.work_ns as f64 / 1e6),
+        fmt_ms(t.scheduling_ns as f64 / 1e6),
+        fmt_ms(t.idle_ns as f64 / 1e6),
+        fmt_ms(t.sync_ns as f64 / 1e6),
+        fmt_ms(t.exclusive_ns as f64 / 1e6),
+    ));
+}
+
+/// A thread's name short enough for the breakdown's first column.
+fn short_thread(name: &str) -> String {
+    name.replace("Async Compute Task Pool", "Async").replace("Compute Task Pool", "Compute").replace("IO Task Pool", "IO")
+}
+
 fn fit_frame(view: &mut TimelineView, frame: &ProfileFrame) {
     let len = frame.end_ns.saturating_sub(frame.start_ns).max(1);
     let pad = len / 40;
@@ -394,7 +612,14 @@ fn span_color(name: &str) -> Color32 {
     }
 }
 
-fn draw_timeline(painter: &egui::Painter, rect: Rect, capture: &Capture, view: &TimelineView) {
+fn draw_timeline(
+    painter: &egui::Painter,
+    rect: Rect,
+    capture: &Capture,
+    view: &TimelineView,
+    report: Option<&FrameReport>,
+    show_path: bool,
+) {
     painter.rect_filled(rect, 4.0, PANEL);
     if capture.frames.is_empty() {
         empty(painter, rect, "Each thread's systems appear here, frame by frame.");
@@ -442,11 +667,27 @@ fn draw_timeline(painter: &egui::Painter, rect: Rect, capture: &Capture, view: &
         }
     }
 
+    // The focused frame's critical path steps, by thread, name and start,
+    // and each thread's share of that frame.
+    let path: HashSet<(u32, u32, u64)> = match (report, show_path) {
+        (Some(r), true) => r
+            .schedules
+            .iter()
+            .flat_map(|s| s.path.iter())
+            .map(|s| (s.thread, s.name, s.start_ns))
+            .collect(),
+        _ => HashSet::new(),
+    };
+    let usage: HashMap<u32, &ThreadUse> = report.map(|r| r.threads.iter().map(|t| (t.thread, t)).collect()).unwrap_or_default();
+    let frame_ns = report.map_or(1, |r| r.end_ns.saturating_sub(r.start_ns).max(1));
+    let mut kinds: HashMap<u32, SpanKind> = HashMap::new();
+
     // One lane per thread with work in view: main, then render, then the
     // rest by name. Wrappers (the app update, `schedule: Main`, the render
     // sub-app) are left out: they span the whole frame, which the frame
     // markers already show, and stacked five deep they took most of every
-    // lane before any work appeared.
+    // lane before any work appeared. The executor's own span is kept, in
+    // grey: it is where scheduling time goes.
     let mut threads: Vec<u32> = frames
         .iter()
         .flat_map(|f| f.spans.iter())
@@ -463,7 +704,10 @@ fn draw_timeline(painter: &egui::Painter, rect: Rect, capture: &Capture, view: &
                 .iter()
                 .flat_map(|f| f.spans.iter())
                 .filter(|s| s.thread == thread && s.end_ns > view.start_ns && s.start_ns < end_ns)
-                .filter(|s| !is_wrapper(capture.name(s.name)))
+                .filter(|s| {
+                    let name = capture.name(s.name);
+                    timeline::is_executor(name) || !is_wrapper(name)
+                })
                 .collect();
             (thread, spans)
         })
@@ -499,6 +743,16 @@ fn draw_timeline(painter: &egui::Painter, rect: Rect, capture: &Capture, view: &
             FontId::proportional(13.0),
             Color32::WHITE,
         );
+        if let Some(t) = usage.get(&thread) {
+            let busy = (t.work_ns + t.scheduling_ns) as f64 * 100.0 / frame_ns as f64;
+            painter.text(
+                Pos2::new(rect.left() + 6.0, y + 18.0),
+                Align2::LEFT_TOP,
+                format!("{busy:.0}% busy, {} idle", fmt_ms(t.idle_ns as f64 / 1e6)),
+                FontId::proportional(10.5),
+                MUTED,
+            );
+        }
         // Where the last label in each row ends: spans can overlap in one row
         // (work stolen onto this thread inside a system), and their labels
         // printed over each other into an unreadable smear.
@@ -515,7 +769,19 @@ fn draw_timeline(painter: &egui::Painter, rect: Rect, capture: &Capture, view: &
             }
             let name = capture.name(span.name);
             let ry = y + 3.0 + d * ROW_H;
-            painter.rect_filled(Rect::from_min_size(Pos2::new(x0, ry), egui::vec2(w.max(1.0), ROW_H - 2.0)), 0.0, span_color(name));
+            let kind =
+                *kinds.entry(span.name).or_insert_with(|| timeline::classify(span.name, name, &capture.system_index));
+            let color = match kind {
+                SpanKind::Sync => SYNC_BAR,
+                SpanKind::Exclusive => EXCLUSIVE_BAR,
+                SpanKind::Executor => EXECUTOR_BAR,
+                _ => span_color(name),
+            };
+            let bar = Rect::from_min_size(Pos2::new(x0, ry), egui::vec2(w.max(1.0), ROW_H - 2.0));
+            painter.rect_filled(bar, 0.0, color);
+            if path.contains(&(span.thread, span.name, span.start_ns)) {
+                painter.rect_stroke(bar, 0.0, Stroke::new(1.5, PATH), egui::StrokeKind::Inside);
+            }
             if w > 56.0 {
                 let ms = span.end_ns.saturating_sub(span.start_ns) as f64 / 1e6;
                 let text = if w > 160.0 { format!("{}  {}", short(name), fmt_ms(ms)) } else { short(name).to_string() };

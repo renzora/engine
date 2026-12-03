@@ -15,10 +15,11 @@
 
 use std::io::{self, Read, Write};
 
-use crate::frame::{Counter, GpuPass, ProfileFrame, Span};
+use crate::frame::{Counter, GpuPass, ProfileFrame, ScheduleShape, Span, SystemInfo};
 
-/// Bumped whenever a packet's layout changes. 2 added probes.
-pub const VERSION: u16 = 2;
+/// Bumped whenever a packet's layout changes. 2 added probes, 3 the systems
+/// list, 4 schedule shapes.
+pub const VERSION: u16 = 4;
 
 /// Where companions listen for the beacons games send once a second (see
 /// `renzora_profiler::server`, which re-exports this).
@@ -66,6 +67,13 @@ pub enum GamePacket {
     /// are a few kilobytes a few times a second, so JSON's cost is nothing
     /// here, and it lets the report's shape grow without a version bump.
     ProbeReport { id: String, json: String },
+    /// Every system of the main world's schedules, replacing the last list.
+    /// Sent before the first frame and again whenever the schedules change;
+    /// the names it uses arrive first, like a frame's.
+    Systems(Vec<SystemInfo>),
+    /// Every schedule's ordering and conflicts, replacing the last set. Sent
+    /// with [`GamePacket::Systems`], after it.
+    Shapes(Vec<ScheduleShape>),
 }
 
 /// What the companion sends.
@@ -90,6 +98,8 @@ const THREADS: u8 = 3;
 const FRAME: u8 = 4;
 const PROBES: u8 = 5;
 const PROBE_REPORT: u8 = 6;
+const SYSTEMS: u8 = 7;
+const SHAPES: u8 = 8;
 const CONTROL_HELLO: u8 = 10;
 const RECORD: u8 = 11;
 const WATCH: u8 = 12;
@@ -177,6 +187,36 @@ impl GamePacket {
                 let mut o = Out::new(PROBE_REPORT);
                 o.str(id);
                 o.long_str(json);
+                o.finish()
+            }
+            GamePacket::Systems(systems) => {
+                let mut o = Out::new(SYSTEMS);
+                o.u32(systems.len() as u32);
+                for s in systems {
+                    o.u32(s.name);
+                    o.u32(s.schedule);
+                    o.u8(u8::from(s.exclusive) | u8::from(s.deferred) << 1);
+                }
+                o.finish()
+            }
+            GamePacket::Shapes(shapes) => {
+                let mut o = Out::new(SHAPES);
+                o.u32(shapes.len() as u32);
+                for s in shapes {
+                    o.u32(s.schedule);
+                    o.u32(s.systems.len() as u32);
+                    for name in &s.systems {
+                        o.u32(*name);
+                    }
+                    o.u32(s.sets);
+                    for list in [&s.edges, &s.conflicts] {
+                        o.u32(list.len() as u32);
+                        for (a, b) in list {
+                            o.u32(*a);
+                            o.u32(*b);
+                        }
+                    }
+                }
                 o.finish()
             }
         }
@@ -279,6 +319,33 @@ impl GamePacket {
                 GamePacket::Probes(list)
             }
             PROBE_REPORT => GamePacket::ProbeReport { id: i.str()?, json: i.long_str()? },
+            SYSTEMS => {
+                let count = i.u32()? as usize;
+                let mut list = Vec::with_capacity(count.min(1 << 16));
+                for _ in 0..count {
+                    let (name, schedule, flags) = (i.u32()?, i.u32()?, i.u8()?);
+                    list.push(SystemInfo { name, schedule, exclusive: flags & 1 != 0, deferred: flags & 2 != 0 });
+                }
+                GamePacket::Systems(list)
+            }
+            SHAPES => {
+                let count = i.u32()? as usize;
+                let mut shapes = Vec::with_capacity(count.min(1024));
+                for _ in 0..count {
+                    let schedule = i.u32()?;
+                    let n = i.u32()? as usize;
+                    let systems = (0..n).map(|_| i.u32()).collect::<io::Result<Vec<_>>>()?;
+                    let sets = i.u32()?;
+                    let mut pairs = || -> io::Result<Vec<(u32, u32)>> {
+                        let n = i.u32()? as usize;
+                        (0..n).map(|_| Ok((i.u32()?, i.u32()?))).collect()
+                    };
+                    let edges = pairs()?;
+                    let conflicts = pairs()?;
+                    shapes.push(ScheduleShape { schedule, systems, sets, edges, conflicts });
+                }
+                GamePacket::Shapes(shapes)
+            }
             other => return Err(bad(format!("unknown game packet kind {other}"))),
         };
         Ok(Some(packet))
@@ -458,6 +525,17 @@ mod tests {
         }]));
         // Past the 64 KB a plain string can carry.
         round_trip_game(GamePacket::ProbeReport { id: "ecs_stats".into(), json: "x".repeat(100_000) });
+        round_trip_game(GamePacket::Systems(vec![
+            SystemInfo { name: 1, schedule: 2, exclusive: true, deferred: false },
+            SystemInfo { name: 3, schedule: 2, exclusive: false, deferred: true },
+        ]));
+        round_trip_game(GamePacket::Shapes(vec![ScheduleShape {
+            schedule: 2,
+            systems: vec![1, 3],
+            sets: 1,
+            edges: vec![(0, 2), (3, 1)],
+            conflicts: vec![(0, 1)],
+        }]));
     }
 
     #[test]

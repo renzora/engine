@@ -16,7 +16,8 @@ use std::collections::HashMap;
 use std::sync::mpsc::Sender;
 
 use renzora_companion_proto::frame::ProfileFrame;
-use renzora_companion_proto::job_args::{ProfilerQuery, ProfilerRecord};
+use renzora_companion_proto::job_args::{ProfilerFrameQuery, ProfilerQuery, ProfilerRecord};
+use renzora_companion_proto::timeline::Hold;
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -31,7 +32,8 @@ const DEFAULT_LIMIT: usize = 15;
 const BUDGET_MS: f64 = 1000.0 / 60.0;
 
 /// The questions answered here, announced to the editor in the hello.
-pub(crate) const KINDS: &[&str] = &["profiler.record", "profiler.status", "profiler.summary", "profiler.spikes"];
+pub(crate) const KINDS: &[&str] =
+    &["profiler.record", "profiler.status", "profiler.summary", "profiler.spikes", "profiler.frame"];
 
 /// Whether a job kind is a question for this module.
 pub(crate) fn is_question(kind: &str) -> bool {
@@ -45,6 +47,16 @@ pub(crate) fn answer(kind: &str, payload: &str, profiling: &mut Profiling, event
             .map_err(|e| e.to_string())
             .and_then(|args| record(&args, profiling, events)),
         "profiler.status" => Ok(status(profiling).to_string()),
+        "profiler.frame" => serde_json::from_str::<ProfilerFrameQuery>(payload)
+            .map_err(|e| e.to_string())
+            .and_then(|q| {
+                let capture = &profiling.capture;
+                let window = window(capture, q.seconds.unwrap_or(DEFAULT_SECONDS));
+                if window.is_empty() {
+                    return Err(no_frames(profiling));
+                }
+                frame_layout(capture, &window, &q).map(|v| v.to_string())
+            }),
         "profiler.summary" | "profiler.spikes" => serde_json::from_str::<ProfilerQuery>(payload)
             .map_err(|e| e.to_string())
             .and_then(|q| {
@@ -53,7 +65,10 @@ pub(crate) fn answer(kind: &str, payload: &str, profiling: &mut Profiling, event
                 if window.is_empty() {
                     return Err(no_frames(profiling));
                 }
-                let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, 100);
+                // High enough to list every system: the cheap ones at the bottom
+                // are exactly the idle systems a frame pays to start for nothing,
+                // and a cap of 100 cut them all off.
+                let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, 5000);
                 Ok(if kind == "profiler.summary" {
                     summary(capture, &window, limit)
                 } else {
@@ -338,6 +353,204 @@ fn summary(capture: &Capture, frames: &[&ProfileFrame], limit: usize) -> Value {
     })
 }
 
+/// How one frame ran: each thread's work, scheduling and idle time, and for
+/// each schedule its sync points, exclusive systems and critical path (see
+/// `renzora_companion_proto::timeline`). The totals in `summary` say what cost
+/// time; this says why the frame took as long as it did.
+fn frame_layout(capture: &Capture, frames: &[&ProfileFrame], q: &ProfilerFrameQuery) -> Result<Value, String> {
+    let (frame, chosen) = match q.frame {
+        Some(i) => {
+            let frame = capture.frame(i).ok_or_else(|| {
+                let first = capture.frames.front().map_or(0, |f| f.index);
+                let last = capture.frames.back().map_or(0, |f| f.index);
+                format!("frame {i} is not in the capture, which holds frames {first} to {last}")
+            })?;
+            (frame, format!("frame {i}, as asked"))
+        }
+        None => {
+            // The newest frame's late spans have not arrived yet (a span is
+            // stored in the frame it finishes in), so it is not the default.
+            let mut by_time: Vec<&ProfileFrame> = frames.to_vec();
+            by_time.sort_by(|a, b| frame_ms(a).total_cmp(&frame_ms(b)));
+            match q.pick.as_deref().unwrap_or("median") {
+                "median" => (by_time[by_time.len() / 2], "the median frame of the window".to_string()),
+                "slowest" => (by_time[by_time.len() - 1], "the slowest frame of the window".to_string()),
+                "newest" => (frames[frames.len() - 1], "the newest frame".to_string()),
+                other => return Err(format!("pick is median, slowest or newest, not {other}")),
+            }
+        }
+    };
+    let report = capture.analyze(frame.index).ok_or("the frame left the capture while it was read")?;
+    let ms = |ns: u64| round(ns as f64 / 1e6);
+    let pct = |part: u64, whole: u64| format!("{:.0}%", part as f64 * 100.0 / whole.max(1) as f64);
+    let frame_ns = report.end_ns - report.start_ns;
+
+    let mut threads: Vec<_> = report.threads.iter().filter(|t| t.work_ns + t.scheduling_ns > 0).collect();
+    threads.sort_by_key(|t| std::cmp::Reverse(t.work_ns + t.scheduling_ns));
+    let threads: Vec<Value> = threads
+        .iter()
+        .map(|t| {
+            json!({
+                "thread": capture.thread_name(t.thread),
+                "work_ms": ms(t.work_ns),
+                "scheduling_ms": ms(t.scheduling_ns),
+                "idle_ms": ms(t.idle_ns),
+                "busy": pct(t.work_ns + t.scheduling_ns, frame_ns),
+                "sync_ms": ms(t.sync_ns),
+                "exclusive_ms": ms(t.exclusive_ns),
+            })
+        })
+        .collect();
+
+    let wanted = q.schedule.as_deref().map(str::to_lowercase);
+    let matches = |name: &str| wanted.as_deref().is_some_and(|w| name.to_lowercase().contains(w));
+    let mut runs: Vec<_> = report
+        .schedules
+        .iter()
+        .filter(|r| r.wall_ns() >= 20_000 || matches(capture.name(r.name)))
+        .collect();
+    runs.sort_by_key(|r| std::cmp::Reverse(r.wall_ns()));
+    let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, 200);
+    let schedules: Vec<Value> = runs
+        .iter()
+        .take(limit)
+        .map(|run| {
+            let name = capture.name(run.name);
+            let mut longest: Vec<_> = run.path.iter().collect();
+            longest.sort_by_key(|s| std::cmp::Reverse(s.end_ns - s.start_ns));
+            // Each wait sits between a step and the one after it.
+            let mut waits: Vec<(u64, &str, &str)> = run
+                .path
+                .iter()
+                .enumerate()
+                .map(|(i, s)| {
+                    let next = run.path.get(i + 1).map_or("(schedule end)", |n| capture.name(n.name));
+                    (s.wait_after_ns, capture.name(s.name), next)
+                })
+                .collect();
+            if let Some(first) = run.path.first() {
+                waits.push((run.lead_in_ns, "(schedule start)", capture.name(first.name)));
+            }
+            waits.sort_by_key(|w| std::cmp::Reverse(w.0));
+            // Which crates' orderings make up the path: a long chain of
+            // ordered steps is a chain someone declared, and the crate pairs
+            // say whose.
+            let mut ordered: HashMap<(String, String), u32> = HashMap::new();
+            for pair in run.path.windows(2) {
+                if pair[1].hold == Hold::Ordered {
+                    let krate = |name: u32| capture.name(name).split("::").next().unwrap_or("?").trim_start_matches('<').to_string();
+                    *ordered.entry((krate(pair[0].name), krate(pair[1].name))).or_default() += 1;
+                }
+            }
+            let mut ordered: Vec<((String, String), u32)> = ordered.into_iter().collect();
+            ordered.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            let mut row = json!({
+                "schedule": name,
+                "thread": capture.thread_name(run.thread),
+                "wall_ms": ms(run.wall_ns()),
+                "approximate": run.approximate,
+                "spans_run": run.spans,
+                "work_ms_all_threads": ms(run.work_ns),
+                "parallelism": round(run.work_ns as f64 / run.wall_ns().max(1) as f64),
+                "sync_points": run.sync_points,
+                "sync_ms": ms(run.sync_ns),
+                "exclusive_runs": run.exclusive_runs,
+                "exclusive_ms": ms(run.exclusive_ns),
+                "critical_path": {
+                    "steps": run.path.len(),
+                    "work_ms": ms(run.path_work_ns()),
+                    "wait_ms": ms(run.path_wait_ns()),
+                    "waiting": pct(run.path_wait_ns(), run.wall_ns()),
+                    "longest_steps": longest.iter().take(6).map(|s| json!({
+                        "name": capture.name(s.name),
+                        "ms": ms(s.end_ns - s.start_ns),
+                        "kind": kind_name(s.kind),
+                        "thread": capture.thread_name(s.thread),
+                    })).collect::<Vec<_>>(),
+                    "longest_waits": waits.iter().take(6).map(|(ns, after, before)| json!({
+                        "ms": ms(*ns),
+                        "after": after,
+                        "before": before,
+                    })).collect::<Vec<_>>(),
+                    "why_steps_waited": run.waits_by_hold().iter().map(|(hold, steps, ns)| json!({
+                        "reason": hold_name(*hold),
+                        "steps": steps,
+                        "wait_ms": ms(*ns),
+                    })).collect::<Vec<_>>(),
+                    "ordered_steps_by_crate": ordered.iter().take(12).map(|((a, b), n)| json!({
+                        "after": a,
+                        "before": b,
+                        "steps": n,
+                    })).collect::<Vec<_>>(),
+                },
+            });
+            if matches(name) {
+                // Every step, one line each: offset from the schedule's
+                // start, the step's length, the wait after it, why it
+                // started when it did, kind, thread, name. Lines, not
+                // objects, so a long path stays readable.
+                let steps: Vec<String> = run
+                    .path
+                    .iter()
+                    .take(1000)
+                    .map(|s| {
+                        format!(
+                            "+{:.3} {:.3}ms wait {:.3}ms {} {} [{}] {}",
+                            (s.start_ns - run.start_ns) as f64 / 1e6,
+                            (s.end_ns - s.start_ns) as f64 / 1e6,
+                            s.wait_after_ns as f64 / 1e6,
+                            hold_name(s.hold),
+                            kind_name(s.kind),
+                            capture.thread_name(s.thread),
+                            capture.name(s.name),
+                        )
+                    })
+                    .collect();
+                row["critical_path"]["all_steps"] = json!(steps);
+            }
+            row
+        })
+        .collect();
+
+    Ok(json!({
+        "game": capture.source,
+        "frame": report.index,
+        "chosen": chosen,
+        "frame_ms": ms(frame_ns),
+        "systems_list": if capture.systems.is_empty() {
+            "none: this game sent no systems list, so exclusive systems are not marked and every schedule's path is approximate"
+        } else {
+            "received"
+        },
+        "threads": threads,
+        "schedules": schedules,
+        "note": "Per thread, work + scheduling + idle is the frame. Scheduling is the executor's own spans, run conditions included; idle is a thread with no span, waiting. A schedule's critical path is the chain of spans that decided when it ended, walked back from its end: each step is what finished last before the next began, so the path's work plus its waits is the schedule's wall time. Waits on the path are time the schedule spent between spans: starting tasks, sync points' handover, conditions, or systems held back for conflicting access. Parallelism is the schedule's span time summed over threads divided by its wall time. Approximate schedules had no systems list and may include another world's spans. why_steps_waited says why each path step started when it did, relative to the step before it: ordered (declared after it, through sets and skipped systems), conflict (conflicting data access and no order, so never run together), exclusive, sync (a sync point on either side), or free (nothing held it back: the wait before it was the executor's). ordered_steps_by_crate says whose ordering the chain is made of. Pass schedule (e.g. \"Update\") to list its whole path.",
+    }))
+}
+
+fn hold_name(hold: Hold) -> &'static str {
+    match hold {
+        Hold::Unknown => "unknown",
+        Hold::Start => "start",
+        Hold::Ordered => "ordered",
+        Hold::Conflict => "conflict",
+        Hold::Exclusive => "exclusive",
+        Hold::Sync => "sync",
+        Hold::Free => "free",
+    }
+}
+
+fn kind_name(kind: renzora_companion_proto::timeline::SpanKind) -> &'static str {
+    use renzora_companion_proto::timeline::SpanKind;
+    match kind {
+        SpanKind::Wrapper => "wrapper",
+        SpanKind::Executor => "executor",
+        SpanKind::Sync => "sync",
+        SpanKind::Exclusive => "exclusive",
+        SpanKind::Work => "system",
+    }
+}
+
 /// The slow frames, and for each, what took longer than it usually does.
 ///
 /// "Usually" is the mean over the whole window, so a system that is always
@@ -452,6 +665,39 @@ mod tests {
         // Physics costs more every frame, but it is ai that changed.
         assert_eq!(slow["took_longer_than_usual"][0]["name"], "game::ai");
         assert_eq!(slow["took_longer_than_usual"].as_array().unwrap().len(), 1);
+    }
+
+    /// The fixture's frames run physics then ai, one after the other, inside
+    /// Update on one thread: that is the whole path, and with a systems list
+    /// it is no longer approximate.
+    #[test]
+    fn a_frame_lays_out_its_threads_and_the_path_through_update() {
+        use renzora_companion_proto::frame::SystemInfo;
+        let mut capture = capture();
+        let frames: Vec<&ProfileFrame> = capture.frames.iter().collect();
+        let query = ProfilerFrameQuery { frame: Some(3), schedule: Some("update".into()), ..Default::default() };
+        let v = frame_layout(&capture, &frames, &query).unwrap();
+        assert_eq!(v["frame"], 3);
+        let update = &v["schedules"][0];
+        assert_eq!(update["schedule"], "schedule: Update");
+        assert_eq!(update["approximate"], true);
+        assert_eq!(update["critical_path"]["steps"], 2);
+        assert_eq!(update["critical_path"]["longest_steps"][0]["name"], "game::physics");
+        assert_eq!(update["critical_path"]["all_steps"].as_array().unwrap().len(), 2);
+        // 4 ms of physics and 1 of ai; Update's own span is a wrapper.
+        assert_eq!(v["threads"][0]["work_ms"], 5.0);
+
+        let sys = |name| SystemInfo { name, schedule: 3, exclusive: name == 2, deferred: false };
+        capture.receive(GamePacket::Systems(vec![sys(1), sys(2)]), false);
+        let frames: Vec<&ProfileFrame> = capture.frames.iter().collect();
+        let v = frame_layout(&capture, &frames, &query).unwrap();
+        let update = &v["schedules"][0];
+        assert_eq!(update["approximate"], false);
+        assert_eq!(update["exclusive_runs"], 1);
+        assert_eq!(v["threads"][0]["exclusive_ms"], 1.0);
+        // Ten frames: the median is a usual one, the slowest is 7.
+        let slowest = ProfilerFrameQuery { pick: Some("slowest".into()), ..Default::default() };
+        assert_eq!(frame_layout(&capture, &frames, &slowest).unwrap()["frame"], 7);
     }
 
     #[test]

@@ -14,9 +14,13 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
-use renzora_companion_proto::frame::ProfileFrame;
+use renzora_companion_proto::frame::{ProfileFrame, ScheduleShape, SystemInfo};
 use renzora_companion_proto::probes::ProbeReport;
+use renzora_companion_proto::timeline::{self, FrameReport, SystemIndex};
 use renzora_companion_proto::wire::{self, GamePacket, ProbeInfo};
+
+/// The one list of wrapper names, shared with the frame analysis.
+pub(crate) use renzora_companion_proto::timeline::is_wrapper;
 
 use crate::log;
 
@@ -45,6 +49,13 @@ pub(crate) struct Capture {
     /// unchanged report changes nothing) and the text itself (so it can be
     /// passed on to the window as it came).
     pub reports: HashMap<String, (ProbeReport, u64, String)>,
+    /// The game's systems, as it last listed them, and the same indexed for
+    /// [`timeline::analyze_frame`]. Empty from a game older than the list.
+    pub systems: Vec<SystemInfo>,
+    /// Each schedule's ordering and conflicts, for why each critical path
+    /// step waited.
+    pub shapes: Vec<ScheduleShape>,
+    pub system_index: SystemIndex,
     /// Counts every change, so a view can tell whether there is anything new.
     pub revision: u64,
 }
@@ -68,6 +79,9 @@ impl Capture {
             overlapped: HashSet::new(),
             probes: Vec::new(),
             reports: HashMap::new(),
+            systems: Vec::new(),
+            shapes: Vec::new(),
+            system_index: SystemIndex::default(),
             revision: 0,
         }
     }
@@ -122,8 +136,28 @@ impl Capture {
                     Err(e) => log::warn(format!("probe {id} sent a report that could not be read: {e}")),
                 }
             }
+            GamePacket::Systems(systems) => {
+                // Keeps the shapes the index had: they follow in their own
+                // packet, and the two change together.
+                let mut index = SystemIndex::new(&systems);
+                index.set_shapes(&self.shapes);
+                self.system_index = index;
+                self.systems = systems;
+            }
+            GamePacket::Shapes(shapes) => {
+                self.system_index.set_shapes(&shapes);
+                self.shapes = shapes;
+            }
         }
         self.revision += 1;
+    }
+
+    /// How frame `index` ran: threads, schedules, critical paths. `None` for
+    /// a frame not in the capture.
+    pub(crate) fn analyze(&self, index: u64) -> Option<FrameReport> {
+        let frame = self.frame(index)?;
+        let next = index.checked_add(1).and_then(|i| self.frame(i));
+        Some(timeline::analyze_frame(frame, next, &self.names, &self.system_index))
     }
 
     /// An interned name's text, or a placeholder for one not received.
@@ -160,6 +194,12 @@ impl Capture {
         names.sort_by_key(|(k, _)| *k);
         out.push((GamePacket::Names(names), false));
         out.push((GamePacket::Threads(self.threads.iter().map(|(k, v)| (*k, v.clone())).collect()), false));
+        if !self.systems.is_empty() {
+            out.push((GamePacket::Systems(self.systems.clone()), false));
+        }
+        if !self.shapes.is_empty() {
+            out.push((GamePacket::Shapes(self.shapes.clone()), false));
+        }
         let skip = self.frames.len().saturating_sub(last);
         for frame in self.frames.iter().skip(skip) {
             out.push((GamePacket::Frame(frame.clone()), self.overlapped.contains(&frame.index)));
@@ -269,25 +309,6 @@ pub(crate) fn slowest_in(capture: &Capture, start_ns: u64, end_ns: u64, limit: u
     out.sort_by(|a, b| b.1.total_cmp(&a.1));
     out.truncate(limit);
     out
-}
-
-/// Spans that contain the whole frame rather than doing work of their own.
-pub(crate) fn is_wrapper(name: &str) -> bool {
-    name == "main app"
-        || name == "update"
-        || name.starts_with("schedule:")
-        // The system that runs a schedule the profiler wraps so it is timed
-        // (`renzora_profiler::Timed`): the whole schedule, not work of its own.
-        || name.contains("time_unspanned_schedules")
-        // "sub app: RenderApp", "sub app: RenderExtractApp": the whole render
-        // world's frame, which outranked every real system in a live editor.
-        || name.starts_with("sub app:")
-        || name.contains("executor")
-        || name == "main_render_schedule"
-        || name == "bevy_render::run_render_schedule"
-        // Bevy 0.20 runs each camera's render graph as a schedule from here.
-        || name == "bevy_core_pipeline::schedule::camera_driver"
-        || name == "camera_schedule"
 }
 
 #[cfg(test)]

@@ -61,6 +61,8 @@ struct Client {
     next_frame: u64,
     names_sent: u32,
     threads_sent: u32,
+    /// The revision of the systems list this companion last got.
+    systems_sent: u64,
     /// The probes this companion is showing; set by its reader thread.
     watching: Arc<Mutex<Vec<String>>>,
     /// Probe controls it used, waiting for the main thread.
@@ -217,6 +219,17 @@ pub(crate) fn stream(server: Option<ResMut<Server>>, profiler: Res<Profiler>, ac
             }
             client.threads_sent = thread_count;
         }
+        // After the names, which carry the systems' names.
+        let (systems_revision, systems, shapes) = profiler.systems();
+        if client.systems_sent != systems_revision {
+            if !send(Outgoing::Packet(GamePacket::Systems(systems.to_vec()).encode())) {
+                continue;
+            }
+            // A lost shapes packet costs only the wait labels until the
+            // schedules next change, so it is not retried on its own.
+            send(Outgoing::Packet(GamePacket::Shapes(shapes.to_vec()).encode()));
+            client.systems_sent = systems_revision;
+        }
         for frame in profiler.shared_since(client.next_frame) {
             client.next_frame = frame.index + 1;
             // A frame lost to a full queue is skipped, not retried: the next
@@ -309,6 +322,7 @@ fn connect(stream: TcpStream, access: Option<&ProfilingAccess>, profiler: &Profi
         next_frame: profiler.frames().next_back().map_or(0, |f| f.index + 1),
         names_sent: 0,
         threads_sent: 0,
+        systems_sent: 0,
         watching,
         acts,
         probes_sent: 0,

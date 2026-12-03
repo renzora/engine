@@ -9,7 +9,7 @@
 //! In every build and cheap while off: one atomic load a frame, and nothing
 //! else, until something calls `renzora_diagnostics_api::profiling::set_recording(true)`.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -25,7 +25,9 @@ pub mod server;
 // the companion can read a profile without linking Bevy. Re-exported here so
 // every `renzora_profiler::wire` and `renzora_profiler::ProfileFrame` still
 // resolves.
-pub use renzora_companion_proto::frame::{Counter, GpuPass, ProfileFrame, Span, SpanBuilder};
+pub use renzora_companion_proto::frame::{
+    Counter, GpuPass, ProfileFrame, ScheduleShape, Span, SpanBuilder, SystemInfo,
+};
 pub use renzora_companion_proto::wire;
 
 /// Frames kept for whoever reads them. About two seconds at 60 fps.
@@ -47,6 +49,14 @@ pub struct Profiler {
     /// recording starts.
     mark_ns: Option<u64>,
     next_index: u64,
+    /// Every system of the main world's schedules, for the companion to tell
+    /// exclusive systems and each schedule's own systems apart (see
+    /// `renzora_companion_proto::timeline`). Rebuilt only when the schedules
+    /// change, and counted by `systems_revision` so the server sends it then.
+    systems: Arc<Vec<SystemInfo>>,
+    /// Each schedule's ordering and conflicts, rebuilt with `systems`.
+    shapes: Arc<Vec<ScheduleShape>>,
+    systems_revision: u64,
 }
 
 impl Profiler {
@@ -68,6 +78,12 @@ impl Profiler {
     pub(crate) fn shared_since(&self, index: u64) -> impl Iterator<Item = &Arc<ProfileFrame>> {
         let behind = self.frames.iter().rev().take_while(|f| f.index >= index).count();
         self.frames.iter().skip(self.frames.len() - behind)
+    }
+
+    /// The systems list and its revision; see [`Profiler::systems`].
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn systems(&self) -> (u64, &Arc<Vec<SystemInfo>>, &Arc<Vec<ScheduleShape>>) {
+        (self.systems_revision, &self.systems, &self.shapes)
     }
 }
 
@@ -207,6 +223,7 @@ pub fn collect_frame(
     entities: &Entities,
     schedules: Option<Res<Schedules>>,
     mut system_counts: Local<(u32, Vec<Counter>)>,
+    mut last_counts: Local<(Vec<Counter>, usize)>,
 ) {
     if !profiling::is_recording() {
         if profiler.mark_ns.is_some() {
@@ -258,12 +275,14 @@ pub fn collect_frame(
             // The wrappers print as the schedule they run, so counting them
             // would list `systems: PostUpdate` twice, once with one system.
             let wrappers = timed_labels();
+            let mut initialized = 0usize;
             for (label, schedule) in schedules.iter() {
                 if wrappers.iter().any(|w| &**w == label) {
                     continue;
                 }
                 let n = schedule.systems_len();
                 total += n;
+                initialized += usize::from(schedule.systems().is_ok());
                 cached.push(Counter {
                     name: profiling::intern(&format!("systems: {label:?}")),
                     value: n as f64,
@@ -273,6 +292,17 @@ pub fn collect_frame(
                 name: profiling::intern("systems: total"),
                 value: total as f64,
             });
+            // The list itself costs a name per system, so it is rebuilt only
+            // when it can differ: a schedule's count moved, or a schedule ran
+            // for the first time (a panel opened), which lists its systems
+            // without changing how many it has.
+            if last_counts.0 != *cached || last_counts.1 != initialized {
+                *last_counts = (cached.clone(), initialized);
+                let (systems, shapes) = systems_list(schedules, &wrappers);
+                profiler.systems = Arc::new(systems);
+                profiler.shapes = Arc::new(shapes);
+                profiler.systems_revision += 1;
+            }
         }
         *frames = (*frames + 1) % 60;
         counters.extend(cached.iter().cloned());
@@ -291,6 +321,103 @@ pub fn collect_frame(
         gpu,
         counters,
     }));
+}
+
+/// Every system of every schedule in `schedules`, named as its spans are.
+///
+/// A schedule that has never run has no executable yet and is left out; it
+/// is listed once it has run and its count moves. `First` and `Main` are
+/// running while this does, so they are never in it: their few systems show
+/// in the timeline without a schedule to check them against.
+fn systems_list(
+    schedules: &Schedules,
+    wrappers: &[bevy::ecs::schedule::InternedScheduleLabel],
+) -> (Vec<SystemInfo>, Vec<ScheduleShape>) {
+    use bevy::ecs::system::System;
+    let mut out = Vec::new();
+    let mut shapes = Vec::new();
+    for (label, schedule) in schedules.iter() {
+        if wrappers.iter().any(|w| &**w == label) {
+            continue;
+        }
+        let Ok(systems) = schedule.systems_with_access() else { continue };
+        let schedule_name = profiling::intern(&format!("schedule: {label:?}"));
+        let mut keys = Vec::new();
+        for (key, system) in systems {
+            let name = profiling::intern(&system.name().to_string());
+            keys.push((key, name));
+            out.push(SystemInfo {
+                name,
+                schedule: schedule_name,
+                exclusive: system.access().is_exclusive(),
+                deferred: system.has_deferred(),
+            });
+        }
+        shapes.push(schedule_shape(schedule_name, schedule, &keys));
+    }
+    (out, shapes)
+}
+
+/// One schedule's ordering and conflicts, as `renzora_companion_proto`'s
+/// [`ScheduleShape`] describes them: systems are nodes `0..n`, each set gets
+/// a start and an end node after them. A set ordered before something orders
+/// its end before it; a member runs after its set's start and before its
+/// end; a nested set's start and end sit inside its parent's.
+fn schedule_shape(name: u32, schedule: &Schedule, keys: &[(bevy::ecs::schedule::SystemKey, u32)]) -> ScheduleShape {
+    use bevy::ecs::schedule::{NodeId, SystemSetKey};
+    let index: HashMap<_, u32> = keys.iter().enumerate().map(|(i, (k, _))| (*k, i as u32)).collect();
+    let first_set = keys.len() as u32;
+    let mut sets: HashMap<SystemSetKey, u32> = HashMap::new();
+    let mut set_nodes = |key: SystemSetKey| {
+        let next = sets.len() as u32;
+        let i = *sets.entry(key).or_insert(next);
+        (first_set + 2 * i, first_set + 2 * i + 1)
+    };
+    let graph = schedule.graph();
+    let mut edges = Vec::new();
+    for (from, to) in graph.dependency().all_edges() {
+        let from = match from {
+            NodeId::System(k) => index.get(&k).copied(),
+            NodeId::Set(k) => Some(set_nodes(k).1),
+        };
+        let to = match to {
+            NodeId::System(k) => index.get(&k).copied(),
+            NodeId::Set(k) => Some(set_nodes(k).0),
+        };
+        if let (Some(a), Some(b)) = (from, to) {
+            edges.push((a, b));
+        }
+    }
+    for (parent, child) in graph.hierarchy().all_edges() {
+        let NodeId::Set(parent) = parent else { continue };
+        let (start, end) = set_nodes(parent);
+        match child {
+            NodeId::System(k) => {
+                if let Some(&i) = index.get(&k) {
+                    edges.push((start, i));
+                    edges.push((i, end));
+                }
+            }
+            NodeId::Set(k) => {
+                let (child_start, child_end) = set_nodes(k);
+                edges.push((start, child_start));
+                edges.push((child_end, end));
+            }
+        }
+    }
+    let conflicts = graph
+        .conflicting_systems()
+        .0
+        .iter()
+        .filter_map(|(a, b, _)| Some((*index.get(a)?, *index.get(b)?)))
+        .collect();
+    ScheduleShape {
+        schedule: name,
+        systems: keys.iter().map(|(_, n)| *n).collect(),
+        sets: sets.len() as u32,
+        edges,
+        conflicts,
+    }
 }
 
 /// Every render pass Bevy's render diagnostics timed recently, at every depth.
@@ -497,22 +624,27 @@ mod tests {
 
         stream.write_all(&ControlPacket::Record(true).encode()).unwrap();
         stream.set_read_timeout(Some(Duration::from_millis(50))).unwrap();
-        let (mut names, mut frames) = (false, 0);
+        let (mut names, mut frames, mut systems) = (false, 0, false);
         for _ in 0..200 {
             app.update();
             while let Ok(Some(packet)) = GamePacket::read(&mut stream) {
                 match packet {
                     GamePacket::Names(_) => names = true,
                     GamePacket::Frame(_) => frames += 1,
+                    GamePacket::Systems(list) => {
+                        assert!(names, "the names a systems list uses arrive before it");
+                        systems = !list.is_empty();
+                    }
                     _ => {}
                 }
             }
-            if names && frames >= 3 {
+            if names && systems && frames >= 3 {
                 break;
             }
         }
         assert!(profiling::is_recording(), "a recording companion turns the recorder on");
         assert!(names, "names arrive before frames that use them");
+        assert!(systems, "the schedules' systems are listed");
         assert!(frames >= 3, "got {frames} frames");
 
         drop(stream);
@@ -524,6 +656,61 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         assert!(!profiling::is_recording(), "recording stops when the companion leaves");
+    }
+
+    /// A set ordered before another orders their members, and two unordered
+    /// systems writing one resource are listed as conflicting.
+    #[test]
+    fn a_schedule_shape_orders_set_members_and_lists_conflicts() {
+        #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+        enum Phase {
+            First,
+            Second,
+        }
+        #[derive(Resource, Default)]
+        struct Shared(u32);
+        fn early() {}
+        fn late() {}
+        fn write_one(mut s: ResMut<Shared>) {
+            s.0 += 1;
+        }
+        fn write_two(mut s: ResMut<Shared>) {
+            s.0 += 2;
+        }
+
+        let mut world = World::new();
+        world.init_resource::<Shared>();
+        let mut schedule = Schedule::new(Update);
+        schedule.configure_sets(Phase::First.before(Phase::Second));
+        schedule.add_systems((early.in_set(Phase::First), late.in_set(Phase::Second), write_one, write_two));
+        schedule.run(&mut world);
+
+        let keys: Vec<_> = schedule
+            .systems()
+            .unwrap()
+            .map(|(k, s)| (k, profiling::intern(&s.name().to_string())))
+            .collect();
+        let shape = schedule_shape(0, &schedule, &keys);
+        let node = |suffix: &str| {
+            shape.systems.iter().position(|n| profiling::name(*n).is_some_and(|t| t.ends_with(suffix))).unwrap() as u32
+        };
+        let reaches = |from: u32, to: u32| {
+            let mut stack = vec![from];
+            let mut seen = std::collections::HashSet::new();
+            while let Some(n) = stack.pop() {
+                if n == to {
+                    return true;
+                }
+                if seen.insert(n) {
+                    stack.extend(shape.edges.iter().filter(|(a, _)| *a == n).map(|(_, b)| *b));
+                }
+            }
+            false
+        };
+        assert!(reaches(node("::early"), node("::late")), "early's set is ordered before late's");
+        assert!(!reaches(node("::late"), node("::early")));
+        let (one, two) = (node("::write_one"), node("::write_two"));
+        assert!(shape.conflicts.iter().any(|&(a, b)| (a, b) == (one, two) || (a, b) == (two, one)));
     }
 
     #[test]

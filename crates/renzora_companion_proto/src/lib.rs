@@ -12,6 +12,9 @@
 //! - [`job_args`]: the arguments and answers of each job kind.
 //! - [`frame`] and [`wire`]: a game's profile and the binary stream that
 //!   carries it.
+//! - [`timeline`]: how one frame ran: each thread's work, scheduling and idle
+//!   time, sync points, exclusive systems and each schedule's critical path.
+//!   Shared by the companion's window and its answers to MCP questions.
 //! - [`probes`]: the debug reports a process sends the companion.
 //! - [`project_files`]: what counts as a project file, the listing the
 //!   companion answers `"project_index"` with, and thumbnail cache paths.
@@ -21,4 +24,5 @@ pub mod job_args;
 pub mod probes;
 pub mod project_files;
 pub mod protocol;
+pub mod timeline;
 pub mod wire;

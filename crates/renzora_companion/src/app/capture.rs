@@ -86,6 +86,9 @@ impl Capture {
                     Err(e) => warn!("[companion] probe {id} sent a report that could not be read: {e}"),
                 }
             }
+            // The frame analysis that reads it is in the standalone
+            // companion only; this one is the fallback, and goes at step 10.
+            GamePacket::Systems(_) | GamePacket::Shapes(_) => return,
         }
         self.revision += 1;
     }

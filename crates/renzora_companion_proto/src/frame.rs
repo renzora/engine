@@ -54,6 +54,52 @@ pub struct Counter {
     pub value: f64,
 }
 
+/// One system of the profiled game's main world, as its schedule holds it.
+///
+/// Spans say when a system ran, not where it sits in the frame, and a
+/// timeline built from spans alone cannot tell an exclusive system (which
+/// stops every thread while it runs) from one that just happened to run
+/// alone, or a main-world system from a render-world one sharing the task
+/// pool. This is what tells them apart. Sent when the set of systems changes,
+/// not with every frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SystemInfo {
+    /// The system's name, interned like a span name, so it matches the
+    /// system's spans.
+    pub name: u32,
+    /// The schedule it is in, interned as `schedule: <label>`, the same text
+    /// as the schedule's own span.
+    pub schedule: u32,
+    /// Takes `&mut World`: nothing else in its schedule runs while it does.
+    pub exclusive: bool,
+    /// Holds commands or other deferred work, which a sync point applies.
+    pub deferred: bool,
+}
+
+/// What orders one schedule's systems, and which of them conflict.
+///
+/// With this, the companion can say why each step of a critical path waited
+/// for the one before it: ordered after it, held back by conflicting data
+/// access, or neither (free to run, and only started late). Bevy keeps its
+/// flattened ordering graph to itself, so this is rebuilt from the schedule's
+/// public graphs: every system is a node, and every set two (its start and
+/// its end), so a set ordered before another orders all its members without
+/// listing every pair.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ScheduleShape {
+    /// The schedule, interned as `schedule: <label>` like its span.
+    pub schedule: u32,
+    /// Each system's interned name; a system's index here is its node.
+    pub systems: Vec<u32>,
+    /// How many sets: their nodes follow the systems, start then end.
+    pub sets: u32,
+    /// "Runs before" edges between nodes.
+    pub edges: Vec<(u32, u32)>,
+    /// Pairs of systems (by index) with conflicting access and no ordering
+    /// between them: the executor never runs them together.
+    pub conflicts: Vec<(u32, u32)>,
+}
+
 /// Everything recorded between two frame marks.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProfileFrame {

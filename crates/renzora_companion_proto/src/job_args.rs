@@ -126,6 +126,30 @@ pub struct ProfilerQuery {
     pub over_ms: Option<f32>,
 }
 
+/// `"profiler.frame"`: how one frame of the last `seconds` ran. Answers with
+/// JSON. Its own type rather than more fields on [`ProfilerQuery`]: plugins
+/// build that one with a struct literal, and a new field would stop every
+/// installed copy compiling against the next engine.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ProfilerFrameQuery {
+    #[serde(default)]
+    pub seconds: Option<f32>,
+    /// How many schedules to list.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    /// The frame to lay out, by index.
+    #[serde(default)]
+    pub frame: Option<u64>,
+    /// Without `frame`: `"median"` (the default), `"slowest"` or `"newest"`
+    /// frame of the window.
+    #[serde(default)]
+    pub pick: Option<String>,
+    /// List this schedule's whole critical path, step by step (its name
+    /// contains this, e.g. `"Update"`).
+    #[serde(default)]
+    pub schedule: Option<String>,
+}
+
 /// What an `"rvg_bake"` did.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct RvgBakeOutcome {

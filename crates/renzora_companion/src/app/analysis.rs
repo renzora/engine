@@ -66,7 +66,10 @@ fn answer(
                     if window.is_empty() {
                         return Err(no_frames(&conn));
                     }
-                    let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, 100);
+                    // High enough to list every system: the cheap ones at the
+                    // bottom are exactly the idle systems a frame pays to start
+                    // for nothing, and a cap of 100 cut them all off.
+                    let limit = q.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, 5000);
                     Ok(if kind == "profiler.summary" {
                         summary(&capture, &window, limit)
                     } else {
