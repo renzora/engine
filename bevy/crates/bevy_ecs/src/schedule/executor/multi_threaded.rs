@@ -1,6 +1,7 @@
 use alloc::{boxed::Box, vec::Vec};
 use bevy_platform::cell::SyncUnsafeCell;
 use bevy_platform::sync::Arc;
+use bevy_platform::time::Instant;
 use bevy_tasks::{ComputeTaskPool, Scope, TaskPool, ThreadExecutor};
 use concurrent_queue::ConcurrentQueue;
 use core::{any::Any, panic::AssertUnwindSafe};
@@ -80,6 +81,53 @@ struct SystemTaskMetadata {
 /// The result of running a system that is sent across a channel.
 struct SystemResult {
     system_index: usize,
+    /// How long the system itself took, for [`ExecutorState::system_cost_ns`].
+    elapsed_ns: u32,
+}
+
+/// The default for [`MultiThreadedExecutor`]'s inline threshold, in microseconds.
+///
+/// Starting a system as a task costs a few microseconds: queue it, wake a
+/// pool thread, then a full executor pass when it reports back. Many systems
+/// do less work than that, and for them the executor is the bottleneck. A
+/// system whose recent runs all finished faster than this is called directly
+/// in the executor pass instead. `BEVY_EXECUTOR_INLINE_US` overrides it; `0`
+/// turns inlining off.
+const DEFAULT_INLINE_BELOW_US: u32 = 10;
+
+/// Not yet measured: never inlined.
+const UNKNOWN_COST: u32 = u32::MAX;
+
+/// The default for how much work, in microseconds, one batch of cheap systems
+/// holds. Larger batches pay for fewer tasks and wake-ups; smaller ones
+/// spread over more threads. `BEVY_EXECUTOR_BATCH_US` overrides it; a large
+/// value runs every cheap system on the thread that found it.
+const DEFAULT_BATCH_US: u64 = 40;
+
+fn batch_budget_ns() -> u64 {
+    static BUDGET: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    *BUDGET.get_or_init(|| {
+        std::env::var("BEVY_EXECUTOR_BATCH_US")
+            .ok()
+            .and_then(|v| v.trim().parse::<u64>().ok())
+            .unwrap_or(DEFAULT_BATCH_US)
+            .saturating_mul(1000)
+    })
+}
+
+fn inline_below_ns() -> u32 {
+    static THRESHOLD: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *THRESHOLD.get_or_init(|| {
+        std::env::var("BEVY_EXECUTOR_INLINE_US")
+            .ok()
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .unwrap_or(DEFAULT_INLINE_BELOW_US)
+            .saturating_mul(1000)
+    })
+}
+
+fn elapsed_ns(start: Instant) -> u32 {
+    u32::try_from(start.elapsed().as_nanos()).unwrap_or(u32::MAX - 1)
 }
 
 /// Runs the schedule using a thread pool. Non-conflicting systems can run in parallel.
@@ -93,6 +141,11 @@ pub struct MultiThreadedExecutor {
     /// When set, tells the executor that a thread has panicked.
     panic_payload: Mutex<Option<Box<dyn Any + Send>>>,
     starting_systems: FixedBitSet,
+    /// Systems whose recent cost is below this many nanoseconds run inline,
+    /// in the executor pass, instead of as a task. `0` never inlines.
+    inline_below_ns: u32,
+    /// About how much work one batch of cheap systems holds, in nanoseconds.
+    batch_budget_ns: u64,
     /// Cached tracing span
     #[cfg(feature = "trace")]
     executor_span: Span,
@@ -127,6 +180,28 @@ pub struct ExecutorState {
     completed_systems: FixedBitSet,
     /// Systems that have run but have not had their buffers applied.
     unapplied_systems: FixedBitSet,
+    /// Each system's recent cost in nanoseconds: its last run, or a slowly
+    /// decaying earlier peak if that was larger, so one slow run keeps a
+    /// system out of the inline path for a while. [`UNKNOWN_COST`] until it
+    /// has run once.
+    system_cost_ns: Vec<u32>,
+    /// Ready systems worth looking at in the next pass. A blocked system
+    /// stays blocked until something it waits on changes, so instead of
+    /// testing every ready system on every pass, a system is put back here
+    /// only when it becomes ready, or when one of `unblocks` says a system
+    /// that finished may have been what blocked it.
+    recheck: FixedBitSet,
+    /// Per system, the systems its finishing may unblock: those whose access,
+    /// conditions or sets' conditions conflict with it.
+    unblocks: Vec<FixedBitSet>,
+    /// The open batch of cheap systems, in the order they run: filled during
+    /// a pass, handed to a task when it holds enough work, and otherwise run
+    /// by the thread holding the executor at the end of the pass.
+    cheap_systems: Vec<usize>,
+    /// The systems in `cheap_systems`, which may conflict with each other.
+    open_batch: FixedBitSet,
+    /// A copy of [`MultiThreadedExecutor::inline_below_ns`].
+    inline_below_ns: u32,
 }
 
 /// References to data required by the executor.
@@ -162,6 +237,8 @@ impl SystemExecutor for MultiThreadedExecutor {
         state.completed_systems = FixedBitSet::with_capacity(sys_count);
         state.skipped_systems = FixedBitSet::with_capacity(sys_count);
         state.unapplied_systems = FixedBitSet::with_capacity(sys_count);
+        state.system_cost_ns.clear();
+        state.system_cost_ns.resize(sys_count, UNKNOWN_COST);
 
         state.system_task_metadata = Vec::with_capacity(sys_count);
         for index in 0..sys_count {
@@ -225,7 +302,34 @@ impl SystemExecutor for MultiThreadedExecutor {
                     .set_condition_conflicting_systems
                     .push(conflicting_systems);
             }
+
+            // `can_run` blocks a system on a running one in three ways, and
+            // this inverts each, so a finishing system can name what it may
+            // have blocked. Access conflicts are symmetric; condition
+            // conflicts are not.
+            state.unblocks = state
+                .system_task_metadata
+                .iter()
+                .map(|meta| meta.conflicting_systems.clone())
+                .collect();
+            for index in 0..sys_count {
+                for blocker in state.system_task_metadata[index]
+                    .condition_conflicting_systems
+                    .ones()
+                {
+                    state.unblocks[blocker].insert(index);
+                }
+            }
+            for set_idx in 0..set_count {
+                for blocker in state.set_condition_conflicting_systems[set_idx].ones() {
+                    state.unblocks[blocker]
+                        .union_with(&schedule.systems_in_sets_with_conditions[set_idx]);
+                }
+            }
         }
+        state.recheck = FixedBitSet::with_capacity(sys_count);
+        state.open_batch = FixedBitSet::with_capacity(sys_count);
+        state.inline_below_ns = self.inline_below_ns;
 
         state.num_dependencies_remaining = Vec::with_capacity(sys_count);
     }
@@ -247,6 +351,7 @@ impl SystemExecutor for MultiThreadedExecutor {
             .num_dependencies_remaining
             .clone_from(&schedule.system_dependencies);
         state.ready_systems.clone_from(&self.starting_systems);
+        state.recheck.insert_range(..);
 
         // If stepping is enabled, make sure we skip those systems that should
         // not be run.
@@ -321,17 +426,39 @@ impl SystemExecutor for MultiThreadedExecutor {
 }
 
 impl<'scope, 'env: 'scope, 'sys> Context<'scope, 'env, 'sys> {
-    fn system_completed(&self, system_index: usize, res: Result<(), Box<dyn Any + Send>>) {
+    fn system_completed(
+        &self,
+        system_index: usize,
+        elapsed_ns: u32,
+        res: Result<(), Box<dyn Any + Send>>,
+    ) {
         // tell the executor that the system finished
         self.environment
             .executor
             .system_completion
-            .push(SystemResult { system_index })
+            .push(SystemResult {
+                system_index,
+                elapsed_ns,
+            })
             .unwrap_or_else(|error| unreachable!("{}", error));
         if let Err(payload) = res {
             // set the payload to propagate the error
             let mut panic_payload = self.environment.executor.panic_payload.lock().unwrap();
             *panic_payload = Some(payload);
+        }
+        self.tick_executor();
+    }
+
+    fn batch_completed(&self, results: Vec<SystemResult>, panic: Option<Box<dyn Any + Send>>) {
+        for result in results {
+            self.environment
+                .executor
+                .system_completion
+                .push(result)
+                .unwrap_or_else(|error| unreachable!("{}", error));
+        }
+        if let Some(payload) = panic {
+            *self.environment.executor.panic_payload.lock().unwrap() = Some(payload);
         }
         self.tick_executor();
     }
@@ -379,6 +506,8 @@ impl MultiThreadedExecutor {
             starting_systems: FixedBitSet::new(),
             apply_final_deferred: true,
             panic_payload: Mutex::new(None),
+            inline_below_ns: inline_below_ns(),
+            batch_budget_ns: batch_budget_ns(),
             #[cfg(feature = "trace")]
             executor_span: info_span!("multithreaded executor"),
         }
@@ -401,6 +530,12 @@ impl ExecutorState {
             skipped_systems: FixedBitSet::new(),
             completed_systems: FixedBitSet::new(),
             unapplied_systems: FixedBitSet::new(),
+            system_cost_ns: Vec::new(),
+            recheck: FixedBitSet::new(),
+            unblocks: Vec::new(),
+            cheap_systems: Vec::new(),
+            open_batch: FixedBitSet::new(),
+            inline_below_ns: 0,
         }
     }
 
@@ -449,6 +584,9 @@ impl ExecutorState {
 
         // can't borrow since loop mutably borrows `self`
         let mut ready_systems = core::mem::take(&mut self.ready_systems_copy);
+        let mut cheap = core::mem::take(&mut self.cheap_systems);
+        cheap.clear();
+        let mut open_budget = 0u64;
 
         // Skipping systems may cause their dependents to become ready immediately.
         // If that happens, we need to run again immediately or we may fail to spawn those dependents.
@@ -456,10 +594,16 @@ impl ExecutorState {
         while check_for_new_ready_systems {
             check_for_new_ready_systems = false;
 
+            // Only the ready systems whose situation may have changed since
+            // they were last found blocked: see `recheck`.
             ready_systems.clone_from(&self.ready_systems);
+            ready_systems.intersect_with(&self.recheck);
 
             for system_index in ready_systems.ones() {
                 debug_assert!(!self.running_systems.contains(system_index));
+                // Blocked or not, it has been looked at. If it is blocked,
+                // whatever blocks it puts it back when that changes.
+                self.recheck.remove(system_index);
                 // SAFETY: Caller assured that these systems are not running.
                 // Therefore, no other reference to this system exists and there is no aliasing.
                 let system =
@@ -513,6 +657,31 @@ impl ExecutorState {
                     break;
                 }
 
+                // A cheap `Send` system is not worth a task of its own: it
+                // joins the open batch, whose systems run one after another
+                // on one thread. It counts as running from here, so nothing
+                // outside the batch that conflicts with it starts meanwhile.
+                // A full batch becomes a task; the rest runs at the end of
+                // the pass, here.
+                if self.is_cheap(system_index) {
+                    cheap.push(system_index);
+                    self.open_batch.insert(system_index);
+                    open_budget += u64::from(self.system_cost_ns[system_index]);
+                    if open_budget >= context.environment.executor.batch_budget_ns {
+                        // Handed off, its systems are running elsewhere, so
+                        // later systems must not conflict with them.
+                        self.open_batch.clear();
+                        open_budget = 0;
+                        let batch = core::mem::take(&mut cheap);
+                        // SAFETY: every system in the batch passed `can_run`
+                        // against everything running outside the batch, is
+                        // marked running and is not exclusive; the batch runs
+                        // them one at a time.
+                        unsafe { spawn_batch_task(context, batch) };
+                    }
+                    continue;
+                }
+
                 // SAFETY:
                 // - Caller ensured no other reference to this system exists.
                 // - `system_task_metadata[system_index].is_exclusive` is `false`,
@@ -522,10 +691,64 @@ impl ExecutorState {
                     self.spawn_system_task(context, system_index);
                 }
             }
+
+            if !cheap.is_empty() {
+                // SAFETY: as for a batch handed to a task, above.
+                unsafe {
+                    self.run_open_batch(context, &mut cheap);
+                }
+                open_budget = 0;
+                // The batch run here has finished, so its dependents may be
+                // ready, and what it blocked may run.
+                check_for_new_ready_systems = true;
+            }
+
+            // A safety net for `recheck`: with nothing running, nothing will
+            // finish to wake a blocked system, so look at all of them again.
+            // Nothing can be blocked with nothing running, so this always
+            // makes progress.
+            if !check_for_new_ready_systems
+                && self.num_running_systems == 0
+                && !self.ready_systems.is_clear()
+            {
+                self.recheck.insert_range(..);
+                check_for_new_ready_systems = true;
+            }
         }
 
         // give back
         self.ready_systems_copy = ready_systems;
+        self.cheap_systems = cheap;
+    }
+
+    /// Run what is left of the open batch on this thread, finishing each
+    /// system as it goes. Batches exist because a system costing a
+    /// microsecond spends several times that being started as a task of its
+    /// own; full ones (about [`DEFAULT_BATCH_US`] of work) go to the pool so
+    /// that cheap systems do not all end up on whichever thread holds the
+    /// executor.
+    ///
+    /// # Safety
+    /// Every system in `cheap` must have passed `can_run` in this pass, be
+    /// marked running, and not be exclusive.
+    unsafe fn run_open_batch(&mut self, context: &Context, cheap: &mut Vec<usize>) {
+        // Its systems are about to finish one by one; none of them should
+        // count as batch members for `can_run` any more.
+        self.open_batch.clear();
+        for &system_index in cheap.iter() {
+            let (elapsed_ns, res) =
+                // SAFETY: the caller's promise covers every system here, and
+                // they run one at a time.
+                unsafe { run_system_here(context, system_index) };
+            if let Err(payload) = res {
+                *context.environment.executor.panic_payload.lock().unwrap() = Some(payload);
+            }
+            self.finish_system_and_handle_dependents(SystemResult {
+                system_index,
+                elapsed_ns,
+            });
+        }
+        cheap.clear();
     }
 
     fn can_run(&mut self, system_index: usize, conditions: &mut Conditions) -> bool {
@@ -554,15 +777,35 @@ impl ExecutorState {
             return false;
         }
 
-        if !self.skipped_systems.contains(system_index)
-            && !system_meta
-                .conflicting_systems
-                .is_disjoint(&self.running_systems)
-        {
-            return false;
+        if !self.skipped_systems.contains(system_index) {
+            // A cheap system joins the open batch, which runs one system
+            // after another on one thread, so it may conflict with the
+            // systems already in that batch; only the rest must be clear.
+            // Conditions above check the batch too: they are evaluated now,
+            // and a conflicting member would run between condition and system.
+            let blocked = if self.is_cheap(system_index) {
+                system_meta
+                    .conflicting_systems
+                    .intersection(&self.running_systems)
+                    .any(|other| !self.open_batch.contains(other))
+            } else {
+                !system_meta
+                    .conflicting_systems
+                    .is_disjoint(&self.running_systems)
+            };
+            if blocked {
+                return false;
+            }
         }
 
         true
+    }
+
+    /// Whether a system goes into a batch of cheap systems rather than a task
+    /// of its own: see `run_open_batch`.
+    fn is_cheap(&self, system_index: usize) -> bool {
+        let meta = &self.system_task_metadata[system_index];
+        !meta.is_exclusive && meta.is_send && self.system_cost_ns[system_index] < self.inline_below_ns
     }
 
     /// # Safety
@@ -605,6 +848,10 @@ impl ExecutorState {
 
             should_run &= set_conditions_met;
             self.evaluated_sets.insert(set_idx);
+            // `can_run` no longer waits on this set's conditions for any of
+            // its systems, and a skip lifts their own conflict check.
+            self.recheck
+                .union_with(&conditions.systems_in_sets_with_conditions[set_idx]);
         }
 
         // Evaluate the system's conditions.
@@ -643,6 +890,7 @@ impl ExecutorState {
         let system_meta = &self.system_task_metadata[system_index];
 
         let task = async move {
+            let start = Instant::now();
             let res = handle_errors(
                 |system| {
                     // SAFETY:
@@ -661,7 +909,7 @@ impl ExecutorState {
                 context.error_handler,
                 "System panicked",
             );
-            context.system_completed(system_index, res);
+            context.system_completed(system_index, elapsed_ns(start), res);
         };
 
         if system_meta.is_send {
@@ -694,7 +942,8 @@ impl ExecutorState {
                     world,
                     context.error_handler,
                 );
-                context.system_completed(system_index, res);
+                // Exclusive systems are never inlined, so their cost is not kept.
+                context.system_completed(system_index, UNKNOWN_COST, res);
             };
 
             context.scope.spawn_on_scope(task);
@@ -710,7 +959,7 @@ impl ExecutorState {
                     context.error_handler,
                     "Exclusive system panicked",
                 );
-                context.system_completed(system_index, res);
+                context.system_completed(system_index, UNKNOWN_COST, res);
             };
 
             context.scope.spawn_on_scope(task);
@@ -721,7 +970,20 @@ impl ExecutorState {
     }
 
     fn finish_system_and_handle_dependents(&mut self, result: SystemResult) {
-        let SystemResult { system_index, .. } = result;
+        let SystemResult {
+            system_index,
+            elapsed_ns,
+        } = result;
+
+        // The last run, unless an earlier peak (decaying by an eighth per
+        // run) is still larger: a system that is usually cheap but sometimes
+        // slow stays a task until it has been cheap for a while.
+        let cost = &mut self.system_cost_ns[system_index];
+        *cost = if *cost == UNKNOWN_COST {
+            elapsed_ns
+        } else {
+            elapsed_ns.max(*cost - *cost / 8)
+        };
 
         if self.system_task_metadata[system_index].is_exclusive {
             self.exclusive_running = false;
@@ -736,6 +998,16 @@ impl ExecutorState {
         debug_assert!(self.num_running_systems >= 1);
         self.num_running_systems -= 1;
         self.running_systems.remove(system_index);
+
+        // What this system may have been blocking can be looked at again. A
+        // freed main thread or an empty executor (an exclusive system waits
+        // for one) can unblock anything, so everything is.
+        let meta = &self.system_task_metadata[system_index];
+        if meta.is_exclusive || !meta.is_send || self.num_running_systems == 0 {
+            self.recheck.insert_range(..);
+        } else {
+            self.recheck.union_with(&self.unblocks[system_index]);
+        }
         self.completed_systems.insert(system_index);
         self.unapplied_systems.insert(system_index);
 
@@ -756,6 +1028,7 @@ impl ExecutorState {
             *remaining -= 1;
             if *remaining == 0 && !self.completed_systems.contains(dep_idx) {
                 self.ready_systems.insert(dep_idx);
+                self.recheck.insert(dep_idx);
             }
         }
     }
@@ -847,6 +1120,58 @@ unsafe fn evaluate_and_fold_conditions(
 
 /// Handle a potential panic or failed system by invoking the error handler
 /// and/or returning a panic payload with which to resume unwinding.
+/// Run one system on this thread, timing it.
+///
+/// # Safety
+/// The system must have passed `can_run`, be marked running, and not be
+/// exclusive; nothing else may hold a reference to it.
+unsafe fn run_system_here(
+    context: &Context,
+    system_index: usize,
+) -> (u32, Result<(), Box<dyn Any + Send>>) {
+    let system = &context.environment.systems[system_index];
+    let start = Instant::now();
+    let res = handle_errors(
+        |system| {
+            // SAFETY: the caller ensures no system with conflicting access is
+            // running and that this one is not exclusive.
+            unsafe {
+                __rust_begin_short_backtrace::run_unsafe(system, context.environment.world_cell)
+            }
+        },
+        // SAFETY: the caller ensures no other reference exists.
+        unsafe { &mut (*system.get()).system },
+        context.error_handler,
+        "System panicked",
+    );
+    (elapsed_ns(start), res)
+}
+
+/// Run a batch of cheap systems as one task, reporting them all when the
+/// last one ends: one wake-up and one executor pass for the whole batch.
+///
+/// # Safety
+/// As [`run_system_here`], for every system in `batch`.
+unsafe fn spawn_batch_task(context: &Context, batch: Vec<usize>) {
+    let context = *context;
+    context.scope.spawn(async move {
+        let mut results = Vec::with_capacity(batch.len());
+        let mut panic = None;
+        for system_index in batch {
+            // SAFETY: the caller's promise covers every system in the batch.
+            let (elapsed_ns, res) = unsafe { run_system_here(&context, system_index) };
+            if let Err(payload) = res {
+                panic = Some(payload);
+            }
+            results.push(SystemResult {
+                system_index,
+                elapsed_ns,
+            });
+        }
+        context.batch_completed(results, panic);
+    });
+}
+
 fn handle_errors(
     f: impl FnOnce(&mut BoxedSystem) -> Result<(), RunSystemError>,
     system: &mut BoxedSystem,
