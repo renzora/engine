@@ -2809,15 +2809,62 @@ impl CalculatedClip {
     }
 
     /// Adds a clipping rect if this node is not fully clipped.
+    ///
+    /// RENZORA PATCH: when the new rect and the last one are both axis-aligned
+    /// (no rotation or shear), they are intersected into a single world-space
+    /// rect instead of stacked. Every stacked rect costs the UI renderer four
+    /// clipping passes per quad per frame, and a deeply nested editor clipped
+    /// most quads against 7 to 11 rects, about 0.8 ms a frame. Rotated rects
+    /// are still stacked, since their intersection is not a rect.
     #[inline]
     pub fn push_rect(&mut self, rect: Rect, world_to_clip_local: Affine2) {
         if let Self::Rects(rects) = self {
+            if let Some(last) = rects.last_mut()
+                && let Some(new_world) = axis_aligned_world_rect(rect, world_to_clip_local)
+                && let Some(last_world) = axis_aligned_world_rect(last.rect, last.world_to_clip_local)
+            {
+                let merged = last_world.intersect(new_world);
+                if merged.is_empty() {
+                    *self = Self::FullyClipped;
+                } else {
+                    *last = CalculatedClipRect {
+                        rect: merged,
+                        world_to_clip_local: Affine2::IDENTITY,
+                    };
+                }
+                return;
+            }
             rects.push(CalculatedClipRect {
                 rect,
                 world_to_clip_local,
             });
         }
     }
+}
+
+/// RENZORA PATCH: `rect`, given in the space `world_to_local` maps into, as a
+/// world-space rect, or `None` if that mapping rotates or shears.
+///
+/// Maps each axis on its own rather than through the matrix: a clip that is
+/// unbounded on one axis has infinite edges, and the matrix product would add
+/// `0 * inf`, which is NaN.
+fn axis_aligned_world_rect(rect: Rect, world_to_local: Affine2) -> Option<Rect> {
+    let m = world_to_local.matrix2;
+    if m.x_axis.y != 0. || m.y_axis.x != 0. || m.x_axis.x == 0. || m.y_axis.y == 0. {
+        return None;
+    }
+    let t = world_to_local.translation;
+    let x = |local: f32| (local - t.x) / m.x_axis.x;
+    let y = |local: f32| (local - t.y) / m.y_axis.y;
+    let (x0, x1) = (x(rect.min.x), x(rect.max.x));
+    let (y0, y1) = (y(rect.min.y), y(rect.max.y));
+    if x0.is_nan() || x1.is_nan() || y0.is_nan() || y1.is_nan() {
+        return None;
+    }
+    Some(Rect {
+        min: Vec2::new(x0.min(x1), y0.min(y1)),
+        max: Vec2::new(x0.max(x1), y0.max(y1)),
+    })
 }
 
 /// UI node entities with this component will ignore any clipping rect they inherit,

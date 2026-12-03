@@ -1,5 +1,14 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 10:39
+- perf(ui): nested UI clips against one merged rect instead of one per clipping ancestor, so the UI takes less render time each frame
+
+## 2026-12-03 10:06
+- feat(companion): the profiler counts the UI nodes and text glyphs drawn each frame, and how many of them are clipped away
+
+## 2026-12-03 09:56
+- feat(companion): the profiler says which render pass each command buffer was recorded for
+
 ## 2026-12-03 09:44
 - perf(editor): the memory breakdown measures meshes, images and materials only when it is read, instead of twice a second
 
