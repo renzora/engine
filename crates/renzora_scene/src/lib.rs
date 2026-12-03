@@ -916,47 +916,55 @@ const PIPELINES_IDLE_FRAMES: u32 = 10;
 #[derive(Resource, Clone, Default)]
 struct PendingPipelines(std::sync::Arc<std::sync::atomic::AtomicUsize>);
 
-/// Report what meshes and images hold to [`renzora_diagnostics_api::load_timeline::AssetMemory`],
-/// twice a second.
+/// What meshes and images hold, for [`renzora_diagnostics_api::load_timeline::AssetMemory`].
+/// A world probe: measured only when the memory report is read.
 ///
 /// A mesh or image Bevy only needs on the GPU has its CPU copy dropped after
 /// upload; the rest keep both. Those CPU copies are what the editor itself
 /// holds, so they are counted separately from the ones held only on the GPU,
 /// and the images' GPU size is estimated from their format beside them.
-fn measure_asset_memory(
-    meshes: Res<Assets<Mesh>>,
-    images: Res<Assets<Image>>,
-    asset_server: Res<AssetServer>,
-    font_atlases: Option<Res<bevy::text::FontAtlasSet>>,
-    text_nodes: Query<(Entity, &ComputedNode, &bevy::ui::ComputedUiRenderTargetInfo), With<bevy::ui::widget::Text>>,
-    ancestors: Query<(Option<&ChildOf>, Option<&Name>, Has<Node>)>,
-    layouts: Query<(Entity, &bevy::text::TextLayoutInfo, Option<&bevy::ui::ComputedUiRenderTargetInfo>)>,
-    memory: Option<ResMut<renzora_diagnostics_api::load_timeline::AssetMemory>>,
-    mut frames: Local<u32>,
-) {
+fn asset_memory_rows(world: &World) -> Vec<renzora_diagnostics_api::load_timeline::AssetMemoryRow> {
     use renzora_diagnostics_api::load_timeline::AssetMemoryRow;
-    *frames = frames.wrapping_add(1);
-    let Some(mut memory) = memory.filter(|_| *frames % 30 == 1) else {
-        return;
+    let mut rows = Vec::new();
+    let (Some(meshes), Some(images), Some(asset_server)) = (
+        world.get_resource::<Assets<Mesh>>(),
+        world.get_resource::<Assets<Image>>(),
+        world.get_resource::<AssetServer>(),
+    ) else {
+        return rows;
     };
+    let font_atlases = world.get_resource::<bevy::text::FontAtlasSet>();
+    // Built here rather than kept: this runs only when someone reads the
+    // report. `None` when a component has never been registered (no UI).
+    let text_nodes = world.try_query_filtered::<
+        (Entity, &ComputedNode, &bevy::ui::ComputedUiRenderTargetInfo),
+        With<bevy::ui::widget::Text>,
+    >();
+    let ancestors = world.try_query::<(Option<&ChildOf>, Option<&Name>, Has<Node>)>();
+    let layouts =
+        world.try_query::<(Entity, &bevy::text::TextLayoutInfo, Option<&bevy::ui::ComputedUiRenderTargetInfo>)>();
 
     // Text keeps every glyph it has drawn in atlases, one set per font, size
     // and smoothing, each with a CPU copy so glyphs can be added later. They
     // are images made at runtime like any other, so without naming them they
     // read as a mystery among the render targets.
     let atlas_ids: std::collections::HashSet<AssetId<Image>> = font_atlases
-        .as_deref()
         .map(|set| set.values().flatten().map(|atlas| atlas.texture.id()).collect())
         .unwrap_or_default();
-    let atlas_keys = font_atlases.as_deref().map_or(0, |set| set.len());
+    let atlas_keys = font_atlases.map_or(0, |set| set.len());
     // What the atlas sets differ in. Thousands of sets once grew without end
     // (a UI scale of 125% crashed the editor out of GPU memory), and a count
     // alone could not say whether it was new sizes or the same sizes for new
     // fonts or variations; this says which.
-    let mut atlas_spread = font_atlases.as_deref().map(|set| atlas_key_spread(set.keys())).unwrap_or_default();
-    atlas_spread.push_str(&stale_text_nodes(&text_nodes, &ancestors));
-    if let Some(set) = font_atlases.as_deref() {
-        atlas_spread.push_str(&atlas_holders(set, &layouts, &ancestors));
+    let mut atlas_spread = font_atlases.map(|set| atlas_key_spread(set.keys())).unwrap_or_default();
+    if let Some(ancestors) = &ancestors {
+        let ancestors = ancestors.query_manual(world);
+        if let Some(text_nodes) = &text_nodes {
+            atlas_spread.push_str(&stale_text_nodes(&text_nodes.query_manual(world), &ancestors));
+        }
+        if let (Some(set), Some(layouts)) = (font_atlases, &layouts) {
+            atlas_spread.push_str(&atlas_holders(set, &layouts.query_manual(world), &ancestors));
+        }
     }
 
     let (mut cpu_meshes, mut cpu_mesh_bytes, mut gpu_only_meshes) = (0, 0u64, 0);
@@ -969,7 +977,7 @@ fn measure_asset_memory(
             None => gpu_only_meshes += 1,
         }
     }
-    memory.set(AssetMemoryRow {
+    rows.push(AssetMemoryRow {
         kind: "meshes (CPU copies)",
         count: cpu_meshes,
         bytes: cpu_mesh_bytes,
@@ -1075,7 +1083,7 @@ fn measure_asset_memory(
         .take(10)
         .map(|(what, (count, bytes))| format!("{} {what} x{count}", megabytes(*bytes)))
         .collect();
-    memory.set(AssetMemoryRow {
+    rows.push(AssetMemoryRow {
         kind: "images (CPU copies)",
         count: cpu_images,
         bytes: cpu_image_bytes,
@@ -1089,7 +1097,7 @@ fn measure_asset_memory(
             named.join(", ")
         ),
     });
-    memory.set(AssetMemoryRow {
+    rows.push(AssetMemoryRow {
         kind: "images (on the GPU)",
         count: cpu_images + gpu_only_images,
         bytes: gpu_bytes,
@@ -1108,42 +1116,37 @@ fn measure_asset_memory(
             )
         },
     });
+    rows
 }
 
-/// Report the material assets alive, and how many of them no mesh uses, to
-/// the memory breakdown twice a second.
+/// The material assets alive, and how many of them no mesh uses, for the
+/// memory breakdown. A world probe, like [`asset_memory_rows`].
 ///
 /// A material holds its textures, so a scene's textures outliving the scene
 /// come down to one question: is a material still holding them, and is that
 /// material one the resolver's cache knows about. This row answers both
 /// without a debugger: the count of materials no entity draws with, the
 /// texture folders those materials point into, and the cache's own counts.
-#[allow(clippy::too_many_arguments)]
-fn measure_material_memory(
-    std_mats: Res<Assets<StandardMaterial>>,
-    graph_mats: Option<Res<Assets<GraphMaterial>>>,
-    asset_server: Res<AssetServer>,
-    cache_counts: Option<Res<renzora_diagnostics_api::diagnostics::MaterialCacheCounts>>,
-    std_users: Query<&MeshMaterial3d<StandardMaterial>>,
-    graph_users: Query<&MeshMaterial3d<GraphMaterial>>,
-    images: Res<Assets<Image>>,
-    gltf_mats: Option<Res<Assets<bevy::gltf::GltfMaterial>>>,
-    memory: Option<ResMut<renzora_diagnostics_api::load_timeline::AssetMemory>>,
-    mut frames: Local<u32>,
-) {
-    *frames = frames.wrapping_add(1);
-    let Some(mut memory) = memory.filter(|_| *frames % 30 == 1) else {
-        return;
+fn material_memory_rows(world: &World) -> Vec<renzora_diagnostics_api::load_timeline::AssetMemoryRow> {
+    let (Some(std_mats), Some(images), Some(asset_server)) = (
+        world.get_resource::<Assets<StandardMaterial>>(),
+        world.get_resource::<Assets<Image>>(),
+        world.get_resource::<AssetServer>(),
+    ) else {
+        return Vec::new();
     };
-    memory.set(unreferenced_file_images(
-        &images,
-        &asset_server,
-        &std_mats,
-        graph_mats.as_deref(),
-        gltf_mats.as_deref(),
-    ));
-    let used_std: std::collections::HashSet<AssetId<StandardMaterial>> = std_users.iter().map(|m| m.0.id()).collect();
-    let used_graph: std::collections::HashSet<AssetId<GraphMaterial>> = graph_users.iter().map(|m| m.0.id()).collect();
+    let graph_mats = world.get_resource::<Assets<GraphMaterial>>();
+    let gltf_mats = world.get_resource::<Assets<bevy::gltf::GltfMaterial>>();
+    let cache_counts = world.get_resource::<renzora_diagnostics_api::diagnostics::MaterialCacheCounts>();
+    let mut rows = vec![unreferenced_file_images(images, asset_server, std_mats, graph_mats, gltf_mats)];
+    let used_std: std::collections::HashSet<AssetId<StandardMaterial>> = world
+        .try_query::<&MeshMaterial3d<StandardMaterial>>()
+        .map(|q| q.iter_manual(world).map(|m| m.0.id()).collect())
+        .unwrap_or_default();
+    let used_graph: std::collections::HashSet<AssetId<GraphMaterial>> = world
+        .try_query::<&MeshMaterial3d<GraphMaterial>>()
+        .map(|q| q.iter_manual(world).map(|m| m.0.id()).collect())
+        .unwrap_or_default();
 
     // Unused materials by the folder of the first file texture they sample.
     let mut unused_by_folder: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -1167,7 +1170,7 @@ fn measure_material_memory(
         }
     }
     let (mut graph_total, mut unused_graph) = (0, 0);
-    if let Some(graph_mats) = graph_mats.as_deref() {
+    if let Some(graph_mats) = graph_mats {
         for (id, mat) in graph_mats.iter() {
             graph_total += 1;
             if !used_graph.contains(&id) {
@@ -1180,11 +1183,11 @@ fn measure_material_memory(
     let mut folders: Vec<(String, usize)> = unused_by_folder.into_iter().collect();
     folders.sort_unstable_by_key(|(_, n)| std::cmp::Reverse(*n));
     let folders: Vec<String> = folders.iter().take(6).map(|(f, n)| format!("{f} x{n}")).collect();
-    let cache = cache_counts.as_deref().map_or_else(
+    let cache = cache_counts.map_or_else(
         || "no material cache".to_string(),
         |c| format!("the material cache holds {} standard, {} graph", c.standard, c.graph),
     );
-    memory.set(renzora_diagnostics_api::load_timeline::AssetMemoryRow {
+    rows.push(renzora_diagnostics_api::load_timeline::AssetMemoryRow {
         kind: "materials",
         count: std_mats.len() + graph_total,
         bytes: 0,
@@ -1196,6 +1199,7 @@ fn measure_material_memory(
             folders.join(", ")
         ),
     });
+    rows
 }
 
 /// The images loaded from files that no material asset references, by folder,
@@ -1283,25 +1287,32 @@ fn unreferenced_file_images(
     }
 }
 
-/// Give the memory breakdown a row for what the GPU allocator holds: what is
-/// allocated, what is reserved in memory blocks behind it, and the labels
-/// holding the most.
+/// Give the memory breakdown its probes: [`asset_memory_rows`] and
+/// [`material_memory_rows`] at once, and once the render device exists, a row
+/// for what the GPU allocator holds: what is allocated, what is reserved in
+/// memory blocks behind it, and the labels holding the most.
 ///
-/// This is the one figure the editor's own rows cannot estimate. Buffers,
+/// The allocator row is the one figure the editor's own rows cannot estimate. Buffers,
 /// render targets, acceleration structures and upload staging all come from
 /// these blocks, and on Windows the blocks in system memory count toward the
 /// process's committed memory, which is where most of a project load's
 /// growth was showing up with nothing in the asset rows to explain it. Not
 /// every backend can report; then the row says so.
 ///
-/// Installed as a probe, measured only when the breakdown is read: the
-/// allocator report costs about 30 ms with a large scene loaded and holds
-/// the allocator's lock throughout. See `AssetMemory::set_probe`.
-fn install_gpu_allocations_probe(
+/// All are probes, measured only when the breakdown is read: the allocator
+/// report costs about 30 ms with a large scene loaded and holds the
+/// allocator's lock throughout, and the asset walks 2 to 3 ms. See
+/// `AssetMemory::set_probe`.
+fn install_memory_probes(
     device: Option<Res<bevy::render::renderer::RenderDevice>>,
     memory: Option<ResMut<renzora_diagnostics_api::load_timeline::AssetMemory>>,
 ) {
-    let (Some(device), Some(mut memory)) = (device, memory) else { return };
+    let Some(mut memory) = memory else { return };
+    if !memory.has_probe("asset memory") {
+        memory.set_world_probe("asset memory", Box::new(asset_memory_rows));
+        memory.set_world_probe("material memory", Box::new(material_memory_rows));
+    }
+    let Some(device) = device else { return };
     if memory.has_probe(GPU_ALLOCATIONS) {
         return;
     }
@@ -1469,7 +1480,7 @@ fn track_load_timeline(
     unresolved: Query<(), (With<renzora_material_api::MaterialRef>, Without<renzora_material_api::MaterialResolved>)>,
     resolved: Query<(), With<renzora_material_api::MaterialResolved>>,
     pending_pipelines: Option<Res<PendingPipelines>>,
-    asset_memory: Option<Res<renzora_diagnostics_api::load_timeline::AssetMemory>>,
+    mut ending: ResMut<LoadEnding>,
     mut tracker: Local<TimelineTracker>,
 ) {
     let Some(mut timeline) = timeline else { return };
@@ -1543,10 +1554,7 @@ fn track_load_timeline(
             tracker.quiet_frames = 0;
         }
         if tracker.quiet_frames >= LOAD_QUIET_FRAMES {
-            if let Some(memory) = &asset_memory {
-                timeline.set_appendix(memory.report());
-            }
-            timeline.finish();
+            ending.0 = Some(None);
         }
     } else if timeline.running_for().is_some_and(|t| t >= LOAD_GIVE_UP) {
         let mut missing: Vec<String> = required
@@ -1564,10 +1572,36 @@ fn track_load_timeline(
         if let Some(text) = missing.iter_mut().find(|s| *s == "shaders compiled") {
             *text = format!("shaders ({pipelines} pipeline(s) still compiling)");
         }
-        if let Some(memory) = &asset_memory {
-            timeline.set_appendix(memory.report());
-        }
-        timeline.give_up(missing.join(", "));
+        ending.0 = Some(Some(missing.join(", ")));
+    }
+}
+
+/// How the load [`track_load_timeline`] watches should end, for
+/// [`end_load_timeline`]: `Some(None)` finished, `Some(Some(what))` given up
+/// still waiting on `what`.
+#[derive(Resource, Default)]
+struct LoadEnding(Option<Option<String>>);
+
+/// End the load [`track_load_timeline`] decided is over, with the memory
+/// report attached. Exclusive because the report's asset rows are measured
+/// from the world when read (`AssetMemory::report_in`); doing both here, in
+/// one step, means nothing can read a finished load without its report.
+fn end_load_timeline(world: &mut World) {
+    let Some(end) = world.get_resource_mut::<LoadEnding>().and_then(|mut e| e.0.take()) else {
+        return;
+    };
+    let appendix = world
+        .get_resource::<renzora_diagnostics_api::load_timeline::AssetMemory>()
+        .map(|memory| memory.report_in(world));
+    let Some(mut timeline) = world.get_resource_mut::<renzora_diagnostics_api::load_timeline::LoadTimeline>() else {
+        return;
+    };
+    if let Some(appendix) = appendix {
+        timeline.set_appendix(appendix);
+    }
+    match end {
+        None => timeline.finish(),
+        Some(waiting_on) => timeline.give_up(waiting_on),
     }
 }
 
@@ -2613,14 +2647,13 @@ impl Plugin for ScenePlugin {
             .insert_resource(pending_pipelines)
             .init_resource::<renzora_diagnostics_api::load_timeline::LoadTimeline>()
             .init_resource::<renzora_diagnostics_api::load_timeline::AssetMemory>()
+            .init_resource::<LoadEnding>()
             .add_systems(
                 Update,
                 (
-                    track_load_timeline,
+                    (track_load_timeline, end_load_timeline).chain(),
                     track_model_asset_events,
-                    measure_asset_memory,
-                    measure_material_memory,
-                    install_gpu_allocations_probe,
+                    install_memory_probes,
                     install_gpu_probe,
                 ),
             )

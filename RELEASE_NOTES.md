@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-03 09:44
+- perf(editor): the memory breakdown measures meshes, images and materials only when it is read, instead of twice a second
+
 ## 2026-12-03 09:29
 - fix(editor): a large scene no longer makes the editor hitch every two seconds while idle
 

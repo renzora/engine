@@ -164,10 +164,16 @@ pub struct AssetMemory {
     rows: Vec<AssetMemoryRow>,
     /// Rows measured only when a report is asked for. See [`Self::set_probe`].
     probes: Vec<(&'static str, AssetMemoryProbe)>,
+    /// Rows measured from the world when a report is asked for. See
+    /// [`Self::set_world_probe`].
+    world_probes: Vec<(&'static str, AssetMemoryWorldProbe)>,
 }
 
 /// Measures one row on demand. See [`AssetMemory::set_probe`].
 pub type AssetMemoryProbe = Box<dyn Fn() -> AssetMemoryRow + Send + Sync>;
+
+/// Measures rows from the world on demand. See [`AssetMemory::set_world_probe`].
+pub type AssetMemoryWorldProbe = Box<dyn Fn(&World) -> Vec<AssetMemoryRow> + Send + Sync>;
 
 impl AssetMemory {
     /// Replace the row for `row.kind`.
@@ -191,8 +197,20 @@ impl AssetMemory {
         self.probes.push((kind, probe));
     }
 
-    pub fn has_probe(&self, kind: &str) -> bool {
-        self.probes.iter().any(|(k, _)| *k == kind)
+    /// Measure rows that need the world (asset collections, the entities
+    /// using them) only when [`Self::report_in`] runs.
+    ///
+    /// The mesh, image and material rows walk every asset of their kind and
+    /// every text node; on a large scene that is 2 to 3 ms, which on a timer
+    /// was a hitch every half second for figures read only when asked.
+    /// `name` identifies the probe, not a row: one probe may give several.
+    pub fn set_world_probe(&mut self, name: &'static str, probe: AssetMemoryWorldProbe) {
+        self.world_probes.retain(|(k, _)| *k != name);
+        self.world_probes.push((name, probe));
+    }
+
+    pub fn has_probe(&self, name: &str) -> bool {
+        self.probes.iter().any(|(k, _)| *k == name) || self.world_probes.iter().any(|(k, _)| *k == name)
     }
 
     /// The rows kept current with [`Self::set`]; probed rows are not taken.
@@ -200,11 +218,35 @@ impl AssetMemory {
         &self.rows
     }
 
+    /// [`Self::report_in`] without the rows that need the world. Kept for
+    /// callers that have none; the report says what it left out.
+    pub fn report(&self) -> String {
+        let mut out = self.render(self.measure(None));
+        if !self.world_probes.is_empty() {
+            out.push_str("\n(meshes, images and materials are measured only for a caller that passes the world: AssetMemory::report_in)");
+        }
+        out
+    }
+
     /// The rows, largest first, against the process's committed memory.
     /// Probed rows are measured now.
-    pub fn report(&self) -> String {
-        let probed: Vec<AssetMemoryRow> = self.probes.iter().map(|(_, probe)| probe()).collect();
-        let mut rows: Vec<&AssetMemoryRow> = self.rows.iter().chain(probed.iter()).collect();
+    pub fn report_in(&self, world: &World) -> String {
+        self.render(self.measure(Some(world)))
+    }
+
+    fn measure(&self, world: Option<&World>) -> Vec<AssetMemoryRow> {
+        let mut rows = self.rows.clone();
+        rows.extend(self.probes.iter().map(|(_, probe)| probe()));
+        if let Some(world) = world {
+            for (_, probe) in &self.world_probes {
+                rows.extend(probe(world));
+            }
+        }
+        rows
+    }
+
+    fn render(&self, rows: Vec<AssetMemoryRow>) -> String {
+        let mut rows: Vec<&AssetMemoryRow> = rows.iter().collect();
         rows.sort_by_key(|r| std::cmp::Reverse(r.bytes));
         let line = |r: &AssetMemoryRow| {
             let note = if r.note.is_empty() { String::new() } else { format!("  ({})", r.note) };
@@ -558,6 +600,27 @@ mod tests {
         let report = memory.report();
         assert_eq!(calls.load(Ordering::Relaxed), 1);
         assert!(report.contains("GPU allocations") && report.contains("3.0 MB"), "{report}");
+    }
+
+    #[test]
+    fn a_world_probe_reads_the_world_it_is_given_and_report_says_it_left_it_out() {
+        #[derive(Resource)]
+        struct Meshes(usize);
+        let mut world = World::new();
+        world.insert_resource(Meshes(4));
+        let mut memory = AssetMemory::default();
+        memory.set_world_probe(
+            "assets",
+            Box::new(|world: &World| {
+                let n = world.resource::<Meshes>().0;
+                vec![AssetMemoryRow { kind: "meshes", count: n, bytes: 5 << 20, in_process: true, note: String::new() }]
+            }),
+        );
+        assert!(memory.has_probe("assets"));
+        let full = memory.report_in(&world);
+        assert!(full.contains("meshes") && full.contains("5.0 MB"), "{full}");
+        let without = memory.report();
+        assert!(!without.contains("5.0 MB") && without.contains("report_in"), "{without}");
     }
 
     #[cfg(any(target_os = "windows", target_os = "linux"))]
