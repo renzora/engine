@@ -385,6 +385,7 @@ impl Plugin for ShellPlugin {
                 about::process_about_request.run_if(resource_exists::<about::ShowAboutRequested>),
                 about::about_credit_click.in_set(UiInteractionReactions),
                 status_bar::status_segment_click.in_set(UiInteractionReactions),
+                status_bar::render_status_segments,
                 (
                     contributors::poll_contributors,
                     about::about_contributors_fill,

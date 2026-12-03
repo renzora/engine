@@ -60,7 +60,7 @@ pub enum ShellStatusBar {
 
 /// One drawn piece of a bevy_ui status-bar item: an optional phosphor icon
 /// (name *or* raw glyph) + text + color, and optionally a progress bar.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub struct ShellStatusSegment {
     pub icon: String,
     pub text: String,

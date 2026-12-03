@@ -362,19 +362,60 @@ enum StatusRow {
     Seg(renzora_shell_api::ShellStatusSegment),
 }
 
-/// Status segments for one alignment, as keyed rows (each item's `render` is
-/// recomputed every frame).
-fn status_rows(world: &Rx, align: renzora_shell_api::ShellStatusAlign) -> Vec<StatusRow> {
-    let mut rows: Vec<StatusRow> = Vec::new();
-    if let Some(reg) = world.get_resource::<renzora_shell_api::ShellStatusRegistry>() {
+/// Every status item's segments as they are now, one list per side.
+///
+/// Rendered once a frame by [`render_status_segments`] and written only when
+/// something differs, so what the bar binds to changes when a segment does
+/// and not otherwise. The bindings used to call every item's `render` (a
+/// `fn(&World)`, which no binding can track) for themselves: each segment's
+/// text, colour and icon rendered the whole of its side again, and as
+/// untracked reads all of them ran every frame, about 30 bindings for a bar
+/// whose text changes a few times a second.
+#[derive(Resource, Default, PartialEq)]
+pub(crate) struct StatusSegments {
+    ready: Vec<renzora_shell_api::ShellStatusSegment>,
+    left: Vec<renzora_shell_api::ShellStatusSegment>,
+    right: Vec<renzora_shell_api::ShellStatusSegment>,
+}
+
+impl StatusSegments {
+    fn side(&self, align: renzora_shell_api::ShellStatusAlign) -> &[renzora_shell_api::ShellStatusSegment] {
+        use renzora_shell_api::ShellStatusAlign as A;
+        match align {
+            A::Ready => &self.ready,
+            A::Left => &self.left,
+            A::Right => &self.right,
+        }
+    }
+}
+
+/// Render every status item into [`StatusSegments`], writing it only when
+/// the result differs. Reads the world with `&World` and writes through a
+/// command rather than being exclusive, so on the usual frame, where nothing
+/// changed, it queues nothing and holds up no other system.
+pub(crate) fn render_status_segments(world: &World, mut commands: Commands) {
+    use renzora_shell_api::ShellStatusAlign as A;
+    let Some(reg) = world.get_resource::<renzora_shell_api::ShellStatusRegistry>() else {
+        return;
+    };
+    let side = |align: A| {
         let mut items: Vec<&renzora_shell_api::ShellStatusItem> =
             reg.items.iter().filter(|i| i.align == align).collect();
         items.sort_by_key(|i| i.order);
-        for it in items {
-            rows.extend((it.render)(world.untracked()).into_iter().map(StatusRow::Seg));
-        }
+        items.into_iter().flat_map(|it| (it.render)(world)).collect::<Vec<_>>()
+    };
+    let now = StatusSegments { ready: side(A::Ready), left: side(A::Left), right: side(A::Right) };
+    if world.get_resource::<StatusSegments>() != Some(&now) {
+        commands.insert_resource(now);
     }
-    rows
+}
+
+/// Status segments for one alignment, as keyed rows.
+fn status_rows(world: &Rx, align: renzora_shell_api::ShellStatusAlign) -> Vec<StatusRow> {
+    world
+        .get_resource::<StatusSegments>()
+        .map(|s| s.side(align).iter().cloned().map(StatusRow::Seg).collect())
+        .unwrap_or_default()
 }
 
 /// Segment `index` on one side, as it is now.
