@@ -31,14 +31,55 @@
 //! it, and covered only the sky probe, so the material preview filtered a
 //! static HDRI on every frame from startup.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
 use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::light::{AtmosphereEnvironmentMapLight, EnvironmentMapLight, GeneratedEnvironmentMapLight};
 use bevy::pbr::generate::{extract_generated_environment_map_entities, RenderEnvironmentMap};
 use bevy::prelude::*;
+use bevy::render::render_resource::{CachedPipelineState, PipelineCache};
 use bevy::render::sync_world::RenderEntity;
-use bevy::render::{Extract, ExtractSchedule, RenderApp};
+use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderSystems};
 
 use crate::SkyBakeDirty;
+
+/// Whether the render world still has pipelines compiling, shared between the
+/// two worlds. Starts true: nothing has compiled before the first frame.
+///
+/// The gate counts its windows in frames, but Bevy's filter skips every frame
+/// its compute pipelines are not ready, and the sky it filters from is black
+/// until the atmosphere's pipelines are. A game that reached its first frames
+/// quickly spent the whole first fill inside shader compilation, froze the map
+/// empty, and rendered every shadowed surface black for the rest of the run. So
+/// the windows hold still while anything is compiling.
+#[derive(Resource, Clone)]
+pub(crate) struct PipelinesCompiling(Arc<AtomicBool>);
+
+impl Default for PipelinesCompiling {
+    fn default() -> Self {
+        Self(Arc::new(AtomicBool::new(true)))
+    }
+}
+
+impl PipelinesCompiling {
+    fn get(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
+    }
+}
+
+/// Publish whether any pipeline is queued or being created. A pipeline that
+/// failed stays in Bevy's waiting set to be retried, possibly forever (a shader
+/// that never loads), so failures do not count: they would hold every map open.
+fn note_pipelines_compiling(cache: Res<PipelineCache>, compiling: Res<PipelinesCompiling>) {
+    let busy = cache.waiting_pipelines().any(|id| {
+        cache
+            .pipelines()
+            .nth(id)
+            .is_some_and(|p| matches!(p.state, CachedPipelineState::Queued | CachedPipelineState::Creating(_)))
+    });
+    compiling.0.store(busy, Ordering::Relaxed);
+}
 
 /// Frames a map keeps filtering after its input last changed. One frame
 /// produces a complete map once the source is on the GPU; the margin covers the
@@ -104,7 +145,10 @@ pub(crate) fn update_env_map_filter_gate(
     mut image_events: MessageReader<AssetEvent<Image>>,
     maps: Query<FilterGateData>,
     mut timeline: Option<ResMut<renzora_diagnostics_api::load_timeline::LoadTimeline>>,
+    compiling: Option<Res<PipelinesCompiling>>,
 ) {
+    // Absent without a render world, where nothing ever compiles.
+    let compiling = compiling.is_some_and(|c| c.get());
     let changed_images: Vec<AssetId<Image>> = image_events
         .read()
         .filter_map(|event| match *event {
@@ -145,7 +189,9 @@ pub(crate) fn update_env_map_filter_gate(
             gate.fill_left.insert(entity, FILTER_FRAMES);
         }
         let filling = gate.fill_left.get_mut(&entity).is_some_and(|left| {
-            *left = left.saturating_sub(1);
+            if !compiling {
+                *left = left.saturating_sub(1);
+            }
             *left > 0
         });
         // Until a visible camera's map is filled, everything it lights shows
@@ -177,7 +223,7 @@ pub(crate) fn update_env_map_filter_gate(
         if let Some(reason) = rearm {
             *window = FILTER_FRAMES;
             gate.armed_by.insert(entity, reason);
-        } else {
+        } else if !compiling {
             *window = window.saturating_sub(1);
         }
 
@@ -240,11 +286,18 @@ fn freeze_env_map_filters(
 }
 
 pub(crate) fn register_render(app: &mut App) {
+    let compiling = PipelinesCompiling::default();
     if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-        render_app.add_systems(
-            ExtractSchedule,
-            freeze_env_map_filters.after(extract_generated_environment_map_entities),
-        );
+        render_app
+            .insert_resource(compiling.clone())
+            .add_systems(
+                ExtractSchedule,
+                freeze_env_map_filters.after(extract_generated_environment_map_entities),
+            )
+            // After `process_queue`, which runs in `Render`, so the flag
+            // describes this frame's compiles.
+            .add_systems(Render, note_pipelines_compiling.in_set(RenderSystems::Cleanup));
+        app.insert_resource(compiling);
     }
 }
 
@@ -298,6 +351,18 @@ mod tests {
     #[test]
     fn a_filled_map_on_an_inactive_camera_freezes() {
         let (mut world, map) = world();
+        assert!(frozen_after(&mut world, map, FILTER_FRAMES + 1));
+    }
+
+    /// The regression: a fill spent while shaders compiled froze the map empty.
+    /// It must wait for compiling to finish, then still freeze.
+    #[test]
+    fn a_fill_waits_for_pipelines_to_compile() {
+        let (mut world, map) = world();
+        let compiling = PipelinesCompiling::default();
+        world.insert_resource(compiling.clone());
+        assert!(!frozen_after(&mut world, map, FILTER_FRAMES * 4), "frozen while compiling");
+        compiling.0.store(false, Ordering::Relaxed);
         assert!(frozen_after(&mut world, map, FILTER_FRAMES + 1));
     }
 

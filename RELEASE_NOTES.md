@@ -1,5 +1,14 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-04 00:19
+- fix(render): sky lighting no longer comes out black when a game starts while its shaders are still compiling
+
+## 2026-12-04 00:11
+- perf(render): ordinary meshes are culled on the GPU instead of checked one by one on the CPU every frame
+
+## 2026-12-03 23:57
+- feat(profiler): parallel queries show up named for what they iterate instead of as one `par_for_each` line
+
 ## 2026-12-03 23:38
 - perf(physics): bodies' script-readable physics and collision state is refreshed only for bodies whose velocity or contacts changed
 - perf(physics): physics stats are counted only while the Physics Stats panel (or anything else asking for them) is showing
