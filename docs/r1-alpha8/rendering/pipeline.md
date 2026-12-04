@@ -186,6 +186,12 @@ shows off-screen content, particles and transparent objects, at the cost of one
 extra scene render per visible mirror. See
 [Planar Reflections](./planar-reflections.md).
 
+## Culling on the GPU
+
+Ordinary meshes are frustum-culled on the GPU, for the camera and for every shadow view, rather than tested one by one on the CPU each frame. The engine tags each one with Bevy's `NoCpuCulling` as it appears, so a large level of static pieces costs nothing per frame to cull on the CPU. A tagged mesh counts as visible whenever it is not hidden, so picking and mesh ray casts behave as before.
+
+Two kinds of mesh keep CPU culling: skinned meshes, whose bounds follow the pose, and meshes another renderer has taken out of Bevy's mesh passes (virtual geometry, Solari's see-through glass). To keep CPU culling on a mesh of your own, take `Mesh3d` out of its `VisibilityClass` or remove `NoCpuCulling` after it is added. Where the GPU cannot cull (WebGL2), tagged meshes are drawn without culling.
+
 ## Order-independent transparency — `renzora_oit`
 
 `renzora_oit` wraps Bevy's `OrderIndependentTransparencySettings` and is routed onto cameras via `EffectRouting` like any other effect:

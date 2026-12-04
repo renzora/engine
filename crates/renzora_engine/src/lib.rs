@@ -17,6 +17,8 @@ pub mod crash;
 pub mod debug_log;
 #[cfg(feature = "render_3d")]
 pub mod graphics_quality;
+#[cfg(feature = "render_3d")]
+mod gpu_culling;
 #[cfg(feature = "gltf")]
 pub mod material_binding;
 #[cfg(feature = "render_3d")]
@@ -761,6 +763,16 @@ impl Plugin for RuntimePlugin {
             app.add_systems(
                 PostUpdate,
                 blockout::project_blockout_uvs.after(TransformSystems::Propagate),
+            );
+
+            // Let the GPU cull ordinary meshes instead of the CPU testing every
+            // one against each view every frame. Before the visibility pass so
+            // a new mesh is never CPU-culled first; in both sessions so the
+            // editor viewport and the game draw the same way.
+            app.add_systems(
+                PostUpdate,
+                gpu_culling::hand_culling_to_gpu
+                    .before(bevy::camera::visibility::VisibilitySystems::CheckVisibility),
             );
 
             // Push `MeshColor` edits into the material. Here rather than beside
