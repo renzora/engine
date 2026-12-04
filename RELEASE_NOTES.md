@@ -1,5 +1,12 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-04 06:59
+- fix(render): meshes no longer build ray tracing structures while Solari is off, which leaked GPU memory on every scene reload
+- perf(physics): a step shares its work across threads from smaller piles, and worlds of 100 bodies or more step on the physics pool
+
+## 2026-12-04 06:08
+- perf(physics): large piles of colliding bodies step faster, up to twice as fast on CPUs with several L3 caches
+
 ## 2026-12-04 00:43
 - perf(physics): static bodies and colliders that did not change are no longer visited each frame
 

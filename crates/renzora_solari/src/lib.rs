@@ -214,6 +214,55 @@ impl Plugin for SolariPlugin {
         // editor "Reset Temporal History" button sets it). `First` runs before
         // the inspector touches it, so the value survives to the render extract.
         app.add_systems(First, clear_solari_reset);
+        // `Last`: after `AssetEventSystems` has published this frame's mesh
+        // events (PostUpdate) and before the render world extracts the meshes.
+        app.add_systems(Last, withhold_blas_while_idle);
+    }
+}
+
+/// While nothing is ray traced, take the BLAS request off every mesh that is
+/// new or edited, before the render world first sees it.
+///
+/// Bevy gives every `Mesh` `raytracing: OPAQUE` by default, and Solari builds
+/// a BLAS for every compatible mesh that asks, traced or not. It also frees a
+/// replaced or removed BLAS only after two TLAS builds, and it builds a TLAS
+/// only while a camera is lit by it. So with Solari installed but switched off
+/// (the usual case: `SolariGi` is off by default) every BLAS it ever retired
+/// stayed allocated. A scene of 2,500 blockout bodies, each with its own mesh,
+/// gave up 2,500 of them on every Simulate: about 7,500 GPU allocations and
+/// 150 MB a cycle, until the editor ran out of GPU memory. Building them cost
+/// 45 to 60 ms of GPU time on each reload too, for structures nothing read.
+///
+/// The write is untracked on purpose: a tracked one would mark the mesh
+/// modified and upload it a second time next frame. When Solari comes on,
+/// [`traceable_mesh`] sets the flag again on each mesh it mirrors (a tracked
+/// write, so that mesh is uploaded once more with its BLAS), which is exactly
+/// the set that needs one.
+///
+/// "Something is traced" counts an enabled [`SolariGi`] as well as a lit
+/// camera: on the frame a Solari scene loads its meshes arrive before the
+/// camera has `SolariLighting`, and clearing them then would only make the
+/// mirror upload every one of them again a frame later.
+fn withhold_blas_while_idle(
+    mut events: MessageReader<AssetEvent<Mesh>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    state: Res<SolariActive>,
+    gi: Query<&SolariGi>,
+    pathtracers: Query<(), With<bevy::solari::pathtracer::Pathtracer>>,
+) {
+    let traced = state.0 || !pathtracers.is_empty() || gi.iter().any(|gi| gi.enabled);
+    if traced {
+        // Read past them, so switching off later doesn't revisit stale events.
+        events.clear();
+        return;
+    }
+    for event in events.read() {
+        let (AssetEvent::Added { id } | AssetEvent::Modified { id }) = event else {
+            continue;
+        };
+        if let Some(mesh) = meshes.get_mut_untracked(*id) {
+            mesh.raytracing = bevy::mesh::MeshRaytracingFlags::empty();
+        }
     }
 }
 
@@ -2637,5 +2686,30 @@ mod tests {
         app.update();
         assert!(app.world().resource::<TracedTwins>().0.is_empty());
         assert!(app.world().get_entity(twin).is_err(), "the twin outlived Solari");
+    }
+
+    /// With nothing traced, a new mesh stops asking for a BLAS (Solari would
+    /// never free it); once Solari is on, meshes keep Bevy's default.
+    #[test]
+    fn meshes_ask_for_no_blas_while_nothing_is_traced() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Mesh>>()
+            .init_resource::<SolariActive>()
+            .add_message::<AssetEvent<Mesh>>()
+            .add_systems(Update, withhold_blas_while_idle);
+
+        let add = |app: &mut App| {
+            let mesh = mesh_with(&["position", "normal", "uv0", "tangent"]);
+            assert!(!mesh.raytracing.is_empty(), "Bevy's default asks for a BLAS");
+            let id = app.world_mut().resource_mut::<Assets<Mesh>>().add(mesh).id();
+            app.world_mut().write_message(AssetEvent::Added { id });
+            app.update();
+            app.world().resource::<Assets<Mesh>>().get(id).unwrap().raytracing
+        };
+
+        assert!(add(&mut app).is_empty(), "an untraced scene's mesh still asks for a BLAS");
+
+        app.world_mut().spawn(SolariGi { enabled: true, ..default() });
+        assert!(!add(&mut app).is_empty(), "a traced scene's mesh lost its BLAS request");
     }
 }

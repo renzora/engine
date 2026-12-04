@@ -146,6 +146,15 @@ decision, which is the half no plugin can make.
   traced again from the new one.
 - **Idle.** When no camera has Solari enabled, the ray-tracing mirror is dropped
   so BLAS resources are freed.
+- **No BLAS while idle.** Bevy asks for a BLAS for every mesh by default, and
+  Solari frees a replaced one only after two TLAS builds, which happen only
+  while something is traced. So while nothing is traced (no enabled `SolariGi`,
+  no lit camera, no path tracer), each new or edited mesh has its
+  `Mesh::raytracing` flags cleared before the render world sees it. Without
+  this, every scene reload built a BLAS per mesh that was never read and never
+  freed: 2,500 physics bodies leaked about 150 MB of GPU memory per Simulate
+  until the editor ran out. When Solari comes on, the mirror sets the flag back
+  on each mesh it traces.
 
 ## Glass and other see-through surfaces
 
