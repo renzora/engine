@@ -187,6 +187,16 @@ What made it this fast, measured on the 4000-body pile:
 - **Resident worker threads** (`engine::pool`, a rayon pool of its own of up
   to eight): the narrow phase and the solver used to start OS threads every
   step, which cost more than the work they shared on a 1000-body pile.
+- **One L3 cache** (`engine::affinity`): on a CPU with several (a Ryzen 9
+  has one per eight-core die), the pool's threads are kept to the largest,
+  and a world of 100 or more movable bodies runs its whole step on one of
+  them. The solver hands every body between threads many times a step, and
+  across two dies each handover is a trip between them: on a 5950X a
+  1000-body pile went from about 2.2 ms a step to 1.3, and a 4000-body pile
+  from about 7 ms to 2.9. A CPU with one L3 for every core is left alone.
+  With the threads sharing a cache, a step shares its substeps out from 800
+  contact points rather than 2048, which took the 1000-body pile (around
+  2000 points as it settles) on to 1.03 ms.
 - **A contact store** (`world::pairs`): every tracked pair in one dense
   array, judged and updated in place on every thread at once, with a key map
   used only to find a pair the broad phase meets again. Pairs used to live in a

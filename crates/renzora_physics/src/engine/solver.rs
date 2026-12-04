@@ -61,26 +61,52 @@ const MAX_ROTATION: f32 = 0.25 * PI;
 const MAX_COLORS: usize = 24;
 /// A job's colour when it fits none: solved last, on one thread.
 const OVERFLOW: u8 = MAX_COLORS as u8;
-/// Contact points below which a step stays on one thread: under it, meeting
-/// at barriers costs more than the threads save.
-const PARALLEL_POINTS: usize = 2048;
+/// Contact points below which a step stays on one thread: enough for two
+/// threads' worth (`POINTS_PER_THREAD`). It was 2048, from before the
+/// threads shared a cache (see `affinity`), and a 1000-body heap hovers
+/// around that many: more than half its steps ran their substeps on one
+/// thread, 1.3 ms against 0.4 shared. At 800 the heap stepped in 1.03 ms
+/// rather than 1.30, a 500-body one in 0.65 rather than 0.73, and going lower
+/// changed nothing.
+const PARALLEL_POINTS: usize = 2 * POINTS_PER_THREAD;
 /// The radius (metres) of the patch a lone contact point is taken to press,
 /// for twist friction: about what a hard ball flattens on a hard floor.
 const TWIST_PATCH: f32 = 0.01;
-/// Moving bodies below which their solver state is built on one thread.
-const PARALLEL_BODIES: usize = 1024;
+/// Contact points each solver thread takes. Past about this few, a colour's
+/// share per thread is so small the barriers cost more than the work. It was
+/// a thousand, which held a collapsing 1000-body pile (about 2500 points) to
+/// two threads; at 400 it gets six and its substeps took a fifth less time
+/// (1.07 ms to 0.85), and a 4000-body pile's went from 1.68 ms to 1.45.
+const POINTS_PER_THREAD: usize = 400;
+/// Moving bodies below which their solver state is built on one thread. At
+/// 1024 a 1000-body pile built its 1000 on one thread, 0.15 ms a step; at 256
+/// the pool takes them for 0.07.
+const PARALLEL_BODIES: usize = 256;
 /// Contact manifolds below which constraints are built and stored on one
 /// thread: each is a few hundred nanoseconds of work.
 const PARALLEL_MANIFOLDS: usize = 512;
 
 /// A body's state during the step. Static colliders have none: they read as
 /// zero velocity and infinite mass.
+///
+/// Laid out by hand, hottest first: the contact passes read and write only
+/// `dq`, `v`, `w` and `dp` (plus `dynamic`), and every one of those reads is a
+/// jump to a body somewhere else in the array. Left to the compiler, which
+/// orders fields by alignment, they were spread over the whole struct (about
+/// 300 bytes) and each body touched cost several cache lines; here they fill
+/// exactly the first one, and the masses the one-at-a-time solve also needs
+/// sit in the next.
 #[derive(Clone, Copy, Debug)]
+#[repr(C, align(64))]
 pub(crate) struct SolverBody {
-    index: u32,
-    dynamic: bool,
+    /// The rotation since the step began.
+    dq: Quat,
     v: Vec3,
     w: Vec3,
+    /// How far the centre of mass has moved since the step began.
+    dp: Vec3,
+    index: u32,
+    dynamic: bool,
     inv_m: Vec3,
     inv_i: Mat3,
     inv_i_local: Mat3,
@@ -88,12 +114,8 @@ pub(crate) struct SolverBody {
     /// is skipped: a body that cannot turn freely about every axis (a locked
     /// or planar one, or one with no inertia to speak of).
     i_local: Mat3,
-    /// How far the centre of mass has moved since the step began.
-    dp: Vec3,
     q: Quat,
     q0: Quat,
-    /// The rotation since the step began.
-    dq: Quat,
     com0: Vec3,
     gravity: Vec3,
     force: Vec3,
@@ -101,6 +123,8 @@ pub(crate) struct SolverBody {
     linear_damping: f32,
     angular_damping: f32,
     lock_angular: Mat3,
+    /// Some axis is locked, so `lock_angular` is not the identity.
+    locked: bool,
     max_v: f32,
     max_w: f32,
     dominance: i8,
@@ -472,7 +496,7 @@ pub(crate) fn solve(world: &mut World, dt: f32) {
             color: pair.color,
             at: 0,
             len: pair.manifolds.len() as u32,
-            points: 0,
+            points: pair.manifolds.iter().map(|m| m.points.len() as u32).sum(),
             wide: wide::ENABLED && pair.manifolds.len() == 1,
         });
     };
@@ -531,21 +555,21 @@ pub(crate) fn solve(world: &mut World, dt: f32) {
         let spare = Cells::new(&mut constraints.spare_capacity_mut()[..total]);
         let world: &World = world;
         let bodies: &[SolverBody] = &bodies;
-        let build = |job: &mut Job| {
+        let build = |job: &Job| {
             let pair = &world.pairs.list()[job.pair as usize];
-            job.points = pair.manifolds.iter().map(|m| m.points.len() as u32).sum();
-            if job.wide {
-                // Built straight into its four-wide group below.
-                return;
-            }
             for (mi, m) in pair.manifolds.iter().enumerate() {
                 // SAFETY: `color` gave each job its own run of `total` slots.
                 unsafe { spare.at(job.at as usize + mi) }.write(constraint(world, bodies, job, m));
             }
         };
-        match pool {
-            Some(pool) => pool.for_each_mut(&mut by_color, || (), |_, job| build(job)),
-            None => by_color.iter_mut().for_each(build),
+        // Only the jobs solved one at a time have a place here (a four-wide
+        // one is built straight into its group below), and in a heap of
+        // single-manifold contacts they are a handful: handing so few to the
+        // pool cost more than building them (0.05 ms a step on a 1000-body
+        // pile, nearly all of it the hand-off).
+        match pool.filter(|_| total >= PARALLEL_MANIFOLDS) {
+            Some(pool) => pool.for_each_mut(&mut by_color, || (), |_, job| if !job.wide { build(job) }),
+            None => by_color.iter().filter(|j| !j.wide).for_each(build),
         }
     }
     // SAFETY: the jobs' runs cover `0..total` exactly once, and every slot
@@ -576,11 +600,10 @@ pub(crate) fn solve(world: &mut World, dt: f32) {
     // SAFETY: every slot up to `plan.len()` was written above.
     unsafe { wides.set_len(plan.len()) };
 
-    // Run the substeps on several threads when the step is big enough. A
-    // thread per thousand points: past that, a colour's share per thread is
-    // so small the barriers cost more than the work.
+    // Run the substeps on several threads when the step is big enough, a
+    // thread per `POINTS_PER_THREAD` points.
     let point_count: usize = by_color.iter().map(|j| j.points as usize).sum();
-    let threads = (point_count / 1000).clamp(1, pool.map_or(1, |p| p.threads()));
+    let threads = (point_count / POINTS_PER_THREAD).clamp(1, pool.map_or(1, |p| p.threads()));
     let substep_pool = pool.filter(|_| point_count >= PARALLEL_POINTS);
     let bounce = constraints.iter().any(|c| c.restitution > 0.0) || wides.iter().any(wide::bounces);
     let setup_done = std::time::Instant::now();
@@ -893,6 +916,7 @@ fn solver_body(world: &World, i: u32, b: &crate::engine::world::Body, gravity: V
         linear_damping: b.linear_damping,
         angular_damping: b.angular_damping,
         lock_angular: Mat3::from_diagonal(Vec3::select(b.lock_angular, Vec3::ZERO, Vec3::ONE)),
+        locked: b.lock_angular.any(),
         max_v: b.max_linear_speed,
         max_w: b.max_angular_speed,
         dominance: b.dominance,
@@ -969,26 +993,37 @@ fn constraint(world: &World, bodies: &[SolverBody], job: &Job, m: &CachedManifol
 
 /// Threads meeting between stages, spinning rather than sleeping: a stage
 /// lasts microseconds, and waking a sleeping thread takes longer than that.
+///
+/// The arrival count and the generation the waiters spin on are on cache
+/// lines of their own (128 bytes apart, past the pair of lines a core
+/// prefetches together). Sharing one line, every arrival took the line from
+/// every thread already spinning on it, and each took it back to read; a
+/// step meets at a barrier over a hundred times. Apart, a 1000-body heap
+/// stepped 1 to 2% faster.
 struct SpinBarrier {
-    count: AtomicUsize,
-    generation: AtomicUsize,
+    count: Line<AtomicUsize>,
+    generation: Line<AtomicUsize>,
     n: usize,
 }
 
+/// A value alone on its cache line(s).
+#[repr(align(128))]
+struct Line<T>(T);
+
 impl SpinBarrier {
     fn new(n: usize) -> Self {
-        Self { count: AtomicUsize::new(0), generation: AtomicUsize::new(0), n }
+        Self { count: Line(AtomicUsize::new(0)), generation: Line(AtomicUsize::new(0)), n }
     }
 
     fn wait(&self) {
-        let generation = self.generation.load(Ordering::Acquire);
-        if self.count.fetch_add(1, Ordering::AcqRel) + 1 == self.n {
-            self.count.store(0, Ordering::Relaxed);
-            self.generation.fetch_add(1, Ordering::Release);
+        let generation = self.generation.0.load(Ordering::Acquire);
+        if self.count.0.fetch_add(1, Ordering::AcqRel) + 1 == self.n {
+            self.count.0.store(0, Ordering::Relaxed);
+            self.generation.0.fetch_add(1, Ordering::Release);
             return;
         }
         let mut spins = 0u32;
-        while self.generation.load(Ordering::Acquire) == generation {
+        while self.generation.0.load(Ordering::Acquire) == generation {
             spins += 1;
             if spins < 2000 {
                 std::hint::spin_loop();
@@ -1054,7 +1089,9 @@ fn run(
     // Fixed equal shares per thread, not blocks claimed from a counter
     // (Box3D's scheme): claiming halved the time threads spent waiting at
     // the barriers, but the counter cost as much again, and a dense
-    // 4000-body step came out a few percent slower.
+    // 4000-body step came out a few percent slower. Shares weighted by each
+    // group's points (a box contact's group visits four, a ball's one) were
+    // tried too and measured the same as equal counts on mixed heaps.
     let each_contact = |fw: &dyn Fn(&mut wide::Wide), fs: &dyn Fn(&mut Constraint)| {
         for s in work.stages.iter().filter(|s| !s.serial) {
             stage(s, t, threads, fw, fs);
@@ -1190,8 +1227,7 @@ fn project_joints(world: &World, bodies: &Bodies, joints: &mut [JointWork]) {
             s.q = Quat::from_xyzw(s.q.x + 0.5 * turn.x, s.q.y + 0.5 * turn.y, s.q.z + 0.5 * turn.z, s.q.w + 0.5 * turn.w)
                 .normalize();
             s.dq = (s.q * s.q0.inverse()).normalize();
-            let r = Mat3::from_quat(s.q);
-            s.inv_i = s.lock_angular * (r * s.inv_i_local * r.transpose()) * s.lock_angular;
+            s.inv_i = turned_inv_inertia(s);
         }
     }
 }
@@ -1272,9 +1308,23 @@ fn integrate_positions(bodies: &Bodies, range: std::ops::Range<usize>, h: f32) {
         .normalize();
         b.dq = (b.q * b.q0.inverse()).normalize();
         if b.dynamic {
-            let r = Mat3::from_quat(b.q);
-            b.inv_i = b.lock_angular * (r * b.inv_i_local * r.transpose()) * b.lock_angular;
+            b.inv_i = turned_inv_inertia(b);
         }
+    }
+}
+
+/// A body's world inverse inertia at its current turn, with its locked axes
+/// zeroed. Done for every body every substep, so the two products with the
+/// lock matrix are skipped when nothing is locked, which is nearly always:
+/// they were half of the matrix work there.
+#[inline]
+fn turned_inv_inertia(b: &SolverBody) -> Mat3 {
+    let r = Mat3::from_quat(b.q);
+    let i = r * b.inv_i_local * r.transpose();
+    if b.locked {
+        b.lock_angular * i * b.lock_angular
+    } else {
+        i
     }
 }
 

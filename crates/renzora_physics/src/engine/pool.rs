@@ -26,9 +26,42 @@ pub(crate) const MAX_THREADS: usize = 8;
 pub(crate) struct Pool {
     pool: rayon::ThreadPool,
     lock: Mutex<()>,
+    /// Its threads are kept to one L3 cache (see `affinity`).
+    pinned: bool,
 }
 
 impl Pool {
+    /// Whether its threads are kept to one L3 cache.
+    pub fn pinned(&self) -> bool {
+        self.pinned
+    }
+
+    /// Run `f` on one of the pool's threads and wait for it, holding the
+    /// pool (see [`Pool::exclusive`]) the whole time. Work `f` hands the pool
+    /// from there runs on the pool as usual, the calling thread taking part.
+    ///
+    /// The lock is taken here, on the caller's thread, and not again inside:
+    /// a pool thread must never block on it. If it could, two worlds stepping
+    /// at once would deadlock, one's step blocked on the lock on a pool
+    /// thread while the other's solver waited at a barrier for that same
+    /// thread to join it.
+    pub fn run<R: Send>(&self, f: impl FnOnce() -> R + Send) -> R {
+        let _held = self.exclusive();
+        self.pool.install(|| {
+            // Cleared on the way out even if `f` panics, so the thread does
+            // not go on believing it holds the pool.
+            struct Running;
+            impl Drop for Running {
+                fn drop(&mut self) {
+                    IN_RUN.set(false);
+                }
+            }
+            IN_RUN.set(true);
+            let _running = Running;
+            f()
+        })
+    }
+
     /// How many threads it has.
     pub fn threads(&self) -> usize {
         self.pool.current_num_threads()
@@ -89,10 +122,19 @@ impl Pool {
         self.pool.install(|| rayon::join(a, b))
     }
 
-    /// Hold the pool for one stage that needs every thread at once.
-    pub fn exclusive(&self) -> MutexGuard<'_, ()> {
-        self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+    /// Hold the pool for one stage that needs every thread at once. Inside a
+    /// [`Pool::run`] it is held already, and this takes nothing.
+    pub fn exclusive(&self) -> Option<MutexGuard<'_, ()>> {
+        if IN_RUN.get() {
+            return None;
+        }
+        Some(self.lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
     }
+}
+
+thread_local! {
+    /// This thread is the one running a [`Pool::run`].
+    static IN_RUN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The pool, started on first use. `None` where threads cannot be started
@@ -100,7 +142,14 @@ impl Pool {
 pub(crate) fn get() -> Option<&'static Pool> {
     static POOL: OnceLock<Option<Pool>> = OnceLock::new();
     POOL.get_or_init(|| {
-        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        // On a machine with several L3 caches, every thread on one of them;
+        // see `affinity` for what spreading over two cost.
+        let keep_to = super::affinity::choose();
+        let pinned = keep_to.is_some();
+        let cores = match &keep_to {
+            Some(group) => group.size,
+            None => std::thread::available_parallelism().map_or(1, |n| n.get()),
+        };
         let threads = cores.clamp(1, MAX_THREADS);
         if threads < 2 {
             return None;
@@ -108,9 +157,14 @@ pub(crate) fn get() -> Option<&'static Pool> {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
             .thread_name(|i| format!("renzora-physics-{i}"))
+            .start_handler(move |_| {
+                if let Some(group) = &keep_to {
+                    super::affinity::pin(group);
+                }
+            })
             .build()
             .ok()
-            .map(|pool| Pool { pool, lock: Mutex::new(()) })
+            .map(|pool| Pool { pool, lock: Mutex::new(()), pinned })
     })
     .as_ref()
 }

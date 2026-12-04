@@ -7895,6 +7895,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "glam 0.34.3",
+ "libc",
  "rayon",
  "renzora_log_api",
  "renzora_physics_api",
@@ -7904,6 +7905,7 @@ dependencies = [
  "renzora_scripting_api",
  "renzora_shell_api",
  "serde",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

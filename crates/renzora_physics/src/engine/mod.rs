@@ -42,6 +42,7 @@
 //! assert!((world.body(ball).unwrap().iso().pos.y - 1.0).abs() < 0.05);
 //! ```
 
+mod affinity;
 pub mod bvh;
 pub mod contact;
 pub mod gjk;

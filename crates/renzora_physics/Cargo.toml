@@ -35,6 +35,14 @@ glam = { version = "0.34", default-features = false, features = ["std"] }
 # step. Already in the build through the importer, so it adds no crates.
 rayon = "1.11"
 
+# Keeping the physics threads on one L3 cache (`engine::affinity`). Both are
+# already in the build through other crates.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_SystemInformation", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
 # Tests only: system/param names in ECS validation errors, so a failing
 # headless physics test says WHICH resource is missing.
 [dev-dependencies]

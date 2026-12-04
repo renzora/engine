@@ -709,6 +709,12 @@ pub(crate) const TOUCHING: f32 = 0.01;
 const SLEEP_LINEAR: f32 = 0.1;
 const SLEEP_ANGULAR: f32 = 0.1;
 const NO_PROXY: u32 = u32::MAX;
+/// Bodies that can move, from which a step runs on a physics thread rather
+/// than the caller's; see `World::step`. Handing the step over costs about
+/// 15 µs: a 64-body heap stepped in 0.083 ms that way against 0.068 on the
+/// caller's thread, while a 125-body one took 0.21 against 0.27 and a
+/// 245-body one 0.38 against 0.50.
+const STEP_ON_POOL: usize = 100;
 
 fn body_pair(a: u32, b: u32) -> (u32, u32) {
     (a.min(b), a.max(b))
@@ -1478,6 +1484,24 @@ impl World {
         if dt <= 0.0 || !dt.is_finite() {
             return;
         }
+        // A big world steps on one of the physics threads, not the caller's.
+        // Those threads are kept to one L3 cache (see `affinity`); the
+        // caller's thread can be anywhere, and the step's serial passes
+        // (colouring, the solver's setup, the write-back) read and write
+        // everything the parallel ones just touched. Run from a thread on the
+        // other die of a 5950X, a 1000-body heap stepped in 2.0 ms; from one
+        // on the same die, 1.6. A small world is not worth the hand-off; see
+        // `STEP_ON_POOL`.
+        if self.settings.parallel_threshold > 0 && self.movable.len() >= STEP_ON_POOL {
+            if let Some(pool) = super::pool::get().filter(|p| p.pinned()) {
+                pool.run(|| self.step_here(dt));
+                return;
+            }
+        }
+        self.step_here(dt);
+    }
+
+    fn step_here(&mut self, dt: f32) {
         self.step_count += 1;
         let t0 = std::time::Instant::now();
         // One pass over the bodies to start: is anything active, kinematic

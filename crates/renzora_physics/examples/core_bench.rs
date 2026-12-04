@@ -48,12 +48,22 @@ fn time(name: &str, mut w: World, frames: u32) {
     for _ in 0..30 {
         w.step(1.0 / 60.0);
     }
-    let start = Instant::now();
+    // `--paced`: rest a frame's worth between steps, as a game or the editor
+    // does. Back to back, the physics threads never get to sleep between
+    // steps; paced, every step starts with them asleep, which is what a step
+    // costs in a running game.
+    let paced = std::env::args().any(|a| a == "--paced");
+    let mut stepping = std::time::Duration::ZERO;
     let (mut c, mut s, mut o) = (0.0, 0.0, 0.0);
     let mut parts = [0.0f32; 6];
     let mut recycled = 0u64;
     for _ in 0..frames {
+        if paced {
+            std::thread::sleep(std::time::Duration::from_millis(12));
+        }
+        let start = Instant::now();
         w.step(1.0 / 60.0);
+        stepping += start.elapsed();
         let t = w.timings();
         c += t.collide;
         s += t.solve;
@@ -69,7 +79,7 @@ fn time(name: &str, mut w: World, frames: u32) {
         "   broad {:.3}, narrow {:.3}, merge {:.3} | solver setup {:.3}, substeps {:.3}, store {:.3}",
         p[0], p[1], p[2], p[3], p[4], p[5]
     );
-    let ms = start.elapsed().as_secs_f64() * 1000.0 / frames as f64;
+    let ms = stepping.as_secs_f64() * 1000.0 / frames as f64;
     let asleep = w.bodies().filter(|(_, b)| b.is_sleeping()).count();
     let seps = w.pair_separations();
     let with_contacts = seps.iter().filter(|s| s.2.is_some()).count();
@@ -221,6 +231,12 @@ fn main() {
     let mut serial = pyramid(40);
     serial.settings.parallel_threshold = 0;
     time("pyramid 40, one thread", serial, 100);
+    // Mid-sized heaps: around where the solver starts sharing a step's
+    // contacts between threads, and either side of the size at which a step
+    // moves onto a physics thread.
+    time("pile of 125", pile(5, 5), 150);
+    time("pile of 245", pile(7, 5), 150);
+    time("pile of 500", pile(10, 5), 150);
     time("pile of 1000", pile(10, 10), 150);
     let mut serial = pile(10, 10);
     serial.settings.parallel_threshold = 0;
