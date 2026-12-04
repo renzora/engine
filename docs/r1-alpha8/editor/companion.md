@@ -128,6 +128,8 @@ Four counters say how much UI the renderer draws: `UI nodes drawn`, `UI glyphs d
 
 Command buffers are named for the pass that recorded them: `finish_command_buffer: bevy_pbr::cluster::gpu::cluster_on_gpu` rather than one `finish_command_buffer` line for every encoder of the frame.
 
+A parallel query (`par_iter`) is named for what it iterates: `par_for_each: &Aabb where With<Mesh3d>`. Its work runs on worker threads, outside the span of the system that started it, so the query is what tells one apart from another; without it every parallel query in the frame summed into one `par_for_each` line.
+
 Bevy gives a schedule its span when the schedule is created, and `PostUpdate`, `Last` and `RunFixedMainLoop` are made before the profiler's recorder is installed, so their own spans never record. The profiler runs each of them from inside a wrapper schedule of its own, which records under the same name (`schedule: PostUpdate`), so they appear in `schedules` like any other. `main_app_not_in_a_recorded_schedule_ms` gives whatever main-world time no recorded schedule covers after that, which should now be close to nothing. `system_runs_by_crate` counts how many systems each crate starts per frame and what they cost: a crate that starts many systems on an idle frame, each doing nothing, is where run conditions save the most. To see which systems those are, ask for a large `limit` (up to 5000, enough for every system): the list is sorted by time, so the idle ones are at the bottom.
 
 ## The Cache screen

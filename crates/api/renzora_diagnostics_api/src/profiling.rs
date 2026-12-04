@@ -389,16 +389,39 @@ struct SpanName(u32);
 /// `finish_command_buffer` is one span per command encoder, and without the
 /// field every encoder of the frame (37 of them in an empty editor scene)
 /// summed into one line that could not say which pass cost what.
+///
+/// `query` and `filter` are what Bevy tags a `par_for_each` span with, the
+/// query a parallel iteration runs over. That span runs on worker threads, so
+/// it has no system span around it to say whose it is, and without them every
+/// parallel query in the frame summed into one `par_for_each` line (3.7 ms in
+/// a town of 26,000 meshes) that pointed at nothing.
 #[derive(Default)]
-struct NameField(Option<String>);
+struct NameField {
+    name: Option<String>,
+    query: Option<String>,
+    filter: Option<String>,
+}
 
 impl NameField {
     fn take(&mut self, field: &Field, value: String) {
         match field.name() {
-            "name" => self.0 = Some(value),
-            "system" if self.0.is_none() => self.0 = Some(value),
+            "name" => self.name = Some(value),
+            "system" if self.name.is_none() => self.name = Some(value),
+            "query" => self.query = Some(value),
+            "filter" => self.filter = Some(value),
             _ => {}
         }
+    }
+
+    /// The detail a span is named with: its name field, or else its query.
+    fn detail(self) -> Option<String> {
+        self.name.or_else(|| {
+            let query = self.query?;
+            Some(match self.filter.filter(|f| f != "()") {
+                Some(filter) => format!("{query} where {filter}"),
+                None => query,
+            })
+        })
     }
 }
 
@@ -407,7 +430,7 @@ impl Visit for NameField {
         self.take(field, value.to_string());
     }
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-        if matches!(field.name(), "name" | "system") {
+        if matches!(field.name(), "name" | "system" | "query" | "filter") {
             self.take(field, format!("{value:?}").trim_matches('"').to_string());
         }
     }
@@ -435,7 +458,7 @@ where
     fn on_new_span(&self, attrs: &Attributes<'_>, id: &Id, ctx: Context<'_, S>) {
         let mut field = NameField::default();
         attrs.record(&mut field);
-        let name = intern(&display_name(attrs.metadata().name(), field.0));
+        let name = intern(&display_name(attrs.metadata().name(), field.detail()));
         table().insert(id.into_u64(), name);
         if let Some(span) = ctx.span(id) {
             span.extensions_mut().insert(SpanName(name));
@@ -578,6 +601,33 @@ mod tests {
         assert_eq!(display_name("system_commands", Some("a::b".into())), "a::b (commands)");
         assert_eq!(display_name("check_conditions", Some("x".into())), "check_conditions: x");
         assert_eq!(display_name("multithreaded executor", None), "multithreaded executor");
+    }
+
+    /// A parallel query's span, as Bevy makes it, is named for its query, and
+    /// for its filter when it has one.
+    #[test]
+    fn a_parallel_query_is_named_for_its_query() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let subscriber = Registry::default().with(ProfileLayer);
+        tracing::subscriber::with_default(subscriber, || {
+            set_recording(true);
+            drain();
+            let filtered = tracing::info_span!("par_for_each", query = "&Aabb", filter = "With<Mesh3d>");
+            let plain = tracing::info_span!("par_for_each", query = "Entity", filter = "()");
+            {
+                let _f = filtered.enter();
+            }
+            {
+                let _p = plain.enter();
+            }
+            set_recording(false);
+        });
+        let names: Vec<String> = events_for_this_thread(drain())
+            .iter()
+            .filter(|e| e.edge == Edge::Enter)
+            .map(|e| name(e.name).unwrap())
+            .collect();
+        assert_eq!(names, vec!["par_for_each: &Aabb where With<Mesh3d>", "par_for_each: Entity"]);
     }
 
     #[test]
