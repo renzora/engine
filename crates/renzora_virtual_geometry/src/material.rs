@@ -128,17 +128,40 @@ pub fn classify_standard(material: &StandardMaterial) -> Option<VgSurface> {
 /// mesh's `Checked` mark, which is what lets `attach` convert a mesh whose
 /// material became supported, and `detach` hand back one whose material
 /// stopped being.
+///
+/// Only meshes that could have a new answer are looked at: one whose material
+/// component changed, one not classified yet (its material may have just
+/// loaded), and, on a frame any material of this type was added or edited,
+/// every mesh. Classifying all of them every frame cost 0.4 ms in a level of
+/// 26,000 blockout pieces where nothing changed.
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn classify_meshes<M: Material>(
     mut commands: Commands,
     classifier: Res<Classifier<M>>,
     materials: Res<Assets<M>>,
-    meshes: Query<(Entity, &MeshMaterial3d<M>, Option<&VgMaterial>)>,
+    mut edited: MessageReader<AssetEvent<M>>,
+    all: Query<(Entity, &MeshMaterial3d<M>, Option<&VgMaterial>)>,
+    changed: Query<
+        (Entity, &MeshMaterial3d<M>, Option<&VgMaterial>),
+        Or<(Changed<MeshMaterial3d<M>>, Without<VgMaterial>)>,
+    >,
     mut removed: RemovedComponents<MeshMaterial3d<M>>,
     current: Query<&VgMaterial>,
 ) {
-    for (entity, material, existing) in &meshes {
+    // Counted, not `any`, so every message is read and none is seen again
+    // next frame.
+    let edits = edited
+        .read()
+        .filter(|e| {
+            matches!(
+                e,
+                AssetEvent::Added { .. } | AssetEvent::Modified { .. } | AssetEvent::LoadedWithDependencies { .. }
+            )
+        })
+        .count();
+    let mut classify = |entity: Entity, material: &MeshMaterial3d<M>, existing: Option<&VgMaterial>| {
         let Some(asset) = materials.get(&material.0) else {
-            continue;
+            return;
         };
         let info = VgMaterial {
             id: material.id().untyped(),
@@ -148,6 +171,11 @@ fn classify_meshes<M: Material>(
         if existing != Some(&info) {
             commands.entity(entity).try_insert(info).try_remove::<Checked>();
         }
+    };
+    if edits > 0 {
+        all.iter().for_each(|(e, m, v)| classify(e, m, v));
+    } else {
+        changed.iter().for_each(|(e, m, v)| classify(e, m, v));
     }
     for entity in removed.read() {
         // Marked unsupported rather than removed: a missing `VgMaterial`
@@ -167,5 +195,44 @@ fn classify_meshes<M: Material>(
                     .try_remove::<Checked>();
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn surface(app: &App, mesh: Entity) -> Option<VgSurface> {
+        app.world().get::<VgMaterial>(mesh).and_then(|m| m.surface)
+    }
+
+    /// An unchanged mesh is not looked at again, and an edited material is
+    /// still noticed: the skip must not cost the reclassification.
+    #[test]
+    fn a_mesh_is_reclassified_only_when_its_material_moves() {
+        let mut app = App::new();
+        app.init_resource::<Assets<StandardMaterial>>()
+            .add_message::<AssetEvent<StandardMaterial>>()
+            .insert_resource(Classifier::<StandardMaterial>(classify_standard))
+            .add_systems(Update, classify_meshes::<StandardMaterial>);
+        let handle = app.world_mut().resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::default());
+        let mesh = app.world_mut().spawn(MeshMaterial3d(handle.clone())).id();
+        app.update();
+        assert!(surface(&app, mesh).is_some_and(|s| !s.transparent), "classified on sight");
+
+        let edit = |app: &mut App| {
+            app.world_mut()
+                .resource_mut::<Assets<StandardMaterial>>()
+                .get_mut(&handle)
+                .unwrap()
+                .alpha_mode = AlphaMode::Blend;
+        };
+        edit(&mut app);
+        app.update();
+        assert!(surface(&app, mesh).is_some_and(|s| !s.transparent), "looked at again with nothing reported");
+
+        app.world_mut().write_message(AssetEvent::Modified { id: handle.id() });
+        app.update();
+        assert!(surface(&app, mesh).is_some_and(|s| s.transparent), "missed an edited material");
     }
 }

@@ -273,6 +273,11 @@ pub(crate) fn attach(
             // which swaps whole meshes by distance. Converting one would draw
             // it at every distance on top of its LOD siblings.
             Without<VisibilityRange>,
+            // Only what has not been looked at, or whose mesh was swapped (the
+            // `Checked` test below then decides). Every mesh in the scene
+            // passed through here each frame to be skipped by that test: 0.9 ms
+            // a frame for a level of 26,000 blockout pieces.
+            Or<(Without<Checked>, Changed<Mesh3d>, Changed<FullDetail>)>,
         ),
     >,
     opted_out: Query<(), With<StandardGeometry>>,
@@ -587,7 +592,14 @@ pub(crate) fn full_detail(
             Option<&NotRvgMesh>,
             &bevy::ecs::archetype::Archetype,
         ),
-        (Without<VirtualGeometry>, Without<FullDetail>),
+        (
+            Without<VirtualGeometry>,
+            Without<FullDetail>,
+            // A mesh already found not to be from an `.rvg` is skipped by the
+            // filter instead of by the test below, so a scene of primitives
+            // is not walked every frame to skip each one (0.5 ms at 26,000).
+            Or<(Without<NotRvgMesh>, Changed<Mesh3d>)>,
+        ),
     >,
 ) {
     // The registered `MeshMaterial3d<M>` components, by id. Read from each
