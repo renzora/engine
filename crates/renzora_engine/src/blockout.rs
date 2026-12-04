@@ -18,7 +18,8 @@
 
 use bevy::prelude::*;
 use bevy::render::mesh::VertexAttributeValues;
-use std::collections::HashSet;
+use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
+use std::collections::{HashMap, HashSet};
 use renzora_scene_api::{MeshColor, MeshPrimitive};
 use renzora_render_api::GridTexture;
 
@@ -194,15 +195,34 @@ const TILE: f32 = 1.0;
 /// check each one re-derived its UVs and tangents every frame (18 ms a frame
 /// for 300 falling rocks), and a seam-split one rewrote its mesh too, which
 /// re-uploaded it to the GPU every frame as well.
+///
+/// Only primitives that could need projecting are visited: those whose mesh
+/// handle or transform changed, found by query filter, and those whose mesh
+/// asset was edited, found through [`MeshOwners`]. Visiting every primitive to
+/// ask cost 0.7 ms a frame in a level of 26,000 that were not changing.
+#[allow(clippy::type_complexity)]
 pub fn project_blockout_uvs(
     mut commands: Commands,
     query: Query<
         (Entity, Ref<Mesh3d>, Ref<GlobalTransform>, Option<&BlockoutProjection>),
         (With<MeshPrimitive>, Without<renzora_material_api::MaterialRef>),
     >,
+    changed: Query<
+        Entity,
+        (
+            With<MeshPrimitive>,
+            Without<renzora_material_api::MaterialRef>,
+            Or<(Changed<Mesh3d>, Changed<GlobalTransform>)>,
+        ),
+    >,
+    mut lost_mesh: RemovedComponents<Mesh3d>,
+    mut owners: Local<MeshOwners>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut mesh_events: MessageReader<AssetEvent<Mesh>>,
 ) {
+    for entity in lost_mesh.read() {
+        owners.forget(entity);
+    }
     // A mesh's *contents* can change without its handle changing: the mesh
     // editor bakes in place, so `Mesh3d` never fires. Collect the assets that
     // were modified this frame and treat those as changed too.
@@ -217,7 +237,15 @@ pub fn project_blockout_uvs(
         }
     }
 
-    for (entity, mesh3d, transform, projected_at) in &query {
+    let mut visit: EntityHashSet = changed.iter().collect();
+    for id in &touched {
+        visit.extend(owners.of(*id));
+    }
+
+    // An indexed entity that no longer matches (it took a real material) is an
+    // error here, and simply skipped.
+    for (entity, mesh3d, transform, projected_at) in query.iter_many(&visit).flatten() {
+        owners.set(entity, mesh3d.0.id());
         let mesh_changed = mesh3d.is_changed() || touched.contains(&mesh3d.0.id());
         if !mesh_changed && !transform.is_changed() {
             continue;
@@ -269,6 +297,46 @@ pub fn project_blockout_uvs(
             mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, projected);
             mesh.insert_attribute(Mesh::ATTRIBUTE_TANGENT, tangents);
         }
+    }
+}
+
+/// Which primitives use each mesh asset, so an asset edited in place (the mesh
+/// editor bakes without changing the handle) leads back to the entities to
+/// re-project without walking all of them. Usually one entity per mesh, since
+/// the projected UVs are scale-specific, but a shared mesh is still handled.
+///
+/// An entry for an entity that has since left the projection (it took a real
+/// material) is harmless: the query no longer matches it, so it is skipped.
+#[derive(Default)]
+pub struct MeshOwners {
+    by_mesh: HashMap<AssetId<Mesh>, Vec<Entity>>,
+    of_entity: EntityHashMap<AssetId<Mesh>>,
+}
+
+impl MeshOwners {
+    fn set(&mut self, entity: Entity, mesh: AssetId<Mesh>) {
+        if self.of_entity.get(&entity) == Some(&mesh) {
+            return;
+        }
+        self.forget(entity);
+        self.of_entity.insert(entity, mesh);
+        self.by_mesh.entry(mesh).or_default().push(entity);
+    }
+
+    fn forget(&mut self, entity: Entity) {
+        let Some(mesh) = self.of_entity.remove(&entity) else {
+            return;
+        };
+        if let Some(users) = self.by_mesh.get_mut(&mesh) {
+            users.retain(|e| *e != entity);
+            if users.is_empty() {
+                self.by_mesh.remove(&mesh);
+            }
+        }
+    }
+
+    fn of(&self, mesh: AssetId<Mesh>) -> impl Iterator<Item = Entity> + '_ {
+        self.by_mesh.get(&mesh).into_iter().flatten().copied()
     }
 }
 
@@ -677,6 +745,47 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A primitive is projected when it appears, left alone while nothing about
+    /// it changes, and projected again when its mesh is edited in place (no new
+    /// handle, only an asset event), which the system finds through its index
+    /// rather than by visiting every primitive.
+    #[test]
+    fn an_unchanged_primitive_is_skipped_and_an_edited_mesh_is_found() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Mesh>>()
+            .add_message::<AssetEvent<Mesh>>()
+            .add_systems(Update, project_blockout_uvs);
+        let handle = app
+            .world_mut()
+            .resource_mut::<Assets<Mesh>>()
+            .add(Mesh::from(Cuboid::new(1.0, 1.0, 1.0)));
+        app.world_mut().spawn((
+            MeshPrimitive("cube".into()),
+            Mesh3d(handle.clone()),
+            GlobalTransform::from(Transform::from_scale(Vec3::new(4.0, 1.0, 1.0))),
+        ));
+        app.update();
+        let projected = uvs_of(app.world().resource::<Assets<Mesh>>().get(&handle).unwrap());
+
+        let scribble = |app: &mut App| {
+            let mut meshes = app.world_mut().resource_mut::<Assets<Mesh>>();
+            let mut mesh = meshes.get_mut(&handle).unwrap();
+            let blank = vec![[0.0f32; 2]; projected.len()];
+            mesh.insert_attribute(Mesh::ATTRIBUTE_UV_0, blank);
+        };
+        let uvs = |app: &App| uvs_of(app.world().resource::<Assets<Mesh>>().get(&handle).unwrap());
+
+        // Nothing reported and nothing moved: not visited, so not rewritten.
+        scribble(&mut app);
+        app.update();
+        assert!(uvs(&app).iter().all(|uv| *uv == [0.0, 0.0]), "visited an unchanged primitive");
+
+        // The mesh reported edited: found and projected again.
+        app.world_mut().write_message(AssetEvent::Modified { id: handle.id() });
+        app.update();
+        assert_eq!(uvs(&app), projected, "missed a mesh edited in place");
     }
 
     /// A mesh with no normals cannot be projected, and says so rather than

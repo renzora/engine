@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-04 00:32
+- perf(editor): blockout grid projection no longer checks every primitive in the scene each frame
+
 ## 2026-12-04 00:26
 - perf(render): virtual geometry no longer checks every mesh in the scene each frame
 
