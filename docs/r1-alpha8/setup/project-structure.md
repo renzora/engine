@@ -1,212 +1,186 @@
 # Project Structure
 
-How the Renzora engine repository is organized — one Cargo workspace, ~187 crates auto-included by globs, and the "one binary, editor-as-removable-cdylib" layout.
+A map of the engine repository: one Cargo workspace of about 170 crates, found by member globs, plus Bevy and the third-party crates built on it.
 
-Renzora is a single large Cargo workspace built on **Bevy 0.20**, where almost every feature is its own crate that registers a Bevy `Plugin`. The defining structural fact is **one engine binary** (`renzora`) that is always runtime-shaped; the editor ships as a removable cdylib bundle beside it. This page maps the repository so you can find your way around the source.
+For how the pieces fit together at run time, read [Architecture](/docs/r1-alpha8/setup/architecture) first. This page is about where things are on disk.
 
-## Repository layout
+## The repository
 
 ```text
 engine/
-├── Cargo.toml              # Workspace root + the renzora_app package ([[bin]] renzora)
+├── Cargo.toml            workspace root, and the renzora_app package (the `renzora` binary)
 ├── Cargo.lock
-├── build.rs                # Windows icon/version resource, build hash, zstd link
-├── src/
-│   └── main.rs             # The single binary entry point (editor / runtime / server)
-├── crates/                 # ~164 top-level crates (flat — no category subfolders)
-│   ├── renzora/            # The SDK / contracts crate → ships as renzora.dll
-│   ├── renzora_runtime/    # Shared engine library every binary links
-│   ├── renzora_engine/     # Editor-free game core (VFS, scene IO, autoload)
-│   ├── renzora_editor/     # The editor BUNDLE cdylib (links ~50 editor crates)
-│   ├── renzora_editor_framework/  # Editor SDK implementation (rlib-only)
-│   ├── renzora_native_plugin/     # scans, rebuilds and loads plugins/
-│   ├── renzora_plugin_build/      # the rustc driver a plugin is compiled with
-│   ├── renzora_<feature>/  # one crate per feature (physics, scripting, ember, …)
-│   │   └── editor/         # optional editor-only half (= renzora_<feature>_editor)
-│   ├── renzora_<effect>/   # one crate per post-process effect (bloom, crt, …)
-│   ├── bevy_hui/  vleue_navigator/  polyanya/  bvh2d/
-│   └── bevy_oxr/           # vendored — its OWN nested workspace (not globbed in)
-├── docker/                 # Dockerfile + build/add/remove/upx shell scripts
-├── .cargo/
-│   └── config.toml         # cargo aliases (cargo renzora, cargo runtime, …)
-├── templates/              # android / ios / web PACKAGING templates (not scaffolds)
-├── disabled/               # crates parked OUTSIDE the workspace (won't build)
-├── assets/                 # engine default assets + test scripts
-├── dist/                   # build output (arch-suffixed dirs)
-└── docs/                   # in-repo engine docs (markdown)
+├── build.rs              Windows icon and version resource, zstd link directive
+├── rust-toolchain.toml   the pinned Rust version for native builds
+├── .cargo/config.toml    cargo aliases (`cargo renzora`, `cargo dist`, ...) and per-target linker flags
+├── src/main.rs           the single entry point: editor, game and server
+├── crates/
+│   ├── api/              the contract layers, one renzora_<job>_api per subject
+│   ├── shared/           renzora, renzora_sdk, renzora_dylib, renzora_text_mesh
+│   └── renzora_*/        every engine crate (flat, no category folders)
+│       └── editor/       the editor half of a split crate (renzora_<name>_editor)
+├── bevy/                 Bevy's own source, a git subtree of Bevy main (never edit)
+├── vendor/               third-party crates built on Bevy, pointed at bevy/ by path
+├── xtask/                `cargo renzora`: build, stage, sync, SDK, coverage
+├── docker/               toolchain Dockerfiles and the container build scripts
+├── .github/              CI workflows and the scripts they call
+├── scripts/              release packaging, nightly notes, the version check
+├── templates/            Android, iOS and web packaging templates
+├── tools/                the update sidecar (its own workspace) and the OpenXR loader
+├── assets/               the engine's default assets (themes, shaders, materials, UI, ...)
+├── languages/            translation packs, one .toml per language
+├── docs/                 these docs; docs/r1-alpha8/ is the current version
+├── RELEASE_NOTES.md      the running changelog (see Releases)
+├── releases.json         what each released version froze
+└── dist/                 build output, one folder per platform (not committed)
 ```
 
-> There is **no** `Makefile.toml`/cargo-make and no `_legacy_src/`, but there **is** an `xtask/` crate (behind the `cargo renzora` alias) for native builds and a `rust-toolchain.toml` that pins the Rust version for them. The container's Rust version (`1.100.0`) lives in `docker/base/Dockerfile`, kept in lockstep with `rust-toolchain.toml`; common tasks run through the `renzora` CLI or the cargo aliases in `.cargo/config.toml` (see [Building from Source](/docs/r1-alpha8/setup/building-from-source)).
+`target/` holds cargo's build output. Everything there is disposable, and on a normal machine it should contain a `dist/` directory and no `debug/` one: see [Building from Source](/docs/r1-alpha8/setup/building-from-source#the-dist-profile-and-only-the-dist-profile).
 
-## The workspace member globs
+## Workspace members
 
-The root `Cargo.toml` auto-includes members with **globs**, so adding a new plugin only requires creating its directory — there is **no manual `members` list to edit**:
+The root `Cargo.toml` finds members by glob, so adding a crate never means editing a list:
 
 ```toml
 [workspace]
 resolver = "2"
 members = [
-    ".",                          # renzora_app — the binary
-    "crates/renzora",             # the SDK / contracts crate
-    "crates/renzora_*",           # every renzora_* feature/effect crate
-    "crates/renzora_*/editor",    # nested editor halves of dual-mode crates
-    # Third-party crates carried in the tree, listed explicitly (NOT globbed)
-    # so bevy_oxr, its own nested workspace, is not accidentally pulled in.
-    "vendor/bevy_hui",
+    "crates/api/*",            # the contract layers
+    "crates/api/*/macros",     # a layer's own proc-macro crate, nested in it
+    "crates/shared/*",         # what hands the contracts out
+    "crates/renzora_*",        # every engine crate
+    "crates/renzora_*/editor", # nested editor halves of split crates
+    "vendor/bevy_hui",         # the one vendored crate that is a member
+]
+exclude = [
+    "bevy",
+    "vendor/bevy_oxr",
+    "vendor/dlss_wgpu",
     "vendor/vleue_navigator",
-    # vleue_navigator's pathfinding deps, vendored to bump their glam to 0.33
-    # (Bevy 0.20's).
-    "vendor/polyanya",
-    "vendor/bvh2d",
 ]
 ```
 
-`crates/` holds only Renzora's own crates. Bevy itself is `bevy/`, a git subtree of Bevy's `main` that only the maintainer changes, and every third-party crate built on Bevy lives under `vendor/`, pointing at `bevy/` by path. Nothing built on Bevy comes from crates.io, so the build only ever contains one Bevy; crates.io supplies the ordinary libraries that are not built on Bevy.
+Things worth knowing about it:
 
-A few consequences worth knowing:
+- **There is no `"."`.** The root package is a member anyway, and listing `"."` would cover every path under the root and so make each `exclude` entry a member again.
+- **The excluded trees build only as dependencies.** Bevy and the vendored subtrees are never linted or tested as Renzora code, and a subtree pull never touches a workspace list.
+- **`xtask` is not a member.** It is its own workspace root, because it writes the generated plugin dependencies and must still build when a dangling one stops the engine workspace from loading. Run it through `cargo renzora` from the repository root.
+- **`tools/updater` is its own workspace too**, with its own `dist` profile. `cargo renzora` and `docker/build-all.sh` each build it separately.
+- **The `crates/renzora_*/editor` glob must match at least one directory.** A member glob that matches nothing is a hard cargo error.
 
-- The glob keys on the `renzora_` prefix. `crates/mcp_server_plugin` and `crates/websocket_plugin` exist on disk but lack that prefix, so they fall **outside every glob** and are not workspace members (they also depend on a `../editor_plugin_api` crate that no longer exists). They are orphaned, not part of the build.
-- `vendor/bevy_oxr` is **deliberately not listed** — it is its own nested vendored workspace (containing `bevy_openxr`, `bevy_webxr`, `bevy_xr`, `bevy_xr_utils`).
-- Crates under `disabled/` (currently `disabled/renzora_vr_editor`) sit outside `crates/`, so they never enter the workspace.
+Every crate opts into the workspace lint table with `[lints] workspace = true`. The table (`[workspace.lints.rust]`) is currently empty, but it must exist because every crate inherits from it.
 
-Counting it up: **~164 top-level directories under `crates/`** plus **23 nested `editor/` subcrates** → **~187 workspace crates** in total.
+## `crates/`
 
-## The core crate layers
+Only Renzora's own crates live here; third-party code goes in `vendor/`.
 
-A handful of crates form the engine's spine. Everything else is a plugin that plugs into them.
+| Folder | What it holds |
+|---|---|
+| `crates/api/` | 25 contract layers, `renzora_<job>_api`. See [the contract](/docs/r1-alpha8/setup/architecture#the-contract) |
+| `crates/shared/` | `renzora` (re-exports the lowest layers at their historic paths), `renzora_sdk` (re-exports every layer as `renzora`, for plugins and scripts), `renzora_dylib` (the shared image), `renzora_text_mesh` |
+| `crates/renzora_*/` | Everything else: about 110 engine crates |
+| `crates/renzora_*/editor/` | 33 editor halves, each `renzora_<name>_editor` |
 
-| Crate | Crate type | Role |
-|-------|-----------|------|
-| `renzora` | `rlib` (shared through `renzora_dylib`) | The contract crate. Houses the post-process framework, GI contract types, the audio/net/script boundary types, and (under the `editor` feature) the editor contract registries. |
-| `renzora_runtime` | rlib | Shared engine library every binary links (`init_app`, `add_default_rendering`, `add_headless_rendering`, `add_engine_plugins`). |
-| `renzora_engine` | rlib | The editor-free game core — VFS, custom asset reader, scene IO, autoload, crash reporting. |
-| `renzora_editor` | `dylib` + `rlib` | The editor **image** — statically links ~50 editor-only crates and the dual-mode `/editor` subcrates, and exports a single `renzora_editor_install` entry point. Present beside the binary → the binary is the editor; absent → the same binary is the game. |
-| `renzora_editor_framework` | rlib | The editor SDK **implementation** (the boundary-crossing contract types were folded into the contract crate, so this emits no dll). |
-| `renzora_native_plugin` | rlib | Scans `plugins/`, rebuilds what is stale, loads the rest. |
-| `renzora_plugin_build` | rlib | The compiler driver — reads the SDK manifest and invokes `rustc` directly. |
+A few crates form the spine:
 
-> `renzora_dylib` holds no code of its own; it embeds `renzora_ember` under its `ui` feature. It exists so the host binary, the dlopen'd editor image and every installed plugin share one compiled copy of `renzora` and `renzora_ember` — one translation table, one Console buffer, one theme palette — and matching `TypeId`s across the dynamic-linking boundary. `bevy` is shared the same way via `bevy_dylib` (`dynamic_linking` + `prefer-dynamic`).
+| Crate | Role |
+|---|---|
+| `renzora_runtime` | What the binary builds the `App` from: `init_app`, the rendering setups, `add_engine_plugins`, the editor image loader, and the generated `Runtime` plugin list |
+| `renzora_engine` | The editor-free game core: the virtual filesystem and asset reader, scene IO, crash reporting |
+| `renzora_editor` | The editor image (`dylib` + `rlib`), holding the generated `Editor` plugin list |
+| `renzora_editor_app` | The web editor's second `.wasm` bundle; builds only with its `wasm` feature |
+| `renzora_editor_framework` | Shared editor implementation the editor crates build on |
+| `renzora_native_plugin` | The native plugin loader |
+| `renzora_plugin_build` | The `rustc` driver that compiles a native plugin against the SDK |
+| `renzora_native_build` | The compiler invocation the plugin driver and the staged binary share |
+| `renzora_rust_script` | `.rs` scripts, each compiled as a native plugin |
+| `renzora_export` | The game exporter, including the lean static build |
+| `renzora_static_plugins`, `renzora_static_scripts` | **Generated.** Empty stubs in the checkout; the lean exporter rewrites them in its own copy of the workspace to compile a game's plugins and scripts into the binary. Editing them by hand changes nothing about an export |
+| `renzora_android`, `renzora_ios` | The mobile entry points, excluded from desktop builds |
+| `renzora_test_harness` | A dev-dependency that builds test apps; see [Testing](/docs/r1-alpha8/contributing/testing#the-test-harness) |
 
-### One binary, not three
+### Split crates
 
-There is exactly **one** `[[bin]]` in the whole workspace: `renzora_app` → `src/main.rs`, named `renzora`. It is the engine — editor, runtime, and dedicated server in one — chosen at **runtime**:
-
-- The default windowed launch is the **editor** if `renzora_editor.{dll,so,dylib}` is present beside the exe, otherwise the **shipped game**.
-- `--no-editor` (or `RENZORA_NO_EDITOR`) forces the game even when the bundle is present.
-- `--server` runs a headless dedicated server; `--host` runs a windowed listen server.
-
-There is no `editor` compile-time feature and no separate editor or server binary. Delete the bundle file and the same binary becomes the shipped game. See [Core Concepts](/docs/r1-alpha8/getting-started/concepts) for the full model.
-
-## Dual-mode crates and `/editor` subcrates
-
-Because a plugin's scope is exact (`Editor` *or* `Runtime`, never both — see below), a feature that needs to run in both places is **physically split** into two crates:
+Because a plugin's scope is either `Runtime` or `Editor`, a feature that needs both is two crates:
 
 ```text
-crates/renzora_physics/          # lean runtime crate (package: renzora_physics)
-crates/renzora_physics/editor/   # editor-only half  (package: renzora_physics_editor)
+crates/renzora_physics/          package renzora_physics         (runtime, in every build)
+crates/renzora_physics/editor/   package renzora_physics_editor  (linked only by the editor image)
 ```
 
-The runtime crate is statically linked / registered everywhere; the nested `editor/` subcrate (`renzora_<name>_editor`) is linked **only by the editor bundle**. There are **23** such `editor/` subcrates today:
+Editor-only features with no runtime half at all (the hierarchy, the inspector, the asset browser and so on) are ordinary top-level crates with an `Editor` plugin table.
 
-> antialiasing, atmosphere, auto_exposure, bloom_effect, clouds, distance_fog, dof, ember, engine, environment_map, lighting, motion_blur, navmesh, night_stars, oit, physics, scripting, skybox, ssao, ssr, tonemapping, volumetric_fog, water.
+### Generated files
 
-Some editor-only features (e.g. `renzora_hierarchy`, `renzora_inspector`, `renzora_asset_browser`) are standalone top-level crates rather than `/editor` subcrates: they have no runtime half at all.
+| File | Written by |
+|---|---|
+| `crates/renzora_runtime/src/plugins.rs` | `cargo renzora sync`, from every `Runtime` plugin table. Committed; CI fails if it is stale |
+| `crates/renzora_editor/src/plugins.rs` | the same, for `Editor` plugin tables |
+| the generated dependency blocks in `renzora_runtime` and `renzora_editor`'s `Cargo.toml` | the same |
 
-## Two kinds of plugin
+Never hand-edit these; change the plugin tables and run `cargo renzora sync` (or any `cargo renzora` build).
 
-| Kind | Lives in | Crate type | Compiled | Ships in |
-|------|----------|-----------|----------|----------|
-| **Workspace** | `crates/renzora_<name>/` | `rlib` + `[[package.metadata.renzora.plugin]]` | with the engine, statically | the engine binary |
-| **Native** | `plugins/<name>/` | `dylib` + `renzora::plugin!` | on the installing machine, against the staged SDK | the editor, **as source** |
+## Adding a crate
 
-Both are ordinary Bevy plugins with the real `&mut World` and the real
-`Transform`. There is no FFI in either.
+1. Create `crates/renzora_<name>/`. The `crates/renzora_*` glob picks it up.
+2. Depend on Bevy through the workspace, and on the contract layers you actually use:
 
-A workspace plugin's `[[package.metadata.renzora.plugin]]` table in its
-`Cargo.toml` is read at build time by a generator
-that writes the committed `crates/renzora_{runtime,editor}/src/plugins.rs` lists
-— there is no runtime registry, just a linker symbol in a generated
-`add_plugins` call.
+   ```toml
+   [package]
+   name = "renzora_myfeature"
+   version = "0.1.0"
+   edition = "2021"
 
-A native plugin ships as **source** and is compiled where it is installed, which
-is what removes the environment-matching problem entirely: the plugin is always
-built against the engine sitting right beside it, and when that engine moves, its
-content-hash stamp stops matching and it quietly rebuilds.
+   [dependencies]
+   bevy = { workspace = true }
+   renzora_scene_api = { path = "../api/renzora_scene_api" }
 
-The older `dlopen` feature and its `plugin_create` / `plugin_scope` /
-`plugin_bevy_hash` exports are **gone**, along with the `dynamic_plugin_loader`
-crate that checked them, and so is the C ABI that briefly replaced them. See
-[Building Plugins](/docs/r1-alpha8/extending/plugins) and
-[Native Plugins](/docs/r1-alpha8/extending/native-plugins).
+   [lints]
+   workspace = true
 
-## Where the code actually lives
+   [[package.metadata.renzora.plugin]]
+   type = "MyFeaturePlugin"
+   ```
 
-Two directories hold nearly all of it, and the split is the plugin table above:
+3. Write the plugin. It must implement `Plugin + Default`:
 
-| Directory | Contents |
-|-----------|----------|
-| `crates/` | **114** `renzora_*` crates plus the vendored Bevy forks (`bevy_hui`, `bevy_oxr`, and `vleue_navigator` with `polyanya` and `bvh2d`). Most were ported to Bevy 0.20 here, ahead of upstream releases. Broadly: the contract crate and plugin machinery, the engine runtime, the editor framework and its panels, the render passes and lighting, gameplay simulation, and asset/scene/import. |
-| `plugins/` | Installed plugins, most of them post-process effects. Empty in a fresh checkout: plugins are distributed through the marketplace and built where they land. |
+   ```rust
+   use bevy::prelude::*;
 
-Those counts move every release; treat them as a sense of scale, not an
-inventory. The direction of travel is out of `crates/` and into `plugins/`: an
-optional feature belongs in a plugin the marketplace can install, so the static
-binary carries only what a game genuinely cannot boot without.
+   #[derive(Default)]
+   pub struct MyFeaturePlugin;
 
-A few naming notes that trip people up reading the tree:
+   impl Plugin for MyFeaturePlugin {
+       fn build(&self, app: &mut App) {
+           // add_systems, register_type, insert_resource, ...
+       }
+   }
+   ```
 
-- The UI/markup system is `renzora_ember`. The former `renzora_hui` crate was merged into ember and **deleted**; the still-vendored `bevy_hui` is used only as the `.html` parser.
-- `renzora_postprocess` is the shader-file effects behind the Post Process component. The render phases those effects run in are `renzora::postprocess`, in `renzora.dll`.
-- `renzora_gauges` and the `vello`-based vector renderer were removed; gauges are now an `renzora_ember` WGSL widget.
-- `renzora_dream` is a live post-process effect, not editor tooling.
+4. Build with `cargo renzora dist`. The generator adds the dependency and the `add_plugins` line, and you commit both along with your crate.
 
-## Adding a new crate
+For an editor-only half, create `crates/renzora_<name>/editor/` with package name `renzora_<name>_editor` and `scope = "Editor"` on its plugin table. Use `crates/renzora_oit` as a small, complete template. To delete a crate and every reference to it, use `cargo renzora remove <crate>`.
 
-Thanks to the globs, adding a feature is mostly creating a directory:
+A plugin meant to be installed rather than shipped with the engine does not belong in this repository at all: see [Native Plugins](/docs/r1-alpha8/extending/native-plugins).
 
-```bash
-# 1. Create the crate. The crates/renzora_* glob picks it up automatically —
-#    no edit to the workspace members list is needed.
-cargo new --lib crates/renzora_myfeature
+## Output: `dist/<platform>/`
 
-# 2. (Optional) for an editor-only half, add a nested subcrate.
-#    This becomes the package `renzora_myfeature_editor`, matched by
-#    the crates/renzora_*/editor glob and linked only by the editor bundle.
-cargo new --lib crates/renzora_myfeature/editor
-```
+`cargo renzora dist` stages a complete engine:
 
-Then write a Bevy `Plugin` in the crate's `lib.rs`:
+| File | What it is |
+|---|---|
+| `renzora` / `renzora.exe` | the binary |
+| `renzora_editor.dll` (or `librenzora_editor.so` / `.dylib`) | the editor image |
+| `bevy_dylib`, `renzora_dylib`, `std-<hash>` libraries | the shared images the binary imports |
+| `renzora-companion` | the editor's companion process (see [Companion](/docs/r1-alpha8/editor-dev/companion)) |
+| `renzora-update` | the update sidecar |
+| `sdk/` | the plugin SDK, cut from this build |
+| `plugins/` | installed native plugins. The build never writes here; the marketplace and users do |
 
-```rust
-use bevy::prelude::*;
+Platform folders are named `<os>-<arch>`: `windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`, plus `web-wasm32` for the web build.
 
-#[derive(Default)]
-pub struct MyFeaturePlugin;
+## Where to go next
 
-impl Plugin for MyFeaturePlugin {
-    fn build(&self, app: &mut App) {
-        // add_systems, register_type, insert_resource, …
-    }
-}
-```
-
-and register it with the engine in the crate's `Cargo.toml`:
-
-```toml
-# Runtime scope by default; add scope = "Editor" for an editor-only plugin.
-[[package.metadata.renzora.plugin]]
-type = "MyFeaturePlugin"
-```
-
-Wiring it in:
-
-- A **runtime** crate is added as a dependency of `renzora_runtime`; an **editor-only** crate is added to `renzora_editor`. The `renzora add <name> [--editor]` helper does that wiring for you, and the build generator writes the `add_plugins` call from your `[[package.metadata.renzora.plugin]]` table.
-- An **installed** plugin needs no wiring here at all: it lives outside this repository, ships as source, and the loader compiles it against the staged SDK. See [Native Plugins](/docs/r1-alpha8/extending/native-plugins).
-
-> Use `use renzora::*;` (or `use renzora::Inspectable;`). There is **no** `renzora::prelude` module. `Inspectable`, `AppEditorExt`, and the `#[field(...)]` / `#[inspectable(...)]` attributes are behind `renzora`'s `editor` feature, so an inspector-aware crate must depend on `renzora = { ..., features = ["editor"] }`.
-
-## What's next?
-
-- [Building from Source](/docs/r1-alpha8/setup/building-from-source) — `cargo renzora`, the cargo aliases, and the output layout
-- [Core Concepts](/docs/r1-alpha8/getting-started/concepts) — ECS, plugins, and the one-binary model
-- [Building Plugins](/docs/r1-alpha8/extending/plugins) — write an in-workspace plugin
+- [Building from Source](/docs/r1-alpha8/setup/building-from-source): the commands that produce `dist/`.
+- [Plugins](/docs/r1-alpha8/extending/plugins): writing an in-workspace plugin.
+- [Code Style](/docs/r1-alpha8/contributing/code-style): module layout and conventions inside a crate.

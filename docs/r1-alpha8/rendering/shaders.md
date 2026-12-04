@@ -1,154 +1,110 @@
 # Shaders
 
-Author code shaders in WESL, WGSL, GLSL or ShaderToy syntax and preview them live in the editor. Renzora runs every one of them through one shared material runtime, and shaders written for older versions of the engine keep working.
+How shader text becomes a Bevy `Shader` in Renzora: WESL as the language, the translation that keeps pre-0.20 shaders loading, the code-shader material and its language backends, and the checks a hand-written shader passes before the editor binds it.
 
-## The shader material runtime
+This page is about shaders written by hand. Node-graph materials generate their shaders; see [Material API](/docs/r1-alpha8/rendering/material-api). Fullscreen camera effects are effect files; see [Post-Processing Effects](/docs/r1-alpha8/extending/post-processing).
 
-Code shaders live in the `renzora_shader` crate. Its `ShaderPlugin` (declared in a `[[package.metadata.renzora.plugin]]` table with the default `Runtime` scope, so it runs in both the editor and exported games) provides:
+## WESL
 
-- **`CodeShaderMaterial`**: a per-entity Bevy `Material` whose fragment shader is authored in code. Each instance carries its own `Handle<Shader>`, and `Material::specialize()` swaps the fragment shader per pipeline key, so different entities can run different code shaders at once.
-- **`ShaderBackendRegistry`**: the set of language backends that turn source into something Bevy compiles.
-- **`ShaderCache`**: caches compiled `Handle<Shader>` assets by source hash so identical sources don't recompile.
+Bevy 0.20 compiles shaders with **WESL** and no longer has naga_oil, the preprocessor that understood `#import`, `#ifdef` and `#{NAME}`. WESL is a superset of WGSL with imports and conditional compilation. Write new shaders as `.wesl`:
 
-> This page is about **code-authored shader materials** and the shader editor. Two related systems are documented separately: visual PBR materials in the [Material Editor](../editor/materials.md), and fullscreen camera effects in [Post-Processing Effects](../extending/post-processing.md). They are not the same code path.
-
-## WESL, and shaders from older versions
-
-Bevy 0.20, which the engine is built on, compiles every shader with **WESL**, a superset of WGSL that adds imports and conditional compilation. Write new shaders as `.wesl`:
-
-```wesl
+```wgsl
 import bevy_pbr::render::forward_io::VertexOutput;
-import super::noise::fbm;            // another .wesl file in the same folder
-
-@if(VERTEX_COLORS)
-const USE_TINT = true;
-
-@group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> color: vec4<f32>;
-```
-
-- Imports end with `;` and come first, before any declaration.
-- A module's name is its path. Bevy's own are under their crate and folder: `bevy_pbr::render::forward_io`, `bevy_pbr::render::mesh_view_bindings`, `bevy_core_pipeline::fullscreen_vertex_shader`. A project file is imported relative to the importer, as `super::noise`.
-- `@if(FLAG)`, `@elif` and `@else` gate a declaration, struct member, parameter or statement. Pipeline flags such as `VERTEX_UVS_A` and `VERTEX_COLORS` are the same flags `#ifdef` tested; a flag nobody sets counts as false.
-- Numeric pipeline values are `constants::NAME` (they were `#{NAME}`).
-
-**Shaders in the old dialect still work.** Engine versions before r1-alpha8 used Bevy's previous preprocessor, which spelled these `#import`, `#ifdef`/`#else`/`#endif` and `#{NAME}`. Everything that may still be written that way is translated to WESL when it loads:
-
-- a `.wgsl` file in a project, a theme folder or a plugin, through the engine's `.wgsl` asset loader;
-- the shader embedded in a `.material` saved by an earlier version;
-- a shader a plugin builds from a string with `renzora::shader_source::shader(source, path)`.
-
-The translation renames Bevy modules to their new paths (`bevy_pbr::forward_io` becomes `bevy_pbr::render::forward_io`), turns `#ifdef` blocks into `@if`, and rewrites the calls whose signature changed in a mechanical way, such as `alpha_discard`. What it cannot fix is logged with the file and line, for example a call to a Bevy shader function that 0.20 removed. A shader with no directives at all is plain WGSL and is used as it is.
-
-## Shader languages and backends
-
-`ShaderPlugin` registers five backends. Every backend implements one trait (`name()`, `file_extensions()` and `to_wgsl()`) and hands Bevy either WGSL or WESL.
-
-| Backend | Language name | Extensions | What it does |
-|---|---|---|---|
-| `WeslBackend` | `WESL` | `wesl` | Passthrough. Imports resolve against the running app's shader library and the project's files, so errors appear when the pipeline is built. The default for new shaders. |
-| `BevyBackend` | `Bevy` | `bevy.wgsl` | The pre-0.20 dialect (`#import`, `#ifdef`). Translated to WESL. |
-| `WgslBackend` | `WGSL` | `wgsl` | Plain WGSL, validated up front with `naga`'s WGSL parser. |
-| `GlslBackend` | `GLSL` | `glsl`, `frag`, `vert` | Parses a GLSL fragment shader with `naga`, validates, and writes WGSL. |
-| `ShaderToyBackend` | `ShaderToy` | `shadertoy` | Wraps a `mainImage(...)` body into GLSL, transpiles via `naga`, then remaps ShaderToy uniforms onto the engine's uniform struct. |
-
-The editor picks a backend from the shader's stored `language` field. When that is unknown it detects one from the source: `mainImage`/`iResolution`/`iTime` is ShaderToy; `#version`/`void main`/`gl_Frag` is GLSL; any old-dialect directive is Bevy; an `import a::b;` statement is WESL; `@fragment`/`var<uniform>` is WGSL; anything else is WESL. A file named `.wesl` is always WESL.
-
-> The asset browser routes `.wesl`, `.wgsl`, `.glsl`, `.vert` and `.frag` files to the **Shader** editor tab (double-click). There is **no `renzora::` shader import module**: older docs referencing `#import renzora::common_uniforms`, `renzora::noise` or `renzora::math` are wrong; those modules do not exist.
-
-## Writing a fragment shader
-
-A code shader is fragment-only: you write the `@fragment` entry point named `fragment`, and the engine supplies the vertex stage. Import Bevy's `VertexOutput` for the interpolated per-pixel inputs (`in.uv`, `in.world_position`, `in.world_normal` and so on). This is the template a new shader starts from:
-
-```wesl
-import bevy_pbr::render::forward_io::VertexOutput;
-
-// @param speed float 1.0 0.1 5.0 Animation speed
-// @param tint color 1.0 0.8 0.6 1.0
+import super::noise::fbm;   // noise.wesl beside this file
 
 @fragment
 fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    let uv = in.uv;
-    let t = uniforms.time * speed;
-
-    let r = 0.5 + 0.5 * cos(t + uv.x * 6.283);
-    let g = 0.5 + 0.5 * cos(t + uv.y * 6.283 + 2.094);
-    let b = 0.5 + 0.5 * cos(t + (uv.x + uv.y) * 3.141 + 4.189);
-
-    return vec4<f32>(r * tint.r, g * tint.g, b * tint.b, 1.0);
+    var coord = in.world_position.xz;
+    @if(VERTEX_UVS_A)
+    coord = in.uv;
+    return vec4<f32>(vec3<f32>(fbm(coord)), 1.0);
 }
 ```
 
-`uniforms` and the `speed`/`tint` constants in the example are injected for you; see the next two sections.
+- Imports end with `;` and come before any declaration.
+- A module's name is its path. Bevy's modules are under their crate and folder (`bevy_pbr::render::forward_io`, `bevy_pbr::render::mesh_view_bindings`). A project file imports its neighbours relative to itself, as `super::noise`; `import super::noise::fbm;` may name the item `fbm` in `noise.wesl` or the module `noise/fbm.wesl`.
+- `@if(FLAG)`, `@elif` and `@else` gate a declaration, statement, struct member or parameter. Pipeline flags are the ones `#ifdef` tested (`VERTEX_UVS_A`, `VERTEX_COLORS`); a flag nothing sets is false.
+- Numeric pipeline values are `constants::NAME` (they were `#{NAME}`), for example `@group(constants::MATERIAL_BIND_GROUP)`.
 
-To read camera and time data, import Bevy's view bindings rather than declaring your own:
+Building a shader from a string goes through `renzora::shader_source::shader`, never `Shader::from_wgsl` on text that might carry directives. That one function handles all three dialects.
 
-```wesl
-import bevy_pbr::render::mesh_view_bindings::{view, globals};
-// view.world_position, view.clip_from_world, globals.time
+## One entry point for every dialect
+
+`renzora_shader_api::shader_source` (reached by plugins as `renzora::shader_source`) decides what a source is and builds the right `Shader`:
+
+```rust
+pub enum Dialect { Wgsl, Wesl, Legacy }
+
+pub fn dialect(source: &str, path: &str) -> Dialect;
+pub fn to_wesl(source: &str) -> Translation;
+pub fn shader(source: impl Into<String>, path: impl Into<String>) -> Shader;
+pub fn wesl_import_files(shader: &Shader) -> Vec<String>;
+pub fn report(path: &str, diagnostics: &[Diagnostic]);
 ```
 
-`in.uv` only exists on a mesh with UVs. A shader meant for any mesh can fall back on `@if(VERTEX_UVS_A)`:
+`dialect` reads it in this order:
 
-```wesl
-var coord = in.world_position.xz;
-@if(VERTEX_UVS_A)
-coord = in.uv;
-```
+1. **Legacy** if any line uses a naga_oil construct: `#import`, `#ifdef`, `#ifndef`, `#if `, `#else`, `#endif`, `#define_import_path`, or a `#{NAME}` substitution.
+2. **Wesl** if the path ends in `.wesl`, or the source has an `import a::b;` statement, the one WESL construct plain WGSL lacks.
+3. **Wgsl** otherwise. Plain WGSL is valid WESL, so only the file name says whether its author meant WESL.
 
-## Applying a shader to a mesh
+`shader` then calls `Shader::from_wgsl` for WGSL, `Shader::from_wesl` for WESL, and for a legacy source translates it, logs the translator's warnings and errors under the path, and builds it as WESL. A `.wgsl` path is renamed `.wesl` for the WESL module path, so the two dialects stay apart in logs. The `path` is also the WESL module path, which is what a relative `import super::x;` resolves against.
 
-Save the shader as a `.wesl` (or `.wgsl`) file anywhere in the project, then drag it from the asset browser onto a mesh in the viewport, onto a row in the Hierarchy, or onto the **Material** slot in the inspector. The slot then names the shader, and its **Edit** button opens it in the Shader Editor. It is assigned exactly like a `.material`: the mesh's material reference points at the file, it is saved with the scene, and Undo puts the previous material back.
+A shader built in memory skips Bevy's asset loader, which is what normally loads the files a `.wesl` imports. `wesl_import_files` returns the candidate files for each relative import; the caller loads the ones that exist and pushes the handles into `Shader::file_dependencies`, which also keeps them alive.
 
-A `.wesl` file can import its neighbours, so shared code (a noise library, say) lives in one file that several shaders `import super::noise::fbm;` from. The imported file needs no `fragment` of its own.
+The module also lives in the shared contract image, so a native plugin building a shader at runtime gets exactly the engine's treatment.
 
-A code shader is unlit: the colour your `fragment` returns is the colour on screen, and scene lights do not touch it. A shader that wants shading works it out itself, for example from `in.world_normal` and a light direction exposed as a `@param`. `discard;` cuts real holes in the mesh.
+## The legacy translator
 
-## Applying a shader to a sprite
+`renzora_legacy_shaders::translate` ports a naga_oil shader to WESL:
 
-A sprite is drawn by the 2D pipeline, which hands the fragment stage different inputs, so a sprite shader is written against it: import the 2D `VertexOutput`, read the sprite through `sprite_fn`, and take time from Bevy's globals. The `uniforms` block is for mesh shaders only.
+- `#import` lines become `import ...;` statements at the top, with Bevy's module paths moved to where 0.20 put them (`bevy_pbr::forward_io` becomes `bevy_pbr::render::forward_io`; the rename table is `renzora_legacy_shaders::table`).
+- `#ifdef`, `#ifndef`, `#if`, `#else` and `#endif` become `@if(...)` on each declaration, statement, struct member or parameter they wrap.
+- `#{NAME}` becomes `constants::NAME`.
+- `#define_import_path` is removed from the source and returned in `Translation::module_name`, so a loader can keep registering the module under its old name and the shaders that import it keep resolving.
 
-```wesl
-import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
-import bevy_sprite_render::sprite_mesh::functions as sprite_fn;
-import bevy_sprite_render::mesh2d::view_bindings::globals;
+```rust
+pub struct Translation {
+    pub source: String,              // the shader as WESL
+    pub module_name: Option<String>, // the old #define_import_path, if any
+    pub diagnostics: Vec<Diagnostic>,
+}
 
-// @param speed float 2.0 0.1 10.0 Pulse speed
-
-@fragment
-fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
-    // The sprite's own pixel, with its tint, flip and alpha cutoff applied.
-    let color = sprite_fn::sample_final_color(in.uv, in.instance_index);
-    let pulse = 0.6 + 0.4 * sin(globals.time * speed);
-    return vec4<f32>(color.rgb * pulse, color.a);
+pub struct Options {
+    pub module_renames: Vec<(String, String)>, // extra (old, new) renames
+    pub known_modules: Vec<String>,            // module names that keep their name
 }
 ```
 
-Importing `bevy_sprite_render` is what makes a file a sprite shader. Drop it on a sprite in the 2D viewport, on its Hierarchy row or on its **Material** slot, the same as a Sprite-domain `.material`. A sprite shader dropped on a mesh, or a mesh shader on a sprite, is refused with a Console line saying which it is.
+`known_modules` tells a module import (`#import my::lib`) apart from an item import (`#import my::Thing`) for the project's own modules.
 
-`sprite_fn::sample_sprite_texture(in.uv, in.instance_index)` gives the raw texture colour without the tint, and `sprite_fn::get_final_color(color, in.instance_index)` applies the tint and alpha to a colour of your own. A sprite shader declares no bindings of its own.
+What it cannot fix it reports as a `Diagnostic { line, severity, message }` instead of failing silently: a numeric `#if` comparison no pipeline supplies a flag for, a module path it does not know, or a call to a Bevy shader function 0.20 removed (which surfaces when the result compiles). `Severity::Info` notes are expected and not logged; `Warning` means the result compiles but may behave differently; `Error` means part of the shader could not be translated.
 
-## When a shader is refused
+### Where translation happens
 
-A shader that compiles can still disagree with the pipeline it is put in, and the GPU treats that as unrecoverable. So in the editor, every hand-written shader is checked against the mesh or sprite pipeline before it is bound, and one that would not fit is refused instead. The reason goes to the **Console** and the **Problems** panel, and the mesh or sprite keeps its previous look (after an edit, the last version that worked). Fix the file and save; it is checked and bound again.
+Everything that may still be in the old dialect is translated as it loads:
 
-A shader is refused when it:
+- **`.wgsl` files.** `renzora_shader::legacy_loader::LegacyWgslLoader` is registered after Bevy's own loader for the `wgsl` extension, so it is the one used (Bevy logs one "Duplicate AssetLoader" warning at startup). Plain WGSL loads exactly as Bevy's loader would. A `.wgsl` holding WESL imports, or one in the legacy dialect after translation, loads as WESL, and its relative imports are loaded as file dependencies the way Bevy's `.wesl` loader does. It keeps Bevy's `ShaderSettings`, so a `.meta` written for Bevy's loader still applies; numeric shader defs from it, readable as `#{NAME}` before, are `constants::NAME` after translation. This covers project shaders, theme shaders, effect files and the shaders inside plugins.
+- **`.material` files saved before 0.20**, whose embedded shader is in the old dialect. Material codegen now writes WESL.
+- **Any string a plugin builds** through `renzora::shader_source::shader`.
 
-- has no `@fragment fn fragment`;
-- does not compile in any pipeline configuration (one that needs UVs is fine: a mesh without them just skips it);
-- reads an input the vertex stage does not write, or reads it as another type. Take Bevy's `VertexOutput` rather than declaring your own input struct;
-- writes any colour output other than `@location(0)`;
-- declares a view or mesh binding by hand (`@group(0)`, `@group(1)` and so on). Import Bevy's instead, as shown above;
-- on a mesh, declares anything in the material group other than the `uniforms` block, or a larger block than the engine provides;
-- on a sprite, declares any binding, or uses `uniforms`;
-- is a post-process effect (`// @effect`), which belongs in a Post Process list.
+`.wesl` files go to Bevy's own WESL loader untouched.
 
-While a project is opening, a shader waits a few frames for Bevy's shader libraries to load before it is checked, so it can appear a moment after the rest of the scene. A shipped game does not check: its shaders are the ones the editor already accepted.
+## The code-shader material
 
-## Built-in uniforms
+`renzora_shader::ShaderPlugin` (a `Runtime` plugin, so it runs in the editor and in games) sets up the hand-written shader path:
 
-`CodeShaderMaterial` provides a single uniform block at the material bind group (`@group(3) @binding(0)`). The registry injects this declaration automatically, after the imports, **if** your shader references `uniforms.` and doesn't already declare its own material bindings (`@group(3)` or `@group(constants::MATERIAL_BIND_GROUP)`):
+- **`CodeShaderMaterial`**: a Bevy `Material` with one uniform block and a per-instance `shader_handle`. `Material::specialize` swaps the forward fragment shader for that handle, keyed by `CodeShaderKey`, so different meshes can run different code shaders at once. Prepass and shadow pipelines keep Bevy's own fragment shader: their `VertexOutput` differs from the forward one a code shader is written against, and swapping it in there made wgpu abort.
+- **`ShaderBackendRegistry`**: the language backends.
+- **`ShaderCache`**: compiled `Handle<Shader>`s by source hash, so identical sources share one shader.
 
-```wesl
+A code shader is unlit: what `fragment` returns is the pixel colour. It writes only to `@location(0)`, and `discard;` cuts holes.
+
+### Built-in uniforms
+
+When the compiled output references `uniforms.` and declares nothing in the material group (`@group(3)` or `MATERIAL_BIND_GROUP`), the registry injects this block after the last import:
+
+```wgsl
 struct ShaderUniforms {
     time: f32,
     delta_time: f32,
@@ -161,125 +117,104 @@ struct ShaderUniforms {
 @group(3) @binding(0) var<uniform> uniforms: ShaderUniforms;
 ```
 
-| Field | Type | Updated each frame? | Notes |
-|---|---|---|---|
-| `uniforms.time` | `f32` | yes | Elapsed seconds. |
-| `uniforms.delta_time` | `f32` | yes | Seconds since last frame. |
-| `uniforms.frame` | `u32` | yes | Frame counter (wraps). |
-| `uniforms.resolution` | `vec2<f32>` | no | Present in the struct; currently fixed (defaults to 512×512). |
-| `uniforms.mouse` | `vec4<f32>` | no | Present in the struct; currently fixed at zero. |
-| `uniforms._pad` | `vec3<f32>` | n/a | Padding for 16-byte alignment; do not use. |
+`time`, `delta_time` and `frame` (wrapping) are updated every frame for every `CodeShaderMaterial`. `resolution` stays at its default of 512 by 512 and `mouse` at zero: nothing writes them yet. Bevy's `globals.time`, imported from `bevy_pbr::render::mesh_view_bindings`, works too and needs no injection.
 
-Bevy's own `globals.time` (from `mesh_view_bindings`) works too and needs no injection.
+The injection point is computed after the last `import ...;` statement (which may span lines) or the last `#import` line, because WESL requires imports first.
 
-> If your shader declares its own material bindings, the engine does **not** inject `ShaderUniforms`. A code shader's material holds nothing but this block, so a shader on a mesh may declare `@group(3) @binding(0)` (as `ShaderUniforms`) and nothing else in that group; one that declares textures or samplers there is refused (see [When a shader is refused](#when-a-shader-is-refused)). For textures, use a node-graph `.material`.
+### `@param` constants
 
-## Exposing parameters with `@param`
-
-Annotate shader source with `// @param` comments to declare tweakable constants. The engine parses them and **injects `const` declarations** into the compiled output (after the imports, which WESL requires to come first), so the parameter name resolves as an ordinary variable. In the editor, each `@param` also becomes an editable control in the **Shader Properties** panel.
-
-Syntax (works after `//` or inside `/* ... */`):
+`// @param` comments declare tunable values. `file::extract_params` parses them and `registry.compile` injects one `const` per parameter, after the uniforms block if there is one, otherwise after the imports:
 
 ```text
 // @param <name> <type> <default> [min max] [description]
 ```
 
-```wesl
-// @param speed float 1.0 0.0 10.0 Animation speed
-// @param tint color 1.0 0.5 0.0 1.0
-// @param offset vec2 0.0 0.0
-// @param count int 4
-// @param enabled bool true
-```
-
-Supported types and the `const` each one generates:
-
-| `@param` type | Aliases | Extra args | Generated constant |
-|---|---|---|---|
-| `float` | `f32` | `[min] [max]` | `const name: f32 = ...;` |
-| `int` | `i32` | none | `const name: i32 = ...;` |
-| `bool` | none | none | `const name: bool = ...;` |
-| `vec2` | none | none | `const name: vec2<f32> = vec2<f32>(...);` |
-| `vec3` | none | none | `const name: vec3<f32> = vec3<f32>(...);` |
-| `vec4` | none | none | `const name: vec4<f32> = vec4<f32>(...);` |
-| `color` | `colour` | none | `const name: vec4<f32> = vec4<f32>(r, g, b, a);` |
-
-The optional `min`/`max` (floats only) set the slider bounds in the inspector. Anything after the recognized tokens becomes the parameter's description.
-
-> Because parameters are compiled in as `const` values, editing one in the Shader Properties panel **re-injects the constants and recompiles** rather than feeding a live uniform. The editor does this incrementally, re-injecting against the already-translated source instead of starting over, so the preview updates immediately.
-
-In the editor, `@param`s are grouped by kind (Float, Color, Vector, Integer, Boolean) and rendered as scrubbable number fields, colour swatches, or checkboxes. If a shader has no `@param` annotations, the panel shows a hint to add some.
-
-## ShaderToy shaders
-
-Paste a ShaderToy `mainImage` body and the ShaderToy backend wraps it, transpiles GLSL to WGSL, and remaps the ShaderToy globals onto `ShaderUniforms`:
-
-| ShaderToy | Maps to | Notes |
+| Type | Aliases | Generated |
 |---|---|---|
-| `iTime` | `uniforms.time` | Playback seconds. |
-| `iTimeDelta` | `uniforms.delta_time` | Frame delta. |
-| `iResolution` | `vec3<f32>(uniforms.resolution, aspect)` | Width, height, aspect. |
-| `iMouse` | `uniforms.mouse` | Currently fixed at zero. |
-| `iFrame` | `i32(uniforms.frame)` | Frame counter. |
+| `float` | `f32` | `const name: f32 = ...;` (optional `min max` set the slider bounds) |
+| `int` | `i32` | `const name: i32 = ...;` |
+| `bool` | | `const name: bool = ...;` |
+| `vec2`, `vec3`, `vec4` | | `const name: vecN<f32> = ...;` |
+| `color` | `colour` | `const name: vec4<f32> = ...;` |
 
-```glsl
-void mainImage(out vec4 fragColor, in vec2 fragCoord) {
-    vec2 uv = fragCoord / iResolution.xy;
-    vec3 col = 0.5 + 0.5 * cos(iTime + uv.xyx + vec3(0.0, 2.0, 4.0));
-    fragColor = vec4(col, 1.0);
+They are constants, not uniforms: editing one in the Shader Properties panel re-injects the constants and recompiles. `registry.transpile` is the same compile without the parameter injection, for callers that inject edited values themselves.
+
+### Language backends
+
+A backend implements one trait and returns WGSL (or WESL) Bevy can compile:
+
+```rust
+pub trait ShaderBackend: Send + Sync + 'static {
+    fn name(&self) -> &str;
+    fn file_extensions(&self) -> &[&str];
+    fn to_wgsl(&self, source: &str) -> Result<String, ShaderCompileError>;
+    fn builtin_uniforms(&self) -> &[UniformMapping] { &[] }
+    fn syntax_tokens(&self) -> Option<&[SyntaxRule]> { None }
 }
 ```
 
-The backend also runs basic preprocessing for code-golfed ShaderToy shaders: it expands `#define` macros (object- and function-like), strips `f` float suffixes, and rewrites `mat2(vec4)` constructors that `naga` doesn't accept. Heavily exotic shaders may still fail to transpile; the compiler log will tell you.
+`ShaderPlugin` registers five, and a plugin can add more through `ShaderBackendRegistry::register`. Lookup is by name (case-insensitive) or by extension.
 
-## GLSL shaders
+| Backend | `name()` | Extensions | What it does |
+|---|---|---|---|
+| `BevyBackend` | `Bevy` | `bevy.wgsl` | The pre-0.20 dialect, translated to WESL. |
+| `WgslBackend` | `WGSL` | `wgsl` | Plain WGSL, checked with naga up front. |
+| `WeslBackend` | `WESL` | `wesl` | Passed through; imports resolve when Bevy builds the pipeline. |
+| `GlslBackend` | `GLSL` | `glsl`, `frag`, `vert` | A GLSL fragment shader parsed and validated with naga, written out as WGSL. Bevy 0.20 itself no longer reads GLSL. |
+| `ShaderToyBackend` | `ShaderToy` | `shadertoy` | Wraps a `mainImage` body as GLSL, expands `#define` macros, strips `f` float suffixes and rewrites `mat2(vec4)` constructors naga rejects, transpiles through the GLSL backend, then maps `iTime`, `iTimeDelta`, `iResolution`, `iMouse` and `iFrame` onto `uniforms`. |
 
-The GLSL backend parses a fragment-stage shader, validates it, and emits WGSL. Provide a standard `void main()` writing to an `out vec4`. Validation is strict (full `naga` capabilities), so target portable GLSL. This is the engine's own translation: Bevy 0.20 itself no longer reads GLSL.
+When a shader's language is not stored, `file::detect_language` guesses it in this order: `mainImage`, `iResolution` or `iTime` means ShaderToy; `#version`, `void main` or `gl_Frag` means GLSL; any legacy directive means Bevy; an `import a::b;` means WESL; `uniform ` or `varying ` means GLSL; `@fragment`, `@vertex`, `@compute`, `var<uniform>` or `var<storage` means WGSL; anything else is WESL.
 
-## The shader editor
+Every WGSL check in the workspace goes through `renzora::wgsl` (`parse`, `validate`, `check`), so validation flags and capabilities are decided in one place: all flags, all capabilities, the way wgpu validates.
 
-Open a shader file to author and preview it. The editor (`renzora_shader_editor`, editor-only) registers three native panels:
+## Binding a hand-written shader
 
-- **Shader Preview** (`shader_preview`): renders the compiled shader to an offscreen texture on a selectable mesh and shows it in an image node. Mesh options: Quad, Sphere (default), Cube, Cylinder, Capsule, Torus, Cone, Tetrahedron, Plane. The preview resolves relative imports against the folder of the file being edited. The preview camera only activates when there is a compiled, preview-compatible shader.
-- **Compiler Log** (`shader_compiler_log`): a green "Compiled successfully" line, or a scrollable list of errors with a `[line:col]` location prefix in monospace.
-- **Shader Properties** (`shader_properties`): the `@param` editors described above.
+A shader file (`.wesl`, `.wgsl`, `.glsl`, `.frag`, `.vert`) dropped on a mesh or sprite becomes its material: the material resolver builds a `CodeShaderMaterial` for a mesh, or a `SpriteMaterial` for a sprite. A shader file that is a post-process effect (it carries `// @effect`) is refused as a material: compiled as a surface shader it would bind the screen texture where the mesh pipeline puts the view uniform.
 
-Auto-compile is on by default, so edits recompile as you go. A WESL shader's imports only resolve against the running app, so its errors come from the pipeline (the log) rather than from the Compiler Log's up-front check.
+Which pipeline a shader is written for is read from its text: importing `bevy_sprite_render` makes it a sprite shader. One put on the wrong kind of target is refused with a message saying which it is.
 
-> Only **Fragment**-type shaders preview on the mesh. **Material** shaders (custom bind groups, textures and samplers) and **Post-Process** shaders can't use the mesh preview; the panel shows an explanation instead. Write fullscreen effects as effect files for a Post Process component (see [Post-Processing Effects](../extending/post-processing.md)).
+### The editor checks before it binds
 
-## The `.shader` file format
+A shader can compile and still disagree with the pipeline it goes into, and wgpu treats that as unrecoverable: it would close the editor. So in an editor session every hand-written shader is checked by `ShaderValidator::code_shader_problems` before the resolver binds it. The validator compiles the shader with WESL and naga in each pipeline configuration (no optional attributes; UVs and vertex colours; UVs, colours and an environment map), and compares it against a probe shader that stands in for the pipeline's own vertex stage. The shader is refused when:
 
-A `.shader` file is JSON. Its key fields:
+- it has no `@fragment fn fragment`;
+- it compiles in no configuration (one that only fails without UVs is accepted; Bevy skips that mesh);
+- it reads a `@location` the vertex stage does not write, reads it as a different type, or interpolates it differently;
+- it writes a colour output other than `@location(0)`;
+- on a mesh, it declares a binding in any group but the material's, or anything in the material group other than one uniform block at `@binding(0)` no larger than `ShaderUniforms`;
+- on a sprite, it declares any binding or uses `uniforms`.
+
+Each reason goes to the Console and the Problems panel, and the target keeps its previous material (after an edit, the last version that passed). Verdicts are cached by source, path, target and the number of shader libraries loaded, so one shader on a hundred meshes is checked once. While a project opens, the check waits until the set of loaded Bevy shader libraries has held still for a few frames, so a good shader is not refused for an import that has not arrived yet.
+
+A shipped game binds without checking. It carries no validator, and its shaders are the ones the editor already accepted.
+
+## The `.shader` file
+
+A `.shader` file is JSON (`renzora_shader::file::ShaderFile`):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `language` | string | Backend name: `"WESL"`, `"Bevy"`, `"WGSL"`, `"GLSL"` or `"ShaderToy"`. |
-| `shader_type` | enum | `Fragment`, `Material` or `PostProcess` (defaults to `Fragment`). |
-| `shader_source` | string | The raw shader source. |
-| `params` | map | User parameters (also recoverable from `@param` annotations). |
+| `language` | string | Backend name: `"WESL"` (the default), `"Bevy"`, `"WGSL"`, `"GLSL"` or `"ShaderToy"`. |
+| `shader_type` | enum | `Fragment` (default), `Material` or `PostProcess`. Only `Fragment` previews on a mesh. |
+| `shader_source` | string | The source. |
+| `params` | map | Parameter values; also recoverable from the `@param` comments. |
 
-`compiled_wgsl` is not serialized; it is recomputed when the file loads. A `.shader` saved with `"language": "Bevy"` keeps loading through the translation described above.
+`compiled_wgsl` is `#[serde(skip)]` and recomputed on load. A file saved with `"language": "Bevy"` keeps loading through the translation.
 
-```json
-{
-  "language": "WESL",
-  "shader_type": "Fragment",
-  "shader_source": "import bevy_pbr::render::forward_io::VertexOutput;\n// @param speed float 1.0 0.1 5.0\n@fragment\nfn fragment(in: VertexOutput) -> @location(0) vec4<f32> {\n    return vec4<f32>(vec3<f32>(uniforms.time * speed % 1.0), 1.0);\n}",
-  "params": {}
-}
-```
+## The shader editor
 
-## Debugging
+`renzora_shader_editor` is editor-only. Double-clicking a `.wgsl`, `.wesl`, `.glsl`, `.vert` or `.frag` file in the asset browser opens it in a Shader document tab, with three panels:
 
-- **Compile errors** appear in the Compiler Log panel with a `[line:col]` (or `[line N]`) prefix when the backend reports a position. WGSL is validated by `naga`'s WGSL frontend; GLSL and ShaderToy by the GLSL frontend plus a full validation pass. WESL, and translated old-dialect shaders, are compiled by Bevy when the pipeline is built, and their errors are logged.
-- **Translation notes**: a shader in the old dialect that needed a hand fix says so in the log, with the file and line.
-- **Visual debugging**: output an intermediate value as colour: `return vec4<f32>(value, value, value, 1.0);`.
-- **Layout mismatches**: if you hand-declare material bindings, the shader becomes preview-incompatible; verify it in a scene viewport instead.
-- **RenderDoc**: attach RenderDoc to capture a frame and inspect pipeline state and shader I/O.
+| Panel id | Title | Shows |
+|---|---|---|
+| `shader_preview` | Shader Preview | The shader on a preview mesh: Quad, Sphere (default), Cube, Cylinder, Capsule, Torus, Cone, Tetrahedron or Plane. |
+| `shader_compiler_log` | Compiler Log | The compile result, with `[line:col]` or `[line N]` positions where the backend reports them. |
+| `shader_properties` | Shader | The `@param` controls. |
+
+Auto-compile is on by default. WGSL, GLSL and ShaderToy are checked up front with naga; WESL and translated legacy shaders only resolve their imports against the running app, so their errors come from Bevy when the pipeline is built.
 
 ## Related
 
-- [Post-Processing Effects](../extending/post-processing.md): fullscreen camera shaders as effect files on a Post Process component.
-- [Material Editor](../editor/materials.md): visual PBR node-graph materials (`.material`).
-- [Render Pipeline](pipeline.md): where these passes sit in the frame.
+- [Render Pipeline](/docs/r1-alpha8/rendering/pipeline)
+- [Material API](/docs/r1-alpha8/rendering/material-api): node-graph materials and their generated WESL.
+- [Post-Processing Effects](/docs/r1-alpha8/extending/post-processing)

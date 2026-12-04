@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-04 13:13
+- docs: the r1-alpha8 docs are rewritten as a Making Games track with editor screenshots and an Engine Development track
+- fix(scripting): the new Rust script template no longer mentions Lua
+
 ## 2026-12-04 06:59
 - fix(render): meshes no longer build ray tracing structures while Solari is off, which leaked GPU memory on every scene reload
 - perf(physics): a step shares its work across threads from smaller piles, and worlds of 100 bodies or more step on the physics pool

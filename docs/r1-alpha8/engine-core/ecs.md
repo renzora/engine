@@ -1,23 +1,19 @@
 # ECS & Bevy
 
-Renzora is built on Bevy 0.20's Entity Component System, where game state is plain data and logic is just functions over that data.
+Renzora is built on Bevy's Entity Component System, from Bevy `main` (0.20-dev) carried in the repository's `bevy/` directory. Engine crates, native plugins and Rust scripts all use the same Bevy, linked once as a shared `bevy_dylib`, so everything on this page is stock Bevy and applies unchanged everywhere. The last section covers what Renzora layers on top.
 
-## Why ECS?
+## The four pieces
 
-Bevy is a data-driven engine. Instead of deep inheritance hierarchies, Renzora composes behaviour from four primitives:
+| Piece | What it is |
+|---|---|
+| **Entity** | An `Entity` id. It holds no data itself |
+| **Component** | A Rust type attached to an entity. Components say what an entity is |
+| **System** | A function that queries entities by their components. Systems say what happens |
+| **Resource** | A single global value of a type, not attached to any entity |
 
-- **Entities** — unique `Entity` IDs. Just a handle; they hold no data themselves.
-- **Components** — data structs attached to entities. They define what an entity *is*.
-- **Systems** — functions that query entities by their components. They define what *happens*.
-- **Resources** — global singletons not attached to any entity.
+Bevy stores components of the same set together, which keeps iteration cache-friendly, and runs systems in parallel wherever their data access does not conflict.
 
-This layout keeps related data contiguous in memory (cache-friendly), makes composition trivial, and lets Bevy run non-conflicting systems in parallel automatically.
-
-> Everything on this page is stock Bevy 0.20: the same API used inside the engine crates and inside dynamic plugins. The Renzora-specific layering is covered in the last section.
-
-## Entities
-
-Create entities with `Commands`, spawning a tuple of components as a bundle:
+## Entities and components
 
 ```rust
 use bevy::prelude::*;
@@ -26,258 +22,166 @@ use bevy::prelude::*;
 struct Player;
 
 #[derive(Component)]
-struct Health { current: f32, max: f32 }
+struct Health {
+    current: f32,
+    max: f32,
+}
 
 fn spawn_player(mut commands: Commands) {
-    let entity = commands.spawn((
+    commands.spawn((
+        Name::new("Player"),
         Transform::default(),
         Player,
         Health { current: 100.0, max: 100.0 },
-    )).id();
+    ));
 }
 ```
 
-Despawn with `.despawn()`. Since Bevy 0.19 a despawn is **recursive by default**: it removes the entity and all of its related children, so there is no separate `despawn_recursive()`:
+Insert and remove components through `Commands`:
 
 ```rust
-fn cleanup(mut commands: Commands, query: Query<Entity, With<Dead>>) {
-    for entity in &query {
-        commands.entity(entity).despawn();
-    }
-}
-```
-
-## Components
-
-Any Rust struct or enum can be a component — just derive `Component`:
-
-```rust
-#[derive(Component)]
-struct Health { current: f32, max: f32 }
-
-#[derive(Component)]
-struct Player; // marker component — zero size, used purely for filtering
-```
-
-Insert or remove components at runtime through `Commands`:
-
-```rust
-commands.entity(entity).insert(Poisoned { duration: 5.0 });
+commands.entity(entity).insert(Poisoned { seconds: 5.0 });
 commands.entity(entity).remove::<Poisoned>();
 ```
 
-## Systems
+`despawn()` removes the entity and every entity related to it as a child; there is no separate recursive call. `try_despawn()` does the same without warning when the entity is already gone.
 
-Systems are ordinary functions. Bevy injects their parameters by type:
+Hierarchy is the `ChildOf(parent)` relationship component, with `Children` maintained on the parent automatically. Insert `ChildOf` to parent an entity; read `Children` to walk down.
+
+## Queries
 
 ```rust
-fn regenerate_health(
-    time: Res<Time>,
-    mut query: Query<&mut Health, With<Player>>,
-) {
+Query<(&Transform, &Health)>                  // read two components
+Query<&mut Health, With<Player>>              // write, filtered by a marker
+Query<&Health, Without<Player>>               // exclude a marker
+Query<&Health, Changed<Health>>               // changed since this system last ran
+Query<&Health, Added<Health>>                 // added since this system last ran
+Query<(Entity, Option<&Name>)>                // optional component
+```
+
+`query.get(entity)` and `get_mut` return a `Result`; `single()` and `single_mut()` return a `Result` for a query expected to match exactly one entity, rather than panicking.
+
+## Systems
+
+A system is a function whose parameters all implement `SystemParam`:
+
+```rust
+fn regenerate(time: Res<Time>, mut query: Query<&mut Health, With<Player>>) {
     for mut health in &mut query {
         health.current = (health.current + 5.0 * time.delta_secs()).min(health.max);
     }
 }
 ```
 
-Register a system on a schedule from inside a plugin's `build`:
-
-```rust
-app.add_systems(Update, regenerate_health);
-```
-
-## Queries
-
-A `Query` selects entities by component combination and access mode:
-
-```rust
-// Read Transform and Health together
-Query<(&Transform, &Health)>
-
-// Mutable Health, only on entities tagged Player
-Query<&mut Health, With<Player>>
-
-// Health, but only on entities that do NOT have Player
-Query<&Health, Without<Player>>
-
-// Only entities whose Health changed this frame
-Query<&Health, Changed<Health>>
-
-// Only entities that gained a Health component since last run
-Query<&Health, Added<Health>>
-```
-
-Fetch a single entity directly. `get` / `get_mut` return a `Result`, and `single` / `single_mut` return a `Result` for queries you expect to match exactly one entity:
-
-```rust
-fn poke(query: Query<&Health>, entity: Entity) {
-    if let Ok(health) = query.get(entity) {
-        // ...
-    }
-}
-```
+Systems are added from a plugin's `build`. Scheduling, ordering, run conditions and exclusive systems are on [Systems](/docs/r1-alpha8/engine-core/systems).
 
 ## Resources
 
-Resources are global state any system can read or write. Derive `Resource`:
-
 ```rust
 #[derive(Resource, Default)]
-struct GameScore { points: u32 }
+struct Score(u32);
 
-// Read-only
-fn display_score(score: Res<GameScore>) {
-    info!("Score: {}", score.points);
+fn add_points(mut score: ResMut<Score>) {
+    score.0 += 10;
 }
 
-// Mutable
-fn add_points(mut score: ResMut<GameScore>) {
-    score.points += 10;
-}
+// in build():
+app.init_resource::<Score>();
 ```
 
-Install a resource when building the app:
+`Option<Res<T>>` reads a resource that may not exist. More on [Resources & State](/docs/r1-alpha8/engine-core/resources).
 
-```rust
-app.init_resource::<GameScore>();          // uses Default
-app.insert_resource(GameScore { points: 0 }); // explicit value
-```
+## Messages and observers
 
-## Messages and events
+Bevy has two mechanisms for one-shot communication, and they are not interchangeable.
 
-Bevy (since 0.19) splits "one-shot communication" into **two distinct mechanisms**. Use the right one for the job.
+### Messages: buffered, polled
 
-### Buffered messages
-
-A message is written to a buffer and read by polling systems later in the frame. This is the pattern that older Bevy called "events" — the types were renamed. Derive `Message`, register it with `add_message`, write with `MessageWriter::write`, and drain with `MessageReader::read`:
+A message is written into a buffer and read by systems that poll it, later in the frame or the next. Derive `Message`, register it, write with `MessageWriter::write`, read with `MessageReader::read`:
 
 ```rust
 #[derive(Message)]
-struct EnemyDied { entity: Entity, xp_value: u32 }
+struct EnemyDied {
+    xp: u32,
+}
 
-// Producer
-fn check_death(
-    query: Query<(Entity, &Health, &XpValue)>,
-    mut deaths: MessageWriter<EnemyDied>,
-) {
-    for (entity, health, xp) in &query {
-        if health.current <= 0.0 {
-            deaths.write(EnemyDied { entity, xp_value: xp.0 });
-        }
+fn award_xp(mut deaths: MessageReader<EnemyDied>, mut score: ResMut<Score>) {
+    for death in deaths.read() {
+        score.0 += death.xp;
     }
 }
 
-// Consumer
-fn award_xp(mut deaths: MessageReader<EnemyDied>, mut score: ResMut<GameScore>) {
-    for ev in deaths.read() {
-        score.points += ev.xp_value;
-    }
-}
-```
-
-```rust
+// in build():
 app.add_message::<EnemyDied>();
 ```
 
-> Heads-up for anyone porting older Bevy code: `EventWriter`/`EventReader`/`send` became `MessageWriter`/`MessageReader`/`write`, and `add_event` became `add_message`. Built-in input streams follow this too — e.g. `MessageReader<KeyboardInput>`.
+Reading a message type nobody registered fails at the first frame with a missing resource. When a plugin reads a message that another, optional plugin owns, register it in both: `add_message` is idempotent. Renzora's Rust-script plugin does exactly this for `ProjectFileChanged`, because the watcher that normally registers it is absent in an exported game.
 
-### Observers
+### Observers: immediate
 
-An observer reacts **immediately** when an event is triggered, rather than being polled. Derive `Event`, register a handler with `add_observer`, and read the payload with `trigger.event()`:
+An observer runs the moment an event is triggered. Derive `Event`, add an observer, and trigger from `Commands` or `&mut World`:
 
 ```rust
 #[derive(Event)]
-struct Explosion { radius: f32 }
+struct Explosion {
+    radius: f32,
+}
 
-fn on_explosion(trigger: On<Explosion>, mut commands: Commands) {
-    let blast = trigger.event();
-    // react right now...
+fn on_explosion(trigger: On<Explosion>) {
+    info!("boom, radius {}", trigger.event().radius);
 }
 
 // in build():
 app.add_observer(on_explosion);
-// trigger it from anywhere with a &mut World / Commands:
+
+// anywhere with Commands:
 commands.trigger(Explosion { radius: 5.0 });
 ```
 
-Observers also fire on **component lifecycle hooks**. `On<Insert<C>>`, `On<Replace<C>>`, and `On<Remove<C>>` run when a component is added/changed/removed; the affected entity is on `trigger.entity`. (Bevy 0.19 wrote these `On<Insert, C>`; 0.20 moved the component inside the event type, and the old form no longer compiles.)
+Component lifecycle events are observers too. The component goes inside the event pattern, and the entity is a field of the event:
 
 ```rust
-fn on_health_added(trigger: On<Insert<Health>>, query: Query<&Health>) {
+fn on_health_inserted(trigger: On<Insert<Health>>, query: Query<&Health>) {
     let entity = trigger.entity;
     if let Ok(health) = query.get(entity) {
-        info!("entity {entity} spawned with {} HP", health.current);
+        info!("{entity} has {} HP", health.current);
     }
 }
-
-// in build():
-app.add_observer(on_health_added);
 ```
 
-## System scheduling
+The patterns are `Add<B>` (first time a component appears), `Insert<B>` (every insert), `Discard<B>` (before a value is replaced or removed), `Remove<B>` and `Despawn<B>`. A bundle in the pattern is an OR: `Insert<(A, B)>` fires for either.
 
-Bevy runs systems in parallel whenever their data access doesn't conflict. Constrain ordering explicitly when you need it:
+Renzora uses observers for its event-style contracts: `ScriptAction`, the scene `SceneLoaded` / `SceneLoadFailed` events, and the editor's request events are all triggered rather than written as messages.
 
-```rust
-app.add_systems(Update, (
-    read_input,
-    move_player.after(read_input),
-    update_camera.after(move_player),
-));
+## Schedules
 
-// Or force a strict sequence with .chain()
-app.add_systems(Update, (read_input, move_player, update_camera).chain());
-```
+| Schedule | When |
+|---|---|
+| `PreStartup`, `Startup`, `PostStartup` | Once, before the first frame |
+| `First`, `PreUpdate`, `Update`, `PostUpdate`, `Last` | Every frame, in that order |
+| `FixedUpdate` | At a fixed rate (64 Hz by default), zero or more times per frame |
 
-### Schedule labels
-
-| Schedule | When it runs |
-|----------|-------------|
-| `Startup` | Once, at app launch |
-| `First` | Very start of every frame |
-| `PreUpdate` | Before `Update`, every frame |
-| `Update` | Main game logic, every frame |
-| `PostUpdate` | After `Update` (transform propagation, render prep) |
-| `Last` | End of every frame |
-| `FixedUpdate` | Fixed timestep (default 64 Hz) — use for physics and other rate-sensitive logic |
-
-> `FixedUpdate` can run zero or many times per frame depending on frame time. Read `Res<Time<Fixed>>` (or just `Res<Time>`, which reports fixed time inside that schedule) rather than wall-clock delta there.
+Inside `FixedUpdate`, `Res<Time>` reports the fixed clock, so `delta_secs()` is the fixed step.
 
 ## How Renzora builds on Bevy
 
-Renzora is **one binary** (`renzora`) that is always runtime-shaped. The editor is not a compile-time feature — it ships as a removable `renzora_editor` cdylib bundle that sits beside the executable. Delete that one file and the same binary becomes the shipped game. (The full picture lives in the engine-core architecture and plugin pages.)
+**One binary, two sessions.** The `renzora` executable is the game. When `renzora_editor.<dll|so|dylib>` sits beside it, it loads that image and becomes the editor; delete the file and the same binary is the shipped game. `renzora_runtime::add_engine_plugins(app, is_editor)` inserts `EditorSession(is_editor)` first, then an ordered foundation (`RuntimePlugin`, `InputPlugin`, and when compiled in, `ScriptingPlugin` and `PhysicsPlugin`; `ViewportStretchPlugin` and `RenderScalePlugin` only in a game), then every other runtime plugin from the generated list.
 
-Almost every engine feature is its own Bevy `Plugin`. `renzora_runtime::add_engine_plugins(app, is_editor)` installs an ordered foundation, then fans out every other runtime-scope plugin from a global registry:
-
-| Plugin | Crate | Role |
-|--------|-------|------|
-| `RuntimePlugin` | `renzora_engine` | VFS, asset reader, scene I/O, autoload |
-| `InputPlugin` | `renzora_input` | input mapping |
-| `ScriptingPlugin` | `renzora_scripting` | Hooks and command queue; language backends are plugins |
-| `PhysicsPlugin` | `renzora_physics` | physics integration + script bindings |
-| `ViewportStretchPlugin` | `renzora_runtime` | pixel-art scaling (game builds only) |
-
-Everything else — rendering effects, UI, networking, audio, and so on — registers itself through the inventory macro rather than being hand-added:
-
-```rust
-use renzora::*; // NOTE: there is no `renzora::prelude` — import from the crate root
-
-pub struct MyPlugin;
-
-impl Plugin for MyPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, my_system);
-    }
-}
-```
+**Plugins are declared, not hand-wired.** Every engine feature is a Bevy `Plugin` in its own crate, declared in that crate's `Cargo.toml`:
 
 ```toml
-# Cargo.toml: declares the plugin to the generator (Runtime scope by default).
 [[package.metadata.renzora.plugin]]
-type = "MyPlugin"
+type = "MyPlugin"   # path from the crate root
+scope = "Runtime"   # or "Editor"; Runtime is the default
+priority = 0        # optional; lower builds earlier
 ```
 
-Editor-only plugins (panels, inspectors, gizmos) are not added by `add_engine_plugins` at all — they arrive through the editor bundle and run only when the editor session is active. The editor UI is built on `bevy_ui` and `renzora_ember`; there is **no egui** anywhere in the engine.
+`cargo renzora sync` reads every table and writes the committed lists `crates/renzora_runtime/src/plugins.rs` and `crates/renzora_editor/src/plugins.rs`. CI fails if regenerating them changes anything. A plugin's type must implement `Plugin + Default`. See [Plugins](/docs/r1-alpha8/extending/plugins).
 
-> Import from the crate root with `use renzora::*;` or pull specific items (`use renzora::Inspectable;`). `renzora::prelude` does not exist. Bevy's own `use bevy::prelude::*;` is the standard way to reach `Component`, `Query`, `Commands`, `Plugin`, and friends.
+**Scope is exclusive.** A `Runtime` plugin runs in the editor viewport and in the shipped game; an `Editor` plugin only where the editor image is loaded. There is no "both": a feature that needs editor tooling ships two plugins, usually a `renzora_<name>` crate and a `renzora_<name>/editor` subcrate.
+
+**Shared types live in the contract.** Any type two crates both need has one definition, in a `crates/api/renzora_*_api` layer (or the bottom layer, `crates/shared/renzora`), and those layers are linked into one shared image, `renzora_dylib`. That is what makes a `Res<CurrentProject>` in the engine and in a native plugin the same resource. See [Resources & State](/docs/r1-alpha8/engine-core/resources#why-shared-types-live-in-the-contract).
+
+**Imports.** Bevy's types come from `use bevy::prelude::*;`. There is no `renzora::prelude`: name contract items by path (`use renzora::ScriptCtx;`) or glob the crate root.
+
+**No egui.** The editor UI is `bevy_ui` plus Renzora's own framework, `renzora_ember`.

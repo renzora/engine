@@ -1,12 +1,14 @@
-# Talking to Other Plugins (bus)
+# The Plugin Bus
 
 Every native plugin runs in the same `World`, but each one is compiled on its own. A struct defined in one plugin is a type the others have never seen, so they cannot query it, import it or send it as a Bevy `Message`.
 
-`renzora::bus` is how they talk anyway. A plugin **emits events** and **provides services** under a string name, and the data travels as a `BusValue`, a type from the contract that every plugin already has. Neither side needs the other installed to compile, load or run.
+`renzora::bus` (the `renzora_bus_api` layer) is how they talk anyway. A plugin **emits events** and **provides services** under a string name, and the data travels as a `BusValue`, a contract type every plugin already has. Neither side needs the other installed to compile, load or run.
 
 ```rust
 use renzora::bus::prelude::*;
 ```
+
+The prelude brings `BusValue`, `BusKind`, `BusError`, `EventDecl`, `ServiceDecl` and the three extension traits that put the bus on `App`, `World` and `Commands`.
 
 ## Events
 
@@ -19,7 +21,7 @@ world.emit(
     BusValue::map().with("entity", target).with("amount", 25.0),
 );
 
-// hud plugin: never depends on the combat plugin
+// hud plugin, which never links the combat plugin
 app.on_event("combat.damaged", |world, ev| {
     let entity: Entity = ev.field("entity")?;
     let amount: f32 = ev.field("amount")?;
@@ -66,11 +68,13 @@ match world.call("inventory.add_item", BusValue::map().with("id", "sword")) {
 }
 ```
 
-From a system, `commands.call_then(name, args, |world, answer| ...)` makes the call when commands are applied and hands you the answer with `&mut World`.
+From a system, `commands.call_then(name, args, |world, answer| ...)` makes the call when the commands are applied and hands you the answer with `&mut World`.
 
-To find out whether an optional companion plugin is there before offering a feature, ask `world.resource::<Bus>().has_service("inventory.add_item")`.
+To check for an optional companion plugin before offering a feature, ask `world.resource::<Bus>().has_service("inventory.add_item")`.
 
-A second plugin providing a name that is already taken is refused with a warning, and the first one keeps answering. Which plugin builds first is load order, and a service that changed hands with load order would be a bug nobody could reproduce.
+A second provider of a name that is already taken is refused with a warning, and the first keeps answering (`World::provide` returns `false`). Which plugin builds first is load order, and a service that changed hands with load order would be a bug nobody could reproduce.
+
+`BusError` is one of `NotProvided`, `BadArgs` (the arguments did not match), `Failed` (the handler reported a failure; build one with `BusError::failed("why")`) and `TooDeep` (see below).
 
 ## Payloads
 
@@ -78,18 +82,16 @@ A second plugin providing a name that is already taken is refused with a warning
 
 | Variant | Rust |
 |---|---|
-| `Null`, `Bool`, `Int`, `Float`, `String` | `()`, `bool`, `i32`/`i64`/`u32`, `f32`/`f64`, `&str`/`String` |
-| `Entity`, `Vec2`, `Vec3`, `Vec4` | the Bevy types (a colour travels as linear RGBA in a `Vec4`) |
-| `List`, `Map` | `Vec<T>`, `BTreeMap<String, BusValue>` |
+| `Null`, `Bool`, `Int`, `Float`, `String` | `()`, `bool`, integers (stored as `i64`), floats (stored as `f64`), `&str` / `String` |
+| `Entity`, `Vec2`, `Vec3`, `Vec4` | the Bevy types |
+| `List`, `Map` | `Vec<BusValue>`, `BTreeMap<String, BusValue>` |
 
-Everything above converts with `.into()`. Build a map with `BusValue::map().with(key, value)`, and read one with:
+Build a map with `BusValue::map().with(key, value)`. Read one with:
 
-- `field::<T>(key)`: the value, or a `BadArgs` error naming the field. Written for `?` in a handler, so a malformed payload becomes an answer instead of a panic.
+- `field::<T>(key)`: the value, or a `BadArgs` error naming the field. Written for `?` in a handler, so a malformed payload becomes an answer rather than a panic.
 - `opt_field::<T>(key)`: `None` when the key is missing or `Null`.
 - `to::<T>()`: for a payload that is a bare value, not a map.
-- `get`, `as_float`, `as_entity`, ... for looking without converting.
-
-An `Int` is accepted wherever a `Float` is expected, so a caller who writes `25` instead of `25.0` is not refused.
+- `get`, `as_bool`, `as_int`, `as_float`, `as_str`, `as_entity`, `as_list`, `as_map`: for looking without converting.
 
 An `Entity` means the same thing to every plugin, because there is only one `World`.
 
@@ -107,74 +109,37 @@ app.declare_event(
 );
 ```
 
-- **A service's declared arguments are checked before its handler runs.** A missing or mistyped argument comes back to the caller as `BadArgs` with the field named, rather than failing somewhere inside code the caller did not write.
-- **A declared event's payload is checked when it is emitted.** A mismatch is logged once and the event is still delivered, so one plugin's mistake does not turn into missing behaviour in another.
-- **Keys nobody declared are allowed.** A provider can add a field without breaking callers that already send it.
-- **The bus lists them.** `Bus::events()` and `Bus::services()` return every declaration sorted by name, with its description and fields, for a panel or a plugin's own documentation.
+- **A service's declared arguments are checked before its handler runs.** A missing or mistyped argument comes back to the caller as `BadArgs` with the field named, rather than failing inside code the caller did not write.
+- **A declared event's payload is checked when it is emitted.** A mismatch is logged once and the event is still delivered, so one plugin's mistake does not become missing behaviour in another.
+- **Keys nobody declared are allowed**, so a provider can add a field without breaking callers.
+- **The bus lists them.** `Bus::events()` and `Bus::services()` iterate every declaration with its description and fields; `Bus::event(name)` and `Bus::service(name)` look one up.
 
 ## Naming and versioning
 
-There is one namespace for every installed plugin, so **name things `<plugin>.<thing>`**: `combat.damaged`, `inventory.add_item`. The prefix is what keeps two plugins' `damaged` apart.
+There is one namespace for every installed plugin, so **name things `<plugin>.<thing>`**: `combat.damaged`, `inventory.add_item`. The prefix keeps two plugins' `damaged` apart.
 
 To change a payload incompatibly, give it a new name (`inventory.add_item@2`) and keep answering the old one for a while. Adding an optional field needs no new name.
 
 ## How delivery works
 
-- **Delivery is immediate.** `world.emit` runs every listener before it returns, and `world.call` returns the handler's answer. `Commands::emit` and `call_then` do the same at the point the system's commands are applied.
-- **Listeners and handlers get `&mut World`**, so they can query, spawn, emit and call like any exclusive system.
-- **Nesting is bounded.** A listener may emit and a service may call another, up to 32 deep (`MAX_DEPTH`). Two plugins that answer each other's event in a loop stop there with a warning, instead of overflowing the stack and taking the editor down with no message.
+- **Delivery is immediate.** `world.emit` runs every listener before it returns, and `world.call` returns the handler's answer. `Commands::emit` and `call_then` do the same when the system's commands are applied. A queue drained by a system would need some crate to own that system and pick its place in the schedule; immediate delivery needs no installation at all.
+- **Listeners and handlers get `&mut World`**, so they can query, spawn, emit and call like an exclusive system.
+- **Nesting is bounded** at `MAX_DEPTH` (32). Two plugins that answer each other's events in a loop stop there with a warning instead of overflowing the stack.
 - **A listener that returns an error** is logged once per event and error; the other listeners still run.
-- `world.subscribe(event, listener)` is the `World` form of `on_event`, and returns a `ListenerId` for `world.unsubscribe(id)`.
-- `app.on_any_event` / `world.subscribe_all` hear every event, with its name. They are for bridges and tools (the scripting bridge is one); a gameplay plugin that reacts to everything is coupled to everything. They run before the named listeners.
+- `world.subscribe(event, listener)` is the `World` form of `on_event` and returns a `ListenerId` for `world.unsubscribe(id)`.
+- `app.on_any_event` / `world.subscribe_all` hear every event, with its name, and run before the named listeners. They are for bridges and tools; a gameplay plugin that reacts to everything is coupled to everything.
 
-## From scripts
+## Scripts are on the bus too
 
-Scripts are on the bus too, through the event functions they already have. There is one event space for plugins and scripts together.
+`renzora_scripting` bridges the bus to the script event system, so there is one event space for plugins and scripts together. Language backends need nothing new: `emit`, `on_event` and `action` already exist in every one.
 
-**A plugin's event reaches scripts.** Anything emitted on the bus arrives in every script's `on_event(name, args)` (Lua) or as `ScriptHook::Event` (Rust) on the next frame:
+- **Plugin to script.** Every bus event is queued as a script `GameEvent` and arrives in each script's event hook on the next frame (`ScriptHook::Event` in a Rust script). Events reach scripts only while scripts are running, so a plugin that emits every frame in the editor does not leave a backlog for when Play starts.
+- **Script to plugin.** A script's `emit(name, args)` is emitted on the bus under the same name, with the arguments as a map.
+- **Script calls a service** with `action(name, args)`, putting the name of an answer event in the `callback` argument. The answer arrives as that event, carrying the service's answer (a map's keys become the arguments, any other value arrives as `value`) plus `ok`, and `error` when it failed. A script cannot wait for an answer inside its hook, which is why it comes back as an event. Without a `callback`, a failed call is reported in the Console.
 
-```lua
-function on_event(name, args)
-    if name == "combat.damaged" then
-        print("hit for " .. args.amount)
-    end
-end
-```
+Script arguments are flat, so a few values change type on the way: an `Entity` becomes its integer id, a `Vec2` a `Vec3` with `z = 0`, and a `Vec4`, `List` or nested `Map` a JSON string. A script's integer entity id is accepted wherever a declaration says `BusKind::Entity`.
 
-**A script's event reaches plugins.** `emit(name, args)` from a script is emitted on the bus under the same name, so a plugin's `on_event` hears it. The arguments arrive as a map.
-
-```lua
-emit("quest.started", { id = "dragon" })
-```
-
-**A script calls a service with `action`.** Name the service as the action, and name the event you want the answer delivered as in `callback`:
-
-```lua
-action("inventory.add_item", { id = "sword", count = 1, callback = "on_added" })
-
-function on_event(name, args)
-    if name == "on_added" then
-        if args.ok then print("added") else print(args.error) end
-    end
-end
-```
-
-The answer event carries the service's answer (a map's keys become the event's arguments; any other value arrives as `value`), plus `ok`, and `error` when the call failed. A script cannot wait for an answer while its hook is running, which is why it comes back as an event. `callback` is taken off the arguments before the service sees them. Without a `callback`, a failed call is reported in the Console.
-
-Script arguments are flat, so a few values change type on the way to a script:
-
-| On the bus | In a script |
-|---|---|
-| `Entity` | its id, an integer (what every script function takes) |
-| `Vec2` | a `Vec3` with `z = 0` |
-| `Vec4`, `List`, nested `Map` | a JSON string |
-| `Null` | left out |
-
-In the other direction, a script's integer entity id is accepted wherever a service or event declares `BusKind::Entity`, and `field::<Entity>` reads it.
-
-Events go to scripts only while scripts are running (Play, or a previewed script), so a plugin that emits every frame in the editor does not leave a backlog to arrive all at once when Play starts.
-
-A Rust script holds `&mut World`, so it can also use the bus directly, and get a service's answer on the spot:
+A Rust script holds `&mut World`, so it can skip the bridge and use the bus directly, getting a service's answer on the spot:
 
 ```rust
 use renzora::bus::prelude::*;
@@ -182,8 +147,8 @@ use renzora::bus::prelude::*;
 let added = ctx.world().call("inventory.add_item", BusValue::map().with("id", "sword"));
 ```
 
+See [Rust Scripts](/docs/r1-alpha8/scripting/rust-scripts).
+
 ## This is not Bevy's `Event` or `Message`
 
-Bevy's events and messages are keyed by a Rust type, which is exactly what two separately built plugins cannot agree on. Inside one plugin, keep using Bevy's: they are typed and checked at compile time. Use the bus at the edge, for what another plugin needs to hear or ask.
-
-The cost of crossing that edge is that names and fields are checked at run time, not by the compiler. Declarations are what make those failures say what went wrong.
+Bevy's events and messages are keyed by a Rust type, which is exactly what two separately built plugins cannot agree on. Inside one plugin, keep using Bevy's: they are typed and checked at compile time. Use the bus at the edge, for what another plugin needs to hear or ask. The cost of crossing that edge is that names and fields are checked at run time; declarations are what make those failures say what went wrong.

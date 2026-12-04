@@ -76,7 +76,7 @@ pub fn starter_rust(boilerplate: bool) -> String {
     concat!(
         "// A Rust script. Compiled to a native plugin on save and called once\n",
         "// per frame for each entity it is attached to, with full `&mut World`\n",
-        "// access — which is the reason to write one instead of Lua.\n",
+        "// access: anything Bevy can do, this script can do.\n",
         "use bevy::prelude::*;\n",
         "use renzora::ScriptCtx;\n",
         "\n",

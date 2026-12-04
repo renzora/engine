@@ -1,205 +1,101 @@
-# Inspector
+# The Inspector
 
-The Inspector is where you read and change everything about the object you have selected: its position, its colours, its lights, its scripts.
+The Inspector shows the settings of whatever you have selected, and lets you change them. Select an object in the viewport or the [Hierarchy](/docs/r1-alpha8/editor/hierarchy) and its settings appear here.
 
-![The Inspector panel showing a selected object with collapsible sections for Name, Transform, Visibility, Directional Light, Volumetric Light and TAA.](/assets/previews/inspector.png)
+![The Inspector with a crate selected: the entity header, the page strip, and its component cards](/docs/r1-alpha8/images/inspector-overview.png)
 
-It always follows your selection. Click an object in the viewport or in the Hierarchy and the panel rebuilds to show it.
+## Components
 
-Nothing to inspect yet? Open **Add Entity** and drop something into the scene.
+Every object is made of **components**. A component is one piece of behaviour or data: a Transform says where the object is, a light makes it shine, a material makes it look like wood or metal. An object with no components does nothing; add components to make it into something.
 
-![The Add Entity menu with a search box and categories such as General, Lighting and Camera.](/assets/previews/add_entity.png)
+Each component is a **card** in the Inspector.
+
+## With nothing selected: the scene
+
+Click empty space (or press `Esc`) and the Inspector shows the scene itself:
+
+- The scene's name, how many objects it holds, and whether it is the **boot scene** (the one your game starts on).
+- **World**: the sky, atmosphere, clouds, fog and sun settings of the scene's world environment. If the scene has none, **Add World Environment** adds one.
+- **Game**: the **Boot scene** and the **Start camera**, with **Set as Boot Scene** to make this scene the one your game starts on.
+- Counts of objects, meshes and triangles.
+
+![The Inspector with nothing selected: the scene header and the World section's Atmosphere and Clouds cards](/docs/r1-alpha8/images/inspector-environment.png)
 
 ## The entity header
 
-The fixed row at the top of the panel describes the object itself rather than any component on it.
+The top of the Inspector is about the object itself:
 
-| Control | What it does |
+| Part | What it does |
 |---|---|
-| Icon tile | The glyph this object shows in the Hierarchy, on a wash of its label colour (the accent colour when it has none). Click it to change either. |
-| Name | The object's unique identifier, and the name scripts use to find it, in a text field that is always there. Click into it and type; **Enter** or clicking away saves, **Escape** puts the old name back. Spaces and punctuation become `_`, and duplicates are resolved for you. |
-| Kind and source | The line under the name: what the object is (Mesh, Camera, Light, Model, Empty) and, for a model or any part of one, the model file it came from. |
-| Eye | Hide the object while you edit, the same as the Hierarchy's eye. It stays visible in the game unless the project's **Hidden Objects Stay Hidden in Game** is on. On the name field's line, beside it. |
-| Lock | Pin the Inspector to this object while you click around elsewhere. It turns red while the Inspector is pinned, since your selection is then being ignored. |
-
-Clicking the icon tile opens one popover for both settings:
-
-- **Colour**: a row of swatches. The first sets no colour, the rest are preset colours, and the last (the rainbow) opens a full colour picker underneath. The current colour has a ring.
-- **Icon**: a grid of icons with a search box under it, and **Auto** to let the object's components decide again. The current icon is highlighted.
-
-The icon and the label colour are saved with the scene, so they travel with the file.
-
-Setting the icon by hand is useful when a scene is full of empty objects that all look alike but mean different things: a spawn point, a patrol waypoint, a trigger volume.
-
-## With nothing selected
-
-Click on empty space and the Inspector shows the scene instead of an empty panel. The header names the active scene, with how many entities it holds and whether it is the boot scene. Under it:
-
-- **World**: the world environment's own cards (sky, atmosphere, fog, sun and the rest of its Environment and Lighting components), editable right there without finding the `world_environment` entity in the Hierarchy. A scene without one shows a button to add it.
-- **Game**: the scene the game boots into and the camera it starts on, with **Set as Boot Scene** when the scene you are in is saved and is not the boot scene already.
-- **Counts**: entities, meshes and triangles in the scene, refreshed every second.
-
-Select anything to go back to its own cards.
+| Icon tile | Click to pick the object's icon and its label colour in the Hierarchy. **Auto** picks an icon from its components. |
+| Name | Click to rename |
+| Kind | What sort of object it is, such as Model or Empty |
+| Eye | Hide or show it in the editor, the same as the Hierarchy's eye |
+| Lock | Pin the Inspector to this object, so selecting something else does not change what the Inspector shows. Click again to unpin. |
 
 ## Pages
 
-Under the header runs a strip of **pages**. Each page holds one kind of component, so a busy object is not one long list:
+Below the header is a strip of **pages**. Each page shows only one kind of component: Object, Rendering, Lighting, Camera, Environment, Post Process, Physics, Animation, Scripting, Audio, Navigation, Networking, UI and Particles. Only the pages the object has something on appear. **All** (the default) shows every card.
 
-| Page | Holds |
-|---|---|
-| Object | Transform, and anything describing the object itself |
-| Rendering | Meshes, materials, decals, LODs, text, sprites |
-| Lighting | Lights, light probes, ray-traced GI |
-| Camera | The camera and its image effects: bloom, tonemapping, anti-aliasing, depth of field, motion blur |
-| Environment | Sky, atmosphere, clouds, fog, water, wind, terrain |
-| Post Process | SSAO, SSR, SSIL and shader post effects |
-| Physics | Bodies, colliders, joints, ragdolls |
-| Animation | Animators and clips |
-| Scripting | Scripts |
-| Audio | Players and listeners |
-| Navigation | Navmesh volumes, obstacles and agents |
-| Networking | Replication |
-| UI | Game UI nodes |
-| Particles | Particle effects |
+Two pages at the right end are about the object rather than its components:
 
-A page appears only when the object has something on it, apart from Object, which is always there. Each button is an icon in its page's colour; the page you are on also shows its name and how many components it holds, and hovering any other tells you the same. On a narrow panel the strip scrolls sideways with the mouse wheel.
-
-The first button, **All**, shows every component card on one page. It is where the Inspector starts.
-
-The page you pick stays picked as you select other objects. If the next object has no such page, the Inspector shows All, and goes back to your page on the next object that has one.
-
-At the right end of the strip are two pages about the object rather than its components:
-
-- **Info**: the object's entity id and every component it carries, including the ones with no card.
+- **Info**: the object's id and a list of its components.
 - **Relations**: its parent and its children.
 
-## Reading the panel
+## Component cards
 
-Each object is made of **components**, and a page shows one collapsible section per component.
+Each card has a header:
 
-Each section is a **card**: a panel with a faint dark edge whose coloured header band names the component, with its fields underneath. An action button, such as Reset Temporal History, spans the whole row rather than sitting beside a label. A folded section shrinks to just its header. Opening one that runs past the bottom of the panel scrolls down just far enough to show it, keeping its header in view.
-
-A section header carries a **grip** for dragging it up or down, a **caret** to fold it, an **icon** and name, an **on/off toggle** on components that support one, and a **trash** button to remove it.
-
-Scripts and Material have no trash button. They manage their own contents instead.
-
-Transform leads the Object page and Material leads the Rendering page, so the things you reach for most are where you expect them. Everything else follows below.
-
-The toolbar above the cards holds **+ Add** (Add Component), a **filter box** that hides every component not matching what you type, and an **expand or collapse all** button. The filter searches every page at once: while it has text in it, matching cards from all pages show, and pages with no match fade on the strip.
-
-<!-- screenshot: inspector_add_component.png - the Add Component menu open, grouped by category -->
-
-### Groups inside a card
-
-Some cards fold related settings into a **group**: a row with a caret and a name, its settings listed under it in line with the rest of the card. Click the row to unfold it. When the group belongs to a feature, its on/off switch sits in the row itself, so the feature can be turned on or off without opening it (the Sun's **Contact Shadows** is one, with its length, thickness and steps inside).
-
-Groups start folded and stay the way you leave them for that kind of component, across selections. A folded group costs nothing, because its rows are not built.
-
-### Rearranging
-
-Drag the grip on any header. A line shows where the section will land. The sections do not shuffle under your cursor while you drag, and dragging near an edge scrolls the list. Dragging rearranges the page you are on; the other pages keep their own order.
-
-The order is remembered per component type, for you, not per object. Put Material above Mesh once and it stays there on every object that has both, in every project. Components you have never dragged keep the neighbour they had.
-
-### Which sections start open
-
-By default, all of them. Change it under **Settings > Interface > Inspector > Default Expand**.
-
-| Option | Starts with |
+| Part | What it does |
 |---|---|
-| All Open | Every section expanded. The default. |
-| Essentials Only | Transform and Scripts open, the rest closed. |
-| All Closed | Everything collapsed. |
+| Grip | Drag to put the cards in the order you like |
+| Caret | Fold the card open or shut |
+| Icon and name | Which component this is |
+| Warning triangle | Shown when your Graphics Quality setting has switched this effect off or reduced it. Hover it to see why. |
+| Switch | Turn the component on or off without removing it |
+| Bin | Remove the component |
 
-A collapsed section costs nothing, because its rows are not built at all. If a long component list starts costing you frames, **Essentials Only** is the setting to reach for.
+Removing a component, adding one, and switching one off can all be undone.
 
-This sets the starting state each time the Inspector rebuilds. You can still fold anything by hand.
+### Editing values
 
-## Editing fields
-
-Each setting gets the control that fits it.
-
-| Kind | How to edit it |
+| Kind of field | How to edit |
 |---|---|
-| Numbers | Drag to scrub, or click to type. A typed number is kept when you press `Enter`, press `Tab`, or click elsewhere; `Esc` cancels it. Hold `Shift` while dragging to scrub ten times finer. |
-| X / Y / Z | Three coloured drag boxes, for position and rotation. |
-| Toggles | An on/off switch. |
-| Colours | A colour picker. |
-| Text | A single-line box. |
-| Dropdowns | A fixed list of choices. |
-| Asset slots | Drag a file from the Assets panel onto the slot. It only accepts the right types. |
+| Number | Drag left and right on it to scrub the value, or click and type. Many numbers also have a slider bar along the bottom. |
+| Several numbers (position, rotation, scale) | One box per axis |
+| Colour | Click the swatch to open a colour picker |
+| On/off | Click the switch |
+| Choice | Pick from the dropdown |
+| Asset slot | Drag a file from the [Assets](/docs/r1-alpha8/editor/assets) panel onto the box that says **Drag asset here** |
 
-A number with a range fills as it rises, so the field is empty at the minimum and full at the maximum. A column of them reads at a glance without comparing digits.
+The circular arrow at the end of a row resets that one field to the value the component starts with.
 
-Every editable field has a small **reset** button to its right, which snaps it back to its default: the value the component starts with when it is added, not zero (a camera's FOV goes back to 45, not 0). It is one undo step like any other edit. A field whose default the editor cannot find is left as it is.
+While the animation timeline has a clip open on the object, a small diamond appears beside each field that can be animated. Click it to set a keyframe at the playhead (see [Animating](/docs/r1-alpha8/animation/animating)).
 
-Edits apply live. There is no Apply button.
+Every change is one undo step: `Ctrl+Z` puts it back.
 
-### Keyframing from the Inspector
+## Adding a component
 
-When an animation clip is open in the Timeline for the selected entity, every animatable field gains an amber **◆** button beside its reset. Clicking it keys that field's current value at the playhead, creating the track first if there is not one.
+1. Select the object.
+2. Click the **Add** button at the top of the Inspector (its tooltip reads **Add Component**).
+3. Type to search, or browse the list. It is grouped the same way as the pages.
+4. Click a component to add it.
 
-See [Animation](/docs/r1-alpha8/editor/animation).
+The list only offers components that make sense on what you selected. For example, camera effects such as bloom and depth of field are only offered on a camera, and a component the object already has is left out.
 
-## Adding and removing components
+## Finding a component on a busy object
 
-**+ Add** opens a grid of everything you can add, three to a row: each component's icon in its page's colour beside its name, grouped under the same pages as the strip. It opens scrolled to the page you are looking at, with every other page above and below it; clicking a page in the sidebar scrolls to it, and typing searches all of them. Press Enter to add the first match. Once a component is added, the Inspector turns to its page.
+The **Filter components...** box at the top of the Inspector hides every card whose name does not match what you type.
 
-A few sections are inherent rather than addable and never appear in that list, because they are always present: Scripts on every entity, and 2D Lighting on a 2D camera when the 2D Lighting plugin is installed.
+## Several objects selected
 
-The **trash** button in a header removes a component. The header toggle turns one off without removing it.
+When you select more than one object, the Inspector shows the first one you selected.
 
-Removing the last script also drops the underlying component, so an entity you never scripted carries nothing.
+## Settings that change the Inspector
 
-## Mesh
+Under **Settings > Interface > Inspector**:
 
-The **Mesh** section, on any shape or imported model, swaps what the object is without making a new one. Its name, position, scripts, physics and place in the Hierarchy all stay.
-
-- **Shape** lists every shape in the Shape Library. Pick one and the object becomes that shape; a shape keeps its material and colour. On a model it shows a dash.
-- **Model** takes a model file (`.glb`, `.gltf` or `.rvg`) dragged from the Assets panel. Drop one and the object becomes that model, its meshes and materials as the import made them. Clear the slot and it becomes a cube.
-
-A model's own parts are not saved with the scene (the file is), so a shape with children of its own cannot become a model; the Console says so. Move the children out first.
-
-## Material
-
-The **Material** section is the fastest way to dress a mesh.
-
-Its top row is the material reference: a thumbnail, a name picker, and buttons to create a new material, browse, open the Material Editor, or clear it.
-
-Below that is one drop slot per channel: Base Color, Normal, Roughness, Metallic, Ambient Occlusion and Emissive. Drag an image onto a slot and it is wired in and applied straight away. Drag a whole texture set onto the material row and each file is routed to the channel its name suggests.
-
-See [Materials](/docs/r1-alpha8/editor/materials).
-
-## Text and fonts
-
-Any entity with text gets two sections.
-
-**Text Font** picks the font from a dropdown that fills itself from your project's `fonts/` folder plus the built-in faces. Drop a `.ttf` or `.otf` there, or a family's folder of them (`fonts/barlow/Barlow-Bold.ttf`), and it appears. Two fonts with the same file name in different folders are shown with their folder. Set the size, and for variable fonts the weight, width, letter spacing and line height.
-
-**Rich Text** builds styled spans: several runs of text on one line, each with its own text and colour. **Add span** appends one. Spans render in order after the base text.
-
-Only the fonts you actually use are packed into an exported game.
-
-## Scripts
-
-Drag a script from the Assets panel onto the **Drop to add script** target, which outlines itself while a script is over it. Or click the **+** in the Scripts header: it opens a picker of your project's scripts with a search field at the top, so typing part of a name narrows the list. Scripts outside the plain `scripts` folder show their folder beside the name. Click one to attach it; Escape, a click outside or the X closes the picker without adding anything.
-
-<!-- screenshot: script_component.png - the Scripts component with a script attached, showing its header controls -->
-
-Each attached script gets its own collapsible section with a file icon, its name, an enable toggle and a trash button, so an entity carrying several stays tidy.
-
-The file icon is a button. Click it to open that script in the **Code Editor**, adding the panel to your layout if it is not already there.
-
-There is also a per-script **play button**, which runs just that script while you stay in edit mode. It is how you test one behaviour without running the game.
-
-See [Rust Scripts](/docs/r1-alpha8/scripting/rust-scripts).
-
-## Resources
-
-Some state is not attached to any object: the time, the editor's own settings, a plugin's configuration. That is a **resource**, and because there is nothing to select it never appears here.
-
-Open the **Resources** panel instead, from the Add Panel picker. It lists every resource in the running world and edits them the same way this panel edits a component.
-
-## Custom components
-
-Components you write yourself can appear here automatically. See [Custom Inspector Fields](/docs/r1-alpha8/editor-dev/inspector-fields).
+| Setting | What it does |
+|---|---|
+| Default Expand | Which cards start open when you select something: **All Open** (the default), **Essentials Only** or **All Closed** |
+| Rail Sweep | Drag the slider bar under a number to sweep it quickly from its minimum to its maximum |

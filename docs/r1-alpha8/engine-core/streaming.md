@@ -1,99 +1,115 @@
 # Streaming
 
-Streaming is loading and unloading content *while the game runs*, instead of front-loading everything behind a loading screen. Renzora streams at four levels (scene loading, mesh detail (LOD), world content, and texture resolution), and they share one rule: **streaming is active in a running game, including one started with the editor's Play button; the editor itself keeps the whole world resident** so you can see and edit everything. Terrain chunks and world partition cells are the exceptions (see [Terrain chunk streaming](#terrain-chunk-streaming) and [World partition](#world-partition)). Dedicated servers never stream (there is no camera, and gameplay needs the full world).
+Streaming keeps a large world affordable by loading what is near the camera and dropping what is not. Renzora has five mechanisms, each for a different kind of content, and they share one gate and one camera:
 
-All distance checks measure from the *streaming camera*: the active game camera.
+| Mechanism | Unit | Driven by | Code |
+|---|---|---|---|
+| Asynchronous scene loads | A whole scene | A game's scene load | `renzora_engine::scene_stream` |
+| Streamed scene instances | A nested `.bsn` | Distance to the instance | `scene_stream::drive_streamed_scene_instances` |
+| World partition | Grid cells of one scene | Ground distance to each cell | `renzora_engine::world_partition`, `renzora_scene::world_partition` |
+| Texture tiers | A `.rmip` texture | Distance to the meshes using it | `renzora_engine::texture_stream` |
+| Terrain chunks | A terrain chunk | Ground distance to the chunk | `renzora_terrain::streaming` |
 
-## Async scene loading
+Mesh LODs, which swap detail rather than residency, are covered at the end. There are no `project.toml` keys for any of this; everything is set on components and resources.
 
-`load_scene("scenes/level2.bsn")` from a script no longer stalls the game while the whole scene deserializes and spawns. Scene swaps now stream:
+## The gate and the camera
 
-1. The file read and BSN parse run on a background thread.
-2. Entities spawn incrementally, a few milliseconds per frame, until the scene is complete.
+`renzora_platform_api::world_streaming_active(world)` decides whether distance-driven streaming runs at all:
 
-`SceneLoadState.progress` is a real 0→1 readout during the load (parse ≈ the first 10%, spawning fills the rest), so a loading bar driven by it actually moves. The `SceneLoaded` event still fires exactly once, when the last entity has spawned.
+- in a shipped game: yes;
+- in the editor: only in Play, Paused or Simulate, never while editing, so the whole world stays resident and editable;
+- on a dedicated server: no, because a server has no camera and must keep everything.
 
-Editor scene opens and the initial boot load stay synchronous — they sit behind loading screens that expect a fully-populated world.
+`streaming_camera_pos(world)` picks the point distances are measured from: the active scene camera marked `DefaultCamera`, otherwise any active scene camera, otherwise the editor camera. With no camera it returns `None` and residency is left alone rather than unloading everything.
+
+World partition cells and terrain chunks have their own editor drivers (below) that measure from the viewport camera while editing.
+
+## Asynchronous scene loads
+
+A scene load requested by a game (a script, a load group, `PendingSceneLoad`) despawns the current scene and then streams the new one:
+
+1. Reading and parsing run on the async compute pool: the `.rpak` archive first, then disk, then the BSN parse and the same pruning a synchronous load does.
+2. Every entity is allocated empty, then components are written parents first, **3 ms of wall-clock time per frame**, a budget shared by every stream in flight. A big level therefore arrives over several frames instead of one long stall.
+3. `SceneLoadState.progress` moves from 0 to 0.1 when parsed, then with the spawn cursor to 1.0. `SceneLoaded`, `SceneLoadFailed` and `SceneLoadedWithSkippedTypes` fire for the main stream when it finishes.
+
+Only one main stream exists; starting another cancels it. Instance streams run alongside. Entities that arrive by streaming carry `StreamedContent` (not saved) before any of their components do.
+
+The editor and the boot load use the synchronous `scene_io::load_scene` instead, so they jump from 0 to 1.
+
+## Streamed scene instances
+
+A `SceneInstance` (a nested scene or prefab) loads its contents on load by default. Set `streamed` to load them by distance:
+
+| Field | Default | Meaning |
+|---|---|---|
+| `source` | | The `.bsn` it instances |
+| `streamed` | `false` | Load by distance instead of always |
+| `load_radius` | 150 | Contents stream in inside this distance |
+| `unload_radius` | 200 | Contents are dropped beyond this distance |
+
+The effective unload radius is at least `load_radius + 10`, so an instance on the boundary does not load and unload every frame. Distance is 3D, to the instance root. Unloading despawns the children and keeps the root; a stream still in flight for it is cancelled. Leaving Play re-expands everything, so the editor shows the whole world again. In edit mode streamed instances are simply expanded.
+
+## World partition
+
+A `WorldPartition` component in a scene divides it into a grid of cells (if there are several, the first found applies). Each cell is a separate file, `scenes/<scene>.cells/<x>_<z>.bsn`, instanced by an entity carrying `PartitionCell { x, z, has_hlod }`. In a game, each cell streams like any other `SceneInstance`, with the partition's radii copied onto it.
+
+| `WorldPartition` field | Default | Meaning |
+|---|---|---|
+| `cell_size` | 1000 | Cell edge length |
+| `load_radius` | 1500 | Cells load inside this ground (XZ) distance |
+| `unload_radius` | 2000 | Cells unload beyond it; at least `load_radius + cell_size / 4` |
+| `stream_in_editor` | `true` | Stream cells around the viewport camera while editing |
+| `editor_load_all` | `false` | Load every cell in the editor |
+
+**Partitioning.** *Partition into cells* on the Hierarchy's context menu moves the selected scene's models into cell files, assigning each by the centre of its bounds as read from the model file.
+
+**In the editor.** Cells near the viewport camera are loaded, nearest first, at most four at a time, with a *Loading world cells* card in the viewport. A cell can be pinned (`PartitionCellPinned`) to keep it loaded. A cell with unsaved changes is written back to its file before it unloads.
+
+**Revealing cells.** A freshly streamed cell stays hidden until its models, materials and textures have loaded, checked every 0.2 s, and is shown after 20 s regardless. While any cell is waiting, the GPU upload budget per frame is raised to 48 MiB so the wait is short. Without this a cell would pop in untextured and then pop again.
+
+**Distant stand-ins (HLOD).** *Build distant LODs* in the editor (desktop only) bakes a stand-in model for each cell, `<x>_<z>.hlod.glb`. At run time the stand-in is shown whenever the cell's full contents are not, so the horizon is never empty. A cell that leaves view with no stand-in produces a Console warning.
+
+## Texture tiers
+
+Every `.rmip` texture carries a low-resolution tier, the tail of its mip chain with the largest side at most 256 pixels, available as the `#low` labelled sub-asset. `texture_stream` swaps materials between the full and low tiers by distance:
+
+| `TextureStreamingSettings` field | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | |
+| `full_distance` | 60 | Full resolution inside this distance |
+| `low_distance` | 90 | Low resolution beyond this; at least `full_distance + 5` |
+
+- It runs twice a second, only while `world_streaming_active`, and not on a dedicated server. Leaving streaming restores every texture to full.
+- Distance is from the streaming camera to the nearest entity using the material. A material with no mesh using it is left alone.
+- Only `StandardMaterial` slots are tiered (base colour, normal, metallic-roughness, occlusion, emissive), and only images loaded from `.rmip`. Graph materials and terrain textures are not.
+- A swap happens in two phases: the decision starts loading the target tier, and the material is switched only when **every** target image has arrived, all slots at once. A material is never shown with a mix of tiers or a missing texture.
+
+A block-compressed full tier keeps no CPU copy, and the low tier never does, so a texture's memory is mostly on the GPU.
+
+## Terrain chunks
+
+`TerrainData` streams its chunks when `stream_chunks` is on (the default for a new terrain; a terrain saved before the option existed loads with it off):
+
+- Chunks within `stream_radius` (default 512, at least one chunk size) of the camera, measured on the ground, are resident. A chunk is streamed out one chunk size farther away, so a chunk on the edge does not churn.
+- A streamed-out chunk loses its mesh and physics and is marked `TerrainChunkStreamedOut`. A coarse stand-in mesh (`StreamProxy`, about 8 cells across, with full-detail edges so it meets its neighbours without cracks) is drawn in its place.
+- Chunks are rebuilt at most 12 per frame, nearest first; a progress card appears when more than 24 are waiting.
+- The editor camera is used while editing. A dedicated server keeps every chunk.
 
 ## Mesh LODs
 
-Exports bake simplified variants beside every model: `models/chair_lod1.glb`, `_lod2`, … (each level halves the triangle ratio). The runtime now consumes them: when variants exist for a model — packed in the `.rpak`, or loose beside the `.glb` in your project — the engine spawns them as hidden siblings and tags every mesh with a `VisibilityRange` band. Bevy then crossfades between detail levels by camera distance, per mesh, with dithering — no popping.
+`MeshLod` on a model entity swaps between pre-built detail levels using Bevy's `VisibilityRange`:
 
-Defaults: full detail to 40 m, LOD1 to 100 m, LOD2 to 220 m, 5 m crossfade, never culled. To tune a model, add the **Mesh LOD** component in the Inspector:
+| Field | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | |
+| `distances` | `[40, 100, 220]` | Where each coarser level takes over; extra levels continue at ×2.2 |
+| `crossfade` | 5 | Distance over which neighbouring levels blend |
+| `cull_distance` | 0 | Hide entirely beyond this; 0 never culls |
 
-| Field | Meaning |
-|---|---|
-| enabled (toggle) | Off = always render the base model at full detail |
-| LOD1/2/3 Distance | Outer edge of each detail band, in world units |
-| Crossfade | Width of the dithered blend between bands (`0` = instant swap) |
-| Cull Distance | Beyond this the model vanishes entirely (0 = never) |
+Levels are files beside a `.glb` model named `<stem>_lod1.glb` up to `<stem>_lod4.glb`, found in the archive or the project folder, stopping at the first missing one. They can be generated at export (*Generate mesh LODs*, off by default, 3 levels, each halving the triangle count). Only `.glb` models use this: an `.rvg` model's detail comes from its virtual geometry clusters instead.
 
-Notes:
+Unlike the rest of this page, mesh LODs are not gated by `world_streaming_active`: Bevy evaluates `VisibilityRange` per view, so they work in the editor viewport as well.
 
-- LOD variants are baked at **export** time. To see LODs in the editor, place hand-authored (or pre-baked) `name_lod1.glb` files beside the model — the probe picks up loose files too.
-- Only `.glb` models participate; levels must be contiguous (`_lod1`, `_lod2`, …).
-- A model with more baked levels than configured distances extends the last band geometrically.
+## The Streaming panel
 
-## World streaming
-
-### Streamed scene instances
-
-Any nested scene (a `SceneInstance` root) can stream. Select the instance root and, in its **Scene Instance** section, turn on **Streamed**:
-
-- Within **Load Radius** of the camera, the instance's contents load — asynchronously, through the same budgeted spawner as scene swaps, so crossing a boundary never hitches.
-- Beyond **Unload Radius**, the contents despawn. The root entity (with its transform) always stays.
-- The gap between the radii is hysteresis; the engine enforces a minimum gap so a boundary instance can't thrash.
-
-This is the building block for open worlds: partition your map into sub-scenes (one per district/interior/region), place them as streamed instances, and only the camera's neighborhood is ever resident. In editor edit mode streamed instances stay expanded for authoring; press Play to watch them stream. For a world too big to keep resident even in the editor, use a [world partition](#world-partition), which does the splitting for you and streams in the editor too.
-
-### World partition
-
-A world partition (`WorldPartition` on one entity of the scene) splits the scene into a grid of square cells. Each cell is a streamed scene instance carrying a `PartitionCell { x, z }`, whose contents live in their own file beside the scene (`scenes/main.cells/x_z.bsn`). In a game they stream exactly like any streamed instance, through the same background loader; the partition keeps every cell's Load and Unload Radius equal to its own.
-
-Two things differ from a plain streamed instance:
-
-- **Cells stream in the editor too**, around the viewport camera, while `stream_in_editor` is on (the default). A partition exists for worlds too big to keep resident, and the editor is where that bites first. A cell that unloads while the scene has unsaved changes writes its contents back to its file first, so edits are never lost to streaming.
-- **Distance is measured on the ground** (X and Z), like terrain chunks, so a camera high over a city keeps the streets below it loaded.
-
-Content streamed into a cell is marked `StreamedContent` (not saved), which keeps the editor's per-tab asset cache from pinning it: a cell that streams out releases its meshes, materials and textures. In the editor, partitions are created from the Hierarchy's right-click menu and inspected on the World Partition entity's Inspector section; see [World Partition](../editor/world-partition.md).
-
-### Terrain chunk streaming
-
-**Stream Chunks** is on for a new terrain (terrains saved before it existed load with it off), with a **Stream Radius** of 512 m. Terrain is the one exception to the editor rule above: it streams in the editor too, measured from the viewport camera, because a large terrain held fully resident costs frame rate and memory in proportion to its size rather than to what is in view.
-
-Chunks whose center is beyond the radius, measured across the ground, drop their render mesh, physics collider, levels of detail and virtual geometry, the heavy memory, while the heightmap data stays resident (it's the authored data, and it's small). In their place each is drawn by a stand-in: one small mesh, eight cells across, in the chunk's own material, with its edges at full detail so it meets its neighbours with no gaps. A far chunk can still be sculpted, since brushes work on the heights, and its stand-in follows the edit. Chunks rebuild at full detail from their heights as the camera approaches. Stream-out happens one chunk-size beyond the radius, so boundary chunks don't flicker.
-
-A new terrain, or one whose grid or resolution changes, builds full detail only for the chunks inside the radius; the rest start as stand-ins. Growing a terrain to thousands of chunks therefore costs memory for what is near the camera, not for the whole grid. Chunks are built a dozen a frame, nearest the camera first, so a large terrain arriving at once (a scene load, the New Environment starter) fills in over a few frames instead of stalling one; while more than a couple of dozen are waiting, a progress card at the top of the viewport counts them down (`ViewportWork`).
-
-## Texture streaming
-
-Every `.rmip` texture is published twice: the full asset and a `#low` subasset holding only the tail of its mip chain (base capped at 256px — a 2048² BC7 drops from ~5.6 MB to ~87 KB of GPU memory). While streaming is active, a background evaluator (2 Hz) checks how close the nearest user of each `StandardMaterial` is:
-
-- nearer than `full_distance` (default 60 m) → full-resolution textures,
-- farther than `low_distance` (default 90 m) → `#low` textures; the full-resolution images unload entirely,
-- in between → unchanged (hysteresis).
-
-Re-approaching reloads the full texture from disk/rpak; until it lands the material keeps rendering its previous state, so the transition is a brief sharpness pop-in, never a hole.
-
-A block-compressed (BC) `.rmip` lives only on the GPU once uploaded: its pixels are not kept in the editor's or the game's memory, because nothing on the CPU can read a compressed format. An uncompressed (`Rgba8`) `.rmip` keeps its CPU copy, since a terrain layer builds its texture array from those pixels. Tune or disable via the `TextureStreamingSettings` resource (`renzora_engine::texture_stream`):
-
-```rust
-app.insert_resource(TextureStreamingSettings {
-    enabled: true,
-    full_distance: 60.0,
-    low_distance: 90.0,
-});
-```
-
-Scope: the five heavyweight `StandardMaterial` slots (base color, normal, metallic-roughness, occlusion, emissive). Custom `GraphMaterial` shader textures and terrain splat layers always stay full resolution.
-
-## What streams when — summary
-
-| Content | Trigger | Unit | Memory reclaimed |
-|---|---|---|---|
-| Scene swap | `load_scene()` | whole scene, spawned incrementally | old scene despawned |
-| Mesh detail | camera distance (per mesh) | `VisibilityRange` band | none (all LODs resident; draw cost drops) |
-| Scene instances | camera distance to instance root | instance subtree | entities + their assets |
-| World partition cells | ground distance to cell centre (also in the editor) | one cell's contents | entities + their assets |
-| Terrain chunks | camera distance to chunk center | mesh + collider | chunk mesh asset + trimesh collider |
-| Textures | camera distance to nearest material user | full ↔ `#low` image | full-res GPU texture |
+The editor's **Streaming** panel shows every mechanism working: the gate and the camera, scene streams in flight, streamed instances with their distances and state, terrain chunk residency, mesh LOD bands and texture tier changes. It refreshes four times a second while it is the active tab and costs nothing when hidden.

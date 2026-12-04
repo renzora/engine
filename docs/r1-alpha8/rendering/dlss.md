@@ -1,119 +1,200 @@
 # DLSS
 
-NVIDIA DLSS Ray Reconstruction denoises [Solari](./solari.md)'s ray-traced
-lighting and upscales the frame in one pass. Renzora uses it wherever it can
-run, and uses its own [denoiser](./solari.md#denoiser) everywhere else, so a
-project looks right on every GPU that can ray trace.
+NVIDIA DLSS appears in the engine in two roles:
 
-## In the editor
+- **Ray Reconstruction** denoises (and optionally upscales) [Solari](/docs/r1-alpha8/rendering/solari)'s
+  ray-traced lighting. Attached by `renzora_solari` (`src/dlss.rs`).
+- **Super Resolution** is an anti-aliasing and upscaling method a camera can
+  pick without Solari (the **DLSS** entry of the camera's anti-aliasing method,
+  in `renzora_antialiasing`). See [Camera](/docs/r1-alpha8/rendering/camera).
 
-On the **World Environment**, the **Solari Ray-Traced GI** component has:
+Both come from Bevy's `bevy::anti_alias::dlss` (`Dlss<DlssRayReconstructionFeature>`,
+`Dlss<DlssSuperResolutionFeature>`), which wraps the vendored `dlss_wgpu`. DLSS
+is NVIDIA's proprietary SDK, so it is compiled in only where the SDK is
+installed, and every path falls back cleanly where it is missing: Solari to its
+built-in denoiser, anti-aliasing to a warning on the dropdown entry.
 
-| Setting | What it does |
-|---|---|
-| **Denoiser** | **DLSS (if available)**, the default, uses DLSS Ray Reconstruction wherever it can run and the built-in denoiser everywhere else. Where DLSS cannot run, the choice carries an amber warning icon, and its tooltip says why (no DLSS in this build, or no supported GPU) and that the built-in denoiser is running. **Built-in** always uses the built-in denoiser. **Off (raw)** shows Solari's undenoised image. |
-| **DLSS Mode** | Shown only while DLSS is running. How far below the output resolution Solari renders before DLSS reconstructs it: **Auto**, **DLAA** (native resolution, no upscaling), **Quality** (about 67%), **Balanced** (about 58%), **Performance** (50%) or **Ultra Performance** (about 33%). New scenes start on **Balanced**: at an editor viewport's size **Auto** renders close to native, which on a mid-range GPU more than halves the frame rate for no visible gain. |
+## Three conditions, three places they are decided
 
-Choosing **Built-in**, or running where DLSS is unavailable, hands the image
-back to the built-in denoiser on the next frame. The camera's own anti-aliasing
-(TAA, or the DLSS method below) is held off while Ray Reconstruction runs on it,
-since Ray Reconstruction anti-aliases the image itself, and comes back when it
-stops.
+| Condition | Decided by | When |
+|---|---|---|
+| The binary has DLSS code | the `dlss` cargo feature | build time |
+| The GPU, driver and renderer support it | Bevy's DLSS plugin (`DlssRayReconstructionSupported`, `DlssSuperResolutionSupported`) | in the plugin's `finish`, while the GPU starts |
+| NVIDIA's runtime libraries can be found | `dlss_wgpu`'s loader | while the GPU starts |
 
-## DLSS without Solari
+`renzora_solari` folds the first two into one contract resource,
+`renzora_solari_api::DlssSupport { compiled, ray_reconstruction, super_resolution }`,
+inserted in `Startup` (after Bevy's DLSS plugin has finished deciding). The
+inspector and the anti-aliasing plugin read only that, because Bevy's own DLSS
+types do not exist in a build without the feature. `ray_reconstruction` is also
+false on a GPU that cannot ray trace, since there is no Solari image to work on;
+Super Resolution can still be reported there.
 
-DLSS also works as a plain anti-aliasing method, without ray tracing: set
-**Anti-Aliasing** in the camera's Camera section to **DLSS** (see
-[Anti-aliasing](./camera.md#anti-aliasing)). That is DLSS Super Resolution,
-which upscales and anti-aliases the frame; its **AA Quality** dropdown has the same
-modes as **DLSS Mode** above. It needs the same build, GPU and renderer as below,
-but not a GPU that can run Solari, and the Anti-Aliasing dropdown puts a warning on
-**DLSS** when any of them is missing.
+Because support is decided while the GPU starts, anything that changes it (an
+install, a driver update) takes effect on the next launch.
 
-## When DLSS runs
+## The `dlss` feature
 
-All of these, or the built-in denoiser runs instead:
+The feature chain is:
 
-- the engine was **built with the DLSS SDK** (below);
-- an **NVIDIA RTX** GPU with a current driver;
-- the **Vulkan** renderer (the default; DX12 has no DLSS in this engine);
-- `nvngx_dlss.dll` and `nvngx_dlssd.dll` **beside the executable** (`cargo
-  renzora` puts them there) or **installed by Install DLSS** (below).
+```toml
+# Cargo.toml (root)
+dlss = ["runtime", "renzora_runtime/dlss"]
+# crates/renzora_runtime/Cargo.toml
+dlss = ["solari", "renzora_solari/dlss", "bevy/dlss", "renzora_xr?/dlss", "renzora_antialiasing?/dlss"]
+# crates/renzora_solari/Cargo.toml
+dlss = ["bevy/dlss", "dep:renzora_viewport_api"]
+# crates/renzora_antialiasing/Cargo.toml
+dlss = ["bevy/dlss"]
+```
 
-## Official downloads
+It is never in a default feature set. `dlss_wgpu`'s build script needs the DLSS
+SDK (`DLSS_SDK`), the Vulkan SDK (`VULKAN_SDK`) and clang for bindgen, and
+panics without them, so a default `dlss` would break CI and every machine
+without the SDK.
 
-The **Windows x64** and **Linux x64** nightlies and releases have DLSS
-compiled in. Those are the only two platforms NVIDIA ships DLSS for, so every
-other download uses the built-in denoiser. The build fails rather than publish
-a Windows x64 or Linux x64 download without DLSS.
+### How `cargo renzora` decides
 
-You do **not** need the DLSS SDK to use them. What they leave out is NVIDIA's
-runtime libraries (`nvngx_dlss` and `nvngx_dlssd`, about 107 MB), which only do
-anything on an NVIDIA RTX GPU:
+Every `cargo renzora` build calls `xtask/src/dlss.rs::detect()` and adds
+`--features dlss` when it returns a path. It returns `None`, printing why, when:
 
-1. On an NVIDIA GPU, the **Solari Ray-Traced GI** component shows an **Install
-   DLSS** button under **Denoiser** while the libraries are missing.
-2. It downloads them from NVIDIA's repository at release 310.9.1, checks each
-   against its known checksum, and installs them with NVIDIA's licence under
-   `~/.renzora/dlss/310.9.1/`.
-3. Press **Restart Editor**. DLSS is set up when the GPU starts, so it takes
-   effect from the next launch.
+- `RENZORA_DLSS=0` is set;
+- the host is not x86_64 Windows or Linux (the only platforms NVIDIA ships DLSS for);
+- `DLSS_SDK` is unset, not absolute, or has no `include/`;
+- `lib/<Windows_x86_64|Linux_x86_64>` (and `x64/` under it on Windows) is missing;
+- the SDK is not release **310.9.1** (`REQUIRED`). On Windows the version is
+  read from `nvngx_dlss.dll`'s `VS_FIXEDFILEINFO`; on Linux the versioned
+  library file name is the check. A different release compiles bindings that
+  do not match its libraries, so it is refused rather than trusted;
+- `VULKAN_SDK` is not an existing directory.
 
-A game you export from that editor with Solari on carries the libraries and the
-licence beside its executable, so players never install anything.
+The build prints `[xtask] DLSS: on (<path>)` or `[xtask] DLSS: off (<reason>)`.
+Clang is not checked by xtask; a missing clang fails in `dlss_wgpu`'s build
+script.
 
-## Building with DLSS
-
-DLSS is NVIDIA's proprietary SDK, which cannot be shipped in this repository,
-so a build includes it only where the SDK is installed. `cargo renzora` checks
-on every build and turns DLSS on when it finds everything; otherwise it prints
-why and builds without it.
-
-What it needs:
-
-1. **The DLSS SDK, release 310.9.1** exactly. Clone
-   [NVIDIA/DLSS at v310.9.1](https://github.com/NVIDIA/DLSS/tree/v310.9.1) and
-   set the `DLSS_SDK` environment variable to its absolute path. A different
-   release is detected and refused, since its libraries do not match the
-   bindings the engine is built against.
-2. **The Vulkan SDK**, with `VULKAN_SDK` set (the LunarG installer sets it).
-3. **clang** (LLVM), which generates the bindings to the SDK.
-
-Then build as usual:
-
-```sh
+```powershell
+$env:DLSS_SDK = "C:\sdk\DLSS"   # a clone of github.com/NVIDIA/DLSS at v310.9.1
 cargo renzora dist
 ```
 
-The build prints `DLSS: on (<path>)` or the reason it is off. It also copies
-the two DLSS libraries and NVIDIA's licence (`DLSS_LICENSE.txt`) into
-`dist/<platform>/`. Set `RENZORA_DLSS=0` to build without DLSS on a machine that
-has the SDK.
+Switching the feature on or off changes Bevy's feature set, so the next build
+recompiles Bevy and installed native plugins rebuild against it on their next
+load (their stamp moves; see [Native plugins](/docs/r1-alpha8/extending/native-plugins)).
 
-The first build after DLSS switches on or off recompiles Bevy, and installed
-native plugins rebuild against it on their next load.
+### Staging the libraries
 
-To build the feature by hand instead, pass `--features dlss` to cargo with the
-same environment.
+After a successful build, `dlss::stage` copies the two runtime libraries and
+the SDK's `LICENSE.txt` (as `DLSS_LICENSE.txt`) into `dist/<platform>/`:
 
-## Shipping a game with DLSS
+| Platform | Files |
+|---|---|
+| Windows x64 | `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `DLSS_LICENSE.txt` |
+| Linux x64 | `libnvidia-ngx-dlss.so.310.9.1`, `libnvidia-ngx-dlssd.so.310.9.1`, `DLSS_LICENSE.txt` |
 
-Export takes care of it for a game that uses Solari (its **Raytraced Lighting
-(Solari)** feature is on), on Windows x64 and Linux x64, when the editor was
-built with DLSS:
+The first is Super Resolution, the second Ray Reconstruction. A missing one is a
+warning, not an error: the engine falls back at run time. `RENZORA_DLSS_LIBS=0`
+compiles DLSS in but skips this step.
 
-- **Copy-based exports** ship the editor build's own executable, which already
-  has DLSS, and copy `nvngx_dlss.dll`, `nvngx_dlssd.dll` and
-  `DLSS_LICENSE.txt` beside it.
-- **Lean exports** compile DLSS into the single binary, which needs the same
-  `DLSS_SDK` and `VULKAN_SDK` as `cargo renzora` in the editor's environment,
-  and copy the same three files beside it. The libraries cannot go inside the
-  binary: they hold DLSS's models, and NVIDIA's runtime loads them from beside
-  the executable.
+### Official builds
 
-A game without Solari never carries NVIDIA's files. A game whose DLSS files go
-missing still runs, on the built-in denoiser.
+`.github/workflows/build-engine.yml` sparse-clones NVIDIA's DLSS repository at
+the pinned release on the Windows x64 and Linux x64 lanes, sets `DLSS_SDK`, and
+sets `RENZORA_DLSS_LIBS=0`. A DLSS lane fails if the build log does not contain
+`[xtask] DLSS: on`, so a missing piece cannot silently publish a download
+without DLSS. The downloads therefore carry DLSS code but not NVIDIA's roughly
+107 MB of libraries, which only help on an RTX GPU.
 
-NVIDIA's terms also ask for the copyright and licence text from section 9.5 of
-the DLSS Programming Guide (`$DLSS_SDK/doc/DLSS_Programming_Guide_Release.pdf`)
-to be included with the game.
+## Installing the libraries from the editor
+
+`crates/api/renzora_platform_api/src/dlss_runtime.rs` and
+`crates/renzora_solari/editor/src/dlss_install.rs` fill that gap.
+
+`dlss_wgpu` looks for the libraries beside the executable and under
+`$DLSS_SDK/lib/<platform>/rel`, nowhere else. Beside the executable is not
+always writable (a Linux AppImage is a read-only mount), so the editor installs
+into `~/.renzora/dlss/310.9.1/lib/<platform>/rel`, laid out like the SDK, and
+`main` calls `dlss_runtime::point_env_at_install()` before any thread starts,
+setting `DLSS_SDK` to that root when the install is complete and nothing has set
+the variable already. A developer with the real SDK keeps theirs.
+
+The Solari inspector shows an **Install DLSS** button only when
+`install_offered` holds: `DlssSupport::compiled`, Ray Reconstruction not
+available, an NVIDIA adapter (PCI vendor `0x10DE`), and the libraries not found
+beside the executable, in the install, or under `DLSS_SDK`. The download runs on
+a thread from `raw.githubusercontent.com/NVIDIA/DLSS/v310.9.1/...`, each library
+is written to a `.partial` file, checked against the SHA-256 compiled into
+`dlss_runtime::libraries()`, and deleted rather than kept if it does not match.
+NVIDIA's licence is saved beside them. Progress shows in a read-only **DLSS**
+row; when done, **Restart Editor** relaunches the process.
+
+## Ray Reconstruction on Solari cameras
+
+`SolariGi::denoiser` (`SolariDenoiser`) picks what removes Solari's noise:
+
+| Choice | Label | Meaning |
+|---|---|---|
+| `Auto` (default) | DLSS (if available) | Ray Reconstruction where it runs, the built-in denoiser elsewhere. |
+| `BuiltIn` | Built-in | Never DLSS. |
+| `Off` | Off (raw) | No denoiser. |
+
+Read it through `SolariGi::denoiser_choice()`, which maps the two superseded
+booleans (`denoise`, `dlss`) of older scenes onto the same choice.
+
+`dlss::imp::sync_dlss_cameras` runs in `Update` after `sync_solari_cameras` and,
+per routed camera, attaches `Dlss<DlssRayReconstructionFeature>` only when all
+of these hold:
+
+- Solari is enabled on the camera's source and the choice wants DLSS;
+- `DlssSupport::ray_reconstruction`;
+- the camera has `SolariLighting`;
+- its output is at least 128 pixels on the shorter side (`MIN_OUTPUT_SIZE`):
+  a just-created Game panel window starts at 1x1, and DLSS sizes its render
+  target from the output;
+- no Solari diagnostics view and no virtual geometry debug view is showing on
+  it. Both paint into the frame DLSS would take as noisy lighting and rebuild;
+- the ray-traced scene has at least one instance. With none, Solari's lighting
+  pass does not run and does not write the guide images DLSS reads, and DLSS
+  would keep rebuilding the previous scene from stale guides.
+
+Bevy's Solari skips the built-in denoiser on a camera carrying that component,
+so attaching it is the whole switch. When it goes, the built-in denoiser takes
+over on the next frame. Renzora's copy of `bevy_solari` also creates and removes
+DLSS's guide textures every frame to follow the component (`sync_dlss_rr_textures`
+in `realtime/prepare.rs`); otherwise a same-size switch left them behind and
+both denoisers stood aside.
+
+While Ray Reconstruction is attached, TAA and Super Resolution are removed from
+the camera: Ray Reconstruction anti-aliases the image itself, and two passes
+resolving one jitter fight. `Dlss` requires `TemporalJitter` and `MipBias`, so
+`DlssByRenzora` records whether those were already there and removes them with
+DLSS only if they were not. Ray Reconstruction put on by hand is left alone
+while Solari lights the camera, and removed once it does not.
+
+`SolariGi::dlss_mode` (`DlssMode`: Auto, DLAA, Quality, Balanced, Performance,
+Ultra Performance) maps onto `DlssPerfQualityMode`; changing it resets DLSS's
+history. It defaults to **Balanced**, not Auto: at an editor viewport's size
+Auto picked close to native, so every Solari pass ran at full resolution for no
+visible gain. The inspector shows **DLSS Mode** only while Ray Reconstruction is
+actually running, and the built-in denoiser's **Resolution** only while it is
+not.
+
+## Exporting with DLSS
+
+`renzora_export::build::export_has_dlss` decides whether an export carries DLSS:
+
+- Only a game that uses Solari. Without it there is nothing for Ray
+  Reconstruction to do and NVIDIA's files are never shipped.
+- The editor build must be DLSS-capable: the libraries beside it (a local
+  `cargo renzora` staged them), or `DlssSupport::compiled` and a complete
+  install under `~/.renzora/dlss/`.
+- A **copy-based** export ships that build's own executable, so that is enough.
+- A **lean** export compiles a new executable, which has DLSS only if built with
+  the feature. That additionally needs a native build (not a toolchain
+  container, which has no SDK), `DLSS_SDK` with an `include/` folder (the
+  editor's own install has none), and `VULKAN_SDK`.
+
+The files listed in `dlss_files(platform)` (the table above) are copied beside
+the game from `dlss_source_dir`: beside the editor build, else the editor's
+install. They cannot go inside the binary; NVIDIA's runtime loads them from
+disk. A game whose DLSS files go missing still runs, on the built-in denoiser.
+See [Export system](/docs/r1-alpha8/packaging/export-system).

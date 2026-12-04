@@ -5,8 +5,7 @@
 //! and held about a gigabyte of memory and a GPU device all the time, for work
 //! that is almost all file, CPU and network. This one is a plain program: the
 //! job queue, the project cache, the profiler and a small window, and nothing
-//! else. See `docs/r1-alpha8/editor-dev/standalone-companion.md` for the plan
-//! it is part of.
+//! else. See `docs/r1-alpha8/editor-dev/companion.md`.
 //!
 //! # Shape
 //!

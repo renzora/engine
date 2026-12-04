@@ -1,490 +1,203 @@
 # Reactivity
 
-How ember decides what to redraw, why it currently redraws too much, and the
-design for fixing it.
+How ember keeps UI in step with the world without rebuilding it: bindings, keyed lists, dependency tracking, and the rules that keep them correct and cheap.
 
-The goal is the one SolidJS has: **a value changes, and exactly the things that
-read it update — nothing else runs at all.** Ember is not there. This page says
-precisely how far off it is, what has been verified, and what the staged route
-looks like, so the analysis does not have to be redone.
+The code is `crates/renzora_ember/src/reactive/` (`mod.rs` for the drivers, `rx.rs` for the tracker, `tracked.rs` for the constructors) and `crates/renzora_ember/src/virtual_scroll.rs`.
 
-## Where it stands today
+## The model
 
-`crates/renzora_ember/src/reactive.rs` registers reactions as *binding → target*
-pairs. Every registered binding runs every frame:
+A panel's `build` runs once per activation: it lays out nodes and declares how each changing part is computed. After that, two exclusive systems in `Update` keep the UI current:
 
-```rust
-let v = value(world);            // computed unconditionally
-if last.as_ref() != Some(&v) {   // the diff happens AFTER
-    apply(world, target, &v);
-}
-```
+- `run_reactions` runs **bindings**: a closure that computes a value from the world, and an apply step that writes it to one entity.
+- `run_keyed_lists` runs **keyed lists**: a closure that describes a list of rows, diffed against the rows already built.
 
-**The `PartialEq` diff is a write filter, not a work filter.** It does real and
-necessary work — suppressing the component write is what stops the Bevy change
-tick dirtying `ui_layout_system` and re-running taffy — but only after the
-closure has already run. At the measured ~1–3% of bindings changing per frame,
-97–99% of the compute is wasted, and it scales with the number of panels open.
+In SolidJS terms, ECS components and resources are the signals, a binding is an effect, and the apply step is the fine-grained DOM write. Two filters decide how much work a frame does:
 
-### …but measure the magnitude before spending on it
+1. **The dependency gate.** A binding records which components and resources its closure read. On a later frame, if none of them changed (by Bevy's change ticks), the closure is not run at all.
+2. **The value diff.** When the closure does run, the result is compared with the last one, and the target is written only if it differs.
 
-That 97–99% is a **proportion**, and an earlier draft of this page stopped
-there. It is the wrong number to plan against on its own. Measured in release
-(`cargo test -p renzora_ember --lib reactive::bench -- --nocapture --ignored`),
-against closures shaped like a typical `bind_text` — read a resource, format a
-string, allocate:
+The value diff matters even with the gate in front of it. Bevy's change detection is per component, not per field, so "the component was touched" and "the value I read changed" are different questions. And writing a UI component with an unchanged value still marks it changed, which makes `ui_layout_system` lay the node out again.
 
-| bindings | legacy | tracked | skipped | saved |
-|---|---|---|---|---|
-| 100 | 0.026 ms | 0.002 ms | 98/100 | 91% |
-| 400 | 0.104 ms | 0.010 ms | 392/400 | 91% |
-| 900 | 0.232 ms | 0.019 ms | 882/900 | 92% |
-| 2000 | 0.512 ms | 0.046 ms | 1960/2000 | 91% |
+## Bindings
 
-The gate does what it claims — ~98% of bindings skipped, ~91% of the cost gone.
-But **900 bindings only cost 0.23 ms/frame to begin with**, so migrating every
-one of the ~850 remaining call sites buys back roughly **1% of a 60 fps frame**.
-That is not an FPS mover, and it is not worth a workspace-wide sweep on its own.
+Import the constructors from `renzora_ember::reactive::tracked`. Each takes the target entity and a closure over `&Rx`:
 
-Two caveats that push the other way, and are the reason this is "measure first"
-rather than "don't bother":
-
-- **The bench models no `keyed_list` at all.** Snapshots are the expensive
-  closures — the asset browser hashing a folder every frame is the standing
-  example — and there are 93 legacy `keyed_list` sites. The per-site win there
-  is potentially orders of magnitude larger than for a `bind_text`.
-- **Rebuild spikes are a different problem.** The inspector's ~4000-entity burst
-  on selection is a *hitch*, not steady-state cost; tracking does nothing for it.
-  That is S4's job, and S4 is independent of the tracking core.
-
-Debug-profile numbers say "50% saved" and flatter the gate's relative cost
-badly — the gate is fixed cost and the closure work is what optimises away.
-**Always measure this in release.**
-
-So the order of operations is: read `ms/frame recompute` and the `Top Cost`
-table in the **UI Reactivity** panel *for the editor you actually have open*. If
-recompute is well under a millisecond, reactivity is not the bottleneck and
-further migration is busywork. If it is several milliseconds, `Top Cost` names
-the handful of bindings worth migrating, and migrating those beats migrating all
-851.
-
-In Solid terms: ember has effects, and no signals. There is no
-**data → binding** edge anywhere in the system, so nothing can conclude a
-binding is clean without running it. `has_hidden_ancestor`, `keyed_list`'s token
-and `virtual_scroll`'s windowing are three separate hand-rolled approximations
-of that one missing edge.
-
-The inspector is the worst case: **24 `bind_*` sites and zero `keyed_list`**, for
-a panel that builds up to ~4000 entities.
-
-## The target, in Solid's vocabulary
-
-| SolidJS | Ember equivalent |
-|---|---|
-| `createSignal` | a component or resource in the `World` — already exists |
-| dependency auto-tracking | **missing** — `Rx<'w>`, below |
-| `createEffect` | a `bind_*` reaction — already exists |
-| fine-grained DOM update | `apply(world, target, &v)` — already exists |
-
-Only the second row is absent. Ember has the ends and not the middle: reactions
-are already targeted at one entity, so once a reaction is *skipped* correctly,
-the "only update that one item" half is already true today.
-
-## Design
-
-`Rx<'w> { world, deps }` — a tracking accessor that records every component and
-resource a closure reads, into an interned `DepTable` carrying **subscriber
-lists**. Push, not pull: a write marks its subscribers dirty, so steady state is
-O(changed + dirty) and the total binding count drops out of the loop entirely.
-
-Five things are already established and should not be re-litigated:
-
-- **Inherent methods on `World` always beat extension traits**, so auto-tracking
-  *requires* changing the closure parameter type. A dual-signature bridge that
-  accepts both `&World` and `Rx` is an `E0119` coherence error, not a
-  design choice.
-- **Closure bodies still compile verbatim.** An inherent method on the wrapper
-  with the same name shadows the `World` one. Only **32 sites workspace-wide**
-  annotate `|w: &World|`; ~900 infer the type and need no edit.
-- **`Rx` must not implement `Deref<Target = World>`.** Fall-through reads would
-  record no dependency and go silently stale. A loud compile error is worth more
-  than the convenience.
-- **A half-migrated codebase is exactly as correct as today.** An empty
-  dependency set is treated as always-dirty, so tracking can only ever remove
-  work — it can never introduce staleness. This is what makes the migration
-  safe to do in pieces.
-- **The accessor surface is small**: ~800 `get_resource::<`, ~390 `resource::<`,
-  ~630 `get::<`, zero `get_entity(`.
-
-Lifetimes are handled structurally rather than by polling: a `BoundSlots`
-component plus an `on_remove` hook drops a reaction deterministically when its
-target despawns, which removes the current `retain_mut` liveness sweep.
-
-### What is built
-
-`crates/renzora_ember/src/reactive/` — `rx.rs` (the tracker), `tracked.rs` (the
-`bind_*` / `keyed_list` constructors taking `Fn(&Rx)`), `tests.rs`, `bench.rs`.
-The gate lives in `run_reactions` / `run_keyed_lists`; `ReactiveStats` gained
-`skipped_this_frame`, surfaced in the UI Reactivity panel as `% skipped
-(tracked)`. **0%** there means nothing on screen is migrated — inert, not broken.
-
-Implemented as *pull* (compare each dep against Bevy's change ticks), not the
-push subscriber lists sketched above. Pull turned out to be enough: the measured
-per-binding check is far below the closure it replaces, and push only starts to
-pay once the binding count is large enough for the per-frame scan itself to
-matter — which, per the numbers above, it is not.
-
-Two details that are load-bearing rather than incidental:
-
-- **Dynamic dependencies.** `track_component_id` / `track_resource_id` +
-  `manually_tracked` exist because the inspector reads every field by runtime
-  `(ComponentId, offset)`, not by type — `Rx::get::<C>` cannot name what it
-  depends on. Without these the inspector, the single most-suspected panel, was
-  not migratable at all. `manually_tracked` is the one API in the design where
-  being wrong causes staleness rather than wasted work, so it is only used where
-  the `track_*` call sits directly above the read.
-- **Tick clamping.** Bevy's `u32` change tick wraps, and it periodically walks
-  components, resources and systems to clamp stale ticks — but it cannot know
-  about the `last_run` ticks parked in ember's registries. Left alone, a
-  long-lived reaction on a quiet dependency eventually falls outside the
-  comparison window and reports clean *forever*: a panel that silently stops
-  updating after the editor has been open long enough. A `CheckChangeTicks`
-  observer rides Bevy's own notification.
-
-### Wide readers bail out — the keyed-list regression
-
-The first version of this shipped a dedup that scanned the recorded set
-linearly, on the reasoning that "dep sets are tiny". That is true of a `bind_*`
-closure, which reads one to a handful of slots. It is emphatically false of a
-`keyed_list` snapshot, which reads across **every row it builds** — so recording
-was O(n²) in the row count, plus a `TypeId` hashmap lookup per read.
-
-Measured live in the editor:
-
-| | before tracking | with tracking | after the cap |
-|---|---|---|---|
-| Bindings time | 0.14 ms | 0.09 ms | 0.09 ms |
-| **Lists time** | **0.10 ms** | **1.33 ms** | *re-measure* |
-
-One list (`ribbon`, 8 rows) went to 201 µs/frame on its own. The gate was
-costing an order of magnitude more than the work it was gating — the exact
-failure the "worst case" bench was supposed to catch, and did not, because that
-bench only modelled `bind_*`-shaped closures. `report_wide_reader_cost` now
-models the snapshot shape.
-
-The fix is [`DepSet::MAX_DEPS`]: past 32 distinct slots a closure gives up,
-marks itself untracked, releases the vector, and every later read takes a fast
-path straight to the world. Bailing out is the right answer rather than a
-cleverer container — a closure reading hundreds of slots will have *something*
-among them change on almost every frame, so it would be reported dirty anyway.
-What it buys back is a bounded cost, and the result is exactly the pre-tracking
-behaviour for those closures, which is correct by the empty/untracked rule.
-
-`Rx::bailed` is a `Cell<bool>` mirroring the flag *outside* the `RefCell`, so the
-post-bail fast path is a bare `bool` load rather than a borrow-flag
-increment/decrement and panic branch on every one of hundreds of reads.
-
-The general lesson, worth keeping: **a per-read cost is fine for effects and
-ruinous for iteration.** Any future work here should be benchmarked against a
-snapshot-shaped closure, not just a binding-shaped one.
-
-### Collapsed subtrees are parked, not dropped
-
-A hidden binding should not be walked at all — but it must not be *dropped*
-either, and the difference is the whole design here.
-
-A collapsed subtree is hidden, not gone: `bind_display` flips `Node::display`
-and the children keep their entities. There are ~357 of those toggles, and
-**nothing rebuilds a subtree when it reopens** — a panel's `build` runs once.
-The registry holds the only copy of each closure, so freeing one means the
-section comes back permanently stale. Dropping is right when the target is
-*despawned*; that is a different question, answered above.
-
-So `run_reactions` **parks** them: the entry moves out of the walked list into
-`ReactionRegistry::parked`, filed under the entity whose `Display::None` hid it.
-
-Keying by that ancestor is what makes it pay. A flat list of parked entries
-would still need an ancestor walk each, per frame, to notice a reopen — which is
-what the old skip already cost. Filing under the collapsing entity turns it into
-**one `Node` lookup per distinct collapsed root**, however many bindings sit
-behind it. Collapse a 200-row section and it costs one lookup a frame instead of
-200 walks.
-
-Three properties the tests pin, each of which is a way to get this wrong:
-
-- **Reopening restores and catches up.** The parked entry keeps its stale
-  `last_run`, so the dep gate finds it dirty and it recomputes whatever it
-  missed.
-- **A despawned subtree drops its parked entries.** They are filed under an
-  anchor that no longer exists, so the unpark pass returns them and the liveness
-  check collects them. Parked entries are also swept for dead targets once a
-  second, for the row that dies while its section is closed and would otherwise
-  wait for an open that may never come.
-- **A binding that hides its own target is never parked.** Only *ancestors*
-  count. `bind_display` sets `Display::None` on the node it is bound to, and
-  parking it on its own collapse would strand the node hidden with nothing left
-  running to un-hide it.
-
-`ReactiveStats::parked_total` reports the count; the UI Reactivity panel shows
-it as *Parked (collapsed)*. `bindings_total` now means *walked this frame*, and
-the Top Cost / Top Churn tables cover active bindings only — a parked one costs
-nothing, so ranking it among the expensive ones would point at work that is not
-happening.
-
-### `bypass_change_detection` is now a staleness bug
-
-Before tracking, bypassing change detection on a resource was a free
-optimisation: bindings recomputed every frame regardless, so suppressing the
-tick only saved downstream `Changed<T>` filters from firing.
-
-With the gate that is no longer true. A binding's dependency *is* the change
-tick, so a resource written via `bypass_change_detection` looks permanently
-clean and **every binding reading it stops running**.
-
-This was found the hard way. The UI Layout panel's stats were written with
-`bypass_change_detection` — reasoning that a per-frame write would otherwise
-dirty the panel's own bindings, in a panel whose purpose is to not add frame
-cost. The numbers updated correctly and the panel sat frozen on its initial
-zeroes.
-
-The rule: **if any binding reads a resource, its writes must go through change
-detection.** For a live profiler the per-frame dirty is the correct outcome —
-it is what makes it live — and it costs only the handful of bindings that panel
-owns.
-
-Audited after the fix: the only other `bypass_change_detection` in editor code
-is `text_input_sync`, which bypasses on a *component* inside a
-`Changed<EmberTextInput>` loop to avoid re-triggering itself, and writes its
-`Text` child directly rather than through a binding. Not affected.
-
-### Liveness must be checked before the gate
-
-Order matters in `run_reactions`, and getting it wrong is a leak rather than a
-visible bug:
-
-1. **target alive?** — drop the entry if not
-2. hidden dock tab? — skip, keep
-3. dependencies clean? — skip, keep
-4. otherwise run
-
-The only thing that reports `Dead` is the reaction closure itself, and steps 2
-and 3 both keep the entry *without calling it*. Put liveness anywhere but first
-and a binding whose target has been despawned while its dependencies happen to
-be clean is never re-examined, so its entry survives for the rest of the
-session.
-
-That is not a rare shape. `dock::sync_panes` keeps exactly one pane alive per
-leaf and **despawns every inactive one**, rebuilding on activation — so closing
-a panel and merely switching tabs are the same event here. Without the check the
-registry gains a few entries per tab switch and never gives them back, which is
-the one way a dependency gate ends up costing more than it saves.
-
-`run_keyed_lists` always had this order. Bindings did not, because before
-tracking the closure ran unconditionally and caught the despawn every frame — the
-gate is what introduced the gap. Two tests pin it
-(`a_despawned_target_drops_even_when_its_dependencies_are_clean`,
-`repeated_panel_cycles_do_not_grow_the_registry`); note that the older
-`a_despawned_target_drops_its_reaction` does **not**, because it writes to the
-dependency and so opens the gate itself.
-
-### Migration status: done
-
-**All 119 binding files import from `tracked::`; none remain on the legacy
-path.** The `Fn(&World)` constructors still exist in `reactive` and still work —
-they are what makes an unmigrated or partially-migrated file safe — but nothing
-in the workspace uses them any more.
-
-Roughly 250 `Rx::untracked` calls survive that migration. Each one is a read
-that genuinely cannot be tracked, and each one pins its reaction permanently
-dirty — i.e. exactly as expensive as before. The big families:
-
-- `renzora` **contract-crate function pointers** — `InspectorEntry::has_fn`,
-  `FieldSpec::get_fn`, `ToolEntry::visible`/`is_active`, `StatusItem::render`.
-  These take `&World` and cannot take an `&Rx` without the zero-dependency
-  contract crate depending on ember, which is not a trade worth making.
-- **Whole-world scans** — `world.archetypes()`, entity iteration.
-
-### Making contract function pointers skippable
-
-The inspector's share of those was the biggest, and it turned out not to need a
-contract change at all.
-
-`InspectorEntry::has_fn`, `is_enabled_fn` and every `FieldDef::get_fn` are
-`fn(&World, Entity)` living in the zero-dependency `renzora` crate. They cannot
-take an `&Rx` — that would make the contract crate depend on ember. The first
-pass therefore wrapped each call in `Rx::untracked`, which is correct but pins
-the reaction permanently dirty.
-
-The way out is to stop trying to *record* the read and instead **declare** it.
-Of the 248 `get_fn` definitions in the workspace, 247 are literally
-
-```rust
-get_fn: |w, e| w.get::<C>(e).map(|c| FieldValue::Float(c.field)),
-```
-
-— one component, one entity — and the single exception ignores both arguments.
-`has_fn` is `w.get::<C>(e).is_some()`; `is_enabled_fn` reads `C::enabled`. So the
-dependency is known statically even though the body is opaque.
-
-Every section already carries its component's type path (`InspectorEntry::type_id`,
-`SectionSpec::type_id`, a reflected section's `type_path`), so `component_id_for`
-resolves it through `AppTypeRegistry` once at section-build time and stores it on
-the spec. The bindings then use:
-
-```rust
-fn tracked_read<T>(rx: &Rx, entity: Entity, cid: Option<ComponentId>,
-                   f: impl FnOnce(&World) -> T) -> T {
-    match cid {
-        Some(cid) => { rx.track_component_id(entity, cid); f(rx.manually_tracked()) }
-        None      => f(rx.untracked()),   // unresolved: unchanged behaviour
-    }
-}
-```
-
-`None` falling back to untracked is what keeps this safe: a type that is not
-registered, or not a component, behaves exactly as it did before.
-
-What is left untracked in the inspector is `collect_sections` — it calls
-`has_fn` for *every* registered component, so its dep set would blow past
-`MAX_DEPS` and bail anyway — and `DynEnum`'s `options`, which computes a list
-from arbitrary world state and is the one shape where declaring a single
-component dep would genuinely under-report.
-
-The general recipe, for the `ToolEntry`/`StatusItem` pointers that are still
-pinned: if the caller knows *what* the opaque function reads, declare it with
-`track_*` and use `manually_tracked`. Only reach for `untracked` when it truly
-could read anything.
-
-### Migrating a file, and the one hazard
-
-Swap `use renzora_ember::reactive::{bind_text, …}` for
-`…::reactive::tracked::{bind_text, …}` and fix what stops compiling. Bodies that
-only read through the accessors compile verbatim; bodies that hand `world` to a
-helper fail loudly, and take either a threaded `&Rx` or `Rx::untracked`.
-
-**The hazard is partial recording.** A closure that reads a tracked resource
-*and* something untrackable — an `Instant`, an atomic, an `Arc<Mutex<…>>`, the
-filesystem — records a non-empty dep set, so the gate engages, but the untracked
-source can change without any dep moving. That is a genuinely stale binding,
-and it is the only way to get one. A closure reading *only* untrackable state is
-safe: it records nothing, and an empty set means dirty.
-
-About 25 files reference such sources near their bindings. Each was checked
-after the sweep: in every case the `Instant`/atomic/`Arc<Mutex>` read sits in an
-ordinary Bevy system (a button-press loop, a `Query<&mut Text>` pass), not in a
-binding closure — so no reaction currently mixes the two. `Rx::untracked` on the
-whole closure is the correct answer if one ever does.
-
-Worth re-checking whenever a binding is added to
-`renzora_viewport::native_nav` (atomics behind `NavState`), since that is where
-the two kinds of read live closest together.
-
-## What this cannot do
-
-Worth stating plainly, because it bounds the ambition:
-
-- **Field-level granularity is not achievable.** Bevy's change detection is
-  per-component, not per-field. So the value diff **stays** as a second gate —
-  once tracking exists it is not redundant, it is the only thing distinguishing
-  "the component was touched" from "the value I read actually changed".
-- **False-positive dirties survive.** `DerefMut` marks a component changed even
-  when nothing was mutated.
-- **Non-ECS reads stay conservative.** A closure reading the filesystem, an
-  `Instant` or an `Arc` cannot be tracked and must be treated as always-dirty.
-
-## Staged route
-
-`S4` is independent of the rest — ship it first if only one stage ever lands.
-
-| Stage | What | Churn |
+| Constructor | Closure returns | Writes |
 |---|---|---|
-| **S0** | Hygiene: `run_if` on `build_reports`, a shared `Local` hidden-cache, gate the `Instant` pairs, `VecDeque` history, `Local<QueryState>` in the inspector, add the missing `Node`-write diffs | none |
-| **S1** | Ownership. Also fixes a confirmed silent drop: a nested `keyed_list` built from a row builder is discarded with no panic and no log, because the registry is `resource_scope`'d out during `queue.apply` | none |
-| **S2** | `Rx` + pull dependency checking — **built**; 11 production sites migrated (inspector plugin fields/resources) of ~850 | 32 sites |
-| ~~**S3**~~ | ~~Push inversion~~ — **dropped**. The claim that pull alone would be "a wash" was never measured; it isn't. Pull skips ~98% of bindings at a per-check cost far below the closure, and the whole layer is only ~0.23 ms/frame, so push has nothing left to win | — |
-| **S4** | Inspector sectioning: make `collect_sections` a `keyed_list`, turning a ~4000-entity burst into ~40. This is the visible 5–15 ms hitch on every entity selection | contained |
-| **S5** | Parallel polling. Probably not worth it | — |
+| `bind_text(commands, e, f)` | `String` | the entity's `Text` |
+| `bind_text_color(commands, e, f)` | `Color` | its `TextColor` |
+| `bind_bg(commands, e, f)` | `Color` | its `BackgroundColor` |
+| `bind_display(commands, e, f)` | `bool` | `Node::display` (`Flex` or `None`) |
+| `bind_with(commands, e, f, apply)` | any `PartialEq` value | whatever `apply(&mut World, Entity, &V)` writes |
+| `bind_2way(commands, e, get, set)` | `T` | the widget's `Bound<T>`, and state through `set` on a user edit |
 
-## Layout churn: the cost the bindings do not see
+```rust
+use renzora_ember::reactive::tracked::{bind_display, bind_text};
 
-Bevy's UI layout is incremental. A node is laid out again only when one of its
-inputs changed (its `Node`, its measured text, `ScrollPosition`, `UiTransform`,
-its children), and each such change dirties the whole path to the window root.
-Any **spawn, despawn or reparent** anywhere is worse: it makes layout walk
-every UI node in the editor. So the bindings can be perfectly quiet and the
-editor still lose most of a frame to layout, because something outside them
-writes a node every frame or rebuilds a list.
+bind_text(commands, label, |rx| {
+    let stats = rx.resource::<MyStats>();
+    format!("{} items", stats.count)
+});
+bind_display(commands, warning_row, |rx| rx.resource::<MyStats>().over_budget);
+```
 
-Three rules follow, each from a real frame drop:
+`bind_2way` reads the widget's own `Bound<T>` through the tracker as well as the state, so a user edit (a write to `Bound<T>`) dirties the binding and reaches `set`. When state changes from outside, state wins; when the widget changes and state did not, the edit is written back.
 
-- **Never assign a UI component unconditionally in a per-frame system.**
-  Writing through `Mut` marks it changed even with the same value. Use
-  `set_if_neq`. The viewport's axis gizmo rewrote 13 nodes a frame with the
-  camera still, and with the Inspector beside the viewport that was 6 ms of
-  layout every frame.
-- **Do not hash a live value into a `keyed_list` row's identity.** Bind it
-  instead. The status bar hashed the FPS and memory text into each segment, so
-  every new number respawned the segment, and the full walk that followed was
-  an 8 to 10 ms spike several times a second.
-- **Do not animate what is hidden.** A `Display::None` subtree is not laid out
-  again, but writing to it still dirties layout. Check the hierarchy for a
-  hidden ancestor; a hidden node keeps reporting its last computed size.
+Bindings are registered through `commands` and installed when the commands apply. A binding is dropped when its target entity despawns.
+
+The same constructors exist untracked in `renzora_ember::reactive` (closures over `&World`). They work, and they run every frame. Nothing in the workspace uses them for bindings any more; reach for `tracked`.
+
+### `Rx`: the tracking accessor
+
+`Rx<'w>` wraps `&World` and records each read:
+
+| Method | Records |
+|---|---|
+| `get_resource::<R>()`, `resource::<R>()`, `contains_resource::<R>()` | the resource |
+| `get::<C>(entity)` | component `C` on that entity |
+| `contains_entity(entity)` | (existence only) |
+| `track_resource_id(id)`, `track_component_id(entity, id)` | a dependency named at runtime by `ComponentId` |
+| `manually_tracked()` | nothing: returns `&World` after you declared the reads yourself |
+| `untracked()` | marks the binding always-dirty and returns `&World` |
+
+`Rx` deliberately does not implement `Deref<Target = World>`. A read that fell through to `World` would record nothing, and the binding would go stale silently; a compile error is worth more.
+
+**An empty dependency set means dirty.** A closure that recorded nothing (or called `untracked()`) runs every frame, exactly as an untracked binding does. That is what made it safe to migrate the codebase file by file: tracking can only remove work, never add staleness.
+
+**Wide readers bail out.** Past `DepSet::MAX_DEPS` (32) distinct reads, a closure gives up tracking and every later read takes a fast path straight to the world. A closure that reads hundreds of slots will see one of them change almost every frame anyway, and recording each read cost more than the work it gated: the first version made keyed-list snapshots quadratic in their row count. The lesson for any change here: benchmark against a snapshot-shaped closure, not only a `bind_text`-shaped one.
+
+### Declaring reads you cannot name
+
+Some reads go through a function pointer the tracker cannot see into. The inspector is the main case: every field is a contract `fn(&World, Entity)`, and the contract crate cannot take an `&Rx` without depending on ember. The inspector declares what such a call reads, then calls it on the plain world:
+
+```rust
+// crates/renzora_inspector/src/panel/spec.rs (simplified)
+match reads {
+    Some(ids) => {
+        for &id in ids.iter() {
+            rx.track_component_id(entity, id);
+        }
+        f(rx.manually_tracked())
+    }
+    None => f(rx.untracked()),
+}
+```
+
+`manually_tracked` is the one place where being wrong causes staleness rather than wasted work, so keep the `track_*` call directly above the read it justifies. When in doubt, use `untracked`.
+
+### The one hazard: partial recording
+
+A closure that reads a tracked resource **and** something the ECS cannot tick (an `Instant`, an atomic, an `Arc<Mutex<..>>`, the filesystem) records a non-empty set, so the gate engages, but the untracked source can change with no dependency moving. That binding is stale, and it is the only way to get one. A closure reading only untickable state is safe, because it records nothing. If a closure mixes the two, call `rx.untracked()`.
+
+### Writes must go through change detection
+
+The gate reads change ticks, so a write that bypasses them is invisible to every binding:
+
+- **`bypass_change_detection`** on a resource a binding reads freezes that binding. A live readout once sat on its initial zeros this way. For data the UI shows, the per-frame dirty is the correct outcome.
+- **Interior mutability** has the same effect. `EditorSelection` is written through `&self` (an `RwLock`), so its change tick never moved and selection highlights stopped updating. It now bumps a `version` counter, and `sync_selection_change_tick` in `renzora_editor_framework` turns a changed version into `set_changed()` once a frame. Any resource mutated through `&self` that the UI reads needs the same.
+
+## Keyed lists
+
+A keyed list (`<For>` in Solid) owns the children of one container. Its snapshot returns one `(key, content hash)` per row in display order, plus a builder for row `i`:
+
+```rust
+use renzora_ember::reactive::tracked::keyed_list;
+use renzora_ember::reactive::KeyedSnapshot;
+
+keyed_list(commands, list, |rx| {
+    let names: Vec<String> = rx.resource::<MyItems>().names.clone();
+    let items = names
+        .iter()
+        .enumerate()
+        .map(|(i, name)| {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            name.hash(&mut h);
+            (i as u64, h.finish())
+        })
+        .collect();
+    KeyedSnapshot {
+        items,
+        build: Box::new(move |c, fonts, i| {
+            c.spawn((Text::new(names[i].clone()), renzora_ember::font::ui_font(&fonts.ui, 12.0)))
+                .id()
+        }),
+    }
+});
+```
+
+Only rows whose key is new or whose hash changed are rebuilt; removed rows are despawned and the rest reordered. **Never hash a live value into a row's identity.** The status bar once hashed its FPS text into each segment, so every new number respawned the segment, and the full layout walk that a spawn causes was an 8 to 10 ms spike several times a second. Hash what the row's structure depends on, and bind the live value inside the row.
+
+`keyed_list_tokened(commands, container, token, snapshot)` adds a cheap `Fn(&Rx) -> u64` run before the snapshot; when the token is unchanged the snapshot is skipped. The dependency gate already covers most of what a token was for. Keep a token for a signal that is not an ECS read, or for a resource rewritten every frame with unchanged contents (dirty by the gate, clean by the token).
+
+A `keyed_list` registered from inside a row builder works: registrations are staged in a separate resource and installed at the start of the next pass, one frame later. (`run_keyed_lists` holds the registry in a `resource_scope` while it builds rows, so a direct insert would be lost.)
+
+### Virtualized lists
+
+A keyed list builds every row it is given. For a list longer than the screen, use `renzora_ember::virtual_scroll::virtual_scroll(commands, container, overscan, snapshot)` with the same full-list snapshot. Only rows in (or `overscan` rows beyond) the viewport are built, and two spacers stand in for the rest so the scroll height stays right. It measures row height and column count from the laid-out children each frame, so it adapts to zoom, wrapping and DPI with no per-panel constants. The Hierarchy and the asset browser use it.
+
+`virtual_scroll_versioned(commands, container, overscan, version, snapshot)` also skips the snapshot on frames where `version` and the scroll window are unchanged. Choose a version that changes when the rendered row content changes and no more often: the material picker hashes each row's path and selection state but not its thumbnail handle, since thumbnails stream in and would invalidate the list nearly every frame of a load.
+
+## Lifetimes and parking
+
+`run_reactions` handles each binding in this order, and the order is load-bearing:
+
+1. **Target alive?** If not, drop the binding.
+2. **Behind a collapsed ancestor?** Park it.
+3. **Dependencies clean?** Skip it, keep it.
+4. Otherwise run it.
+
+Liveness goes first because only the closure itself can report a dead target, and steps 2 and 3 keep a binding without calling it. Checked later, a binding whose target was despawned while its dependencies were clean would never be examined again. That is the common case, not a corner: the dock despawns every inactive pane, so every tab switch kills bindings. Two tests pin the order: `a_despawned_target_drops_even_when_its_dependencies_are_clean` and `repeated_panel_cycles_do_not_grow_the_registry`.
+
+**Collapsed subtrees are parked, not dropped.** A collapsed section is `Display::None`, not despawned, and nothing rebuilds it when it reopens, so the registry holds the only copy of its bindings. `run_reactions` moves such a binding into `ReactionRegistry::parked`, filed under the ancestor whose `Display::None` hid it. Noticing a reopen then costs one `Node` lookup per collapsed root, not an ancestor walk per binding. A reopened binding keeps its old `last_run`, so the gate finds it dirty and it catches up. Parked bindings whose target died are swept once a second. A binding that hides its own target (as `bind_display` does) is never parked, since only ancestors count.
+
+**Change ticks are clamped.** Bevy's `u32` tick wraps, and Bevy periodically clamps old ticks on components, resources and systems, but it cannot see the `last_run` ticks in ember's registries. Left alone, a long-lived binding on a quiet dependency would eventually compare as clean forever. An observer on `CheckChangeTicks` clamps ember's stored ticks at the same moment.
+
+### Raw reactions
+
+`renzora_ember::reactive::react(commands, f)` runs an `FnMut(&mut World) -> bool` every frame until it returns `false`. It has no target, so it is never parked and its cost is reported against no name. `react_anchored(commands, anchor, f)` ties it to an entity: it is dropped when the anchor despawns and parked when the anchor is collapsed. Use the anchored form for anything that belongs to a widget (text inputs and colour pickers do). Do not anchor work that must keep running while its panel is hidden, such as export progress.
+
+## Layout churn
+
+Bindings can be perfectly quiet while the editor still loses most of a frame to layout. Bevy lays a node out again when one of its inputs changes (its `Node`, its measured text, `ScrollPosition`, `UiTransform`, its children), and each change dirties the path to the root; any spawn, despawn or reparent makes layout walk the whole tree. Three rules follow, each from a real frame drop:
+
+- **Never assign a UI component unconditionally in a per-frame system.** Writing through `Mut` marks it changed even with the same value; use `set_if_neq`. An axis gizmo that rewrote 13 nodes a frame cost 6 ms of layout with the camera still.
+- **Do not hash a live value into a keyed row's identity.** Bind it instead (see above).
+- **Do not animate what is hidden.** A hidden subtree is not laid out again, but writing to it still dirties layout.
 
 ### Finding it: `RENZORA_UI_CHURN`
 
-Launch with `RENZORA_UI_CHURN=1` and once a second the Console (category `UI`)
-lists every kind of change that made layout run, per panel, with a rate and an
-example node:
+Start the editor with `RENZORA_UI_CHURN=1` and once a second the Console (category `UI`) lists each kind of change that made layout run, per panel, with a rate and an example node:
 
-```
+```text
 [ui-churn]   inspector: Node written, 42.0/frame, e.g. 4093v0 "Coverage"
 [ui-churn]   chrome: text re-measured, 0.1/frame, e.g. 812v0 "54 FPS (18.4ms)"
 ```
 
-`chrome` is everything outside a dock panel (menus, toolbars, the status bar).
-An idle editor should show only the status bar's text a few times a second;
-anything at `1.0/frame` or more while nothing moves is a bug of the kinds
-above. A workspace switch shows its build as one burst, which is how a list
-building every item instead of a window shows up. The probe only reads change
-ticks, so it never adds a change of its own, and it costs nothing when the
-variable is unset. Source: `crates/renzora_ember/src/ui_churn.rs`.
+`chrome` is everything outside a dock panel. An idle editor should show only the status bar's text a few times a second; anything at one change a frame or more while nothing moves is a bug of the kinds above. The probe only reads change ticks, so it adds no changes of its own, and it costs nothing when the variable is unset (`crates/renzora_ember/src/ui_churn.rs`).
 
-The same variable also prints the reactive layer's own figures once a second,
-as `[ui-bindings]` lines: how many bindings `run_reactions` walked, how many
-the dependency gate skipped, how many ran and changed a value, how many are
-parked, what the closures and keyed lists cost, then why the bindings that ran
-were not skipped (untracked, nothing recorded, or the first datum they read
-that changed, with an example binding), ember's most expensive bindings, the
-ones changing most often, and the costliest keyed lists. If the closures cost
-far less than `run_reactions` does in the profiler, the time is in walking the
-bindings (liveness, collapsed ancestors, dependency checks), not in any one
-binding. A tracked binding that runs every frame without changing a value
-usually reads a resource some system takes as `ResMut` and writes through
-every frame, and the reasons table names it.
+The same variable prints `[ui-bindings]` lines: how many bindings were walked, skipped by the gate, run, changed and parked; what closures and keyed lists cost; why the bindings that ran were not skipped (untracked, nothing recorded, or the first dependency that changed); and the most expensive and most frequently changing bindings. A tracked binding that runs every frame without changing a value usually reads a resource some system takes as `ResMut` and writes through every frame.
 
-## Bugs to check before measuring anything
+### Diagnostics
 
-These came out of the 2026-07 audit and will distort any profile taken before
-they are dealt with. **Re-verify each before acting — one has already been
-fixed since**, and a stale finding is worse than no finding.
+`ReactivePlugin` also publishes its counters to Bevy's diagnostics store every frame, so anything that reads diagnostics can plot them:
 
-- ~~**`sync_inputs`** rebuilt a whole-world `Name → Entity` map every frame even
-  with zero `<input>` on screen~~ — **fixed**. `markup/input_field.rs` now gates
-  on `inputs.is_empty()` first; the comment there records the ~0.62 ms/frame it
-  used to cost.
-- **`apply_theme`** (`style.rs`) clobbers binding-written padding, and the
-  source-value diff then makes the clobber *permanent*.
-- **The inspector's signature** folds component field values through
-  `is_enabled_fn` (37 of 39 impls read `s.enabled`), so the module doc's claim
-  that field-value edits do not rebuild is false for enable toggles.
+| Path | Meaning |
+|---|---|
+| `ui/bindings_total` | bindings walked this frame (parked excluded) |
+| `ui/bindings_parked` | bindings parked behind collapsed subtrees |
+| `ui/bindings_skipped` | bindings the dependency gate skipped |
+| `ui/bindings_changed` | bindings whose value changed |
+| `ui/reactions_us` | binding time this frame, in microseconds |
+| `ui/lists_us` | keyed-list time this frame, in microseconds |
+| `ui/rows_rebuilt` | list rows built or rebuilt this frame |
 
-## The markup-panel equivalent
+A large `bindings_total` with a near-equal `bindings_skipped` means the gate is working and what remains is the per-binding walk itself, which scales with row count.
 
-A panel described as markup has the same problem one layer up: replacing its
-content replaces it wholesale, so one label cannot change without respawning
-every widget in the panel — which drops input focus mid-keystroke. The
-workaround is a dirty flag per surface, never re-sending the surface being typed
-into.
+## Measure before migrating
 
-The fix is the same shape as everything above: resolve a marker to an entity and
-write one component, rather than rebuilding the tree.
+Measured in release, the dependency gate skips about 98% of bindings and saves about 91% of their cost. But 900 typical bindings cost about 0.23 ms a frame to begin with, so the bindings layer is rarely what makes the editor slow. Check `RENZORA_UI_CHURN` and the profiler first: layout churn and rebuild spikes (a panel that respawns its whole content) are far more often the cause. Always measure this in release; a debug build exaggerates the closures and hides the gate's own cost.
+
+```sh
+cargo test --profile dist -p renzora_ember --lib reactive::bench -- --nocapture --ignored
+```

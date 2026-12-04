@@ -1,167 +1,149 @@
 {
   "version": "r1-alpha8",
   "label": "Renzora Documentation",
-  "description": "Start with the basics for making games. Flip on Advanced for engine internals and the full API.",
+  "description": "Making Games teaches the editor step by step, with pictures. Engine Development covers the engine's internals, plugins and the build. Questions? Join the development chat at discord.gg/9UHUGUyDJv.",
   "groups": [
     {
-      "group": "Using the Engine",
+      "group": "Making Games",
       "level": "basic",
       "categories": [
         {
           "category": "Getting Started",
           "pages": [
+            { "slug": "getting-started/welcome", "title": "Welcome" },
             { "slug": "getting-started/installation", "title": "Installation" },
             { "slug": "getting-started/linux", "title": "Installing on Linux" },
-            { "slug": "getting-started/dashboard", "title": "The Dashboard" },
-            { "slug": "getting-started/editor-overview", "title": "Editor Tour" },
-            { "slug": "getting-started/first-project", "title": "Your First Project" },
-            { "slug": "getting-started/concepts", "title": "Core Concepts" }
+            { "slug": "getting-started/project-launcher", "title": "The Project Launcher" },
+            { "slug": "getting-started/editor-tour", "title": "Editor Tour" },
+            { "slug": "getting-started/first-scene", "title": "Your First Scene" },
+            { "slug": "getting-started/concepts", "title": "Core Concepts" },
+            { "slug": "getting-started/getting-help", "title": "Getting Help" }
           ]
         },
         {
-          "category": "The Editor",
+          "category": "Using the Editor",
           "pages": [
-            { "slug": "editor/scenes", "title": "Scenes & Hierarchy" },
-            { "slug": "editor/panels-windows", "title": "Panels & Windows" },
-            { "slug": "editor/inspector", "title": "Inspector" },
-            { "slug": "editor/viewport", "title": "Viewport & Camera" },
-            { "slug": "editor/assets", "title": "Assets" },
-            { "slug": "editor/play-mode", "title": "Play Mode" },
-            { "slug": "editor/companion", "title": "The Companion" },
-            { "slug": "editor/2d-view", "title": "2D View" },
-            { "slug": "editor/vr", "title": "VR Preview" },
-            { "slug": "editor/materials", "title": "Material Editor" },
-            { "slug": "editor/terrain", "title": "Terrain" },
-            { "slug": "editor/terrain-graph", "title": "Terrain Graphs" },
-            { "slug": "editor/world-partition", "title": "World Partition" },
-            { "slug": "editor/tilemap", "title": "Tilemaps" },
-            { "slug": "editor/animation", "title": "Animation" },
-            { "slug": "editor/animator", "title": "Animator: Blending, Layers & Root Motion" },
-            { "slug": "editor/rigging", "title": "Rigging & Posing" },
-            { "slug": "editor/facial-animation", "title": "Facial Animation" },
-            { "slug": "editor/sprite-animation", "title": "Sprite Animation" },
-            { "slug": "editor/particles", "title": "Particles & VFX" },
-            { "slug": "editor/audio", "title": "Audio" },
-            { "slug": "editor/undo-redo", "title": "Undo & Redo" },
+            { "slug": "editor/viewport", "title": "The Viewport" },
+            { "slug": "editor/hierarchy", "title": "Scenes and the Hierarchy" },
+            { "slug": "editor/inspector", "title": "The Inspector" },
+            { "slug": "editor/assets", "title": "Assets and Importing" },
+            { "slug": "editor/workspaces", "title": "Workspaces and Panels" },
+            { "slug": "editor/play-mode", "title": "Playing Your Game" },
+            { "slug": "editor/code-editor", "title": "The Code Editor" },
+            { "slug": "editor/console", "title": "The Console" },
             { "slug": "editor/settings", "title": "Settings" },
-            { "slug": "editor/themes", "title": "Themes" },
-            { "slug": "editor/shortcuts", "title": "Keyboard Shortcuts" }
+            { "slug": "editor/shortcuts", "title": "Shortcuts and Undo" }
           ]
         },
         {
-          "category": "Adding Behavior",
+          "category": "Building Worlds",
           "pages": [
-            { "slug": "scripting/overview", "title": "Scripting Overview" },
-            { "slug": "scripting/input", "title": "Input Handling" },
-            { "slug": "scripting/saving", "title": "Saving the Game" },
-            { "slug": "scripting/loading", "title": "Loading Assets" },
-            { "slug": "scripting/physics", "title": "Physics" },
-            { "slug": "scripting/parkour", "title": "Parkour & Traversal" },
-            { "slug": "scripting/ragdoll", "title": "Ragdoll Physics" },
-            { "slug": "scripting/ik-constraints", "title": "IK, Constraints & Spring Bones" },
-            { "slug": "scripting/particles", "title": "Particle Effects" },
-            { "slug": "scripting/game-ui", "title": "Game UI" }
+            { "slug": "world/models", "title": "Models" },
+            { "slug": "world/lighting", "title": "Lighting" },
+            { "slug": "world/environment", "title": "Sky and Environment" },
+            { "slug": "world/materials", "title": "Materials" },
+            { "slug": "world/terrain", "title": "Terrain" },
+            { "slug": "world/foliage", "title": "Foliage" },
+            { "slug": "world/large-worlds", "title": "Large Worlds" },
+            { "slug": "world/particles", "title": "Particles" },
+            { "slug": "world/audio", "title": "Audio" },
+            { "slug": "world/2d", "title": "2D Games" },
+            { "slug": "world/tilemaps", "title": "Tilemaps" }
           ]
         },
         {
-          "category": "Multiplayer",
+          "category": "Animation",
           "pages": [
-            { "slug": "multiplayer/overview", "title": "Overview" },
-            { "slug": "multiplayer/server-setup", "title": "Server Setup" },
-            { "slug": "multiplayer/replication", "title": "State Replication" }
+            { "slug": "animation/animating", "title": "Animating" },
+            { "slug": "animation/animator", "title": "The Animator" },
+            { "slug": "animation/rigging", "title": "Rigging and Posing" },
+            { "slug": "animation/sprite-animation", "title": "Sprite Animation" }
           ]
         },
         {
-          "category": "Publishing Your Game",
+          "category": "Gameplay",
           "pages": [
-            { "slug": "exporting/overview", "title": "Export Overview" },
-            { "slug": "exporting/cross-platform", "title": "Exporting to Other Platforms" },
-            { "slug": "exporting/windows", "title": "Windows" },
-            { "slug": "exporting/linux", "title": "Linux" },
-            { "slug": "exporting/macos", "title": "macOS" },
-            { "slug": "exporting/android", "title": "Android" },
-            { "slug": "exporting/ios", "title": "iOS" }
+            { "slug": "gameplay/rust-scripts", "title": "Scripting with Rust" },
+            { "slug": "gameplay/input", "title": "Input" },
+            { "slug": "gameplay/physics", "title": "Physics" },
+            { "slug": "gameplay/navigation", "title": "Navigation" },
+            { "slug": "gameplay/game-ui", "title": "Game UI" },
+            { "slug": "gameplay/saving", "title": "Saving and Loading" },
+            { "slug": "gameplay/multiplayer", "title": "Multiplayer" }
           ]
         },
         {
-          "category": "Marketplace",
+          "category": "Shipping Your Game",
           "pages": [
-            { "slug": "marketplace/browsing", "title": "Browsing & Installing" },
-            { "slug": "marketplace/publishing", "title": "Publishing Assets" },
-            { "slug": "marketplace/credits", "title": "Wallet & Payments" }
+            { "slug": "shipping/exporting", "title": "Exporting Your Game" },
+            { "slug": "shipping/platforms", "title": "Platforms" },
+            { "slug": "marketplace/marketplace", "title": "The Marketplace" }
           ]
         }
       ]
     },
     {
-      "group": "Scripting Reference",
-      "level": "advanced",
-      "categories": [
-        {
-          "category": "Languages & API",
-          "pages": [
-            { "slug": "scripting/rust-scripts", "title": "Rust Scripts" },
-            { "slug": "api/scripting", "title": "Scripting API" },
-            { "slug": "api/material", "title": "Material API" },
-            { "slug": "api/material-node-reference", "title": "Material Node Reference" }
-          ]
-        }
-      ]
-    },
-    {
-      "group": "Engine Internals",
+      "group": "Engine Development",
       "level": "advanced",
       "categories": [
         {
           "category": "Setup",
           "pages": [
             { "slug": "setup/building-from-source", "title": "Building from Source" },
-            { "slug": "setup/docker", "title": "Installing Docker" },
+            { "slug": "setup/architecture", "title": "Architecture" },
             { "slug": "setup/project-structure", "title": "Project Structure" },
-            { "slug": "setup/architecture", "title": "Architecture" }
+            { "slug": "setup/cross-compiling", "title": "Cross-Compiling" }
+          ]
+        },
+        {
+          "category": "Scripting Internals",
+          "pages": [
+            { "slug": "scripting/rust-scripts", "title": "Rust Scripts" },
+            { "slug": "scripting/scripting-system", "title": "The Scripting System" },
+            { "slug": "scripting/script-extensions", "title": "Script Extensions" },
+            { "slug": "scripting/script-backends", "title": "Script Backends" }
           ]
         },
         {
           "category": "Engine Core",
           "pages": [
-            { "slug": "engine-core/ecs", "title": "ECS & Bevy" },
-            { "slug": "engine-core/components", "title": "Creating Components" },
-            { "slug": "engine-core/systems", "title": "Writing Systems" },
-            { "slug": "engine-core/resources", "title": "Resources & State" },
+            { "slug": "engine-core/ecs", "title": "ECS and Bevy" },
+            { "slug": "engine-core/scenes", "title": "Scenes" },
+            { "slug": "engine-core/components", "title": "Components" },
+            { "slug": "engine-core/systems", "title": "Systems" },
+            { "slug": "engine-core/resources", "title": "Resources and State" },
             { "slug": "engine-core/asset-pipeline", "title": "Asset Pipeline" },
-            { "slug": "engine-core/svg", "title": "SVG Images" },
             { "slug": "engine-core/file-watching", "title": "File Watching" },
-            { "slug": "engine-core/streaming", "title": "Streaming" }
+            { "slug": "engine-core/streaming", "title": "Streaming" },
+            { "slug": "engine-core/svg", "title": "SVG Images" }
           ]
         },
         {
           "category": "Editor Development",
           "pages": [
-            { "slug": "editor-dev/panels", "title": "Building Editor Panels" },
-            { "slug": "editor-dev/widgets", "title": "Custom Widgets" },
-            { "slug": "editor-dev/theming", "title": "Theming System" },
+            { "slug": "editor-dev/panels", "title": "Editor Panels" },
+            { "slug": "editor-dev/widgets", "title": "Widgets" },
+            { "slug": "editor-dev/reactivity", "title": "Reactivity" },
+            { "slug": "editor-dev/theming", "title": "Theming" },
             { "slug": "editor-dev/inspector-fields", "title": "Custom Inspector Fields" },
             { "slug": "editor-dev/undo", "title": "Making Edits Undoable" },
-            { "slug": "editor-dev/reactivity", "title": "Reactive UI" }
+            { "slug": "editor-dev/companion", "title": "The Companion" }
           ]
         },
         {
-          "category": "Extending",
+          "category": "Extending the Engine",
           "pages": [
-            { "slug": "extending/plugins", "title": "Building Plugins" },
-            { "slug": "extending/native-plugins", "title": "Native Plugins (full World)" },
-            { "slug": "extending/plugin-bus", "title": "Talking to Other Plugins (bus)" },
-            { "slug": "extending/plugin-lifecycle", "title": "From Plugin to Marketplace" },
-            { "slug": "extending/prebuilt-plugins", "title": "Prebuilt Plugins" },
-            { "slug": "extending/panels", "title": "Editor Panels from a Plugin" },
-            { "slug": "extending/probes", "title": "Debug Probes" },
+            { "slug": "extending/plugins", "title": "In-Workspace Plugins" },
+            { "slug": "extending/native-plugins", "title": "Native Plugins" },
+            { "slug": "extending/publishing-plugins", "title": "Publishing Plugins" },
+            { "slug": "extending/plugin-bus", "title": "The Plugin Bus" },
             { "slug": "extending/editor-api", "title": "Editor Features from Code" },
+            { "slug": "extending/editor-panels", "title": "Editor Panels from a Plugin" },
+            { "slug": "extending/probes", "title": "Debug Probes" },
             { "slug": "extending/localization", "title": "Localization" },
-            { "slug": "extending/script-bindings", "title": "Script API Bindings" },
-            { "slug": "extending/script-backends", "title": "Script Backends (languages)" },
-            { "slug": "extending/audio-backends", "title": "Audio Backends (mixers)" },
-            { "slug": "extending/network-backends", "title": "Network Backends (HTTP)" },
-            { "slug": "extending/physics-backends", "title": "Physics Backends (engines)" },
+            { "slug": "extending/audio-backends", "title": "Audio Backends" },
+            { "slug": "extending/network-backends", "title": "Network Backends" },
+            { "slug": "extending/physics-backends", "title": "Physics Backends" },
             { "slug": "extending/post-processing", "title": "Post-Processing Effects" },
             { "slug": "extending/material-nodes", "title": "Custom Material Nodes" }
           ]
@@ -170,29 +152,28 @@
           "category": "Rendering",
           "pages": [
             { "slug": "rendering/pipeline", "title": "Render Pipeline" },
-            { "slug": "rendering/shaders", "title": "WGSL Shaders" },
-            { "slug": "rendering/camera", "title": "Camera System" },
+            { "slug": "rendering/shaders", "title": "Shaders" },
+            { "slug": "rendering/camera", "title": "Camera" },
             { "slug": "rendering/shadows", "title": "Shadows" },
-            { "slug": "rendering/water", "title": "Water & Oceans" },
-            { "slug": "rendering/wind", "title": "Wind" },
-            { "slug": "rendering/sun", "title": "Sun & Glare" },
-            { "slug": "rendering/clouds", "title": "Clouds" },
-            { "slug": "rendering/volumetric-fog", "title": "Volumetric Fog & Light Shafts" },
-            { "slug": "rendering/particle-system", "title": "Particle System (.vfx)" },
-            { "slug": "rendering/2d-lighting", "title": "2D Lighting" },
-            { "slug": "rendering/solari", "title": "Solari Ray-Traced GI" },
-            { "slug": "rendering/ssil", "title": "Screen-Space Indirect Lighting" },
+            { "slug": "rendering/atmosphere", "title": "Sky and Atmosphere" },
+            { "slug": "rendering/volumetric-fog", "title": "Volumetric Fog" },
+            { "slug": "rendering/particle-system", "title": "Particle System" },
+            { "slug": "rendering/solari", "title": "Solari Ray-Traced Lighting" },
+            { "slug": "rendering/ssil", "title": "SSIL" },
             { "slug": "rendering/dlss", "title": "DLSS" },
             { "slug": "rendering/virtual-geometry", "title": "Virtual Geometry" },
-            { "slug": "rendering/planar-reflections", "title": "Planar Reflections" }
+            { "slug": "rendering/planar-reflections", "title": "Planar Reflections" },
+            { "slug": "rendering/material-api", "title": "Material API" },
+            { "slug": "rendering/material-nodes-reference", "title": "Material Nodes Reference" }
           ]
         },
         {
-          "category": "Export & Packaging",
+          "category": "Packaging",
           "pages": [
-            { "slug": "packaging/export-templates", "title": "Building Export Templates" },
-            { "slug": "packaging/cross-compilation", "title": "Cross-Compilation" },
-            { "slug": "packaging/asset-packing", "title": "Asset Packing (rpak)" }
+            { "slug": "packaging/export-system", "title": "Export System" },
+            { "slug": "packaging/export-templates", "title": "Export Templates" },
+            { "slug": "packaging/asset-packing", "title": "Asset Packing" },
+            { "slug": "packaging/networking", "title": "Networking Internals" }
           ]
         },
         {
@@ -202,7 +183,7 @@
             { "slug": "contributing/ai-policy", "title": "AI Policy" },
             { "slug": "contributing/code-style", "title": "Code Style" },
             { "slug": "contributing/testing", "title": "Testing" },
-            { "slug": "contributing/releases", "title": "Releases & Nightlies" }
+            { "slug": "contributing/releases", "title": "Releases" }
           ]
         }
       ]

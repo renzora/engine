@@ -174,7 +174,7 @@ const SERVER_ENV: &str = "RENZORA_COMPANION_SERVER";
 /// the editor does those itself, as it did before there was a companion. Both
 /// speak the same protocol and each lists the job kinds it runs, so the
 /// editor never asks for one the companion cannot do (see
-/// `docs/r1-alpha8/editor-dev/standalone-companion.md`).
+/// `docs/r1-alpha8/editor-dev/companion.md`).
 fn companion_command(exe: &std::path::Path) -> std::process::Command {
     let declined = std::env::var_os(SERVER_ENV).is_some_and(|v| v == "0");
     let server = exe.with_file_name(format!("renzora-companion{}", std::env::consts::EXE_SUFFIX));

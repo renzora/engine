@@ -1,12 +1,8 @@
-# Creating Components
+# Components
 
-Define your own data components, make them survive scene save/load, and expose their fields in the editor's Inspector.
-
-This page assumes you already know the basics of Bevy components, queries, and the `[[package.metadata.renzora.plugin]]` plugin declaration — see [ECS & Bevy](/docs/r1-alpha8/engine-core/ecs) first. Everything here is about the two Renzora-specific layers on top of a plain component: **scene serialization** (`register_type`) and the **`#[derive(Inspectable)]`** editor card.
+Any Rust type can be a Bevy component. This page covers the two Renzora layers on top of a plain one: making it **save in scenes** (reflection and registration) and making it **editable in the Inspector** (`#[derive(Inspectable)]`). It assumes [ECS & Bevy](/docs/r1-alpha8/engine-core/ecs).
 
 ## A plain component
-
-Any Rust struct or enum can be a component. Derive `Component` and attach it to an entity:
 
 ```rust
 use bevy::prelude::*;
@@ -16,119 +12,82 @@ pub struct Inventory {
     pub items: Vec<String>,
     pub max_slots: usize,
 }
-
-fn spawn_chest(mut commands: Commands) {
-    commands.spawn((
-        Name::new("Chest"),
-        Transform::default(),
-        Inventory { items: vec![], max_slots: 20 },
-    ));
-}
 ```
 
-A plain component like this works at runtime, but it is **invisible to scene files and to the editor** until you add reflection (below). Nothing else is required to use it in systems and queries.
+This works in systems and queries straight away. It is invisible to scene files and to the editor until it is reflected and registered.
 
-## Making a component persist in scenes
+## Making it save
 
-Renzora scenes are RON files produced by `renzora_engine::scene_io`. Saving serializes the live ECS world through Bevy's reflection (`DynamicSceneBuilder`), so a component is only written to (and read back from) a scene if its type is **registered for reflection** and is **reflectable + serde-serializable**.
-
-The canonical form for a serializable gameplay component is:
+A scene stores components through reflection (see [Scenes](/docs/r1-alpha8/engine-core/scenes)), so a component is written only if its type is reflected and registered in the app's type registry:
 
 ```rust
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[derive(Component, Reflect, Serialize, Deserialize, Default, Clone, Debug)]
-#[reflect(Component, Serialize, Deserialize)]
+#[reflect(Component, Default, Serialize, Deserialize)]
 pub struct DayNightCycle {
-    /// 0.0 = midnight, 0.5 = noon
+    /// 0.0 is midnight, 0.5 is noon.
     pub time_of_day: f32,
-    /// hours of in-game time per real second
+    /// In-game hours per real second.
     pub cycle_speed: f32,
-    pub sun_color: [f32; 3],
 }
 ```
 
-What each piece does:
-
-| Derive / attribute | Why it's needed |
+| Piece | Why |
 |---|---|
-| `Component` | Makes it an ECS component. |
-| `Reflect` | Lets Bevy walk the type at runtime — required for any scene I/O. |
-| `Serialize` + `Deserialize` (serde) | The serializers used when serde reflection is enabled. |
-| `#[reflect(Component, ...)]` | Registers the `ReflectComponent` data so the scene loader can **insert** the type onto an entity, plus `Serialize`/`Deserialize` so round-tripping uses your serde impls. |
-| `Default` | Required by the loader to construct the value, and by `#[derive(Inspectable)]` (below). |
+| `Reflect` | Lets the scene code walk the value at run time |
+| `#[reflect(Component)]` | Registers `ReflectComponent`, which is how a load inserts the value onto an entity and a save reads it off |
+| `Default` + `#[reflect(Default)]` | Lets the loader and the Inspector construct one |
+| `Serialize`, `Deserialize` + `#[reflect(Serialize, Deserialize)]` | Optional. With them, the value is encoded by your serde impls instead of field by field through reflection |
 
-> A **marker** component (zero fields) only needs `#[derive(Component, Reflect, Default)]` + `#[reflect(Component)]` — there is nothing to serialize, so the serde derives are optional.
+A marker (no fields) needs only `#[derive(Component, Reflect, Default)]` and `#[reflect(Component)]`.
 
-### Register the type
-
-Deriving `Reflect` is not enough on its own — the type must be added to the app's type registry with `register_type`. Do this in a plugin's `build`:
+Register it from a plugin:
 
 ```rust
-use bevy::prelude::*;
-
+#[derive(Default)]
 pub struct DayNightPlugin;
 
 impl Plugin for DayNightPlugin {
     fn build(&self, app: &mut App) {
-        app.register_type::<DayNightCycle>();
-        app.add_systems(Update, advance_day_night);
+        app.register_type::<DayNightCycle>()
+            .add_systems(Update, advance_day_night);
+    }
+}
+
+fn advance_day_night(time: Res<Time>, mut cycles: Query<&mut DayNightCycle>) {
+    for mut cycle in &mut cycles {
+        cycle.time_of_day = (cycle.time_of_day + cycle.cycle_speed * time.delta_secs() / 24.0).fract();
     }
 }
 ```
 
 ```toml
-# Cargo.toml: declare the plugin (Runtime scope by default).
 [[package.metadata.renzora.plugin]]
-type = "DayNightPlugin"
+type = "DayNightPlugin"   # Runtime scope by default
 ```
 
-> **Register from a `Runtime`-scoped plugin (the plugin table's default), not an editor-only one.** Editor plugins ship only inside the removable `renzora_editor` bundle. If a type is registered *only* by an editor plugin, the shipped game (no bundle) never registers it, and the scene loader silently drops it on load — see the lossy-load note below.
+**Register from a Runtime plugin.** An Editor plugin only exists where the editor image is loaded. A type registered only there is unknown to the shipped game, and the game skips it when it loads the scene.
 
-### How save and load behave
+The rules a save and a load follow, briefly (the full version is on [Scenes](/docs/r1-alpha8/engine-core/scenes)):
 
-Knowing the rules avoids surprises:
+- Only entities with a `Name` are saved.
+- Resources are never saved.
+- Derived and runtime-only components (meshes, materials, physics bodies, animation state, render plumbing) are left out and rebuilt on load.
+- A component whose type is unknown, or whose value no longer fits the type, is skipped on load and reported; the rest of the scene loads.
+- A field added after scenes exist needs `#[reflect(default)]` and `#[serde(default)]`. A renamed type needs `renzora_bsn::register_component_alias(old, new)`. A moved type needs nothing.
 
-- **Only entities with a `Name` are saved.** `save_scene` queries `With<Name>`, so anonymous entities are skipped.
-- **Resources are never saved.** The builder calls `deny_all_resources()`; scenes carry entities + components only. Use resources for transient global state, not save data.
-- **Runtime/editor-only components are stripped.** Meshes, materials, cameras, the physics engine's own bodies and colliders (and the generated ones on a ragdoll's bones), animation runtime state, `bevy_ui` camera plumbing, and networking markers are explicitly denied; they get regenerated on load from their serializable companions (e.g. `MeshInstanceData`, `PhysicsBodyData`). Anything that fails to serialize is dropped too.
-- **Loading is lossy.** If a scene names a type that isn't registered, `load_scene` strips just that entry, keeps loading the rest, logs a warning, and fires a `SceneLoadedWithSkippedTypes` event. A scene from the editor that references a component your runtime build never registered will load with that component missing rather than failing.
+## Making it editable in the Inspector
 
-### Renaming or moving a component (scene compatibility)
-
-Scenes record each component by its reflected **type path** (e.g.
-`my_crate::gameplay::Health`). That path is derived from the type's Rust module,
-so refactors can change it and silently invalidate existing scene files. The
-loader handles this for you in two tiers:
-
-- **Moving a type** between modules or crates (or, say, splitting one big file
-  into submodules) is **automatic**. When the exact path isn't found, the loader
-  falls back to matching the **short name** (`Health`), which is unchanged by a
-  move. This is collision-safe — if two registered types share a short name, the
-  fallback declines rather than guess, so the component is skipped, never
-  mismatched. No action needed.
-- **Renaming a type** (the short name itself changes, `Health` → `Vitals`)
-  can't be matched by short name, so register a one-line migration alias at
-  startup so old scenes keep loading:
-
-  ```rust
-  // In the owning plugin's build():
-  renzora_bsn::register_component_alias("Health", "Vitals");
-  // The `old` key may be the old short name or the old full type path.
-  ```
-
-Either way, scenes heal on their next save (which writes the current path).
-
-## Making a component editable in the Inspector
-
-To give a component an editable card in the editor's Inspector, derive `renzora::Inspectable` and annotate the fields, as in this `Health`/`Movement` example:
+`#[derive(Inspectable)]` generates an Inspector card from the fields. The derive and `AppEditorExt` come from the editor contract, `renzora_editor_api`:
 
 ```rust
 use bevy::prelude::*;
-use renzora::{AppEditorExt, Inspectable};
+use renzora_editor_api::{AppEditorExt, Inspectable};
 
-#[derive(Component, Default, Reflect, Inspectable)]
+#[derive(Component, Reflect, Default, Inspectable)]
+#[reflect(Component, Default)]
 #[inspectable(name = "Health", icon = "HEART", category = "gameplay")]
 pub struct Health {
     #[field(speed = 1.0, min = 0.0, max = 10000.0)]
@@ -138,123 +97,82 @@ pub struct Health {
     #[field(name = "Shield")]
     pub has_shield: bool,
 }
-
-pub struct HealthEditorPlugin;
-
-impl Plugin for HealthEditorPlugin {
-    fn build(&self, app: &mut App) {
-        // Registers the type AND the Inspector card in one call.
-        app.register_inspectable::<Health>();
-    }
-}
 ```
 
-```toml
-[[package.metadata.renzora.plugin]]
-type = "HealthEditorPlugin"
-scope = "Editor"
-```
+`app.register_inspectable::<Health>()` calls `register_type::<Health>()` and registers the generated card. The derive adds none of `Component`, `Reflect` or `Default`; list them yourself.
 
-`register_inspectable::<T>()` (from the `AppEditorExt` trait) calls `register_type::<T>()` for you and then registers the generated `InspectorEntry`. `T` must implement `Component + Default + Reflect` — the derive does **not** add those, so list them yourself.
-
-> `Inspectable` does not derive `#[reflect(Component)]`. If the same component must also round-trip through scene files in the **shipped game**, follow the dual-plugin pattern in the next section so the type is registered (and serialized) at runtime, independently of the editor.
-
-### Enable the `editor` feature
-
-`Inspectable`, `AppEditorExt`, `register_inspectable`, and the `#[field(...)]` / `#[inspectable(...)]` attributes are all gated behind the `renzora` crate's `editor` feature (default features are empty). Your crate's `Cargo.toml` must opt in:
-
-```toml
-[dependencies]
-bevy = { workspace = true }
-renzora = { path = "../renzora", default-features = false, features = ["editor"] }
-```
-
-> Import from the crate root: `use renzora::{AppEditorExt, Inspectable};` or `use renzora::*;`. There is **no `renzora::prelude`** module.
-
-### `#[inspectable(...)]` — struct attributes
+### Struct attributes: `#[inspectable(...)]`
 
 | Attribute | Effect | Default |
 |---|---|---|
-| `name = "..."` | Card title in the Inspector. | Title-cased struct name |
-| `icon = "..."` | Phosphor icon constant (`SCREAMING_SNAKE_CASE`, e.g. `HEART`, `SNEAKER_MOVE`); lowercased to a kebab-case glyph name. | `"CUBE"` |
-| `category = "..."` | The Inspector page the card appears on, which is also its group in Add Component (`"physics"`, `"rendering"`, ...; full list in [Editor API](../extending/editor-api.md#declarative-fields)). | `"object"` |
-| `type_id = "..."` | Stable string id for the entry. | snake_case of the struct name |
+| `name` | Card title | The struct name, title-cased |
+| `icon` | Phosphor icon constant in `SCREAMING_SNAKE_CASE` (`HEART`, `SNEAKER_MOVE`), converted to the kebab-case glyph name | `CUBE` |
+| `category` | The Inspector page the card is on, also its group in Add Component (see [Editor API](/docs/r1-alpha8/extending/editor-api)) | `object` |
+| `type_id` | Stable string id for the entry | The struct name in snake_case |
 
-### `#[field(...)]` — field attributes
+### Field attributes: `#[field(...)]`
 
 | Attribute | Effect |
 |---|---|
-| `name = "..."` | Override the field's label (default: title-cased field name). |
-| `speed = <f32>` | Drag sensitivity for `Float`/`Vec3` widgets. |
-| `min = <f32>` / `max = <f32>` | Clamp range for `Float` widgets. |
-| `skip` | Exclude the field from the Inspector entirely. |
-| `readonly` | Show the field as a non-editable debug string. |
+| `name` | The field's label (default: the field name, title-cased) |
+| `speed` | Drag sensitivity for float and vector widgets |
+| `min`, `max` | Clamp range for float widgets |
+| `skip` | Leave the field out of the card |
+| `readonly` | Show the value without letting it be edited |
 
-### Field-type mapping
+### Which widget a field gets
 
-The widget is inferred from the field's Rust type — there is no `type =` attribute:
+The widget is chosen from the field's Rust type:
 
-| Rust type | Inspector widget |
+| Field type | Widget |
 |---|---|
-| `f32`, `f64` | `Float` drag (honours `speed`/`min`/`max`) |
-| `bool` | checkbox |
-| `Vec3` | three-component drag (honours `speed`) |
-| `String` | single-line text input |
-| `Color` | color picker |
-| anything else | read-only debug string |
+| `f32`, `f64` | Float drag (`speed` default 0.01; honours `min`, `max`) |
+| `bool` | Checkbox |
+| `Vec3` | Three-component drag (`speed` default 0.1) |
+| `String` | Text input |
+| `Color` | Colour picker |
+| Anything else, including integers | Read-only text |
 
-> Fields named `enabled` and any field starting with `_p` are skipped automatically — they are reserved for the post-process effect macro's padding/toggle convention.
+Fields named `enabled`, and fields whose names start with `_p`, are skipped: those names are reserved by the post-process effect macro. The derive only accepts structs with named fields. For widgets the derive cannot produce (integers, enums, asset paths), register an `InspectorEntry` by hand; see [Inspector Fields](/docs/r1-alpha8/editor-dev/inspector-fields).
 
-## The dual-plugin pattern (data + editor)
+## Data and editor in one crate
 
-Runtime plugins (rlibs, declared in a `[[package.metadata.renzora.plugin]]` table) ship in every build. Editor plugins ship only in the `renzora_editor` bundle and are filtered by `PluginScope` — there is **no "both" scope**, so a feature that needs runtime data *and* an editor card ships **two plugins**:
-
-```rust
-use bevy::prelude::*;
-
-// Always shipped: registers the type so it round-trips in editor AND game.
-pub struct HealthPlugin;
-impl Plugin for HealthPlugin {
-    fn build(&self, app: &mut App) {
-        app.register_type::<Health>();
-        app.add_systems(Update, tick_health);
-    }
-}
-
-// Editor-only: adds the Inspector card (and re-registers the type for the editor).
-#[cfg(feature = "editor")]
-pub mod editor {
-    use bevy::prelude::*;
-    use super::Health;
-
-    pub struct HealthEditorPlugin;
-    impl Plugin for HealthEditorPlugin {
-        fn build(&self, app: &mut App) {
-            use renzora::AppEditorExt;
-            app.register_inspectable::<Health>();
-        }
-    }
-}
-```
+A plugin's scope is either `Runtime` or `Editor`, never both, and the editor contract must stay out of a lean game export. Engine crates solve this with an optional dependency behind their own `editor` feature, on by default and switched off by lean exports:
 
 ```toml
-[[package.metadata.renzora.plugin]]
-type = "HealthPlugin"                  # Runtime scope
+[features]
+default = ["editor"]
+editor = ["dep:renzora_editor_api"]
 
-[[package.metadata.renzora.plugin]]
-type = "editor::HealthEditorPlugin"    # the cfg gate on `mod editor` is reproduced
-scope = "Editor"
+[dependencies]
+bevy = { workspace = true }
+renzora_editor_api = { path = "../api/renzora_editor_api", optional = true }
 ```
 
-This is how Renzora's own dual-mode crates are split (e.g. the runtime `renzora_<name>` crate plus a `renzora_<name>/editor` subcrate). The runtime half guarantees the component is registered and serializable in the shipped game; the editor half adds the authoring UI.
+```rust
+impl Plugin for HealthPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_systems(Update, regenerate);
 
-## Components vs. resources
+        #[cfg(feature = "editor")]
+        app.register_inspectable::<Health>();
+        #[cfg(not(feature = "editor"))]
+        app.register_type::<Health>();
+    }
+}
+```
+
+The type is registered in every build, which is what keeps scenes loading in the game; only the card depends on the feature. `renzora_ik` is a real example. When the editor side is larger than a few registrations, split it into an Editor-scoped plugin in a `renzora_<name>/editor` subcrate instead, and keep `register_type` in the runtime crate.
+
+A native plugin writes the same code against `renzora`: `renzora::{AppEditorExt, Inspectable}`, with the editor-only registration inside `renzora::editor! { ... }` so it is compiled out of a lean game build. See [Native Plugins](/docs/r1-alpha8/extending/native-plugins).
+
+## Components or resources
 
 | | Component | Resource |
 |---|---|---|
-| Attached to | an entity | the world (one global instance) |
-| Accessed via | `Query<&MyComponent>` | `Res<MyResource>` / `ResMut<MyResource>` |
-| Use for | per-entity data | global state, config |
-| Saved in scenes | yes (if reflected + registered + on a named entity) | **no** (`deny_all_resources`) |
+| Lives on | An entity | The world, one instance |
+| Accessed with | `Query<&T>` | `Res<T>`, `ResMut<T>` |
+| Use for | Per-entity data | Global state and configuration |
+| Saved in scenes | Yes, if reflected, registered and on a named entity | No |
 
-For resources, message/observer events, systems, and scheduling, see [ECS & Bevy](/docs/r1-alpha8/engine-core/ecs).
+Resources are covered on [Resources & State](/docs/r1-alpha8/engine-core/resources).

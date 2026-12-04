@@ -1,382 +1,401 @@
 # Virtual Geometry
 
-Virtual geometry lets a model carry far more triangles than ordinary rendering
-could afford. The mesh is cut into clusters of up to 128 triangles, and each
-cluster is drawn at the level of detail its distance from the camera calls
-for: full detail up close, simplified further away, never more than about a
-pixel of difference from the full-detail surface. Clusters outside the view
-are skipped. All of this happens on the GPU, every frame, for every camera.
+Virtual geometry draws a model as clusters of at most 128 triangles, each at
+the level of detail its distance from the camera calls for, chosen, culled and
+rasterized on the GPU every frame for every view. A cluster is simplified only
+as far as it stays within `lod_error_pixels` (default 1.0) of the full-detail
+surface on screen, so the triangle count on screen stays roughly even however
+much detail the source mesh carries.
 
-It is on by default, for every model in a project. Nothing has to be set up.
+It is on by default for every model in a project. The code lives in three
+crates:
 
-## Models are stored as `.rvg`
-
-Importing a model in any format (FBX, OBJ, glTF, USD, ...) stores it as one
-`.rvg` file:
-
-```
-models/bistro/Bistro.rvg
-models/bistro/materials/...
-models/bistro/textures/...
-```
-
-An `.rvg` model holds two things: the model's scene (its nodes, names,
-materials, skeleton, blend shapes and cameras, as glTF) and its geometry as
-clusters with their levels of detail. The asset browser shows it as a
-**Model** with a thumbnail, and it is dragged into a scene, placed and
-animated exactly as a `.glb` was. Building takes a few seconds for a large
-model (the 2.8 million triangle Bistro scene takes about five), once, at
-import.
-
-Each mesh in the scene keeps a coarser copy of itself (about a third of its
-triangles for Bistro; small meshes keep all of them), which is what shadows,
-physics and picking read while the clusters draw the detail. Solari traces the
-full detail instead, rebuilt from the clusters while it is switched on: the
-coarser surface sits slightly off the drawn one, and traced it would cast
-black patches across the model. The full-detail
-geometry is stored once, in the clusters. For Bistro's exterior the `.rvg` is
-87 MB, where the `.glb` plus its virtual geometry used to be 211 MB. Textures
-are separate `.rmip` files beside it, as before.
-
-The rigging, weight painting and blend shape tools edit an `.rvg` model in
-place, as they edited a `.glb`: they work on the full-detail model and store
-the result back as `.rvg`. **Export with Clips** still writes a `.glb`, for
-use outside the engine.
-
-### Projects with `.glb` models
-
-A project from before models were stored as `.rvg` keeps working as it was:
-each `.glb` has an `.rvg` beside it holding only its virtual geometry, which
-the editor builds by itself, in the background:
-
-- when a project opens, every `.glb` is checked, and any without a current
-  `.rvg` is converted;
-- a `.glb` added or edited while the project is open is converted again when it
-  changes;
-- an export checks every `.glb` before it packs the project.
-
-A `.glb` model renders as ordinary geometry until its `.rvg` is ready, then
-switches over without a reload. That `.rvg` is current when it was built from
-exactly this `.glb` by this version of the builder, both recorded in its
-header, and deleting it is always safe: the editor rebuilds it. The asset
-browser hides it, since it is part of the `.glb` beside it, and it gets no
-thumbnail. It holds no scene, so it is not a model to place: place the `.glb`.
-A scene entity that names it anyway loads nothing, with a warning in the log.
-
-The same goes for a `.glb` copied into a project folder without importing it,
-from a file manager or a tool. It gets an `.rvg` beside it like any other, and
-renders with the materials inside it: only an imported model has the
-`materials/` folder of editable `.material` files its meshes are bound to.
-
-When such a project opens, the Console says how many models are stored as
-`.glb`. **Convert Models to RVG...** in the command palette (`Ctrl+P`) turns
-them into `.rvg` models, after asking:
-
-- each `.glb` is built into an `.rvg` of the same name, replacing its sidecar;
-- every scene, material and script that names the model is updated to the new
-  path, the open scene included, exactly as when a file is renamed in the
-  asset browser;
-- only then is the `.glb` deleted. A model that fails to convert is left as it
-  was, with the reason in the Console.
-
-`.glb` files under `exports/` are left alone. If an `.rvg` model of the same
-name already exists, both files are kept and the Console says so.
-
-## Seeing it work
-
-The viewport's **Display ▸ Visualization ▸ Virtual Geometry** submenu has five
-views. Each colours what virtual geometry drew and greys out every other mesh,
-so ordinary geometry (and anything that did not convert) stands out. The sky
-keeps its colour:
-
-| View | Colours by | What to look for |
-|---|---|---|
-| **Clusters** | cluster | Patches of up to 128 triangles. Up close they are small; far away a single cluster covers a large area, because a coarser level was chosen. |
-| **Triangles** | triangle | The actual triangle density on screen. It stays roughly even as you move, which is the point. |
-| **LOD Level** | level of detail | Green is full detail, then yellow, orange, red and purple for each coarser level. Pull the camera back and watch the colours move outward. |
-| **Instances** | converted mesh | Which meshes are virtual geometry at all. |
-| **Residency** | streaming | Green where the detail the camera wants is in GPU memory, red where a coarser level stands in for it. Red flashes and turns green as you move; red that stays means the memory budget has no room for that detail (see Streaming). |
-
-The views apply to editor viewports only; a game, whether played from the
-editor or exported, never shows them.
-
-## Streaming
-
-Only the detail the cameras need is kept in GPU memory, within a budget set
-per project:
-
-```toml
-[rendering]
-virtual_geometry_budget_mb = 512   # the default
-```
-
-A model arrives with only its coarsest level loaded, which is always kept.
-Each frame the renderer notes which parts of the screen want more detail than
-is loaded, and the finer data is uploaded over the next frames, coarse levels
-first, at most 16 MB a frame so a sudden camera cut does not stall. A region
-asked for brings the finer levels below it along in the same frame, while the
-16 MB and free memory allow, so a model reaches full detail in a frame or two
-rather than a level every few frames. Until it arrives the coarser level stays
-on screen in its place: detail sharpens in, but nothing is ever missing. When
-the budget is full, the detail drawn least recently is evicted to make room;
-detail brought along but never drawn ages out the same way.
-
-With Solari on this matters beyond sharpness: Solari traces the full detail,
-so while a coarser level is drawn the two do not line up, and light leaks
-through the gap as bright or black patches. For the same reason, while Solari
-is on, virtual geometry draws its finest level wherever it is loaded, rather
-than the coarsest one within a pixel of it: even a fraction of a pixel between
-the drawn and the traced surface showed as black patches and gaps in curtain
-folds and at grazing edges. Clusters still stream and cull per view, so this
-costs triangles drawn, not memory.
-
-When a model arrives, its skinned meshes upload whole and every one of its
-coarsest groups uploads at once. The GPU buffers that hold them grow once to
-fit that whole batch, rather than step by step for each piece, so a model
-appearing never briefly holds several superseded copies of the pool.
-
-The budget caps memory; it is not a target. A scene that fits uses what its
-views need and no more, so most projects never reach it. Lower it for
-low-memory hardware: the cost is detail that stays coarse up close, never a
-hole.
-
-## Terrain
-
-Terrain chunks are drawn as virtual geometry too, from clusters the editor
-builds as the ground settles and saves under `terrain_clusters/`. See
-[Terrain: Virtual geometry](../editor/terrain.md#virtual-geometry).
-
-## Mixing with ordinary geometry
-
-Virtual and ordinary geometry render side by side in one scene, and share
-lighting, shadows, post-processing, TAA, DLSS and Solari. They occlude each
-other correctly, because both write the same depth buffer.
-
-Some things stay ordinary geometry for now, automatically:
-
-| Stays ordinary | Why |
+| Crate | What it holds |
 |---|---|
-| Node-graph materials that read particle inputs | Particle inputs come from the particle pipeline's own vertex stage. |
-| Plugin materials | A material type converts only once it is registered for virtual geometry (below). |
-| Wind-animated meshes | Their vertices move every frame. |
-| Transmissive materials (refraction: **Specular** or **Diffuse Transmission** above zero) | They refract a copy of the scene behind them, which Bevy draws in a pass of its own. Plain blended glass converts (below). |
-| **Alpha Mode: Alpha To Coverage** | It needs multisampling, which views drawing virtual geometry do not use. |
-| Meshes with morph targets (blend shapes, such as a face rig's) | Their vertices move by amounts the clusters have no record of. The rest of the character still converts. |
-| Points and lines | Not triangles. |
+| `crates/renzora_rvg` | The `.rvg` file format, the builder (`bake`, on meshoptimizer's cluster LOD builder) and the model loader (`model`) |
+| `crates/renzora_virtual_geometry` | The renderer: which meshes convert (`attach.rs`, `material.rs`), the GPU scene, streaming and the passes (`render/`), and the WESL shaders (`shaders/`) |
+| `crates/renzora_virtual_geometry/editor` | The background converter for `.glb` models, the `.glb` to `.rvg` migration, and the **Standard Geometry** inspector entry |
 
-A model is converted mesh by mesh: if half of it qualifies, that half is
-virtual geometry and the rest renders as before. The Console says which meshes
-of a converted model stayed ordinary geometry and why, one line per model.
+## The `.rvg` file
+
+An import stores a model as one `.rvg` file. It holds the model's clusters and,
+since format version 4, the model's scene: the GLB it was built from, with each
+converted primitive's triangles replaced by a coarser **proxy**. Textures stay
+separate (`.rmip` files beside the model).
+
+The header is 20 uncompressed bytes so staleness can be checked from a file's
+first bytes (`renzora_rvg::Header::read`); the body is one zstd frame:
+
+```text
+"RVG1"            magic
+u32               format version (VERSION, currently 4)
+u32               builder version (BUILDER_VERSION, currently 5)
+u64               source hash: FNV-1a of the .glb it was built from
+u64               length of the body once decompressed
+zstd frame        per mesh: glTF mesh and primitive index, attribute flags,
+                  vertex arrays, clusters, cluster vertices (delta coded),
+                  cluster triangles, groups, DAG nodes, proxy threshold;
+                  then, optionally, the model's scene as a GLB
+```
+
+The full layout, including which arrays are byte-shuffled for compression, is
+the module doc of `crates/renzora_rvg/src/lib.rs`. An `.rvg` is *current* when
+its header records the hash of the source it was built from and this
+`BUILDER_VERSION` (`Header::is_current`). Bumping `BUILDER_VERSION` is how a
+change to the simplifier reaches every project: every older file is rebuilt.
+
+### Loading
+
+`renzora_rvg::model::RvgModelPlugin` registers an `.rvg` loader that hands the
+embedded GLB to Bevy's own `GltfLoader`, built the same way `GltfPlugin`
+builds it, with the `.rvg`'s load context. The root asset of `x.rvg` is
+therefore a `Gltf` with the usual labels (`x.rvg#Scene0`,
+`x.rvg#Mesh0/Primitive0`), and the clusters are the labeled sub-asset
+`x.rvg#Clusters` (`renzora_rvg::CLUSTERS_LABEL`). Everything that places,
+binds, animates or inspects a `Handle<Gltf>` takes an `.rvg` model unchanged.
+
+### Building
+
+`renzora_rvg::bake::build_model(glb)` clusterizes every triangle primitive,
+groups neighbouring clusters, simplifies each group with its outer border
+locked, splits the result into the clusters of the next coarser level, and
+repeats until nothing simplifies further. Every cluster records its own error
+and its group's simplified error, each with a bounding sphere. Because errors
+only grow up the DAG and every cluster of a group shares the group's bound,
+picking each cluster on its own (draw it when its own error is under the
+threshold and its group's is not, `Cluster::selected`) always gives a
+crack-free surface, whatever mix of levels that is.
+
+Two inputs change how a mesh is simplified:
+
+- **Alpha-masked primitives** (`MeshInput::cutout`, from a glTF `MASK`
+  material) never fall back to sloppy simplification. A canopy of separate
+  cards keeps its outline at a distance instead of thinning out; the cost is
+  that such a mesh reaches its coarsest level early and keeps most of its
+  triangles far away. It still gains the culling.
+- **Skinned primitives** are simplified with regularization, which keeps
+  triangle density even so coarser levels still bend cleanly at the joints.
+
+`MeshInput::lock_open_borders` keeps every open edge at full detail at every
+level. Terrain chunks use it: each chunk is built separately, and two chunks
+simplifying their shared edge independently would open pinholes along the seam.
+
+### The proxy
+
+Each converted primitive in the scene keeps a coarser proxy: the full mesh up
+to `PROXY_FULL_DETAIL` (1,024) triangles, otherwise about a quarter of the
+original triangles (`PROXY_RATIO`), never fewer than 1,024. The proxy is the
+entity's `Mesh3d`, and it is what shadow maps, physics and picking read while
+the clusters draw the detail. Full-detail geometry is stored once, in the
+clusters.
+
+`renzora_rvg::bake::full_detail_glb` rebuilds the original GLB, every proxy
+swapped back for the full-detail triangles. Tools that edit a model's geometry
+work on that and turn the result back into an `.rvg` with `build_model`. Code
+that cannot link the builder (a native plugin writing models of its own) gets
+it through `renzora_project_api::install_model_file_builder`, which the editor
+installs.
+
+## Which meshes convert
+
+A mesh converts when all of these hold (`attach.rs`):
+
+- it was loaded as a primitive of a model that has an `.rvg` (the model is an
+  `.rvg`, or a `.glb`/`.gltf` with an `.rvg` of the same name beside it), and
+  that file has an entry for the primitive;
+- its material type is registered for virtual geometry and classifies the
+  material as drawable;
+- it has no `MeshMorphWeights` (blend shapes move vertices the clusters have no
+  record of) and no `VisibilityRange` (a mesh in a distance-LOD band belongs to
+  that older system, and converting it would draw it at every distance on top
+  of its siblings);
+- neither it nor any ancestor carries `StandardGeometry`;
+- `VirtualGeometrySettings::enabled` is true.
+
+Points and lines have no entry in the file. A model is converted mesh by mesh,
+so a character with a blend-shape face converts everything but the face. For a
+model that has an `.rvg`, the Console says which of its meshes stayed ordinary
+geometry and why, one line per model and reason.
+
+### What conversion changes
+
+The entity keeps its `Mesh3d`. Adding `VirtualGeometry { file, mesh, source }`
+swaps `Mesh3d` for `VirtualGeometry` in the entity's `VisibilityClass` (an
+`on_add` hook), which takes it out of Bevy's camera passes (opaque, prepass,
+deferred) while physics, picking and shadow passes still see the mesh.
+Removing the component swaps the class back, so falling back is one `remove`.
+`detach` does that when the mesh or material changes under it, an ancestor
+gains `StandardGeometry`, or the setting turns off.
+
+When virtual geometry does not draw a mesh of an `.rvg` model (switched off,
+opted out, a material it cannot shade, no renderer at all, the web),
+`full_detail` swaps its `Mesh3d` for a full-detail mesh rebuilt from the
+clusters (cached per file and mesh) and puts the proxy back when virtual
+geometry takes the mesh again. A `.glb` model needs no swap: its own mesh is
+the full detail.
+
+While any mesh is virtual geometry, `disable_msaa` sets `Msaa::Off` on every
+`Camera3d`: the visibility buffer holds one sample per pixel, so a
+multisampled view would be missing the converted meshes. Editor viewports and
+game cameras already run without MSAA; this catches preview and thumbnail
+cameras.
 
 ### Materials
 
-Plain materials and node-graph materials both convert, opaque or cut-out. A
-node graph runs exactly as it does on ordinary geometry: its generated shader
-gains a second entry that reads the surface from virtual geometry, and the
-graph body is unchanged. Graph nodes that sample textures use the screen's own
-derivatives there, so a pixel on the very edge of a surface may pick a slightly
-blurrier mip level than it would on ordinary geometry.
-
-**For plugin authors:** a material type opts in with
+The renderer is generic over material types. A type opts in with
+`VirtualGeometryAppExt::add_virtual_geometry_material`, giving a classifier
+that returns `None` (stay ordinary geometry) or a `VgSurface`:
 
 ```rust
-use renzora_virtual_geometry::{VirtualGeometryAppExt, VgSurface};
+use renzora_virtual_geometry::{VgSurface, VirtualGeometryAppExt};
 
 app.add_virtual_geometry_material::<MyMaterial>(|material| {
-    // None keeps this material's meshes ordinary geometry.
     Some(VgSurface { masked: false, double_sided: false, transparent: false })
 });
 ```
 
-Its shaders must handle `MESHLET_MESH_MATERIAL_PASS` the way Bevy's PBR
-shaders do (taking `VertexOutput` from
-`bevy_pbr::meshlet::visibility_buffer_resolve`), and its bind group must start
-with `StandardMaterial`'s bindings, which the cut-out pass and the prepass
-read. A `transparent` material is shaded by its ordinary forward fragment
-shader instead, so it needs neither.
+| Field | Meaning |
+|---|---|
+| `masked` | Rasterized by the pass that cuts out by alpha |
+| `double_sided` | Rasterized without back-face culling |
+| `transparent` | Drawn in Bevy's transparent pass, sorted with every other transparent object, instead of through the visibility buffer |
 
-### Foliage and other cut-outs
+A system per registered type keeps a type-erased `VgMaterial` on each mesh
+using that type; everything downstream reads only that. Three types are
+registered by the engine:
 
-Alpha-tested materials (**Alpha Mode: Mask**: leaves, grass, fences, chain
-link) convert too. They are rasterized by a pass that reads the material's
-base colour alpha and drops what falls below the cutoff, so each card covers
-only the shape cut into its texture.
+| Material | Registered by | Classification |
+|---|---|---|
+| `StandardMaterial` | `renzora_virtual_geometry` | `classify_standard` |
+| `GraphMaterial` (node graphs) | `renzora_runtime` | Only when its compiled shader has the visibility buffer branch, then `classify_standard` on its base |
+| `TerrainSurfaceMaterial` | `renzora_runtime` (`terrain_vg.rs`) | Always opaque and single-sided |
 
-They are simplified differently from solid meshes. The outline of every card is
-kept exactly, so a tree does not thin out or shrink as it recedes; only the
-inside of larger connected leaf meshes is simplified. The trade is that a
-canopy of separate cards reaches its coarsest level early and stays at about
-its full triangle count far away. It still gains the culling.
+The last two are registered in `renzora_runtime`, where both crates are
+linked, so neither depends on the other.
 
-### Glass and other blended materials
+`classify_standard` returns:
 
-Materials with **Alpha Mode: Blend**, **Premultiplied**, **Add** or **Multiply**
-(windows, bottles, visors, water surfaces, holograms) convert too. They get
-the same culling and level of detail, and are then drawn in the ordinary
-transparent pass, sorted back to front with every other transparent object
-in the scene, virtual or not, exactly as ordinary geometry is: one sort per
-mesh, by the centre of its bounds.
+| Alpha mode | Result |
+|---|---|
+| `Opaque` | drawn |
+| `Mask` | drawn, `masked` |
+| `Blend`, `Premultiplied`, `Add`, `Multiply` | drawn, `transparent` |
+| `AlphaToCoverage` | not drawn: it needs MSAA |
 
-The virtual geometry debug views do not colour them, since they never reach
-the buffer those views read; they show greyed out like ordinary geometry.
+and refuses any material with `specular_transmission` or
+`diffuse_transmission` above zero, because Bevy renders refraction in a phase
+of its own that reads a copy of the opaque scene. `double_sided` is set from
+`double_sided` or a `cull_mode` of `None`.
 
-### Animated characters
+A node graph lacks the visibility buffer branch when it reads particle inputs
+(those come from the particle pipeline's own vertex stage) or when its shader
+was saved by a codegen older than version 2; the resolver compiles those live,
+so the second case heals itself. See
+[Material API](/docs/r1-alpha8/rendering/material-api).
 
-Skinned meshes (anything bound to a skeleton: characters, creatures, a
-swinging sign) convert like any other mesh, and animate exactly as before.
-Every frame the GPU moves each of their vertices by its joints, the same
-calculation ordinary rendering does, and the clusters are drawn from the moved
-vertices. Motion vectors come from the previous frame's pose, so TAA, DLSS and
-motion blur see the animation.
+A registered type's shaders must handle `MESHLET_MESH_MATERIAL_PASS` the way
+Bevy's PBR shaders do, reading `VertexOutput` from
+`bevy_pbr::meshlet::visibility_buffer_resolve` (this crate supplies that
+module, `shaders/resolve.wesl`), and its bind group must start with
+`StandardMaterial`'s bindings, which the masked raster pass and the prepass
+read for base colour, cutoff and flags. A `transparent` material is shaded by
+its ordinary forward pipeline with the vertex stage swapped, so it needs
+neither.
 
-Two differences from static meshes:
+Texture reads in a node graph use explicit gradients from the resolve pass
+(codegen version 4), so a texture on virtual geometry picks its mip from the
+surface's true UV derivatives rather than from screen quads that span
+unrelated micro-triangles.
 
-- The level of detail is picked from the character's resting pose, through its
-  transform. It is right for anything that moves about its own origin, which is
-  almost everything.
-- Clusters are not culled one by one against the view, because a joint can
-  carry a cluster far from where it rests (an arm raised over the head). The
-  character as a whole is still culled as an ordinary skinned mesh is.
+## A frame, per view
 
-When a skinned mesh is built, the simplifier is told to keep evenly sized
-triangles, so coarser levels still bend cleanly at the joints.
+The passes run in this order (`render/passes.rs`, `shaders/`):
 
-While any mesh is virtual geometry, 3D cameras render without MSAA (the same as
-in deferred mode). Every editor viewport and game camera already does; only a
-few preview cameras used it.
+1. **Skin** (`skin.wesl`, only when something is skinned). One compute
+   thread per output vertex deforms every skinned instance with Bevy's own
+   joint matrices, current and previous frame, into a shared buffer in world
+   space. The later passes read a skinned instance's vertices from there.
+   Doing it once here, rather than in the raster vertex shader, avoids
+   repeating the same matrix reads for every triangle that shares a vertex.
+2. **Cull** (`cull.wesl`). One thread per (instance, cluster) pair projects
+   both errors to pixels and keeps the clusters that are part of the cut and
+   inside the frustum. Single-sided survivors are appended from the front of
+   one list and double-sided ones from the back, feeding two indirect draws
+   with different cull modes; masked clusters go to buckets (one per material
+   bind group and cull mode; bindless materials share one), transparent ones
+   to a bucket per instance. Skinned clusters are not frustum-culled one by
+   one, because a joint can carry a cluster far from its rest-pose sphere; the
+   instance as a whole is culled by Bevy's visibility test, as an ordinary
+   skinned mesh is.
+3. **Raster** (`raster.wesl`, `raster_masked.wesl`). Hardware rasterization
+   into the visibility buffer (which cluster and triangle covers each pixel)
+   and the view's own depth buffer. This runs first in Bevy's prepass, before
+   any ordinary mesh, so it is what clears the depth; ordinary meshes then
+   load and test against it, and the two kinds occlude each other with no
+   extra work.
+4. **Material depth** (`material_depth.wesl`). Writes each covered pixel's
+   material id as depth.
+5. **Prepass and main opaque** (`material.wesl`, `resolve.wesl`). Each
+   material's own Bevy shader, compiled with `MESHLET_MESH_MATERIAL_PASS`,
+   runs once over a fullscreen triangle at its material depth, so the depth
+   test leaves it only its own pixels. It reads position, normal, UV and its
+   derivatives and tangent from the resolve module instead of a vertex stage,
+   and writes what an ordinary mesh would: normals, motion vectors and the
+   G-buffer in the prepass, lit colour in the forward pass ahead of Bevy's
+   own opaque pass.
 
-## Turning it off
+Because step 5 writes the same targets an ordinary mesh does, deferred
+lighting, SSAO, SSR, TAA, DLSS and Solari need no knowledge of virtual
+geometry. Motion vectors of a skinned instance come from the previous frame's
+pose, so TAA, DLSS and motion blur see the animation.
 
-- **For one model in a scene:** add the **Standard Geometry** component to the
-  model, or to any entity above it. Everything under it renders as ordinary
-  geometry.
-- **For the whole project:** in `project.toml`,
+**Transparent instances** skip steps 3 to 5. Each is queued as an item of
+Bevy's `Transparent3d` phase, drawn by its material's forward pipeline with
+the vertex stage swapped for `transparent.wesl`, which reads the instance's
+bucket of clusters. Being an item there is what sorts it back to front against
+every other transparent object, by the centre of its bounds. Clusters within
+one instance are not sorted, as Bevy does not sort the triangles of one mesh.
 
-  ```toml
-  [rendering]
-  virtual_geometry = false
-  ```
+## Streaming
 
-  `.rvg` models still load, and draw at full detail as ordinary geometry: the
-  full-detail mesh is rebuilt from the clusters when the model loads. Turning
-  it back on switches them back without a reload. `.glb` models are not
-  converted while it is off, and their sidecar `.rvg` files go unused.
+Only the detail the views need is kept on the GPU, within a budget set per
+project in `project.toml`:
 
-The same full-detail fallback is used wherever virtual geometry does not draw
-a mesh: under **Standard Geometry**, for a mesh whose material stays ordinary
-geometry, and on the web.
+```toml
+[rendering]
+virtual_geometry = true            # default
+virtual_geometry_budget_mb = 512   # default
+```
+
+Clusters are loaded and evicted a DAG group at a time, each loaded group a
+self-contained page in a pool: the vertices its clusters use, their vertex
+lists and their triangle bytes. Every cluster's record (bounds, errors) stays
+on the GPU whether its group is resident or not, because the cull pass needs
+it to know what to ask for. The loop (`render/streaming.rs`):
+
+1. The cull pass marks two bits per group: *requested* (finer clusters wanted
+   but missing) and *drawn*.
+2. After the frame is submitted, both bitsets are copied to a staging buffer,
+   cleared, and mapped; they reach the CPU a frame or two later.
+3. `Streaming::update` loads requested groups, coarse ones first and each
+   after the groups above it, within an upload budget of 16 MB per frame, and
+   makes room within the memory budget by evicting the groups drawn least
+   recently that nothing resident depends on.
+
+The cut rule gains one case for a partly resident mesh: a cluster whose own
+error is too large is still drawn while the finer clusters that would replace
+it are not resident, as their stand-in. That leaves no hole as long as
+residency is closed upward (a group is resident only while the groups its
+simplification fed are), which the manager keeps by loading parents before
+children and evicting children before parents. `renzora_rvg::GroupGraph`
+holds the rule; its tests check that every cut over random resident sets is
+watertight and that breaking the closure opens a crack.
+
+Roots are pinned, as the stand-in of last resort. Skinned meshes are pinned
+whole, as one page, because the skin pass deforms a mesh's vertices as one
+contiguous run.
+
+The budget caps memory; it is not a target. Lowering it costs detail that
+stays coarse up close, never a hole. The whole `.rvg` is held in system memory
+while its model is loaded; streaming decides only what is on the GPU.
+
+## Ray tracing
+
+The proxy sits slightly off the drawn surface, so a ray tracer must not trace
+it. A converted mesh of an `.rvg` model carries
+`renzora_render_api::TracedGeometry`: empty, it tells the tracer to skip the
+proxy. While `TracedGeometryWanted` exists (Solari inserts it when switched
+on), `traced_geometry` fills it with the full-detail mesh, which the tracer
+traces in place of `Mesh3d`, and empties it again afterwards. The full detail
+is built only on request because it costs what the model's ordinary meshes
+would have, in system and GPU memory.
+
+While `TracedGeometryWanted` exists, the renderer also uses an LOD threshold
+of 0: it draws the finest resident clusters, which are exactly the triangles
+the traced surface is built from. Even the sub-pixel gap between a simplified
+level and the full detail shows as black patches or light leaks once rays
+start from the drawn surface and meet the traced one. Clusters still stream
+and cull per view, so this costs triangles drawn, not memory.
+
+## Opting out
+
+- **One model:** add the `StandardGeometry` component (inspector: **Standard
+  Geometry**, under rendering) to the model or any ancestor. Removing it
+  converts the meshes again (`follow_opt_out`).
+- **The whole project:** `[rendering] virtual_geometry = false`.
+  `follow_project` reads it into `VirtualGeometrySettings::enabled`; turning
+  it back on converts again without a reload. `.rvg` models still load and
+  draw at full detail as ordinary geometry.
+- **The web:** the renderer needs storage buffers in every stage it uses,
+  which WebGL2 does not have, so on `wasm32` it is never installed and every
+  model draws through the full-detail fallback.
+
+## Projects with `.glb` models
+
+A project from before imports were stored as `.rvg` keeps each model as a
+`.glb` plus a sidecar `.rvg` holding only its clusters. The editor's converter
+(`editor/src/converter.rs`) keeps that sidecar current in the background: when
+a project opens every model is checked, and after that a model added or
+re-imported is checked again when the file watcher reports it. Models are
+built one at a time, on the async compute pool or in the companion process
+when one is running, because a build holds a model's whole vertex data and
+cluster hierarchy in memory. When a file lands, `RvgUpdated` tells the
+renderer, and the model switches over without a reload.
+
+When a project with `.glb` models opens, the Console says so.
+**Convert Models to RVG...** in the command palette (`Ctrl+P`) turns them into
+`.rvg` models after a confirmation (`editor/src/migrate.rs`): each `.glb` is
+built into an `.rvg` of the same name, an `AssetPathChanged` from the `.glb`
+to the `.rvg` rewrites every scene, material and script that names it (the
+open scene included), and only then is the `.glb` deleted, so a model that
+fails to convert is left exactly as it was. The sidecar converter pauses while
+this runs.
+
+The asset browser hides a sidecar `.rvg` beside a `.glb` of the same name; a
+model stored as `.rvg` shows as itself.
+
+## Debug views
+
+The viewport's Visualization menu has a **Virtual Geometry** submenu. Each
+view colours what virtual geometry drew and greys out everything else, so
+ordinary geometry stands out. They draw on editor viewport cameras only
+(`render/debug.rs`), never in a game.
+
+| View | Colours by |
+|---|---|
+| **Clusters** | cluster |
+| **Triangles** | triangle |
+| **LOD Level** | level of detail |
+| **Instances** | converted mesh |
+| **Residency** | whether the detail the camera wants is resident |
+
+Transparent instances never reach the visibility buffer these views read, so
+they show grey.
+
+## Terrain
+
+Terrain chunks are virtual geometry too. A terrain with `TerrainClusters`
+loads a `chunk_<x>_<z>.rvg` per chunk from its clusters folder, and a chunk is
+handed to the renderer for as long as that file was built from the mesh the
+chunk has now (`renzora_terrain::clusters::mesh_hash`). While a brush is
+changing the ground, or the file is missing or stale, the chunk draws the
+ordinary way with its distance levels; the editor builds new clusters once the
+ground stops changing. See `crates/renzora_runtime/src/terrain_vg.rs`.
 
 ## Exporting
 
-An export packs each `.rvg` model as it is, and each `.glb` model with its
-sidecar `.rvg`. The lean export's
-**Virtual Geometry** feature (under 3D rendering) is detected automatically
-when the project has models; untick it to leave the renderer out of the game,
-which then draws every model at full detail as ordinary geometry.
-
-Virtual geometry is not available on the web export: there, every model renders
-as ordinary geometry, `.rvg` models at full detail.
+The lean export's **Virtual Geometry** capability (3D rendering section) is
+detected when the project has `.rvg` files. Untick it to leave the renderer
+out of the game, which then draws every model through the full-detail
+fallback.
 
 ## Current limits
 
-- **Shadows** are drawn from each mesh's coarser copy (see above). They are
-  correct, but do not yet benefit from the level of detail, and a shadow's
-  edge can differ slightly from the full-detail surface.
-- **Solari** traces an ordinary full-detail mesh, built while Solari is on,
-  so an `.rvg` model's geometry is in memory a second time for as long as it
-  is. It does not use the level of detail. The drawn surface can be up to a
-  pixel off the traced one, so Solari starts its rays two pixels' width off
-  every surface; raising the renderer's `lod_error_pixels` above 2 would bring
-  back black patches on distant geometry.
-- The coarser copy is stored beside the clusters, so an `.rvg` model is
-  larger than its clusters alone. It is compressed, and reads in under a
-  second for Bistro.
-- The whole `.rvg` is held in system memory while its model is loaded;
-  streaming decides only what is on the GPU. Reading pages from disk on demand
-  comes later.
-- A page of streamed detail stands alone, so vertices shared between pages are
-  stored once in each. With everything loaded, Bistro's streamed data is 188 MB
-  where one shared copy was 125 MB; in practice only what the views need is
-  loaded. Its coarsest level, always resident, is 32 MB.
-- Skinned meshes are not streamed: each stays whole in GPU memory.
-
-## How it works
-
-For contributors. The code is in `crates/renzora_rvg` (the file format and the
-builder), `crates/renzora_virtual_geometry` (the renderer) and
-`crates/renzora_virtual_geometry/editor` (the background converter for `.glb`
-models, and the conversion to `.rvg` models).
-
-**The model file.** An `.rvg` model's compressed body ends with its scene, a
-GLB in which each converted primitive's triangles are its proxy (a coarse cut
-of the cluster DAG, compacted to the vertices it uses). `renzora_rvg::model`'s
-loader hands that GLB to Bevy's own `GltfLoader::load_gltf` with the `.rvg`'s
-load context, so the root asset of `x.rvg` is a `Gltf` with Bevy's usual
-labels (`x.rvg#Scene0`, `x.rvg#Mesh0/Primitive0`), and the clusters are the
-labeled sub-asset `x.rvg#Clusters`. Everything that loads a `Handle<Gltf>`
-works on it unchanged. A sidecar `.rvg` (no scene) loads the same way, as an
-empty scene plus its clusters. `renzora_rvg::bake::full_detail_glb` rebuilds
-the original GLB from the scene and the full-detail clusters, which the rig
-tools edit.
-
-**Building.** meshoptimizer's cluster LOD builder clusterizes each glTF
-primitive, groups neighbouring clusters, simplifies each group with its outer
-border locked, and repeats on the result until nothing simplifies further. That
-gives a DAG of clusters in which every cluster records its own error and its
-group's simplified error, each with a bounding sphere. Because errors only grow
-up the DAG and every cluster of a group shares its group's bound, picking each
-cluster on its own (draw it when its own error is under the threshold and its
-group's is not) always yields a crack-free surface.
-
-**Per frame, per camera:**
-
-0. If anything is skinned, a compute pass deforms every skinned instance's
-   vertices with Bevy's own joint matrices (current and previous frame) into a
-   shared buffer, in world space. The passes below read a skinned instance's
-   vertices from there instead of transforming its rest pose.
-1. A compute pass walks every (instance, cluster) pair, projects both errors to
-   pixels, keeps the clusters that are part of the cut and inside the frustum,
-   and appends them to a list feeding two indirect draws (single-sided and
-   double-sided), plus one per bucket of alpha-masked clusters (a bucket being
-   one material bind group and cull mode; with bindless materials, many
-   materials share one).
-2. A raster pass draws those clusters into a visibility buffer (which cluster
-   and triangle covers each pixel) and into the view's own depth buffer. It
-   runs first in the prepass, so ordinary meshes then depth-test against it.
-3. A pass writes each covered pixel's material id as depth.
-4. Each material's own Bevy shader runs once over a fullscreen triangle at its
-   material depth, so the depth test leaves it only its own pixels. Compiled
-   with `MESHLET_MESH_MATERIAL_PASS`, Bevy's PBR shaders read their surface
-   (position, normal, UV and its screen-space derivatives, tangent) from a
-   resolve module this crate supplies instead of a vertex stage, and write the
-   same targets an ordinary mesh would: lit colour in forward, the G-buffer in
-   deferred, normals and motion vectors in the prepass.
-
-Transparent clusters skip steps 2 to 4: the cull pass puts each transparent
-instance's clusters in a bucket of its own, and the instance is added to Bevy's
-transparent phase as an item, drawn by its material's forward pipeline with a
-vertex stage that reads the bucket's clusters.
-
-**Streaming.** Every cluster also records the group whose simplification made
-it. Groups are loaded and evicted whole, each as a self-contained page in a
-pool, and the cut rule gains one case: a cluster whose own error is too large
-is still drawn while the finer clusters that would replace it are not
-resident, as their stand-in. The cull pass asks for those, and marks what it
-drew; both come back to the CPU a frame or two later through a mapped buffer,
-and the streaming manager loads and evicts accordingly. The rule leaves no
-hole as long as residency is closed upward (a group is resident only while the
-groups its simplification fed are), which the manager keeps by loading parents
-before children and evicting children before parents. `renzora_rvg`'s
-`GroupGraph` holds the rule, and a test checks it on random resident sets:
-every cut is watertight, and breaking the closure opens a crack.
-
-A converted entity keeps its `Mesh3d`; only its visibility class changes, which
-takes it out of Bevy's camera passes while physics, picking and shadows keep
-using the mesh. For an `.rvg` model that mesh is the proxy; when virtual
-geometry does not draw it, `full_detail` swaps in a full-detail mesh built
-from the clusters (cached per mesh), and swaps the proxy back when it does.
-A converted proxy also carries the contract component
-`renzora::TracedGeometry`: empty, it tells a ray tracer not to trace the
-proxy, and while `renzora::TracedGeometryWanted` exists (Solari inserts it
-when switched on) `traced_geometry` fills it with the full-detail mesh, which
-Solari traces in place of `Mesh3d`.
+- Shadow maps draw each mesh's proxy, so they do not benefit from the level of
+  detail, and a shadow's edge can differ slightly from the drawn surface.
+- While Solari is on, an `.rvg` model's full detail is in memory a second time
+  as the traced mesh.
+- A page of streamed detail stands alone, so vertices shared between groups
+  are stored once in each page.
+- The whole `.rvg` stays in system memory while its model is loaded; pages are
+  not read from disk on demand.

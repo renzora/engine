@@ -1,8 +1,8 @@
 # Debug Probes
 
-A **probe** is a debug readout your plugin offers: frame times, a list of what is loaded, a warning when something is wrong, a switch that turns a feature off. It shows on the [companion's](../editor/companion) **Debug** screen, beside the engine's own probes (Performance, Memory, ECS Stats, Camera Debug, Scene Diagnostics and the rest).
+A **probe** is a debug readout a plugin offers: a figure, a history, a list of what is loaded, a warning when something is wrong, a switch that turns a feature off. It shows on the [companion's](/docs/r1-alpha8/editor-dev/companion) **Debug** screen, beside the engine's own probes (Scene Diagnostics is one).
 
-A probe has no UI code. You write a function that builds a report from the `World`; the companion draws it. That is also why probes are cheap: a probe is built only while the companion is showing it, a few times a second, and the editor's window never lays out anything for it.
+A probe has no UI code. You write a function that builds a report from the `World`, and the companion draws it. That is why probes are cheap: a probe is built only while the companion shows it, at most about three times a second (`PROBE_INTERVAL`, 330 ms), and the editor's own window never lays anything out for it.
 
 ## A probe
 
@@ -32,28 +32,28 @@ app.register_probe(ProbeDef {
 });
 ```
 
-The companion lists probes by `category`, then `title`; `icon` is a Phosphor icon name.
+The companion sorts probes by `category`, then `title`. `icon` is a Phosphor icon name. Registering the same `id` twice keeps one.
 
 ## What a report can hold
 
-A report is a list of sections, each a title and a list of items:
+A report is a list of sections, each a title and a list of items. `section(title)` starts one; `item(item)` adds to the current one.
 
 | Item | Shows |
 |---|---|
-| `ProbeItem::figure(label, value, unit, level)` | A headline number, drawn large |
-| `ProbeItem::stat(label, value)` / `stat_at(label, value, level)` | A labelled value on one line |
-| `ProbeItem::series(label, values, unit)` | A history as a sparkline, oldest first |
-| `ProbeItem::bar(label, fraction, value, level)` | A filled bar from 0 to 1, with its value in words |
-| `ProbeItem::table(&[columns], rows)` | Rows under column headings; the card shows the first 40 |
-| `ProbeItem::note(text, level)` | A sentence: a warning, an explanation, an empty state |
-| `ProbeItem::toggle(id, label, on)` | An on/off control |
-| `ProbeItem::button(id, label)` | A push button |
+| `ProbeItem::figure(label, value, unit, level)` | a headline number, drawn large |
+| `ProbeItem::stat(label, value)` / `stat_at(label, value, level)` | a labelled value on one line |
+| `ProbeItem::series(label, values, unit)` | a history as a sparkline, oldest first |
+| `ProbeItem::bar(label, fraction, value, level)` | a bar filled from 0 to 1, with its value in words |
+| `ProbeItem::table(&[columns], rows)` | rows under column headings; the card shows the first 40 |
+| `ProbeItem::note(text, level)` | a sentence: a warning, an explanation, an empty state |
+| `ProbeItem::toggle(id, label, on)` | an on/off control |
+| `ProbeItem::button(id, label)` | a push button |
 
-`ProbeLevel` colours a value: `Good` green, `Warn` amber, `Bad` red, `Muted` grey, `Normal` plain.
+`ProbeLevel` colours a value: `Normal`, `Good`, `Warn`, `Bad` or `Muted`.
 
 ## Controls
 
-A toggle or button calls your probe's `act` with the item's `id`, and for a toggle its new value:
+A toggle or button calls the probe's `act` with the item's `id`, and for a toggle its new value:
 
 ```rust
 fn act(world: &mut World, item: &str, value: Option<bool>) {
@@ -63,11 +63,11 @@ fn act(world: &mut World, item: &str, value: Option<bool>) {
 }
 ```
 
-The next report shows the change. Encode what the control acts on in its id, as `"select:42"`, and parse it in `act`.
+The next report shows the change. To act on one of many things, encode it in the id (`"select:42"`) and parse it in `act`.
 
 ## Gathering only while watched
 
-When a probe needs data a system keeps current every frame (a rolling history, a walk over every mesh), gate that system so it runs only while the probe is shown:
+When a probe needs data a system must keep current every frame (a rolling history, a walk over every mesh), gate that system so it runs only while the probe is on screen:
 
 ```rust
 use renzora::probes::probe_watched;
@@ -75,13 +75,13 @@ use renzora::probes::probe_watched;
 app.add_systems(Update, track_enemy_history.run_if(probe_watched("my_game.enemies")));
 ```
 
-A probe nobody is watching then costs nothing at all.
+The watched set is the `WatchedProbes` resource. A probe nobody is watching then costs nothing at all.
 
 ## Where probes run
 
-Probes run in the process the companion is connected to: the editor, or a game started with **Play** or exported with **Allow profiling**. A probe registered by an editor-only plugin exists only in the editor; register it from a runtime plugin to see it in a game as well.
+Probes run in the process the companion is connected to: the editor, or a game started with **Play** or exported with **Allow profiling** on. A probe registered by an editor-only plugin exists only in the editor; register it from a runtime plugin (or the runtime half of one) to see it in a game too.
 
-## Related
+## See also
 
-- [The Companion](../editor/companion)
-- [Editor Panels from a Plugin](./panels)
+- [The Companion](/docs/r1-alpha8/editor-dev/companion)
+- [Editor Panels](/docs/r1-alpha8/extending/editor-panels): when a readout belongs inside the editor instead

@@ -1,219 +1,160 @@
-# Building Plugins
+# In-Workspace Plugins
 
-Almost every feature in Renzora is its own Bevy plugin. This page covers the kind that is **compiled into the engine binary**, and what any plugin can do once it is loaded.
+Almost every engine feature is its own Bevy plugin, in its own crate under `crates/`. This page covers that kind: a plugin **compiled into the engine binary**. It assumes you have the engine repository; see [Building from Source](/docs/r1-alpha8/setup/building-from-source).
 
-> **Writing a plugin to share, or to install?** That is a **[native plugin](native-plugins.md)** — shipped as source, compiled on the machine that installs it, and needing no engine checkout at all. Read that page instead. This one is for engine features, and assumes you have the repository.
+There are exactly two kinds of plugin, and the question that separates them is whether the code ships with the engine or is installed beside it:
 
-## The plugin model
+| | Crate type | Built | Ships in |
+|---|---|---|---|
+| **In-workspace** (this page) | `rlib` under `crates/` | with the engine, statically linked | the engine binary |
+| **Native** ([Native Plugins](/docs/r1-alpha8/extending/native-plugins)) | `dylib` in `<exe dir>/plugins/<name>/` | on the machine that installs it, against the staged SDK | the editor, as source |
 
-A Renzora plugin is a Bevy `Plugin`: anything implementing `bevy::app::Plugin`. You declare it once, in the crate's `Cargo.toml`, and the engine wires it in. There is no `app.add_plugins(...)` call to make by hand.
+Something that ships with the engine is a crate here. Something standalone, that a user chooses to install, is a native plugin. There is no third kind.
+
+## A plugin is a Bevy plugin
+
+There is no Renzora plugin trait. A plugin is any type implementing Bevy's `Plugin`, plus `Default`:
 
 ```rust
-// src/lib.rs
+// crates/renzora_glow/src/lib.rs
 use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Component, Clone, Debug, Reflect, Serialize, Deserialize, Default)]
+#[reflect(Component, Serialize, Deserialize)]
+pub struct GlowSettings {
+    pub intensity: f32,
+}
 
 #[derive(Default)]
-pub struct MyPlugin;
+pub struct GlowPlugin;
 
-impl Plugin for MyPlugin {
+impl Plugin for GlowPlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<MyState>()
-            .add_systems(Update, my_system);
+        app.register_type::<GlowSettings>()
+            .add_systems(Update, apply_glow.run_if(any_match_filter::<Changed<GlowSettings>>));
     }
 }
 
-#[derive(Resource, Default)]
-pub struct MyState {
-    pub counter: u32,
-}
-
-fn my_system(mut state: ResMut<MyState>) {
-    state.counter += 1;
+fn apply_glow(query: Query<&GlowSettings, Changed<GlowSettings>>) {
+    for settings in &query {
+        // ...
+    }
 }
 ```
 
-```toml
-# Cargo.toml: register with the engine. Runtime scope by default.
-[[package.metadata.renzora.plugin]]
-type = "MyPlugin"
-```
+`crates/renzora_oit` is a complete, small, real example of exactly this shape: one component, one sync system gated on change, one plugin.
 
-The plugin type must implement `Plugin + Default`: the generated list constructs it with `Default::default()`.
+## Declaring it
 
-> There is **no `renzora::prelude`**. Import the engine surface with `use renzora::*;`, or pull individual items (`use renzora::Inspectable;`). For ECS types (`Plugin`, `App`, `Query`, `Commands`, …) use Bevy's own `use bevy::prelude::*;`.
-
-## The plugin table
-
-A `[[package.metadata.renzora.plugin]]` table in the crate's `Cargo.toml` is the one registration point. Its keys:
-
-```toml
-[[package.metadata.renzora.plugin]]
-type = "MyPlugin"                  # required; a path from the crate root, e.g. "material::MaterialPlugin"
-scope = "Editor"                   # optional; "Runtime" (the default) or "Editor"
-priority = -100                    # optional; default 0, lower installs earlier
-```
-
-**It is not a runtime registry.** The table is configuration read only by the generator (`cargo renzora sync`), never code the crate compiles, so a crate needs no contract dependency just to be a plugin. The generator writes two committed files — `crates/renzora_runtime/src/plugins.rs` and `crates/renzora_editor/src/plugins.rs` — each an ordinary list of `app.add_plugins(...)` calls, plus the dependency entries. So a named plugin in a generated list is just a linker symbol: there is no FFI, no registry to iterate, and nothing that can silently fail to register.
-
-Consequences worth knowing:
-
-- **The parser is strict.** An unknown key, an unknown scope or a table without `type` is an error, not a silently missing plugin.
-- **Keep every module on the plugin's path `pub`.** `type` is resolved from the crate root. A `#[cfg(feature = "x")] pub mod y;` gate on that path is detected and reproduced in the generated list.
-- **Mistakes surface in the generated file.** A wrong type name or a missing `Default` impl is a compile error in the generated `plugins.rs`, not in the crate's own source.
-
-Multiple tables in one crate are fine (one `[[package.metadata.renzora.plugin]]` per plugin): `renzora_ember` has four.
-
-> **Transitional:** a single-line `renzora::add!(MyPlugin, Editor);` in source is still accepted by the generator, and the `renzora add` scaffolder still writes one. The manifest table is the documented form; declaring the same plugin both ways is reported as a duplicate.
-
-Because both generated lists are committed, a plain `cargo build` needs no generator run. CI checks that regenerating produces no diff, which is what stops a stale list from shipping.
-
-## Scopes
-
-A plugin's scope is exclusively one of two, and matching is **exact equality**:
-
-| Scope | Loads in the editor | Loads in the shipped game / server | Use for |
-|-------|:---:|:---:|---------|
-| `Runtime` (default) | yes | yes | gameplay, rendering, UI, audio, networking — anything that runs in the actual game |
-| `Editor` | yes | no | panels, inspectors, gizmos, import tools — editor-only tooling |
-
-`Runtime` plugins run in the editor viewport **and** the exported game. `Editor` plugins run only when the editor bundle is present beside the binary.
-
-> There is no "both" scope. A feature that needs editor tooling *on top of* runtime behaviour ships **two** plugins, one of each — the convention in the engine is `renzora_<name>` plus a nested `renzora_<name>_editor` subcrate.
-
-### Priority
-
-`priority` is an `i32` order hint (default `0`, lower installs earlier). Reach for it only when a plugin must initialise a resource another plugin reads at install time. For ordinary system ordering, prefer Bevy's own `.before()` / `.after()` / `.chain()` and system sets.
-
-## Adding the crate
-
-A plugin crate is a plain `rlib` under `crates/`:
+The crate declares its plugins in its own `Cargo.toml`, one table per plugin:
 
 ```toml
 [package]
-name = "renzora_myplugin"
+name = "renzora_glow"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
 bevy = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true
 
 [[package.metadata.renzora.plugin]]
-type = "MyPlugin"
+type = "GlowPlugin"
 ```
 
-Add `renzora = { path = "../renzora", default-features = false }` only when the crate uses the contract's types; being a plugin does not need it. Dropping the crate in `crates/` with a `[[package.metadata.renzora.plugin]]` table is the whole job: the generator finds it and adds the dependency. Then build:
+| Key | Required | Meaning |
+|---|---|---|
+| `type` | yes | The plugin type's path from the crate root: `"GlowPlugin"`, or `"material::MaterialPlugin"` for one in a module |
+| `scope` | no | `"Runtime"` (the default) or `"Editor"` |
+| `priority` | no | An integer, default `0`. Lower installs earlier |
 
-```bash
-cargo renzora dist
+That is the whole job. Drop the crate into `crates/` (the workspace members glob `crates/renzora_*` and `crates/renzora_*/editor` pick it up) and build with `cargo renzora dist`.
+
+### What reads the table
+
+**It is not a runtime registry.** The table is configuration read by one program, the generator in `xtask/src/sync.rs` (`manifest_plugins`), which runs at the start of every `cargo renzora` build and standalone as `cargo renzora sync`. The crate never compiles anything for it, so a crate needs no contract dependency just to be a plugin.
+
+The generator writes, for each of the two hosts (`renzora_runtime` for Runtime scope, `renzora_editor` for Editor scope):
+
+1. A generated block in the host's `Cargo.toml` `[dependencies]`, with one plain `path` entry per plugin crate that is not already listed by hand. Cargo cannot do this itself: `[dependencies]` has no glob, and a `build.rs` runs after the dependency graph is resolved.
+2. `src/plugins.rs`, an ordinary list of `app.add_plugins(path::Type::default());` calls, ordered by `priority` and then by path so an unrelated edit never reshuffles the file.
+
+Both outputs are **committed**, so a plain `cargo check --profile dist` needs no generator run. CI runs `cargo renzora sync --check`, which regenerates into memory and fails if the result differs from what is on disk: a stale list cannot ship.
+
+A named type in a generated list is just a linker symbol. There is no FFI, no registry iterated at startup, and nothing that can silently fail to register.
+
+### Mistakes are loud
+
+- **The parser is strict.** An unknown key, an unknown `scope`, a `priority` that is not an integer, or a table without `type` stops the generator with the manifest named.
+- **A plugin declared twice is an error**, because Bevy panics on a plugin added twice and the generator can see the mistake first.
+- **A wrong type name or a missing `Default` impl** is a compile error in the generated `plugins.rs`, not in your crate. Read the path it names.
+- **Keep every module on the `type` path `pub`.** A `#[cfg(feature = "x")] pub mod y;` gate on that path is detected and reproduced as a `#[cfg]` on the install line.
+
+Several tables in one crate are fine: one per plugin.
+
+> **Legacy form.** A single-line `renzora::add!(MyPlugin, Editor);` in source is still read by the generator, for crates written before the manifest table. Declaring a plugin both ways is reported as a duplicate. Use the table.
+
+## Scopes
+
+A scope is exactly one of two:
+
+| Scope | In the editor | In a shipped game | For |
+|---|:---:|:---:|---|
+| `Runtime` (default) | yes | yes | gameplay, rendering, audio, networking, game UI: anything the game itself runs |
+| `Editor` | yes | no | panels, inspectors, gizmos, import tools |
+
+There is no "both" scope. A feature that needs editor tooling on top of runtime behaviour ships **two** plugins, in two crates: the runtime crate `crates/renzora_<name>/` and its editor half nested in `crates/renzora_<name>/editor/` as `renzora_<name>_editor`. `renzora_oit` is the template again: `OitPlugin` is Runtime, and `crates/renzora_oit/editor` declares `OitEditorPlugin` with `scope = "Editor"` and registers the inspector section. The runtime crate stays lean, with no editor dependencies at all.
+
+The editor is a loadable image beside the binary (`renzora_editor.<dll|so|dylib>`): present, and the binary is the editor; absent, and the same binary is the game. Editor-scope plugins live in that image, which is why they cannot reach a game. See [Architecture](/docs/r1-alpha8/setup/architecture).
+
+### Priority
+
+`priority` orders installation. Reach for it only when a plugin must initialise a resource that another plugin reads inside its own `build`. Ordinary system ordering belongs to Bevy: system sets, `.before()`, `.after()`, `.chain()`.
+
+## Making a plugin strippable from game exports
+
+A newly discovered crate gets a plain, non-optional dependency: it is always compiled and always installed. Deciding which features a lean game export may leave out, and how they group, is an editorial choice the generator does not make.
+
+To make one strippable, move its entry out of the generated block in `crates/renzora_runtime/Cargo.toml`, mark it `optional = true`, and add it to a feature:
+
+```toml
+[features]
+oit = ["dep:renzora_oit"]
+
+[dependencies]
+renzora_oit = { path = "../renzora_oit", optional = true }
 ```
 
-> An `Editor`-scope plugin becomes an **optional** dependency under the `editor` feature, so it is excluded from a lean runtime build.
+The generator leaves hand-written entries alone and reads the gate back out of the manifest, so the install line in `plugins.rs` gets the matching `#[cfg(feature = "oit")]`. That is how every optional engine feature is wired today.
 
-### Scaffolding
+## Removing a crate
 
-```bash
-renzora add <name>            # Runtime-scope crate under crates/
-renzora add <name> --editor   # Editor scope, optional dep under [features].editor
-```
+Use `cargo renzora remove <crate>`, not a plain delete. Cargo refuses to load a workspace whose manifest names a dependency directory that is missing, which would also stop it building the generator that repairs the manifest. `remove` prunes every reference (the dependency entry and any feature items that mention it) before deleting the directory, then re-syncs.
 
 ## Keep dependencies thin
 
-Minimise a plugin's dependency on other `renzora_*` crates. When a type must cross a crate boundary, **move it into the `renzora` contract crate** rather than depending on the crate that defines it — that is the established pattern, and it is what lets a native plugin reach the same type later without linking your crate.
+An engine crate depends on the contract layers it uses (`crates/api/renzora_*_api`), never on another engine crate's implementation and never on `renzora_sdk`. When a type has to cross a crate boundary, move it into the contract rather than depending on the crate that defines it. That is also what lets a native plugin reach the same type later, since plugins can link the contract and nothing else. See [Architecture](/docs/r1-alpha8/setup/architecture) for the layers.
 
 ## What a plugin can do
 
-Inside `build(&self, app)` you have the full `&mut App` surface.
+Inside `build(&self, app)` a plugin has the full `&mut App`. Beyond ordinary Bevy:
 
-### Components and scene serialization
+- **Scene data.** Derive `Reflect`, `Serialize` and `Deserialize`, register the type, and the component saves and loads with scenes. A field added to a component later needs `#[reflect(default)]`, or scenes saved before it existed fail to load. Only entities with a `Name` are written to a scene.
+- **Editor surface** from an Editor-scope plugin: inspector sections, presets, shortcuts, viewport tools. See [Editor API](/docs/r1-alpha8/extending/editor-api) and [Editor Panels](/docs/r1-alpha8/extending/editor-panels).
+- **Script functions.** A domain crate declares its own functions for every language backend. See [Script Extensions](/docs/r1-alpha8/scripting/script-extensions).
+- **Talking to other plugins** without a crate dependency, through [the plugin bus](/docs/r1-alpha8/extending/plugin-bus).
+- **Backends** for the subsystems that are behind a trait: [audio](/docs/r1-alpha8/extending/audio-backends), [HTTP](/docs/r1-alpha8/extending/network-backends) and [physics](/docs/r1-alpha8/extending/physics-backends).
 
-Derive the reflection traits and register the type so it survives scene save and load:
+## Scaffolding
 
-```rust
-use bevy::prelude::*;
-use serde::{Serialize, Deserialize};
-
-#[derive(Component, Reflect, Serialize, Deserialize, Default)]
-#[reflect(Component, Serialize, Deserialize)]
-pub struct Health {
-    pub current: f32,
-    pub max: f32,
-}
-
-impl Plugin for MyPlugin {
-    fn build(&self, app: &mut App) {
-        app.register_type::<Health>();
-    }
-}
-```
-
-> Give any field you add later a `#[reflect(default)]`, or scenes saved before it existed will fail to load.
-
-### Inspector UI
-
-Custom inspectors use the `renzora` editor contract, gated behind the crate's `editor` feature:
-
-```toml
-renzora = { path = "../renzora", default-features = false, features = ["editor"] }
-```
-
-```rust
-#[derive(Component, Reflect, Default, renzora::Inspectable)]
-#[reflect(Component)]
-pub struct Health {
-    pub current: f32,
-    pub max: f32,
-}
-```
-
-### Viewport tools
-
-`App::register_tool(ToolEntry)` adds a button to the viewport. A `ToolEntry` is an icon, a tooltip, and three closures: `visible_if` (show it at all), `active_if` (draw it highlighted) and `on_activate` (what clicking does). Every tool renders in the tool group that leads the viewport toolbar on the left; the **section** decides where in it:
-
-| Section | Where it renders |
-|---|---|
-| `ToolSection::Transform` | first, with Select / Move / Rotate / Scale |
-| `ToolSection::Terrain` | after a divider |
-| `ToolSection::Custom(id)` | after the built-in sections; `id` groups and sorts |
-| `ToolSection::Shelf(group)` | after those, one group per `group`, ending with Undo / Redo. Primary viewport only |
-
-Everything else about an entry is identical either way, so moving a tool between sections is a one-word change.
-
-> **Sections split by depth, not by feature.** A tool that *opens* other tools goes in an early section: the gizmo modes, the terrain modes (Sculpt / Paint / Foliage), mesh Edit Mode. What each of those reveals goes in a `Shelf` group after it: the terrain sculpt brushes, the paint brushes, the foliage types, and in Edit mode the draw tools, select modes and ops. Hide a group with `visible_if` while its mode is off, so the bar only carries what applies.
-
-```rust
-app.register_tool(
-    ToolEntry::new("mytool.brush.smooth", "waves", "Smooth", ToolSection::Shelf("mytool.brushes"))
-        .order(3)
-        .visible_if(|w| /* only while my tool is active */ true)
-        .active_if(|w| /* is this the chosen brush? */ false)
-        .on_activate(|w| { /* choose it */ }),
-);
-```
-
-Use an early section for the mode that turns your tool on, and a `Shelf` group for what that mode opens. A long run of buttons makes the toolbar wrap onto a second line, so a palette that is always visible costs every other control its place.
-
-Shelf groups render left to right in **alphabetical order of the group string**, separated by a rule, and a rule hides when the group on either side of it has nothing visible. That sort is *global*, across every crate that registers a group — so if your feature has several groups that must stay in a fixed order, encode it in the id. The terrain toolset does exactly this: `terrain.a-region` → `terrain.b-sculpt` → `terrain.c-paint` → `terrain.d-foliage-brush` → `terrain.e-foliage-types`, the last two registered by a different crate but part of the same palette and therefore carrying the same `terrain.` prefix.
-
-### Viewport toolbar groups
-
-A tool's *settings* — as opposed to the tool button itself — can be mounted as a group in the toolbar with `renzora_ember::toolbar::register_viewport_tool_group(key, builder)`. The `key` is a stable identifier: the group is draggable like every other group on the bar, and its position is saved under that key, so changing it resets users' toolbars.
-
-```rust
-renzora_ember::toolbar::register_viewport_tool_group("mytool-settings", |commands, fonts| {
-    let group = commands.spawn(/* … */).id();
-    // Hide the group when it isn't relevant — an always-visible group holds
-    // its width in every other context for nothing.
-    bind_display(commands, group, |w| /* my tool is active */ true);
-    group
-});
-```
-
-This exists because `renzora_viewport` cannot depend on the crates that want to mount things in it. Two narrower registries sit beside it: `register_viewport_tool_trailing` (widgets pinned to the strip's right-hand end) and `register_viewport_top_strip` (full-width bars under the strip).
+The `renzora add <name>` command of the separately installed `renzora` CLI runs `docker/add-plugin.sh` in the Linux container. That script predates the manifest table and the move of the contract crate to `crates/shared/renzora`, so writing the two files above by hand is the reliable route today.
 
 ## See also
 
-- **[Native Plugins](native-plugins.md)** — the installable kind, shipped as source
-- **[Editor Panels](panels.md)** — adding a dockable panel
-- **[Script API Bindings](script-bindings.md)** — exposing functions to scripts
-- **[Post-Processing Effects](post-processing.md)** — camera effects
-- **[Custom Material Nodes](material-nodes.md)** — the material graph
+- [Native Plugins](/docs/r1-alpha8/extending/native-plugins): the installable kind
+- [Editor API](/docs/r1-alpha8/extending/editor-api) and [Editor Panels](/docs/r1-alpha8/extending/editor-panels)
+- [Architecture](/docs/r1-alpha8/setup/architecture): the contract layers and the shared images

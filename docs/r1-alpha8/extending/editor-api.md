@@ -1,62 +1,57 @@
 # Editor Features from Code
 
-Everything the editor does that a plugin can hook into, and the call that hooks into it.
+Everything the editor does that a plugin can hook into, and the call that hooks into it. [Editor Panels](/docs/r1-alpha8/extending/editor-panels) covers *drawing* UI; this page covers *behaviour*: the registries a plugin writes into to add inspector sections, spawn entries, shortcuts, viewport tools, context menu rows and Console output, plus the shared state every plugin reads.
 
-[Panels](panels.md) covers *drawing* — this page covers *behaviour*: the registries a [native plugin](native-plugins.md) writes into to add inspector sections, spawn menu entries, keyboard shortcuts, viewport tools, hierarchy icons and console output, plus the shared state every plugin reads.
-
-All of it lives in the **contract crate**, `renzora`, and is glob-re-exported at the crate root. Write `renzora::EditorSelection`, never `renzora::editor_contract::EditorSelection`. Most of the registrations are methods on `App` from one of two traits:
+All of it is in the contract. A native plugin reaches it through `renzora` (the editor contract is flat at the root: `renzora::EditorSelection`, `renzora::AppEditorExt`); an in-workspace editor crate depends on `renzora_editor_api` and `renzora_shell_api` directly. Most registrations are methods on `App` from two traits:
 
 ```rust
-use renzora::editor_contract::AppEditorExt;   // inspector, presets, tools, shortcuts, icons
-use renzora::core::RenzoraShellExt;           // panels, status bar
+use renzora::AppEditorExt;           // inspector, presets, tools, shortcuts, icons
+use renzora::core::RenzoraShellExt;  // panels, status bar, top-bar buttons
 ```
 
-A registration is a build-time act. Call it from your plugin's `build(&self, app: &mut App)`; there is no runtime registration, and nothing is ever unregistered (see [Limits](native-plugins.md#limits)).
+A registration is a build-time act: call it from your plugin's `build`. Nothing is ever unregistered, because Bevy cannot withdraw what a plugin added and a native plugin's image is never unmapped. Everything on this page is editor-only, so in a native plugin with `Runtime` scope it belongs in the editor half (`src/editor.rs`); see [Native Plugins](/docs/r1-alpha8/extending/native-plugins#the-editor-half-of-a-runtime-plugin).
 
 ## Selection
 
-`EditorSelection` is the resource everything in the editor agrees on. It uses interior mutability, so `Res<EditorSelection>` is enough to change it — a system that only *sets* selection needs no exclusive access and no `ResMut`.
+`EditorSelection` is the resource everything in the editor agrees on. It uses interior mutability, so `Res<EditorSelection>` is enough to change it.
 
 ```rust
 use renzora::EditorSelection;
 
 fn my_system(selection: Res<EditorSelection>, q: Query<&Name>) {
     for e in selection.get_all() {
-        if let Ok(name) = q.get(e) { info!("selected: {name}"); }
+        if let Ok(name) = q.get(e) {
+            info!("selected: {name}");
+        }
     }
 }
 ```
 
 | Method | |
 |---|---|
-| `get() -> Option<Entity>` | the primary (last-clicked) selection |
+| `get() -> Option<Entity>` | the primary (last clicked) selection |
 | `get_all() -> Vec<Entity>` | everything selected, in click order |
 | `set(Option<Entity>)` | replace the selection |
 | `set_multiple(Vec<Entity>)` | replace with many |
-| `toggle(Entity)` | add/remove one (ctrl-click semantics) |
-| `select_range(&visible_order, anchor, target)` | shift-click semantics; you supply the display order |
-| `is_selected(Entity) -> bool` | |
-| `has_multi_selection() -> bool` | |
+| `toggle(Entity)` | add or remove one (Ctrl+click) |
+| `select_range(&visible_order, anchor, target)` | Shift+click; you supply the display order |
+| `is_selected(Entity)`, `has_multi_selection()` | |
 | `clear()` | |
-| `version() -> u64` | bumps on every change — a cheap dirty check for a `keyed_list_tokened` token |
-
-`version()` is the right dependency for a panel that must rebuild on selection change: comparing it is O(1), where diffing `get_all()` is not.
+| `version() -> u64` | bumps on every change: a cheap dirty check |
 
 ## Play mode
 
-`PlayModeState` tells you what the editor is doing. The distinctions matter and are easy to get wrong:
+`PlayModeState` says what the editor is doing, and the distinctions matter:
 
 | Method | True when |
 |---|---|
 | `is_editing()` | stopped |
-| `is_playing()` / `is_paused()` | full play mode |
-| `is_simulating()` | in-editor Simulate — the scene runs, editor chrome stays live |
-| `is_in_play_mode()` | Playing or Paused — **deliberately excludes Simulate** |
-| `is_scripts_running()` | Playing or Simulating — scripts, physics and animation are ticking |
+| `is_playing()` / `is_paused()` | play mode |
+| `is_simulating()` | Simulate: the scene runs, editor tooling stays live |
+| `is_in_play_mode()` | playing or paused; **excludes Simulate** |
+| `is_scripts_running()` | playing or simulating |
 
-Use `is_in_play_mode()` to decide whether to hide editor chrome or swap to the game camera; Simulate must read as "not in play mode" there or all that tooling switches off. Use `is_scripts_running()` to decide whether gameplay logic should tick.
-
-Two run conditions ship ready-made: `not_in_play_mode` for editor systems that must stop during play, and `in_three_view` / `in_two_view` for systems whose visuals only make sense through a 3D or 2D camera.
+Use `is_in_play_mode()` to decide whether to hide editor tooling, since Simulate must keep it. Use `is_scripts_running()` to decide whether gameplay logic should tick. Ready-made run conditions: `not_in_play_mode`, `game_running`, and `in_three_view` / `in_two_view` for visuals that only make sense through one camera.
 
 ```rust
 app.add_systems(Update, my_gizmo_system.run_if(renzora::core::not_in_play_mode));
@@ -66,124 +61,144 @@ app.add_systems(Update, my_gizmo_system.run_if(renzora::core::not_in_play_mode))
 
 ### Declarative fields
 
-Register a component and the inspector builds its section: a header with your icon, one row per field, drag-values and colour pickers and asset slots chosen from the field types.
+Register a component and the inspector builds its section: a header with your icon, one row per field, with drag values, colour pickers and asset slots chosen from the field types. This is `crates/renzora_oit/editor`, complete:
 
 ```rust
-use renzora::editor_contract::{
-    AppEditorExt, FieldDef, FieldType, FieldValue, InspectorEntry,
-};
+use bevy::prelude::*;
+use renzora_editor_api::{AppEditorExt, InspectorEntry};
+use renzora_oit::OitSettings;
 
-app.register_inspector(InspectorEntry {
-    type_id: "my_glow",
-    display_name: "Glow",
-    icon: "sun",
-    category: "rendering",
-    has_fn: |world, e| world.get::<Glow>(e).is_some(),
-    add_fn: Some(|world, e| { world.entity_mut(e).insert(Glow::default()); }),
-    remove_fn: Some(|world, e| { world.entity_mut(e).remove::<Glow>(); }),
-    is_enabled_fn: None,
-    set_enabled_fn: None,
-    fields: vec![FieldDef {
-        name: "Intensity",
-        field_type: FieldType::Float { speed: 0.01, min: 0.0, max: 10.0 },
-        get_fn: |world, e| world.get::<Glow>(e).map(|g| FieldValue::Float(g.intensity)),
-        set_fn: |world, e, v| {
-            if let (Some(mut g), FieldValue::Float(f)) = (world.get_mut::<Glow>(e), v) {
-                g.intensity = f;
+fn oit_entry() -> InspectorEntry {
+    InspectorEntry {
+        type_id: "oit",
+        display_name: "OIT Transparency",
+        icon: "stack",
+        category: "rendering",
+        has_fn: |world, entity| world.get::<OitSettings>(entity).is_some(),
+        add_fn: Some(|world, entity| {
+            world.entity_mut(entity).insert(OitSettings::default());
+        }),
+        remove_fn: Some(|world, entity| {
+            world.entity_mut(entity).remove::<OitSettings>();
+        }),
+        is_enabled_fn: Some(|world, entity| {
+            world.get::<OitSettings>(entity).map(|s| s.enabled).unwrap_or(false)
+        }),
+        set_enabled_fn: Some(|world, entity, val| {
+            if let Some(mut s) = world.get_mut::<OitSettings>(entity) {
+                s.enabled = val;
             }
-        },
-    }],
+        }),
+        fields: vec![
+            renzora_editor_api::int_field!("Layers", OitSettings, layer_count, i32, 1.0, 1.0, 32.0),
+            renzora_editor_api::float_field!("Alpha Threshold", OitSettings, alpha_threshold, 0.01, 0.0, 1.0),
+        ],
+    }
+}
+
+#[derive(Default)]
+pub struct OitEditorPlugin;
+
+impl Plugin for OitEditorPlugin {
+    fn build(&self, app: &mut App) {
+        app.register_inspector(oit_entry())
+            .inspector_reads::<OitSettings>("oit");
+    }
+}
+```
+
+`add_fn: None` keeps the component out of **Add Component**; `remove_fn: None` hides the section's remove control. `is_enabled_fn` and `set_enabled_fn` together give the section a toggle.
+
+The field macros (`float_field!`, `int_field!`, `bool_field!`, `string_field!`, `color_rgba_field!`, `vec3_color_field!`, `tuple_color_field!`, `enum_u32_field!`) build a `FieldDef` for one component field. Written by hand, a `FieldDef` is a `name`, a `field_type`, and a `get_fn: fn(&World, Entity) -> Option<FieldValue>` / `set_fn: fn(&mut World, Entity, FieldValue)` pair; `FieldDef::group` and `FieldDef::toggle_group` nest rows.
+
+The field types: `Float { speed, min, max }`, `Int { min, max }`, `Vec3 { speed }`, `Bool`, `Color`, `ColorRgba`, `String`, `ReadOnly`, `Asset { extensions }`, `AssetCreatable { extensions, create_fn }`, `Enum { options }`, `DynamicEnum { options }`, `CheckedEnum { options, warning }`, `Button { icon }` and `Group { fields }`. Three have traps:
+
+- **`Int` is not cosmetic.** A `set_fn` that rounds into an integer must pair with `FieldType::Int`, or the widget's fractional drag and your rounded re-read fight and the value stutters mid-drag.
+- **`Button` has no value.** Its `get_fn` returns `None`, and a click calls `set_fn` with `FieldValue::Bool(true)`.
+- **`DynamicEnum` speaks indices**, not labels (`FieldValue::Float(index)`), which is what makes it keyframeable. `CheckedEnum` is an `Enum` whose `warning` function can mark individual options with a reason, re-asked every frame.
+
+`category` is the **Inspector page** the section appears on, and its group in Add Component:
+
+| `category` | Page |
+|---|---|
+| `"object"` | Object: Transform and anything describing the entity itself |
+| `"rendering"` | Rendering: meshes, materials, decals, text, sprites |
+| `"lighting"` | Lighting |
+| `"camera"` | Camera and its image effects (offered in Add Component only on a camera) |
+| `"environment"` | Environment: sky, atmosphere, fog, terrain |
+| `"post_process"` | Post Process |
+| `"physics"` | Physics |
+| `"animation"` | Animation |
+| `"scripting"` | Scripting |
+| `"audio"` | Audio |
+| `"navigation"` | Navigation |
+| `"networking"` | Networking |
+| `"ui"` | UI (offered only inside a UI canvas) |
+| `"particles"` | Particles |
+
+Older names still land sensibly (`"light"`, `"postprocess"`, `"gameplay"`, `"multiplayer"`, `"effects"`, `"sound"`, `"material"`, and so on); anything unrecognised goes to Object. The mapping is `InspectorPage::for_entry` in `renzora_shell_api`.
+
+**`app.inspector_reads::<C>(type_id)`** declares that a section's own fields read component `C` on the inspected entity, so their bindings run only when it changes instead of every frame. Declare it only when no field reads a resource, an asset or another entity. See [Inspector Fields](/docs/r1-alpha8/editor-dev/inspector-fields).
+
+**`app.extend_inspector(type_id, fields)`** adds rows to a section another crate owns, without that crate depending on yours. A row with a name already there replaces it.
+
+**`register_inspectable::<T>()`** is the shortcut for a component that derives `Inspectable` (`#[inspectable(name = "...", icon = "...", category = "...")]` on the type, `#[field(name = "...", speed = ..., min = ..., max = ...)]`, `skip` or `readonly` on fields). It registers the type for reflection, the generated entry and the `inspector_reads` declaration in one call.
+
+### Custom drawers
+
+When declarative fields are not enough (conditional rows, a custom widget), register a drawer. It gets `&mut World` and returns the root of a `bevy_ui` subtree built with [ember](/docs/r1-alpha8/extending/editor-panels):
+
+```rust
+app.register_native_inspector_ui("my_glow", |world, entity| {
+    // build rows, return the root Entity
+    world.spawn(Node::default()).id()
 });
 ```
 
-`add_fn: None` keeps the component out of the **Add Component** overlay; `remove_fn: None` hides the section's toggle and trash controls. `is_enabled_fn` + `set_enabled_fn` together give the section a toggle switch.
-
-`category` is the **Inspector page** the card appears on, and the group it is listed under in Add Component. Use one of these ids (they are `renzora::inspector_pages::InspectorPage::ALL`, in the order the Inspector's page strip shows them):
-
-| `category` | Page | For |
-|---|---|---|
-| `"object"` | Object | Transform, and anything describing the entity itself |
-| `"rendering"` | Rendering | Meshes, materials, decals, LODs, text, sprites |
-| `"lighting"` | Lighting | Lights, light probes, ray-traced GI |
-| `"camera"` | Camera | The camera and its image effects: bloom, tonemapping, anti-aliasing, depth of field, motion blur |
-| `"environment"` | Environment | Sky, atmosphere, clouds, fog, water, wind, terrain |
-| `"post_process"` | Post Process | SSAO, SSR, shader post effects |
-| `"physics"` | Physics | Bodies, colliders, joints, ragdolls |
-| `"animation"` | Animation | Animators and clips |
-| `"scripting"` | Scripting | Scripts, gameplay components |
-| `"audio"` | Audio | Players and listeners |
-| `"navigation"` | Navigation | Navmesh volumes, obstacles, agents |
-| `"networking"` | Networking | Replication |
-| `"ui"` | UI | Game UI nodes (offered only inside a UI canvas) |
-| `"particles"` | Particles | Particle effects |
-
-Older names still land somewhere sensible, so a plugin built before the pages existed keeps working: `"transform"`, `"general"` and `"component"` go to Object, `"effects"` to Particles, `"gameplay"` to Scripting, and a `"rendering"` entry whose `type_id` names a sky, fog, cloud or water component goes to Environment (SSAO and SSR to Post Process). Anything unrecognised goes to Object. Camera-page components are offered in Add Component only on a camera.
-
-The field types available: `Float { speed, min, max }`, `Int { min, max }`, `Vec3 { speed }`, `Bool`, `Color`, `ColorRgba`, `String`, `ReadOnly`, `Asset { extensions }`, `AssetCreatable { extensions, create_fn }`, `Enum { options }`, `DynamicEnum { options }`, `CheckedEnum { options, warning }`, and `Button { icon }`.
-
-`CheckedEnum` is an `Enum` (it speaks labels, `FieldValue::Enum`) whose options can each carry a warning. `warning` is `fn(&World, Entity, usize) -> Option<String>`, asked once per option index: an option it answers `Some(reason)` for gets an amber warning icon in the dropdown with `reason` as its tooltip, and the same icon shows beside the box while that option is selected. The options stay selectable, because a warning describes the world as it is now and that can change after the choice is made. The answers are re-read every frame, so a warning that depends on other entities (the rendering mode, an effect elsewhere on the camera) appears and clears by itself. The Camera section's Anti-Aliasing row is the example (`crates/renzora_antialiasing/editor`).
-
-`app.inspector_reads::<C>(type_id)` declares that a section's fields read component `C` on the inspected entity and nothing else, so they update only when it changes instead of on every frame; call it once per component, and only when no field reads a resource, asset or other entity. `register_inspectable` does it for you. See [Custom Inspector Fields](../editor-dev/inspector-fields.md#declaring-what-a-section-reads).
-
-`app.extend_inspector(type_id, fields)` adds rows to a section another crate owns, without that crate depending on yours. The rows land at the end of the section's settings, above any buttons that close it (the Camera section's Snap to Viewport stays last), whichever plugin builds first, and a row with a name already there replaces it. The Camera section's Anti-Aliasing and Tonemapping rows are added this way, from their own crates; each reads and writes its own component, so only where the setting is drawn changes.
-
-Three of those have traps worth naming. **`Int` is not cosmetic** — a `set_fn` that rounds into an integer field *must* pair with `FieldType::Int`, or the widget's fractional drag model and your rounded re-read fight each other and the value visibly stutters mid-drag. **`Button` has no value**: its `get_fn` should return `None`, and a click calls `set_fn` with `FieldValue::Bool(true)` as the press signal. **`DynamicEnum` speaks indices**, not labels — `FieldValue::Float(idx)` — which is what makes it keyframeable.
-
-`register_inspectable::<T>()` is the shortcut when your component derives `Inspectable`: it registers the type for reflection *and* the generated entry in one call. See [Custom Inspector Fields](../editor-dev/inspector-fields.md) for the derive attributes.
-
-### Native drawers
-
-When declarative fields are not enough — conditional rows, a custom widget, a button that depends on other state — register a drawer instead. It gets `&mut World` and returns the root entity of a `bevy_ui` subtree, so the whole of [ember](panels.md) is available:
-
-```rust
-app.register_native_inspector_ui("my_glow", |world, entity| { /* -> Entity */ });
-```
-
-The `type_id` must match the `InspectorEntry` you registered. A drawer replaces the field rows; the section header stays.
+The `type_id` must match a registered `InspectorEntry`. The drawer replaces the field rows; the section header stays.
 
 ## Spawning
 
 ### Entity presets
 
-An entry in the hierarchy's spawn overlay:
+An entry in the Hierarchy's spawn menu:
 
 ```rust
-use renzora::editor_contract::EntityPreset;
+use renzora::EntityPreset;
 
 app.register_entity_preset(EntityPreset {
     id: "my_plugin.beacon",
     display_name: "Beacon",
     icon: "lighthouse",
     category: "Lights",
-    spawn_fn: |world| {
-        world.spawn((Name::new("Beacon"), Transform::default(), Beacon)).id()
-    },
+    spawn_fn: |world| world.spawn((Name::new("Beacon"), Transform::default(), Beacon)).id(),
 });
 ```
 
-Give what you spawn a `Name`. The hierarchy panel queries `(Entity, &Name)`, so an unnamed entity has no row, cannot be clicked, cannot be selected and gets no gizmo — and the scene serializer only writes named entities, so it also vanishes on reload.
+Give what you spawn a `Name`: the Hierarchy lists `(Entity, &Name)`, so an unnamed entity has no row, cannot be selected and is not saved.
 
 ### Scene starters
 
-The cards on the hierarchy's empty-state picker, for filling a blank scene in one click:
+The cards on the Hierarchy's empty-scene picker:
 
 ```rust
-use renzora::editor_contract::SceneStarter;
+use renzora::SceneStarter;
 
 app.register_scene_starter(SceneStarter {
     id: "my_plugin.arena",
-    title: "Physics Arena",
+    title: "Arena",
     description: "A floor, four walls and a camera.",
     icon: "cube",
+    produces: &[],
     spawn_fn: |world| { /* spawn as much as you like */ },
 });
 ```
 
-`spawn_fn` may spawn any number of entities, insert resources, or switch workspace. Re-registering an existing id is ignored rather than replacing.
+`produces` lists the component type names the starter creates, matched against the Hierarchy's filter. Empty means "a whole scene", and such a starter is offered only while the Hierarchy is unfiltered (the UI workspace, which shows only `UiCanvas`, does not offer New Environment). `spawn_fn` may spawn any number of entities or insert resources. Registering an existing id again is ignored.
 
 ### Adding to a new World Environment
 
-When the editor spawns a World Environment (the preset, or the New Environment starter), it triggers `renzora::WorldEnvironmentSpawned` on the new entity. Observe it to put your part of the sky on the entity; this is how the engine's clouds get there without the preset naming them:
+When the editor spawns a World Environment (the preset or the New Environment starter), it triggers `WorldEnvironmentSpawned` on the new entity. Observe it to add your part of the sky without the preset naming you:
 
 ```rust
 app.add_observer(|spawned: On<renzora::WorldEnvironmentSpawned>, mut commands: Commands| {
@@ -191,14 +206,12 @@ app.add_observer(|spawned: On<renzora::WorldEnvironmentSpawned>, mut commands: C
 });
 ```
 
-`outdoor_daylight` is set for the New Environment starter's clear mid-morning look, so a component with a look of its own can match it. A scene being loaded does not fire it; it already carries what it was saved with.
+`outdoor_daylight` is set for the starter's clear mid-morning look, so a component with a look of its own can match it. Loading a scene does not fire it.
 
 ### Hierarchy icons
 
-So the tree shows your component with its own glyph instead of the generic one:
-
 ```rust
-use renzora::editor_contract::ComponentIconEntry;
+use renzora::ComponentIconEntry;
 
 app.register_component_icon(ComponentIconEntry {
     type_id: std::any::TypeId::of::<Beacon>(),
@@ -210,19 +223,20 @@ app.register_component_icon(ComponentIconEntry {
 });
 ```
 
-`priority` breaks ties when an entity has several registered components — higher wins, which is how a camera outranks the mesh it also carries. `name` is what the hierarchy's filter-by-type control shows. `dynamic_icon_fn` lets the icon depend on entity state (an on/off light, a playing/stopped emitter).
+`priority` breaks ties when an entity carries several registered components (higher wins). `name` is what the Hierarchy's filter by type shows. `dynamic_icon_fn` lets the icon depend on the entity's state.
 
-### Hierarchy right-click actions
+## Context menu rows
 
-Add your own row to the menu a right-click on a Hierarchy row opens. World partition's **Partition into cells** is one of these.
+Three menus take rows from plugins, each through the same pattern: an id, a label as a translation key with fallback text, an icon, and a test for where it applies. Registering an id again replaces the earlier row.
+
+**Hierarchy rows** (`renzora::EntityAction`):
 
 ```rust
 use renzora::{EntityAction, RegisterEntityAction};
 
 app.register_entity_action(
     EntityAction::new("light_beacons", |world, clicked| {
-        // Act on the selection when the clicked row is part of it, as Delete
-        // does, or on `clicked` alone.
+        // act on `clicked`, or on the EditorSelection when `clicked` is part of it
     })
     .label("hierarchy.action.light_beacons", "Light beacons")
     .icon("lighthouse")
@@ -230,11 +244,27 @@ app.register_entity_action(
 );
 ```
 
-`applies_to` decides which rows offer it (the default is every row); `run` gets the right-clicked entity and full `&mut World`. Registering the same id again replaces the earlier action. The rows appear above Delete, and not on UI canvas rows.
+**Assets panel rows** (`renzora::AssetAction`), for one kind of file or for a folder holding that kind:
+
+```rust
+use renzora::{AssetAction, AssetActionScope, RegisterAssetAction};
+
+app.register_asset_action(
+    AssetAction::new("bake_lut", AssetActionScope::File, &["cube"], |world, path| {
+        // `path` is absolute
+    })
+    .label("assets.action.bake_lut", "Bake LUT")
+    .icon("palette"),
+);
+```
+
+A `Folder` action is offered on a folder only when it directly holds at least one matching file.
+
+**New file entries** (`renzora::CreateMenuItem`), in the Assets panel's Add menu and the Hierarchy's Attach menu: `CreateMenuItem::new(id, stem, extension, starter)` where `starter` produces the new file's text, with `.label`, `.subtitle`, `.icon`, `.folder` (the default destination), `.attaches()` (offered on an entity) and `.opens(fn)` (open a dialog instead of writing the starter). Register with `register_create_menu_item`. A file type exists in these menus exactly when the plugin that understands it is installed.
 
 ## Accepting files dragged from the Assets panel
 
-While a file is dragged out of the Assets panel, the editor holds a `renzora::AssetDragPayload` resource: the dragged paths, and `is_detached` once the pointer has moved far enough to count as a drag. Any panel can be a drop target. Put `renzora::ui::UiCursor` on the node that accepts drops, and on the frame the left button is released, take the paths if the pointer is over it:
+While a file is dragged out of the Assets panel the editor holds a `renzora::AssetDragPayload` resource: the dragged `paths`, and `is_detached` once the pointer has moved far enough to count as a drag. Put `renzora::ui::UiCursor` on the node that accepts drops, and on the frame the left button is released take the paths if the pointer is over it:
 
 ```rust
 use renzora::AssetDragPayload;
@@ -256,19 +286,18 @@ fn accept_drop(
         return;
     }
     for path in &payload.paths {
-        // An absolute path inside the project.
+        // an absolute path inside the project
     }
 }
 ```
 
-The Assets panel removes the resource that same frame, through `Commands`, so every system in the frame still sees it. While the payload exists and `is_detached` is set, highlight your drop zone so the user can see it will take the file.
+The Assets panel removes the resource that frame through `Commands`, so every system in the frame still sees it.
 
 ## Keyboard shortcuts
 
 ```rust
-use bevy::input::keyboard::KeyCode;
+use renzora::ShortcutEntry;
 use renzora::core::keybindings::KeyBinding;
-use renzora::editor_contract::ShortcutEntry;
 
 app.register_shortcut(ShortcutEntry::new(
     "my_plugin.snap_all",
@@ -279,13 +308,11 @@ app.register_shortcut(ShortcutEntry::new(
 ));
 ```
 
-The binding you pass is a *default*. It is seeded into `KeyBindings::plugin_bindings` under your id, appears in **Settings → Shortcuts** under your category, and the user can rebind it — after which your default is never consulted again. So the id must stay stable across releases; changing it orphans everyone's rebind.
+The binding is a *default*. It is seeded into `KeyBindings::plugin_bindings` under your id and appears in Settings under your category, where the user can rebind it; after that your default is never consulted. Keep the id stable across releases, or everyone's rebind is orphaned. Use an existing category to group with the built-ins, or any string of your own.
 
-Use an existing category (`"Camera"`, `"Tools"`, `"Transform"`, …) to group with the built-ins, or any string for a category of your own.
+### Taking the keyboard from the shortcuts
 
-### Taking the keyboard away from the shortcuts
-
-The other direction: a panel that reads raw keystrokes has to stop the editor's own shortcuts firing while the user types, or `g`, `s` and `Delete` reach the scene instead.
+A panel that reads raw keystrokes has to stop the editor's shortcuts firing while the user types:
 
 ```rust
 fn claim_keyboard(mine: Res<MyPanelState>, focus: Option<ResMut<renzora::InputFocusState>>) {
@@ -297,58 +324,40 @@ fn claim_keyboard(mine: Res<MyPanelState>, focus: Option<ResMut<renzora::InputFo
 }
 ```
 
-`plugin_wants_keyboard` is a **claim, re-made every frame**: the editor ORs it into `ui_wants_keyboard` (the flag every shortcut, the gizmo keys and the camera's WASD already check) and clears it again. Raise it for as long as you want the keys and do nothing when you do not.
-
-That shape, rather than a flag you set and reset, is what makes it safe from a plugin. `ui_wants_keyboard` itself is *computed* each frame from a fixed list of sources (focused text fields, an editing drag value, a focused code editor, play mode) that a plugin cannot join, so writing it directly is a race with whichever system runs second. A claim cannot be lost that way, several plugins can hold one at once without clearing each other's, and a plugin whose panel is no longer the active tab releases the keyboard by having stopped running. The cost is that a claim raised after the editor read it lands a frame late, which is invisible for taking focus on a click.
-
-Register the claiming system through `PanelScope::systems` (the default), not `.always`: a hidden panel that is still claiming the keyboard is a dead editor with no visible cause.
+`plugin_wants_keyboard` is a **claim re-made every frame**: the editor folds it into the flag every shortcut, the gizmo keys and the camera's WASD already check, then clears it. Raise it for as long as you want the keys. That shape is what makes it safe: several plugins can hold a claim without clearing each other's, and a panel that stops running releases the keyboard by itself. Register the claiming system through the panel's gated `.systems`, not `.always`, or a hidden panel keeps the keyboard.
 
 ## Viewport tools
 
-A tool is a button on the viewport toolbar with predicates for visibility and active state:
+A tool is a button with predicates for visibility and active state:
 
 ```rust
-use renzora::editor_contract::{ToolEntry, ToolSection};
+use renzora::{ToolEntry, ToolSection};
 
 app.register_tool(
     ToolEntry::new("my_plugin.paint", "paint-brush", "Paint (B)", ToolSection::Shelf("myplugin.a-paint"))
         .order(10)
         .visible_if(|world| world.get_resource::<MyMode>().is_some())
         .active_if(|world| world.resource::<MyMode>().painting)
-        .on_activate(|world| { world.resource_mut::<MyMode>().painting = true; }),
+        .on_activate(|world| world.resource_mut::<MyMode>().painting = true),
 );
 ```
 
-Every tool renders in the tool group that leads the viewport toolbar on the left. Sections decide its order there:
-
 | `ToolSection` | Where |
 |---|---|
-| `Transform` | first, with select / move / rotate / scale |
-| `Terrain` | the context-sensitive terrain group |
-| `Custom(key)` | a new group after the built-in ones |
-| `Shelf(group)` | after those, one group per `group`, before Undo / Redo; primary viewport only |
+| `Transform` | the leading section of the toolbar strip (no built-in tool uses it now) |
+| `Terrain` | the context-sensitive terrain group, shown while a terrain is selected |
+| `Custom(key)` | a plugin group on the strip, grouped by `key` |
+| `Shelf(group)` | the vertical two-column shelf on the viewport's left edge, where the built-in select, move, rotate and scale gizmos live |
 
-A long run of always-visible buttons makes the toolbar wrap onto a second line. So the early sections are for the few buttons that *choose a mode*, and `Shelf` groups are for what a mode reveals (its brushes, its select modes, its ops), hidden with `visible_if` while the mode is off.
+The two surfaces split by depth. A tool that *opens* a set of other tools stays on the strip, so one row always says what the viewport is set to do; what you actually hold (brushes, select modes, ops) goes on the shelf, which grows downwards instead of wrapping the strip. Hide shelf tools with `visible_if` while their mode is off.
 
-Shelf groups render **alphabetically by group string**, globally across all crates. A toolset whose groups must hold a fixed order encodes it in the id, the way terrain does: `terrain.a-sculpt` → `terrain.b-paint` → `terrain.c-foliage-brush`.
+Shelf groups render **alphabetically by group string**, globally across all crates. A toolset whose groups must hold a fixed order encodes it in the id, as terrain does: `terrain.a-sculpt`, `terrain.b-paint`, and so on.
 
-`on_activate` runs as a deferred editor command, so it gets `&mut World` safely from a click handler that is `&World`-only.
+`on_activate` runs as a deferred editor command, so it gets `&mut World` safely. An active tool is drawn with an accent fill; a toggle, which is simply on rather than chosen from a group, asks for `.active_style(ToolActiveStyle::Tint)`.
 
-An active tool is drawn with an accent **fill**, which is what says only one tool in a group can be lit at a time. A **toggle** is not chosen out of a group — it is simply on — so it asks for the tinted-glyph style instead, the way the viewport's Grid button does:
-
-```rust
-use renzora::editor_contract::ToolActiveStyle;
-
-ToolEntry::new("my_plugin.snap", "magnet", "Snap", ToolSection::Shelf("myplugin.z-view"))
-    .active_if(|world| world.resource::<MyMode>().snapping)
-    .active_style(ToolActiveStyle::Tint)
-```
-
-This is the *contract-crate* way to add a toolbar button. The [ember toolbar functions](panels.md#viewport-toolbar-and-strips) are the other way, and they differ: `ToolEntry` gives you a standard icon button with the editor's own predicates and arrangement; `register_viewport_tool_group` gives you a blank slate to build any widget into. Use `ToolEntry` unless you need a control the button shape cannot express.
+`ToolEntry` gives a standard icon button with the editor's own arrangement. The [ember toolbar functions](/docs/r1-alpha8/extending/editor-panels#viewport-toolbar-and-strips) give a blank slate for controls a button cannot express.
 
 ## Hierarchy footer buttons
-
-The row of icon buttons at the bottom of the Hierarchy panel takes plugin buttons the same way:
 
 ```rust
 use renzora::{place_above_selection, EditorSelection, HierarchyFooterButton, HierarchyRenameRequest};
@@ -368,83 +377,68 @@ app.register_hierarchy_footer_button(
 );
 ```
 
-Buttons sit left to right by `order`. The built-ins use 0 (New Group), 100 (Duplicate) and 1000 (Delete), so a button that creates something belongs between 0 and 100. `visible_if` is asked every frame; a hidden button is collapsed, not removed. `on_activate` runs as a deferred editor command, and one press should be one undo step: record what it spawned on the undo stack (in-workspace crates use `renzora_undo::record_spawned`).
-
-Something created from the footer goes where the user is looking, which in 2D is also where it draws: directly above the selection, in the selection's parent, or at the top of the scene with nothing selected. Three helpers do the placing, for an entity that was just spawned at its parent's origin:
+Buttons sit left to right by `order`; the built-ins use 0, 100 and 1000. `visible_if` is asked every frame. Something created from the footer goes where the user is looking:
 
 | Function | Puts `new` |
 |---|---|
 | `place_above_selection(world, new)` | directly above the primary selection, in its parent; at the top of the scene with nothing selected |
-| `place_above(world, new, Some(anchor))` | directly above `anchor`, in its parent (`None`: the top of the scene) |
-| `place_first_in(world, new, Some(parent))` | first among `parent`'s children, the top of that group (`None`: the top of the scene) |
+| `place_above(world, new, Some(anchor))` | directly above `anchor` (`None`: the top of the scene) |
+| `place_first_in(world, new, Some(parent))` | first among `parent`'s children (`None`: the top of the scene) |
 
-For a scene root they renumber `HierarchyOrder` so the order holds when the scene is saved; for a child they insert it into the parent's `Children`. `HierarchyRenameRequest::request(world, entity)` opens the Hierarchy's inline rename on it, the way a double-click does.
+`HierarchyRenameRequest::request(world, entity)` opens the inline rename, as a double-click does.
 
 ## Console output
 
-The Console panel reads a process-global buffer, so a plugin logs into it with a plain function call — no resource, no system param:
+The Console reads a process-global buffer, so a plugin logs into it with a plain function call:
 
 ```rust
-use renzora::core::console_log::{console_error, console_info, console_success, console_warn};
+use renzora::core::console_log::{console_info, console_warn};
 
 console_info("my-plugin", "scanned 412 meshes");
 console_warn("my-plugin", format!("{n} meshes have no UVs"));
 ```
 
-The first argument is a category, used for the Console's filter chips — use one stable string per plugin. The `clog_info!` / `clog_success!` / `clog_warn!` / `clog_error!` macros take format arguments directly.
-
-Bevy's own `info!` / `warn!` / `error!` also reach the console through the tracing layer, so an ordinary Bevy log is not lost — but it lands with the module path as its category rather than a name you chose.
+The first argument is the category the Console filters by: use one stable string per plugin. `console_error` and `console_success` complete the set, and the `clog_info!` / `clog_warn!` / `clog_error!` / `clog_success!` macros take format arguments. Bevy's own `info!` / `warn!` / `error!` also reach the Console, with the module path as the category.
 
 ### Content problems
 
-The Problems panel is fed by the `ContentProblems` resource, keyed by asset path. A validator plugin — an importer that checks what it imported, a lint that runs over the scene — publishes into it:
+The Problems panel is fed by the `ContentProblems` resource, keyed by project-relative path:
 
 ```rust
 use renzora::content_problems::{ContentProblem, ContentProblems, ProblemSeverity};
 
 fn report(mut problems: ResMut<ContentProblems>) {
-    problems.set("models/tree.glb", vec![ContentProblem { /* … */ }]);
+    problems.set(
+        "models/tree.glb",
+        vec![ContentProblem {
+            severity: ProblemSeverity::Warning,
+            message: "no UVs".into(),
+            line: None,
+            node_id: None,
+        }],
+    );
 }
 ```
 
-`set(path, problems)` replaces everything recorded for that path, `clear_path(path)` removes it, and `error_count()` / `warning_count()` drive the panel's badge. Replacing rather than appending is deliberate: a re-validation should not stack duplicates of the problems it just re-found.
+`set` replaces everything recorded for the path, so a re-validation never stacks duplicates; `clear_path` removes it, and `error_count()` / `warning_count()` drive the panel's badge.
 
-## Localization
+## Translations
 
-Every user-visible string should go through the contract crate's translation table:
-
-```rust
-use renzora::lang::{t, t_args, t_or};
-
-t("menu.file")                                   // -> the active language's text
-t_or("my_plugin.title", "My Plugin")             // -> fallback if the key is missing
-t_args("my_plugin.count", &[("n", "12")])        // -> interpolated
-```
-
-A plugin ships its own keys by registering a pack at build time:
-
-```rust
-renzora::lang::register_pack_str(include_str!("../locales/en.toml"))?;
-```
-
-**A missing translation is not an error** — `t()` returns the key itself. That is why a plugin that accidentally links its own copy of `renzora` renders raw keys (`menu.file`, `common.settings`) everywhere with nothing logged: it got a private, empty translation table. If you ever see that, the shared image is the thing to check. See [Localization](localization.md).
+Every user-visible string should go through the shared translation table (`renzora::lang::t`, `t_or`, `t_args`). A missing key returns the key itself rather than an error. See [Localization](/docs/r1-alpha8/extending/localization).
 
 ## Project and lifecycle
 
 | | |
 |---|---|
-| `CurrentProject` | the open project — paths, settings, name |
+| `CurrentProject` | the open project: paths and settings |
 | `SplashState` | the boot state machine; `OnEnter(SplashState::Editor)` is where a plugin spawns scene content |
-| `SaveSceneRequested` | trigger it to ask the editor to save; how the autosave plugin works |
-| `GameEvent` | the broadcast event bus shared with scripts — `app.add_observer(\|t: On<GameEvent>\| …)` |
+| `SaveSceneRequested` | ask the editor to save the open scene |
 
-**Spawn on `OnEnter(SplashState::Editor)`, not `Startup`.** The project-load teardown despawns everything carrying a `Name` and it runs *after* `Startup`, so a named entity spawned in `Startup` appears and then vanishes.
+**Spawn on `OnEnter(SplashState::Editor)`, not `Startup`.** The project-load teardown despawns named entities after `Startup`.
 
-## Making a plugin's edits undoable
+## Undoable edits
 
-Implement `UndoCommand` and hand it to `execute`. The trait, the stacks and the
-entry points are in the contract crate for exactly this reason, so a plugin
-pushes onto the same history Ctrl+Z reads.
+Implement `UndoCommand` and hand it to `execute`. The trait and the stacks are in the contract so a plugin pushes onto the same history Ctrl+Z reads.
 
 ```rust
 use renzora::undo::{execute, UndoCommand, UndoContext};
@@ -460,69 +454,37 @@ impl UndoCommand for TintEdit {
 execute(world, UndoContext::Scene, Box::new(TintEdit { entity, before, after }));
 ```
 
-`execute` applies the command and records it. Use `record` instead when the
-mutation has already happened and you only want it on the stack.
-
-**Do not define your own copy of the trait or the stacks.** They are shared
-through `renzora_dylib` so the `TypeId`s are singular; a private copy pushes onto
-a stack the editor's Ctrl+Z never reads, which is worse than recording nothing,
-because the edit then *looks* undoable.
+`execute` applies the command and records it; `record` only records, for a change that already happened. `merge` (default `false`) lets a drag collapse into one step. `UndoContext::MaterialGraph(path)` keeps an edit on that graph's own history. Never define a private copy of the trait or the stacks: it would push onto a history Ctrl+Z never reads, so the edit would look undoable and not be. See [Undo](/docs/r1-alpha8/editor-dev/undo).
 
 ## Moving the viewport camera
 
-Insert a `CameraViewRequest`. It is a one-shot resource: the camera controller in
-`renzora_camera` applies it and removes it on the same frame.
+Insert a `renzora::CameraViewRequest`. It is one-shot: the camera controller applies and removes it on the same frame.
 
 ```rust
 use renzora::CameraViewRequest;
 
-// Put the camera somewhere and aim it. The orbit pivot lands on the target, so
-// the drag the user does next is about the thing they were just shown.
 world.insert_resource(CameraViewRequest::LookAt {
     eye: Vec3::new(15.0, 11.0, 15.0),
     target: Vec3::ZERO,
 });
-
-// Or frame an entity and its descendants, exactly as the F key does.
-world.insert_resource(CameraViewRequest::Frame(entity));
+world.insert_resource(CameraViewRequest::Frame(entity)); // as the F key does
 ```
 
-The full set is `ZoomIn`, `ZoomOut`, `ResetZoom`, `FrameAll`, `Frame(Entity)`,
-`LookAt { eye, target }` and `SetOrbit { focus, yaw, pitch, distance }`. The last
-three exist for callers that are not a person at a menu: a plugin, a test, or an
-agent driving the editor.
-
-**Do not write the camera's `Transform`.** It looks like it should work, it
-reports success, and nothing happens: the controller recomputes that transform
-from its orbit state every frame, so the write is gone before the next render.
-There is no warning, because from the ECS's point of view nothing went wrong.
-
-Requests are ignored during play mode, where the game owns the camera.
+The set is `ZoomIn`, `ZoomOut`, `ResetZoom`, `FrameAll`, `Frame(Entity)`, `LookAt { eye, target }` and `SetOrbit { .. }`. **Do not write the editor camera's `Transform`**: the controller recomputes it from its orbit state every frame, so the write silently disappears. Requests are ignored during play, where the game owns the camera.
 
 ## GPU pass attribution
 
-If your plugin adds its own render pass, tell the GPU Pass Breakdown what drives it, so a user profiling a slow frame sees *your entities* rather than an unexplained pass name:
+A plugin that adds a render pass can tell the GPU Pass Breakdown what drives it:
 
 ```rust
 app.register_gpu_pass_source::<MyEffect>("my_effect_", "effect");
 ```
 
-Every pass whose name starts with `my_effect_` is then attributed to the live entities carrying `MyEffect`, labelled with that noun. See [Profiling](../editor-dev/profiling.md).
-
-## Post-process effects
-
-A fullscreen effect needs no plugin: it is a `.wesl` file that declares its own sliders, added to a Post Process component. See [Post-Processing Effects](post-processing.md). A plugin that needs more than one fragment pass registers a render pass with `add_render_pass` instead.
-
-## What a plugin still cannot do
-
-- **Reach the editor's concrete undo commands.** The undo *core* is in the contract crate, so a plugin's edits can be undoable: see [Making Edits Undoable](../editor-dev/undo.md) and the section below. What stays out of reach is `renzora_undo`'s own command types (`SpawnShapeCmd`, `ReparentCmd`, …), because those need crates a plugin cannot link. Implement `UndoCommand` for your own edit instead.
-- **Unregister anything.** Registries are append-only for the life of the `App`, because Bevy cannot withdraw a system and unmapping a plugin's image would dangle every function pointer it left behind.
-- **Reach another `renzora_*` crate.** Only `bevy` and `renzora` (with the UI framework as `renzora::ui`) are linkable. If you need a type from elsewhere, that type belongs in the contract crate — which is the rule the engine's own crates follow, and the reason this list is as short as it is.
+Every pass whose name starts with `my_effect_` is then attributed to the live entities carrying `MyEffect`, labelled with that noun.
 
 ## See also
 
-- [Editor Panels from a Plugin](panels.md) — the UI half
-- [Native Plugins](native-plugins.md) — how a plugin is built and loaded
-- [Custom Inspector Fields](../editor-dev/inspector-fields.md) — the `Inspectable` derive
-- [Making Edits Undoable](../editor-dev/undo.md) — for in-workspace crates, which can
-- [Plugin API Status](plugin-api-status.md) — what is stable and what is not
+- [Editor Panels](/docs/r1-alpha8/extending/editor-panels): the UI half
+- [Native Plugins](/docs/r1-alpha8/extending/native-plugins): building and loading
+- [Inspector Fields](/docs/r1-alpha8/editor-dev/inspector-fields): the `Inspectable` derive in depth
+- [Post-Processing Effects](/docs/r1-alpha8/extending/post-processing): fullscreen effects need no plugin at all

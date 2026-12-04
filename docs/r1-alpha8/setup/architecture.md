@@ -1,268 +1,188 @@
 # Architecture
 
-How Renzora is put together: one Bevy 0.20 binary, a removable editor bundle, the `renzora.dll` contract, the manifest-declared plugin model, and the render/scene/asset pipelines.
+How Renzora is put together: one Bevy binary, a loadable editor image, two shared images that keep process-global state singular, a layered contract, and two ways for a plugin to reach the engine.
 
-Renzora is a large Cargo workspace where almost every feature is its own crate that registers a Bevy `Plugin`. The defining structural decision is the **"one binary, editor-as-removable-cdylib" model** (internally "Operation Merge", now fully shipped): the editor, the runtime, and the dedicated server are the *same* executable, and what it does is decided at startup, not at compile time.
+Renzora is a Cargo workspace on **Bevy `main` (0.20-dev)**, pulled into the repository as `bevy/`. Almost every feature is its own crate that adds a Bevy `Plugin`, and every plugin is an ordinary Bevy plugin with full `&mut World` access. There is no FFI layer anywhere.
 
 ## One binary
 
-There is exactly **one** workspace binary, `renzora` (crate `renzora_app`, `[[bin]] name = "renzora"`, `src/main.rs`, `default-run = "renzora"`). It is the engine — editor, game runtime, and server in one — not a project launcher.
+There is one desktop executable, `renzora` (`renzora.exe` on Windows), built from the root package `renzora_app` (`src/main.rs`). It is the editor, the shipped game and the server at once, and which one it is gets decided at launch, not at compile time.
 
-The binary is **always runtime-shaped**. The root `Cargo.toml` declares `default = ["runtime"]`, and the only build features are `runtime` and `wasm`. **There is no `editor` compile-time feature and no separate editor binary.**
+### The editor is a loadable image
 
-### The editor is a removable file
+The editor is the crate `renzora_editor`, built as a `dylib`. At startup the binary looks beside itself for:
 
-The editor ships as the **`renzora_editor` cdylib bundle** (`crate-type = ["cdylib"]`) that sits *beside* the executable. At startup `editor_bundle_path()` looks for it:
-
-| Platform | File looked for |
-|----------|-----------------|
+| Platform | Editor image |
+|---|---|
 | Windows | `renzora_editor.dll` |
-| Linux | `librenzora_editor.so` or `renzora_editor.so` |
-| macOS | `librenzora_editor.dylib` or `renzora_editor.dylib` |
+| Linux | `librenzora_editor.so` |
+| macOS | `librenzora_editor.dylib` |
 
-`editor_session()` returns true only if that file is present **and** neither `--no-editor` nor `RENZORA_NO_EDITOR` is set **and** it is not a `--server`/`--host` launch.
+**Present: the binary is the editor. Absent: the same binary is the game.** Removing the editor from a build is deleting one file, so a game and an editor are never two programs that can drift apart.
 
-> **Present beside the exe → the binary is the editor. Delete that one file → the same binary is the shipped game.** The bytes of the executable are identical either way.
+The decision is made in `main` before the `App` is assembled, because it changes what is added. An image present beside the executable is ignored for `--server`, `--host`, `--vr` and `--no-editor` launches. When it is used, it is loaded **after** the engine's runtime plugins, so the editor layers on top of them, and it is never unloaded: the editor registers systems and function pointers into the `App`, and unmapping the image would leave every one of them dangling. See [Building from Source](/docs/r1-alpha8/setup/building-from-source#running-the-build) for every launch flag.
 
-### Runtime modes
+`crates/renzora_runtime/src/editor_image.rs` holds the loader.
 
-The mode is chosen at runtime in `src/main.rs`, never by a cargo feature:
+### Why the editor can be a separate file at all
 
-| Launch | Behaviour |
-|--------|-----------|
-| (default windowed) | Editor if the bundle file is present, otherwise the shipped game |
-| `--no-editor` / `RENZORA_NO_EDITOR` | Force game mode even if the bundle is present |
-| `--server` | Headless dedicated server — `add_headless_rendering` (wgpu `backends: None`, no window, `WinitPlugin` disabled, a `ScheduleRunnerPlugin` at the network tick), plus `NetworkServerPlugin`. No GPU. |
-| `--host` | Windowed listen server — full rendering plus the client half *and* `NetworkServerPlugin` in one process |
+The editor takes `&mut App` across a `dlopen` boundary. That is sound only while both sides agree on what `App`, `World` and every component type are, and Rust derives a type's identity from how it was compiled: two independently linked copies of Bevy disagree about what `Transform` is.
 
-`--host` wins if both `--host` and `--server` are passed, and a server/host launch is **never** an editor session even when the bundle file is present. The dedicated server is the same `renzora` binary, not a separate executable. Server launches accept `--port`, `--addr`/`--address`, `--tick-rate`, and `--max-clients`, which overlay the `[network]` table of `project.toml`.
+The default `dynamic_linking` feature of `renzora_app` makes the two sides agree by putting the shared crates into **shared images** that the binary, the editor image and every native plugin import:
 
-## Core crate layers
+| Shared image | Holds |
+|---|---|
+| `bevy_dylib` | Bevy |
+| `renzora_dylib` (`crates/shared/renzora_dylib`) | the contract layers, and under its `ui` feature the UI framework (`renzora_ember`) |
 
-A handful of crates form the spine that everything else plugs into:
+The second one matters as much as the first, and it fails quietly when it goes wrong. The contract crates own the translation table, the Console buffers, the HTTP queue and the asset loader; ember owns the theme palette, the stylesheet and the UI font scale. A module that privately links its own copy gets its own set of all of these, and every one of them then fails **silently**: the whole UI renders raw translation keys (`menu.file`, `common.settings`) and nothing is logged, because a missing translation is not an error. So a loadable image must have every shared image in its link graph; `renzora_editor` depends on `renzora_dylib` for exactly that side effect. Crates that hold no process-global state may be linked into both sides freely.
 
-| Crate | Artifact | Role |
-|-------|----------|------|
-| `renzora` | `rlib` (shared through `renzora_dylib`) | The bottom of the contract: the shared components and editor events, project config and settings, the translation table, the Console buffer, and (under the `editor` feature) the editor contract registries |
-| `renzora_*_api` and the other subject layers | `rlib` (shared through `renzora_dylib`) | One crate per subject, above `renzora`; see the table below |
-| `renzora_sdk` | `rlib` | The top of the contract: re-exports `renzora` and every subject layer under the one name `renzora`, for plugins and Rust scripts. Engine crates never depend on it |
-| `renzora_runtime` | `rlib` | Shared engine library every binary links: `init_app`, `add_default_rendering`, `add_headless_rendering`, `add_engine_plugins` |
-| `renzora_engine` | `rlib` | The editor-free game core: VFS, custom asset reader, scene IO, autoload, crash reporting |
-| `renzora_editor` | `cdylib` | The **editor bundle** — statically links ~50 editor-only crates plus the dual-mode `/editor` subcrates as rlibs |
-| `renzora_editor_framework` | `rlib` | The editor SDK *implementation* (rlib-only — no dll is emitted) |
-| `renzora_native_plugin` | `rlib` | Scans `plugins/`, rebuilds what is stale, loads the rest |
-| `renzora_plugin_build` | `rlib` | The compiler driver — reads the SDK manifest and invokes `rustc` directly |
+`renzora_dylib` holds no code of its own. It is a separate crate rather than a `dylib` crate-type on `renzora` because it depends on `renzora`, which cannot depend back on it.
 
-The `renzora_dylib` crate holds no code of its own: it exists so the host binary, the dlopen'd editor image and every installed plugin share **one** compiled copy of the contract and, under its `ui` feature (which turns on `renzora_sdk/ui`), `renzora_ember`, and therefore one translation table, one Console buffer, one HTTP queue and one theme palette. `bevy` is shared the same way through `bevy_dylib` (`dynamic_linking` + `prefer-dynamic`), so Bevy's `TypeId`s line up across the dlopen boundary too.
+Because the binary links these images by name, they must sit **beside** it: Linux and macOS builds carry an rpath of `$ORIGIN` / `@loader_path`, and on Windows they share the folder. That is why a bare `cargo run` cannot start the engine and `cargo renzora` stages a `dist/` folder.
 
-### The contract is a hierarchy
+The lean exporter turns `dynamic_linking` off to produce a fully static single binary for a shipped game: static Bevy, no shared images, no editor, and plugins compiled in rather than loaded. See [Export System](/docs/r1-alpha8/packaging/export-system).
 
-The contract is layered the way Bevy is: `renzora` at the bottom, subject crates above it, and `renzora_sdk` on top re-exporting all of them, as the `bevy` crate does for `bevy_ecs`, `bevy_render` and the rest. It is split because Cargo rebuilds every crate downstream of one that changed: while everything lived in `renzora`, an edit to the HTTP layer rebuilt about 200 crates that never make a request.
+### The web
 
-On disk the hierarchy is two folders:
+wasm has no dynamic linking, so the web build keeps the editor as a second bundle instead: `renzora_editor_app` builds a `renzora-editor` binary under its `wasm` feature (`required-features = ["wasm"]`, so a native `--workspace` build never produces it), and the web runtime is `renzora` built with `--no-default-features --features wasm`.
 
-- **`crates/api/`** holds the contracts, one `renzora_*_api` crate per job. Engine crates build on these and never on each other. A new layer goes here, where the workspace's `crates/api/*` member glob picks it up.
-- **`crates/shared/`** holds what hands the contracts out: `renzora` (the name plugins and Rust scripts import) with `renzora_sdk`, and the shared image `renzora_dylib` that keeps every contract and the UI framework (`renzora::ui`) singular. None of these is a contract of its own.
+## The contract
 
-Everything else in `crates/` is engine, built on top of them. The folders are only places on disk: crate names, and so every `use` line, do not depend on them.
+Engine crates do not depend on each other. They depend on **contract** crates that hold the types two or more crates must agree on, and the contract is layered the way Bevy is: small subject crates at the bottom, one re-exporting crate on top.
 
-Every layer ends in `_api`, and `renzora` itself holds nothing but re-exports (plus the legacy `add!`). `renzora_text_mesh` is not a layer but a library ember and the text3d plugin share, so it sits in `crates/shared/`. A layer's own proc-macro crate nests inside it, as `crates/api/renzora_editor_api/macros` (`renzora_editor_api_macros`) does.
+It is split into subjects because Cargo rebuilds every crate downstream of one that changed. While everything lived in one crate, an edit to the HTTP vocabulary rebuilt about 200 crates that never make a request.
 
-The layers, and what plugins still call each one:
+On disk it is two folders:
 
-| Crate | Holds | Plugins see it as |
-|-------|-------|-------------------|
-| `renzora_lang_api` | The translation table: `t`, `t_or`, `t_args`, language packs, the active language and `LanguageChanged`. Depends on Bevy (for the message), serde and toml | `renzora::lang::t`, `renzora::lang::register_pack_str` |
-| `renzora_project_api` | The open project and the process around it: `project.toml` (`ProjectConfig`, `CurrentProject`), editor preferences and `settings_file`, `project_files` change events, `session` (process kind, `DedicatedServer`, the editor's one-shot requests), `play_mode`, `image_formats` and the `GraphicsQuality` tier. Depends on Bevy, serde, toml and the Console layer | `renzora::ProjectConfig`, `renzora::PlayModeState`, `renzora::core::project_files::...` |
-| `renzora_scene_api` | The scene vocabulary: shared components and entity tags (`SceneCamera`, `HideInHierarchy`, `SceneEntityId`, `MeshInstanceData`, ...), entity ids (`sanitize_id`, `unique_entity_name`), the shape registry, `RenderResolution` and the project byte loader. Its reflected types keep the `renzora::core::..` type paths saved scenes were written with, through `#[type_path]`, and a test fails if one drifts | `renzora::SceneCamera`, `renzora::core::HideInHierarchy` |
-| `renzora_viewport_api` | The viewport vocabulary: render-target state, viewport slots and `ViewportSettings`, the render-layer numbers previews and blits use, visualization modes, `in_three_view`/`in_two_view`. Read by runtime render crates as well as the editor, so it is not gated | `renzora::core::viewport_types::...` |
-| `renzora_editor_api` | The editor contract: `EditorSelection`, the inspector registry and `FieldDef`, the `*_field!` macros and the `Inspectable` derive (from its nested `macros` crate), the toolbar, spawn, shortcut and GPU-pass registries, gizmo targets, the timeline bridge, `AppEditorExt`. Editor-only by linking: a crate that ships in games makes it optional behind its own `editor` feature | `renzora::EditorSelection`, `renzora::FieldDef`, `renzora::float_field!` (under `renzora`'s `editor` feature) |
-| `renzora_shell_api` | The editor chrome's vocabulary: shell panels, status items and top-bar buttons, `keybindings`, `editor_events`, `inspector_pages`, and the editor's extension points: `undo`, `create_menu`, `asset_actions`, `entity_actions` (formerly `renzora_editor_ext`). Ungated, because ember builds its panels from these registries in shipped games too | `renzora::ShellPanelRegistry`, `renzora::core::keybindings::...`, `renzora::inspector_pages::...`, `renzora::undo`, `renzora::create_menu` |
-| `renzora_crash_api` | Panics the engine catches on purpose: `catch`, `panic_will_be_caught`, `CaughtPanic`, so the crash reporter can tell a recovered script or loader panic from a real crash. No dependencies at all | `renzora::core::recoverable::catch` |
-| `renzora_log_api` | The Console: `console_info`/`console_warn`/`console_error`, the `clog_*!` macros, the buffer the Console panel drains and the history it keeps. No dependencies at all | `renzora::console_log::console_warn`, `renzora::clog_warn!` |
-| `renzora_scripting_api` | The script vocabulary: `ScriptCtx`, hooks, `ScriptExtension`, `ScriptBackend`, commands, the property bridge, input actions, `script!`. Depends on Bevy only | `renzora::ScriptCtx`, `renzora::command`, `renzora::script!`, ... |
-| `renzora_net_api` | HTTP requests, their queue and the `Backend` contract | `renzora::net`, `renzora::net_backend` |
-| `renzora_network_api` | Multiplayer: the replication components, RPCs, ownership and session queries, `NetworkStatus` | `renzora::network` |
-| `renzora_audio_api` | The audio vocabulary and the audio backend contract | `renzora::audio`, `renzora::audio_backend` |
-| `renzora_diagnostics_api` | Profiling, probes, the load timeline, runtime warnings, content problems | `renzora::profiling`, `renzora::runtime_warnings`, ... |
-| `renzora_platform_api` | Version, the Rust toolchain, child processes, DLSS runtime, auth, plugin inventory and updates, the native `plugin!` macro and its ABI record (`native_plugin.rs`), the project index, streaming | `renzora::version`, `renzora::core::...` |
-| `renzora_animation_api` | Animation clips, bone styles, sprite animation | `renzora::AnimClip`, `renzora::bone_style`, ... |
-| `renzora_save_api` | Save games | `renzora::save` |
-| `renzora_bus_api` | Named events and services between plugins | `renzora::bus` |
-| `renzora_asset_api` | Load groups, their progress, scene loads, load zones, handlers for asset kinds the asset server does not own | `renzora::assets` |
-| `renzora_physics_api` | The physics contract, vehicles, scene queries | `renzora::physics`, `renzora::vehicle`, `renzora::scene_query` |
-| `renzora_particles_api` | The particle components: which effect, how it plays, its parameter values | `renzora::particles` |
-| `renzora_world_api` | World environment, wind, sun, splines | `renzora::WorldEnvironment`, `renzora::Sun`, ... |
-| `renzora_render_api` | The GPU capability flags, `SolariLit` and the ray tracer's stand-in contracts (`gi`), auto exposure, post effects, the post-process framework (`postprocess` feature), the grid (`grid` feature), the blockout grid texture | `renzora::SolariLit`, `renzora::PostEffects`, `renzora::postprocess`, ... |
-| `renzora_solari_api` | Solari's settings (`SolariGi` and its enums), DLSS modes and support, the ray tracing diagnostics. Depends on Bevy only; its own crate because it changes far more often than the rest of rendering and only six crates read it | `renzora::SolariGi`, `renzora::DlssMode`, `renzora::gi::...` |
-| `renzora_material_api` | `MaterialRef`, the material node catalogue, the node-graph vocabulary. Sits above `renzora_render_api` | `renzora::MaterialRef`, `renzora::GraphComment`, ... |
-| `renzora_shader_api` | `wgsl` (parse and validate) and `shader_source` (shader text in any dialect to a Bevy `Shader`). Depends on Bevy only, so a crate that just builds shaders, like the UI toolkit, does not sit under the material and render layers | `renzora::wgsl`, `renzora::shader_source` |
-| `renzora_text_mesh` | SDF text meshes (optional, `text_mesh` feature of the sdk) | `renzora::text_mesh` |
+- **`crates/api/`** holds the contracts, one `renzora_<job>_api` crate per subject. A new layer goes here, named that way, and the workspace's `crates/api/*` member glob picks it up. A layer's own proc-macro crate nests inside it (`crates/api/renzora_editor_api/macros`).
+- **`crates/shared/`** holds what hands the contracts out: `renzora`, `renzora_sdk`, the shared image `renzora_dylib`, and `renzora_text_mesh` (a library ember and text meshes share). None of these is a contract of its own.
 
-- **Engine crates depend on the layers they use**: `renzora` for core types, plus each subject crate whose names they use. Never on `renzora_sdk`, which would bring the cascade back.
-- **Depend on the lowest crate that has the name.** A crate with many dependents (`renzora_ember` has about 60) passes every edit below it on to all of them. Ember takes `Request` from `renzora_net_api`, not from `renzora_net` (the frame pump that only the runtime adds), and `shader_source` from `renzora_shader_api`, not from the material layer.
-- **A shader embedded by a layer has that layer's crate name in its path** (`embedded://renzora_render_api/postprocess_copy.wesl`). Where a plugin may still load the old path, the layer registers the file under both.
-- **Plugins and Rust scripts see one `renzora`**, which is `renzora_sdk`: through `renzora_dylib` when built against the staged SDK, and by a repointed dependency when a lean export compiles them in. A subject's old path keeps working for them (`renzora::net::Request`), so moving a subject out breaks no plugin.
-- **`renzora_dylib` embeds every layer**, which is what keeps each layer's statics (the HTTP queue, the translation table) singular across the editor, the runtime and every plugin.
-- **`renzora` keeps its name** because it appears in the type path of every component a scene saves (`renzora::core::...`). Moving a type that scenes save into a subject crate changes its type path; the scene loader falls back to the type's short name when the full path is not registered, so a move needs no alias, while a rename still does (see [Scene serialization](#scene-serialization)).
+| Layer | Holds |
+|---|---|
+| `renzora_log_api` | The Console: `console_info`/`console_warn`/`console_error`, the `clog_*!` macros and the buffer the Console panel drains |
+| `renzora_lang_api` | The translation table every crate reads: `t`, `t_args`, language packs, the active language |
+| `renzora_crash_api` | Panics the engine catches on purpose, so the crash reporter can tell a recovered panic from a crash |
+| `renzora_project_api` | The open project and the process around it: `project.toml`, editor preferences, file-change events, the session kind, play mode, the graphics quality tier |
+| `renzora_scene_api` | The scene vocabulary: shared components and entity tags, entity ids, the shape registry, the project byte loader |
+| `renzora_viewport_api` | Render-target state, viewport slots and settings, render-layer numbers, visualization modes |
+| `renzora_shell_api` | The editor chrome's vocabulary: panels, status items, top-bar buttons, key bindings, editor events, undo, create menus, asset and entity actions |
+| `renzora_editor_api` | The editor contract: selection, the inspector registry and `FieldDef`, the `*_field!` macros and the `Inspectable` derive, toolbar, spawn and shortcut registries |
+| `renzora_platform_api` | The machine and the install: version, toolchain, child processes, plugin inventory and updates, the native `plugin!` macro |
+| `renzora_diagnostics_api` | What the engine reports about itself: profiling, probes, runtime warnings, content problems |
+| `renzora_scripting_api` | What a script, a language backend and the engine agree on: `ScriptCtx`, hooks, `ScriptExtension`, `ScriptBackend` |
+| `renzora_asset_api` | The asset loading contract: load groups, their progress, scene loads |
+| `renzora_net_api` | HTTP request vocabulary, the submission queue and the client contract |
+| `renzora_network_api` | The multiplayer contract: replication, RPCs, ownership, session state |
+| `renzora_audio_api` | The audio boundary and the mixer backend contract |
+| `renzora_animation_api` | `.anim` clips, property keyframes, skeleton drawing, sprite sheets |
+| `renzora_physics_api` | The physics contract |
+| `renzora_particles_api` | The particle components a scene holds and a script drives |
+| `renzora_world_api` | The world's shared state: environment, sun and similar |
+| `renzora_save_api` | Saved games |
+| `renzora_bus_api` | Named events and services between plugins that share no Rust types |
+| `renzora_render_api` | The rendering contract: GPU capability flags, post effects and the post-process framework |
+| `renzora_solari_api` | Solari's settings and diagnostics, and DLSS modes |
+| `renzora_material_api` | Materials and the material node vocabulary, above the render layer |
+| `renzora_shader_api` | Shader text tools: validation, and turning shader source in any dialect into a Bevy `Shader` |
 
-To move a subject out: create the crate above `renzora` (it must not be depended on by `renzora`), add one `pub use` line for it to `renzora_sdk`, and point the engine crates that use it at the new crate.
+`crates/shared/renzora` re-exports the lowest layers at the paths plugins have always used, and the editor contract under its `editor` feature (its default features are empty). `crates/shared/renzora_sdk` sits on top and re-exports **every** layer under the one name `renzora`. It is what native plugins and Rust scripts get, through `renzora_dylib`, so `renzora::net` keeps working for them whichever layer the module lives in.
 
-> The editor contract (`EditorSelection`, `FieldDef`/`FieldType`/`FieldValue`, the inspector/spawn/toolbar/shortcut registries, `AppEditorExt`, the field macros, `Inspectable`, `post_process`) was **folded into `renzora.dll`** under its `editor` feature. `renzora`'s default features are empty, so a crate that derives `Inspectable` or registers an inspector must depend on `renzora = { ..., features = ["editor"] }`.
+The rules that keep it working:
 
-## The plugin / ABI model
+- **Engine crates depend on the layers they use, never on `renzora_sdk`.** Depending on the top re-export brings the rebuild cascade straight back.
+- **Depend on the lowest crate that has the name.** A crate with many dependents passes every edit below it on to all of them.
+- **A layer never depends on `renzora` or `renzora_sdk`.** That is a dependency cycle waiting to happen.
+- **Any crate that holds a static must be reachable from `renzora_sdk`**, so `renzora_dylib` embeds it exactly once.
+- **Put a type two crates need into the contract** rather than having one crate depend on the other: into an existing layer, or a new layer in `crates/api/` re-exported from `renzora_sdk`.
 
-Every engine plugin declares itself with a **`[[package.metadata.renzora.plugin]]`** table in its crate's `Cargo.toml`. There is no central list of plugins to edit.
+`renzora` keeps its name because it appears in the type path of components saved scenes carry.
 
-```rust
-// src/lib.rs
-use bevy::prelude::*;
+## How a plugin gets into the engine
 
-#[derive(Default)]
-pub struct GravityPlugin;
+There are exactly two kinds of plugin:
 
-impl Plugin for GravityPlugin {
-    fn build(&self, app: &mut App) {
-        app.add_systems(Update, apply_gravity);
-    }
-}
-```
+| Kind | Lives in | Crate type | Compiled | Ships in |
+|---|---|---|---|---|
+| **In-workspace** | `crates/` | `rlib` with a plugin table | with the engine, statically | the engine binary |
+| **Native** | `<exe dir>/plugins/<name>/` | `dylib` | on the installing machine, against the staged SDK | the editor, as source |
+
+An in-workspace plugin is an engine feature. A native plugin is something a user installs from the [Marketplace](/docs/r1-alpha8/marketplace/marketplace) or drops in by hand. There is no third kind: something that ships with the engine is a crate in `crates/`, and the engine checkout has no `plugins/` folder.
+
+### In-workspace plugins: a generated list
+
+A crate declares each plugin in its own `Cargo.toml`:
 
 ```toml
-# Cargo.toml, one table per plugin
 [[package.metadata.renzora.plugin]]
-type = "GravityPlugin"                 # Runtime (default)
-
-[[package.metadata.renzora.plugin]]
-type = "panel::MyToolPanelPlugin"      # a path from the crate root
-scope = "Editor"                       # editor-only
+type = "OitPlugin"                  # a path from the crate root, e.g. "panel::MyPanelPlugin"
 
 [[package.metadata.renzora.plugin]]
-type = "EarlySetupPlugin"
-priority = -100                        # installed earlier
+type = "MyToolPlugin"
+scope = "Editor"                    # "Runtime" (the default) or "Editor"
+priority = -100                     # optional; default 0, lower installs earlier
 ```
 
-> Import the SDK with `use renzora::*;` (or `use renzora::Inspectable;`). There is **no** `renzora::prelude` module.
+This is configuration, not code. A generator (`cargo renzora sync`, `manifest_plugins` in `xtask/src/sync.rs`) reads every table and writes two committed files, each an ordinary list of `app.add_plugins(...)` calls, plus the matching dependency entries:
 
-### What a plugin table becomes
+- `crates/renzora_runtime/src/plugins.rs`: every `Runtime` plugin
+- `crates/renzora_editor/src/plugins.rs`: every `Editor` plugin
 
-**Nothing, in the crate itself.** The table is configuration read only by the generator (`cargo renzora sync`, `manifest_plugins` in `xtask/src/sync.rs`), never code the crate compiles, so a crate needs no contract dependency just to be a plugin. The parser is strict: an unknown key, an unknown scope or a table without `type` is an error. Every module on the `type` path must be `pub`; a `#[cfg(feature = "x")] pub mod y;` gate on it is detected and reproduced. The generator emits two committed files:
+So a crate needs no contract dependency just to be a plugin, and dropping a crate with a plugin table into `crates/` is the whole job. The generator runs before every `cargo renzora` build; because its output is committed, a plain `cargo build` needs no generator run, and CI's `sync` job (`cargo renzora sync --check`) fails if regenerating would change anything. That is what stops a stale list from shipping, and a stale list fails silently: the plugin simply never installs.
 
-- `crates/renzora_runtime/src/plugins.rs` — every `Runtime`-scope plugin
-- `crates/renzora_editor/src/plugins.rs` — every `Editor`-scope plugin
+The parser is strict: an unknown key, an unknown scope or a table without `type` is an error. Every module on the `type` path must be `pub`; a `#[cfg(feature = "x")] pub mod y;` gate on it is detected and reproduced in the generated list. The type must implement `Plugin + Default`, and a wrong name or a missing `Default` is a compile error in the generated `plugins.rs`, never a silently missing plugin.
 
-Each is an ordinary list of `app.add_plugins(...)` calls in priority order. There is no registry to iterate, no constructor to keep alive against dead-stripping, and no FFI — a named type in a generated list is just a linker symbol. The type must implement `Plugin + Default`, so a wrong type name or a missing `Default` impl is a compile error in the generated `plugins.rs`, not in the crate's own source.
+See [Plugins](/docs/r1-alpha8/extending/plugins) for writing one.
 
-Because both files are committed, a plain `cargo build` needs no generator run. CI regenerates them and fails on a diff, which is what stops a stale list from shipping.
+### Scopes: Runtime or Editor, never both
 
-This replaced an `inventory` registry, and the registry's removal took three dead-strip workarounds with it: a keepalive `build.rs` in each host, and an aggregator whose only job was forcing plugin objects into a lean export.
+A `Runtime` plugin runs in the editor's viewport **and** the shipped game. An `Editor` plugin runs only when the editor image is loaded. There is no "both" scope. A feature that needs editor tooling on top of runtime behaviour ships two plugins, usually as a lean runtime crate `crates/renzora_<name>/` with an editor half nested at `crates/renzora_<name>/editor/` (package `renzora_<name>_editor`), which only the editor image links.
 
-### Scopes
+### Install order
 
-A plugin table's `scope` is exactly one of two values, `Runtime` (the default) or `Editor`, and there is **no "both" scope**. Native plugins have the same two, as `renzora_platform_api::NativePluginScope`:
+For a normal launch, `main` assembles the app in this order:
 
-```rust
-pub enum NativePluginScope { Editor = 0, Runtime = 1 }
-```
+1. Rendering (`add_default_rendering`, or the headless setup for `--server`).
+2. `renzora_runtime::add_engine_plugins`: the `EditorSession` marker, then the foundation (`RuntimePlugin`, `InputPlugin`, `ScriptingPlugin`, `PhysicsPlugin`, plus viewport stretch and render scale in a game), then the generated `Runtime` list.
+3. The server plugins, for `--server` and `--host`.
+4. The editor image's generated `Editor` list, in an editor session.
+5. Native plugins from `plugins/`, so their systems land where a statically linked plugin's would.
 
-A feature that needs editor tooling *and* runtime behaviour ships **two** plugins (e.g. `GameUiPlugin` + `GameUiEditorPlugin`).
+Ordering between plugins should almost always use Bevy's system sets rather than `priority`.
 
-### Engine plugin install order
+### Native plugins: source, compiled where installed
 
-For a normal launch, `renzora_runtime::add_engine_plugins(app, is_editor)` inserts the `EditorSession(is_editor)` marker, then installs an ordered foundation:
+A native plugin is a directory holding `src/lib.rs` and a `crate-type = ["dylib"]` manifest. It exports one symbol, `renzora_native_plugin_ctor`, written by `renzora::plugin!`, and links the real Bevy and the real contract through the shared images, so it takes `&mut World` and sees the same `Transform` the engine does.
 
-```
-RuntimePlugin → InputPlugin → ScriptingPlugin → PhysicsPlugin
-   (+ ViewportStretchPlugin when !is_editor)
-```
+- `crates/renzora_native_plugin` is the loader: one pass over `plugins/`, rebuilding what is stale and loading the rest. A library is a plugin only if a byte search of the file finds `renzora_native_plugin_ctor`, decided **before** the image is mapped, because mapping and unmapping an image to ask runs its initialisers and destructors and has deadlocked the Windows loader. A loaded image is **never** unloaded.
+- `crates/renzora_plugin_build` compiles a plugin by invoking `rustc` directly against the staged SDK. A plugin is one crate whose dependencies are already compiled, so there is no graph for cargo to resolve.
+- `xtask/src/sdk.rs` stages the SDK into `dist/<platform>/sdk/` on every build, from cargo's JSON build messages rather than a directory scan.
 
-…and then the generated `Runtime` list. It installs **no editor plugins**: those come from the editor image's own generated list, layered on top after the runtime foundation, and a shipped game simply does not have that image beside it.
+A plugin's stamp is a **content hash** of the SDK it was built against, so when the engine changes the stamp stops matching and the plugin rebuilds itself. The loader declines to load anything at all in a build without `dynamic_linking`, because without the shared images a plugin would corrupt the `World` and there is no runtime check that could tell.
 
-Plugins installed from `plugins/` come last, so an installed plugin's systems land where a statically linked one's would.
+A native plugin may use ordinary third-party crates, but never a crate built on Bevy: that would bring in a second Bevy. Bevy-based functionality belongs in the engine, as a crate. See [Native Plugins](/docs/r1-alpha8/extending/native-plugins).
 
-### The plugin loader
+[Rust scripts](/docs/r1-alpha8/scripting/rust-scripts) use the same mechanism: each `.rs` script is compiled into a native plugin by the same driver, against the same SDK, and called once per frame per entity with `&mut World`.
 
-`renzora_native_plugin` runs on the three desktop OSes (a no-op on wasm/mobile). One pass over `<exe>/plugins/`, and for each directory in it:
+## One Bevy, from this repository
 
-- **Rebuild anything stale.** A plugin records the content hash of the SDK it was built against; when the engine moves, the stamp stops matching and the plugin is recompiled before the `App` exists. An edit to its source does the same, compared by mtime.
-- **Skip anything disabled.** Checked before the directory is touched at all, so a disabled plugin costs no rebuild, no `Library::new`, and no static initializers.
-- **Decline anything without the ctor symbol, before mapping it.** "Is this one of ours?" is a byte search for `renzora_native_plugin_ctor` in the file. Deciding after `Library::new` would mean leaking every declined image — a library must never be `LoadLibrary`'d and then `FreeLibrary`'d to answer a question, because that runs its initialisers *and* its destructors, and `FreeLibrary` deadlocks the Windows loader lock against an image that started a thread at map time.
-- **Never unload.** Every system a plugin registered is a function pointer into its image, so the handles are `ManuallyDrop` for the life of the process. Disabling a plugin takes effect on the next launch, and the UI says so rather than pretending otherwise.
-- **Record what happened.** Loaded, disabled, skipped with a reason, or failed with the compiler's message — all of it into `renzora::PluginInventory`, which is what Settings → Editor → Plugins renders. A panel that scanned for itself would drift from the loader the first time a rule moved.
+Bevy is `bevy/`, a git subtree of Bevy's `main` that only the maintainer updates or patches. Every third-party crate built on Bevy lives in `vendor/` and points at `bevy/` by path. Nothing built on Bevy may come from crates.io, because Cargo would build a second Bevy beside ours and two Bevys in one program corrupt the `World`. crates.io supplies everything that is not built on Bevy (serde, wgpu, glam and so on).
 
-The export UI reads the same directory through `renzora_native_plugin::installed_for`, which takes each plugin's scope **from the library it built** rather than from its source: the two disagree whenever one was edited without rebuilding, and what ships is the library.
+`cargo renzora check-bevy` enforces this before every build and in CI, reading `cargo tree` and naming the crate that pulled a registry Bevy in. A failure means a dependency needs vendoring, not that the check needs loosening.
 
-## Rendering and post-processing
+## Shaders are WESL
 
-Renzora builds on Bevy's PBR/HDR pipeline plus a large family of plugin crates. Camera effects fall into three structural families:
+Bevy 0.20 replaced its shader preprocessor with WESL, so `#import`, `#ifdef` and `#{NAME}` no longer mean anything to it. New shaders are written as `.wesl` (`import bevy_pbr::...;`, `@if(FLAG)`). Old-dialect text still works by translation: `.wgsl` files load through a translating loader, and shader text built at run time goes through `renzora::shader_source::shader(source, path)` rather than `Shader::from_wgsl`. See [Shaders](/docs/r1-alpha8/rendering/shaders).
 
-1. **Shader-file effects and render passes**: one `RenderComposition` registry (`crates/shared/renzora/src/postprocess.rs`) of passes, dispatched in one of four phases positioned around Bevy's own tonemapping and anti-aliasing. The Post Process component's effects run as one of those passes.
-2. **Bevy built-in wrappers** that author user-facing settings and route a stock Bevy component onto the camera (bloom → `Bloom`, dof → `DepthOfField`, ssao → `ScreenSpaceAmbientOcclusion`, ssr → `ScreenSpaceReflections`, motion blur, auto-exposure, fog, atmosphere → `Atmosphere`, skybox → `Skybox`, etc.).
-3. **Custom multi-pass render-graph crates** for transparency (`renzora_oit`) and for material/mesh sky & water (clouds, night stars, water, lighting).
+## Crashes and caught panics
 
-### Render passes and shader-file effects
+A panic hook is installed once the session kind is known. The editor writes `~/.renzora/crashes/last_crash.txt` and shows a native dialog; a shipped game appends to `crash.log` beside the executable.
 
-Each pass registers into `RenderComposition` under a `(phase, order)` key and skips any view without its own component, so an inactive one costs nothing.
+In the editor, a panic inside a system, command or observer is not a crash. Bevy catches it and hands it to the world's `FallbackErrorHandler`, and the editor installs one that logs it to the Console and keeps running, so one broken plugin or script system does not take the editor down. The first failure of each system is logged in full, then the count at 10, 100, 1000 and so on. A shipped game keeps Bevy's default handler, so a panicking system still ends the game and writes `crash.log`.
 
-A fullscreen effect is not a pass of its own: it is a `.wesl` file that declares its sliders in comments, added to a **Post Process** component. `renzora_postprocess` reads each file's settings struct with naga, packs the buffer to match, and runs the whole list as one pass in `LdrPost`, so adding an effect to a project compiles nothing. See [Post-Processing Effects](../extending/post-processing.md) for the file format.
+## Where to go next
 
-> The framework lives **inside `renzora.dll`** (`renzora::postprocess`), so every effect shares one `RenderComposition` and matching `TypeId`s across the dlopen boundary. The `renzora_postprocess` crate is the shader-file effects that run in one of its phases.
-
-What stays in-tree: the **built-in wrappers** (bloom, DOF, SSAO, SSR, vignette, motion blur, …), which route a stock Bevy component rather than running a pass of their own, and the **multi-pass graph crates** (`renzora_oit`, `renzora_solari`).
-
-## Scene serialization
-
-Scenes are saved as **RON** (`.ron`). Save and load both live in `renzora_engine/scene_io.rs`.
-
-- **Save** (`save_scene`) builds a `DynamicSceneBuilder` and **denies** runtime/editor-only components (meshes, materials, cameras, the physics engine's own state, animation runtime state, networking, and `bevy_ui` camera plumbing), then serializes the remaining authored data to RON and writes the file. A scene describes *authored content*, not transient state.
-- **Load** (`load_scene`) reads the RON (VFS/rpak first, then disk), deserializes **lossily** (skipping any type not in the registry), prunes orphaned editor-chrome UI entities, and expands nested `SceneInstance` references. The denied runtime components are rebuilt by the normal engine systems once the entities exist.
-
-The startup scene is set in `project.toml` (default `scenes/main.ron`):
-
-```toml
-name = "MyProject"
-main_scene = "scenes/main.ron"
-```
-
-> **Internal inconsistency to know about:** the asset registry's `AssetKind::from_path` maps only the `.scene` extension to `AssetKind::Scene`, so actual `.ron` scenes are indexed as `Other` by the registry — even though the asset-browser UI labels `.ron`/`.scn`/`.scene` as "Scene".
-
-## Asset resolution
-
-Asset handling is four layers:
-
-1. **Asset registry** (`renzora_asset_registry`) — walks the project tree once on load and builds a **metadata-only** index (path, `AssetKind`, size, mtime). It never reads file bytes.
-2. **VFS + custom asset reader** (`renzora_engine/vfs.rs`, `asset_reader.rs`) — a virtual filesystem backed by an rpak archive or raw disk.
-3. **Import pipeline** (`renzora_import`) — converts non-glTF 3D models to GLB at import time.
-4. **Scene save/load** (`scene_io.rs`) — the RON serialization above.
-
-The `EmbeddedAssetReader` resolves every `AssetServer::load` path in this fixed order:
-
-```
-absolute path → rpak archive → project-local assets/ → exe-adjacent assets/ → CWD assets/
-```
-
-This is what lets the editor hot-reload from a project's `assets/` folder while a packed, shipped build serves the same paths straight out of its `.rpak`.
-
-The packed archive itself is detected by the VFS in its own order at startup:
-
-```
---rpak <path> override → embedded rpak in the exe → adjacent <exe-stem>.rpak
-  → platform bundle (Android APK / iOS bundle / WASM injected bytes) → raw filesystem
-```
-
-## Crash handling
-
-A panic hook is installed once the session kind is known. The editor writes `~/.renzora/crashes/last_crash.txt` and shows a native dialog; the shipped game silently appends to `<exe_dir>/crash.log`.
-
-When the GPU device is lost (a driver reset, or the GPU hanging long enough for the operating system to reset it), the renderer cannot carry on: everything it uploaded belonged to the old device. The editor saves the open scene to `<project>/.renzora/recovery/device_lost_<time>.bsn`, never over the scene file itself, writes a crash report naming the cause and the recovery file, and restarts; the report shows on the next launch. A shipped game writes its report and restarts. A second device loss within a minute of a restart exits instead, so a scene that loses the device as it loads cannot restart forever.
-
-In the editor, a panic inside a system, command or observer is not a crash. Bevy catches it and passes it to the world's `FallbackErrorHandler`, and the editor installs one (in the main world and the render world) that logs it to the Console and keeps running: one broken plugin or script system no longer takes the editor down. The first failure of each system is logged with its message and location, then the count at 10, 100, 1000 and so on. An error a system returns without a severity, which Bevy also treats as a panic, is logged the same way.
-
-The panic hook runs before Bevy's catch, so on a thread that runs systems it holds the report back instead of writing it, and the handler claims it once Bevy has caught the panic. A panic nothing catches unwinds out of `App::run`, and `main` then saves and shows the held report as a normal crash. A shipped game keeps Bevy's default handler, so a panicking system still ends the game and writes `crash.log`.
-
-## What's next
-
-- [Core Concepts](/docs/r1-alpha8/getting-started/concepts) — the ECS data model and a gentler tour of the one-binary model.
-- [Scripting Overview](/docs/r1-alpha8/scripting/overview): Lua and Rust scripts on top of this architecture.
-- [Multiplayer Overview](/docs/r1-alpha8/multiplayer/overview) — how `--server`/`--host` and replication fit in.
-- [Exporting](/docs/r1-alpha8/exporting/overview) — turning the editor binary into a shipped game.
+- [Project Structure](/docs/r1-alpha8/setup/project-structure): where each of these pieces lives.
+- [Plugins](/docs/r1-alpha8/extending/plugins) and [Native Plugins](/docs/r1-alpha8/extending/native-plugins): writing both kinds.
+- [Scenes](/docs/r1-alpha8/engine-core/scenes) and [Asset Pipeline](/docs/r1-alpha8/engine-core/asset-pipeline): how content is saved and loaded.
+- [Render Pipeline](/docs/r1-alpha8/rendering/pipeline): how a frame is drawn.

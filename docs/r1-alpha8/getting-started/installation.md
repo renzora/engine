@@ -1,59 +1,67 @@
 # Installation
 
-Download Renzora, run it, and you are in the editor in a few minutes.
+Download Renzora, unzip it, run it. There is no installer.
 
-![The Renzora editor with a 3D city scene open: a scene list on the left, the viewport with move and rotate gizmos in the middle, the Inspector on the right, and an asset browser along the bottom.](/assets/previews/interface.png)
+## What you need
 
-## System requirements
-
-| | Minimum |
+| | |
 |---|---|
-| Windows | Windows 10, 64-bit |
-| macOS | macOS 12 Monterey |
-| Linux | Any x86_64 or ARM64 distro with glibc 2.28 or newer: Ubuntu 20.04, Linux Mint 20, Debian 10, Fedora 29, RHEL / Rocky / AlmaLinux 8, Pop!\_OS 20.04, or current Arch, openSUSE Tumbleweed and NixOS. Wayland or X11. |
-| Graphics | A GPU with Vulkan, Metal or DX12 |
-| Memory | 4 GB, 8 GB recommended |
+| Windows | Windows 10 or 11, 64-bit (x64 or ARM64) |
+| macOS | macOS 11 Big Sur or newer, Apple Silicon or Intel |
+| Linux | x86_64 or ARM64, glibc 2.28 or newer (Ubuntu 20.04, Debian 10, Fedora 29 and later), Wayland or X11. See [Installing on Linux](/docs/r1-alpha8/getting-started/linux). |
+| Graphics | A GPU with Vulkan, Metal or DirectX 12 drivers |
+| Internet | Needed once to install Rust (about 400 MB), which compiles your scripts. See [below](#rust). |
 
-## Download the editor
+## Download
 
-Grab a build for your platform from [renzora.com/download](/download). Nothing else to install.
+Get the build for your computer from [renzora.com/download](https://renzora.com/download), or from the [releases page on GitHub](https://github.com/renzora/engine/releases). Each release has one zip per platform, named after it: `windows-x64.zip`, `macos-arm64.zip`, `linux-x64.zip` and so on.
 
-**Windows.** Extract the `.zip` anywhere and run `renzora.exe`.
+**Windows.** Extract the zip anywhere you like and run `renzora.exe`.
 
-**macOS.** Extract the `.zip` and move the app to your Applications folder. The app is signed but not notarized, so the first launch is blocked. Open **System Settings > Privacy & Security**, find the message naming Renzora Engine, and click **Open Anyway**. You only do this once.
+**macOS.** Extract the zip and drag **Renzora Engine** into your Applications folder. Releases are signed and notarized by Apple, so it opens with a normal double-click.
 
-**Linux.** Extract the `.zip`, make the `.AppImage` inside it executable (`chmod +x`), and run it. On most desktops that is all. [Installing on Linux](/docs/r1-alpha8/getting-started/linux) has the packages for each distro, the setup for NixOS, Steam Deck and immutable distros, and what to do if it does not start.
+**Linux.** Extract the zip, make the `.AppImage` inside it executable, and run it:
 
-The AppImage carries a `renzora-engine.desktop` entry and its icon, and the editor window claims `renzora-engine` as its Wayland `app_id` (X11 `WM_CLASS`), which is the string a desktop shell matches a running window to its launcher by. So installing the entry gets you the right icon in the dock, and pinning it associates with the running editor rather than sitting beside it. A game you export claims no such identity, because that one belongs to the editor.
+```sh
+chmod +x Renzora*.AppImage
+./Renzora*.AppImage
+```
 
-### Nightly builds
+On most desktops that is all. [Installing on Linux](/docs/r1-alpha8/getting-started/linux) covers each distro, NixOS, the Steam Deck, and what to do if it does not start.
 
-Alongside numbered releases there are nightly builds, tagged like `r1-alpha8-nightly-16aug26`. They carry the newest fixes and the newest bugs. Use one if you are working closely with engine changes. Do not ship a game on one.
+## The first launch
+
+The first time you start Renzora after installing or updating, it has a little setting up to do: it unpacks the tools it uses to compile scripts and plugins, then restarts itself. This takes a few seconds and only happens once per version.
+
+Then you land on the [Project Launcher](/docs/r1-alpha8/getting-started/project-launcher).
+
+## Rust
+
+Your game's scripts are written in Rust and compiled on your own computer, and so are plugins from the Marketplace. That needs the Rust compiler.
+
+If it is not installed, the launcher shows a strip across the top saying so, with an **Install Rust** button. Press it and Renzora installs the exact version it needs from rust-lang.org. It takes a few minutes, and you can keep using Renzora while it runs. The strip turns green when it is done, and disappears on its own the next time you start.
+
+If you skip it, nothing breaks until a project actually has a script to compile. At that point the editor asks again.
+
+Already have Rust installed through rustup? Renzora uses it and only adds the version it needs.
 
 ## Keeping it up to date
 
-The editor updates itself. **Help > Check for Updates** downloads the new version and installs it in place. When a startup check has already found one, the menu item names the version instead, and an update chip appears in the top bar.
+Renzora checks for a newer version when it starts. When one is waiting, a chip appears in the top bar and **Help > Check for Updates** names the version instead.
 
-The dialog walks you through Download, then Install and Restart. The download is checksummed, and if anything goes wrong while files are being replaced your existing install is put back.
+Open **Help > Check for Updates** (or the **Updates** page in the launcher) to see the **Software Update** dialog. It walks you through **Download**, then **Install & Restart**. The download is checked against its published checksum before anything is touched, and if something goes wrong while files are being replaced, your existing install is put back.
 
 | Option | What it does |
 |---|---|
-| Install to | The folder that gets replaced. Defaults to where the editor is running from. |
-| Skip This Version | Stops the top bar mentioning the version on offer. The next release asks again. |
-| Channel | **Auto** follows what you are running, **Stable** offers releases only, **Nightly** offers dated builds of `main`. |
+| Channel | **Auto** follows what you are running, **Stable** offers releases only, **Nightly** offers daily builds. |
+| Install to | Where the update goes. Starts as the folder Renzora is running from, which is almost always right. |
+| Skip This Version | Stops the top bar nagging about this version. The next one asks again. |
 
-Nightly requires Dev Mode, which sits under the channel picker and in **Settings > Editor**. With Dev Mode off, every channel resolves to Stable.
+Nightly builds need **Dev Mode** turned on (there is a switch under the channel picker). They carry the newest fixes and the newest bugs, so use one if you want to try something that just landed, and do not ship a game on one.
 
-### Plugin updates
-
-Under the engine's own versions the dialog lists any installed plugins with a newer version published, because "am I up to date?" is one question and splitting the answer across two screens means half of it never gets read.
-
-**Update plugins** hands off to the marketplace's **Updates** view, which is where a plugin is actually installed from. A plugin update that needs a newer editor than you are running is listed with a lock rather than an arrow: it is waiting on the very update this dialog is offering.
-
-See [Browsing & Installing](/docs/r1-alpha8/marketplace/browsing) for the rest, including how to turn the startup reminder off.
+If any of your installed plugins have newer versions, the dialog lists them too, with an **Update plugins** button.
 
 ## What's next
 
-- [The Dashboard](/docs/r1-alpha8/getting-started/dashboard) is the first screen you see.
-- [Core Concepts](/docs/r1-alpha8/getting-started/concepts) explains scenes, entities and components.
-- [Your First Project](/docs/r1-alpha8/getting-started/first-project) builds something.
+- [The Project Launcher](/docs/r1-alpha8/getting-started/project-launcher): make or open a project.
+- [Your First Scene](/docs/r1-alpha8/getting-started/first-scene): build something.

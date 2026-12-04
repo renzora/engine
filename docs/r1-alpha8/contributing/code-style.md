@@ -1,263 +1,139 @@
 # Code Style
 
-Coding conventions for contributing to the Renzora engine workspace — formatting, lints, naming, and how crates are laid out.
+The conventions for code in the engine workspace: formatting, lints, comments, module layout, naming and dependencies.
 
 ## Formatting
 
-Renzora uses **rustfmt defaults**. There is no `rustfmt.toml` anywhere in the tree, so the standard style applies everywhere. Format before you commit, running rustfmt through the toolchain container:
+Default `rustfmt`. There is no `rustfmt.toml` in the tree, so the standard style applies everywhere. Run `cargo fmt` before committing, and do not reformat files you did not otherwise change.
 
-```bash
-renzora shell -- cargo fmt --all
-```
+CI has no `cargo fmt --check` gate; it is a courtesy that keeps diffs reviewable.
 
-> CI runs two jobs — **tests** and **Clippy** (`.github/workflows/test.yml`); there is no separate `cargo fmt --check` gate. Run rustfmt anyway so diffs stay clean and reviewable.
+## Lints
 
-## Lints and Clippy
+CI denies every clippy warning, with two exceptions that are inherent to Bevy systems and queries:
 
-### Workspace lints
-
-The root `Cargo.toml` defines a `[workspace.lints.rust]` table, and every first-party crate opts into it:
-
-```toml
-# root Cargo.toml
-[workspace.lints.rust]
-```
-
-```toml
-# each crate's Cargo.toml
-[lints]
-workspace = true
-```
-
-The table is currently empty. It used to carry an `unexpected_cfgs` allow for `cfg(feature = "dlopen")`, which the old in-source plugin macro emitted into every calling crate; that FFI path is gone, and plugins are now declared in `Cargo.toml` instead. The table must still exist because every crate inherits from it. **Keep the `[lints] workspace = true` block in new crates** so they pick up any workspace lint added later.
-
-### Clippy
-
-CI denies all warnings. Lint locally with `renzora check`, which runs the following inside the `ghcr.io/renzora/linux` container:
-
-```bash
-cargo clippy --workspace --no-deps \
-    --exclude bevy_gauge \
-    --exclude bevy_mod_outline \
-    --exclude vleue_navigator \
-    --exclude bevy_args \
-    --exclude bevy_interleave \
-    --exclude bevy_interleave_interface \
-    --exclude bevy_interleave_macros \
-    --exclude bevy_mod_openxr \
-    --exclude bevy_mod_xr \
-    --exclude bevy_xr_utils \
-    -- -D warnings \
+```sh
+cargo clippy --workspace --no-deps --exclude bevy_hui -- \
+    -D warnings \
     -A clippy::too_many_arguments \
     -A clippy::type_complexity
 ```
 
-- `--no-deps` keeps Clippy off the vendored third-party crates that leak in as path-dependencies; the `--exclude` flags drop the vendored Bevy-ecosystem crates from the lint scope (they re-test upstream code against our Bevy version — noise, not signal).
-- `clippy::too_many_arguments` and `clippy::type_complexity` are **allowed** because they are inherent to Bevy systems and queries (Bevy allows them too). Do not fight those two.
-- Everything else is `-D warnings`. Don't paper over a real lint with `#[allow(...)]` — fix it, or add a one-line comment explaining why the allow is correct.
+`xtask` and `tools/updater` are separate workspaces and are linted separately, also with `-D warnings`. While iterating, lint the crate you are working on with `cargo clippy --profile dist -p <crate>`; `renzora check` runs in the container if you want the whole workspace without a second artefact tree on your machine.
 
-## Tests
+Do not paper over a lint with `#[allow(...)]`. Fix it, or add a one-line comment saying why the allow is correct.
 
-Tests run with the same first-party scope as Clippy, excluding the vendored crates. Run them with `renzora test`, which wraps:
-
-```bash
-cargo test --workspace \
-    --exclude bevy_gauge --exclude bevy_mod_outline \
-    --exclude vleue_navigator \
-    --exclude bevy_args --exclude bevy_interleave \
-    --exclude bevy_interleave_interface --exclude bevy_interleave_macros \
-    --exclude bevy_mod_openxr --exclude bevy_mod_xr --exclude bevy_xr_utils
-```
-
-New first-party crates are covered automatically because the workspace globs pick them up (see below) and `--workspace` runs their suites.
-
-## Naming conventions
-
-Standard Rust naming, plus the `renzora_` crate prefix:
-
-| Item | Convention | Example |
-|------|-----------|---------|
-| Functions, methods | `snake_case` | `spawn_entity()` |
-| Variables, fields | `snake_case` | `player_health` |
-| Types, traits, enums | `PascalCase` | `PhysicsPlugin`, `ScriptComponent` |
-| Enum variants | `PascalCase` | `PluginScope::Runtime` |
-| Constants, statics | `SCREAMING_SNAKE_CASE` | `MAX_CLIENTS` |
-| Modules, files | `snake_case` | `scene_io.rs` |
-| First-party crates | `snake_case`, `renzora_` prefix | `renzora_physics` |
-
-- Plugin types end in `Plugin` (`PhysicsPlugin`, `MarkupPlugin`, `ClothPlugin`).
-- The editor half of a dual-mode crate is named `renzora_<name>_editor` and its plugin is `<Name>EditorPlugin` (e.g. `renzora_physics_editor` / `PhysicsEditorPlugin`).
-- Vendored crates keep their upstream names (`bevy_hui`, `bevy_oxr`, `vleue_navigator`): don't rename them to fit the prefix.
-
-## Workspace and crate layout
-
-Crates live **flat** under `crates/` — there is no `crates/core/` (or any other) subgrouping. The root `Cargo.toml` auto-includes members via globs, so adding a crate never means editing `workspace.members`:
+Every crate opts into the workspace lint table:
 
 ```toml
-members = [
-    ".",
-    "crates/renzora",
-    "crates/renzora_*",        # every plugin crate
-    "crates/renzora_*/editor", # nested editor halves of dual-mode crates
-    # vendored bevy_* crates listed explicitly (bevy_oxr is deliberately excluded)
-]
+[lints]
+workspace = true
 ```
 
-Many features are split into a **dual-mode pair**:
+The table (`[workspace.lints.rust]` in the root `Cargo.toml`) is currently empty, but it must exist because every crate inherits from it. Keep the block in new crates so they pick up any lint added later.
 
-- `crates/renzora_<name>/` — the lean runtime crate (an `rlib`), no editor code.
-- `crates/renzora_<name>/editor/` — the editor-only half, package name `renzora_<name>_editor`, linked only by the editor bundle.
+## No em dashes. Anywhere.
 
-To add a crate, just create its directory; the glob picks it up. Check a single crate from the workspace root with:
+Never use an em dash (U+2014), or an en dash (U+2013) as punctuation: not in code, comments, doc-comments, markdown, commit messages, release notes, UI strings, log lines, error text or panic messages. There is no exception for "it reads better here".
 
-```bash
-renzora check -p renzora_<name>
+Almost every em dash is one of four other marks in disguise, and choosing the right one says what the dash left ambiguous:
+
+| When the second half... | Use |
+|---|---|
+| explains the first | a colon |
+| is an aside | a comma, or parentheses |
+| is a second, joined clause | a semicolon |
+| is a new thought | a full stop and a new sentence |
+
+A hyphen in an identifier, a flag or a range is fine, and so is a minus sign in a numeric diff.
+
+## Comment the why
+
+This codebase's hallmark is doc-comments (`//!` on a module, `///` on an item) that explain **why** the code is shaped the way it is: what edge case it handles, what constraint forces it, what goes wrong if it is changed. Match that density and voice.
+
+Do not add narration that restates the code. A comment that says what the next line does is noise; a comment that says why the obvious alternative does not work is the most valuable thing in the file.
+
+```rust
+/// Held for the life of the process, never dropped.
+///
+/// Every system the plugin registered is a function pointer into this image,
+/// so unmapping it would leave the schedule calling into freed memory.
+/// Disabling a plugin therefore takes effect on the next launch.
 ```
 
-> See [Project Structure](/docs/r1-alpha8/setup/project-structure) for the full layout and [Building From Source](/docs/r1-alpha8/setup/building-from-source) for the `renzora` CLI commands that drive editor/runtime builds.
+Write comments in plain language. Say what happens and why, as you would to a colleague reading the file for the first time.
 
-## Inside a crate
+## Module layout
 
-A typical crate keeps the plugin and public API in `lib.rs` and splits the rest by responsibility — one concept per file:
+A crate keeps one plugin and its module doc in `lib.rs`, its systems in `systems.rs`, and one module per thing the crate builds: `panel.rs`, `graph.rs`, `inspector.rs`, `drawer.rs`. Inside a module, order items as types, then systems, then helpers.
 
-```text
-crates/renzora_physics/src/
-├── lib.rs          # Plugin struct, public API, re-exports
-├── components.rs   # Component definitions
-├── systems.rs      # System functions
-├── resources.rs    # Resource definitions
-└── events.rs       # Event definitions
-```
+**Name a module for what it is, never for what it is not.** A module or type named for a distinction that no longer exists (a `native_` prefix from when a UI had two implementations, say) names nothing. A panel type is a `FoliagePanel`, not a `NativeFoliage`. The one place `native` still means something is a `#[cfg(not(target_arch = "wasm32"))]` gate, and there it names a platform.
 
-- `lib.rs` exports the public surface; internal helpers stay `pub(crate)` or private.
-- Split large files by responsibility rather than letting one module sprawl.
-- Order `use` imports `std` → external crates → internal modules.
+### Long files
 
-### Dependencies
+A file past about 1,500 lines wants splitting, into a directory of modules named for the sections it already has: `foo.rs` becomes `foo/mod.rs` plus siblings, with a flat `pub use` so every path a caller writes still resolves.
 
-Pull shared crates from the workspace and depend on the SDK with default features off:
+The exception is a **single exhaustive `match`** over a large enum. It is long because the compiler is proving every variant is handled, and splitting it into per-group functions would need a `_ =>` arm in each, which turns a compile error into a silent run-time one. Length there is the price of the proof.
+
+## Naming
+
+| Item | Convention | Example |
+|---|---|---|
+| Types, traits, enum variants | `PascalCase` | `PhysicsPlugin`, `Scope::Runtime` |
+| Functions, methods, variables, fields | `snake_case` | `spawn_entity`, `player_health` |
+| Modules and files | `snake_case` | `scene_io.rs` |
+| Constants and statics | `SCREAMING_SNAKE_CASE` | `MAX_CLIENTS` |
+| Engine crates | `renzora_<name>` | `renzora_physics` |
+| Contract layers | `renzora_<job>_api`, in `crates/api/` | `renzora_scene_api` |
+| Editor half of a split crate | `renzora_<name>_editor`, in `crates/renzora_<name>/editor/` | `renzora_physics_editor` |
+
+Plugin types end in `Plugin`, and an editor half's plugin is `<Name>EditorPlugin` (`PhysicsEditorPlugin`). Vendored crates keep their upstream names.
+
+## Dependencies
 
 ```toml
 [package]
-name = "renzora_myplugin"
+name = "renzora_myfeature"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-bevy = { workspace = true }                                # one shared Bevy
-renzora = { path = "../renzora", default-features = false } # SDK contracts, if you use them
+bevy = { workspace = true }
+renzora_scene_api = { path = "../api/renzora_scene_api" }
 
 [lints]
 workspace = true
 ```
 
-- `bevy` (and `log`) come from `[workspace.dependencies]` — use `{ workspace = true }`, don't pin your own version.
-- All first-party crates are `edition = "2021"`.
-- Add `features = ["editor"]` to the `renzora` dependency **only** when you derive `Inspectable`, or touch the inspector/toolbar/shortcut registries — those live behind the SDK's `editor` feature (default features are empty).
-- Import the SDK with `use renzora::*;` (or pull individual items like `use renzora::Inspectable;`). **There is no `renzora::prelude`** — it does not exist and will not compile. For ECS types use Bevy's own `use bevy::prelude::*;`.
+- **Bevy comes from the workspace** (`bevy = { workspace = true }`), which points at `bevy/`. Never name a version or a registry copy.
+- **Depend on the contract layers you use, never on another engine crate's internals, and never on `renzora_sdk`.** Depend on the lowest crate that has the name you need. When a type must cross a crate boundary, move it into the contract rather than depending on the crate that defines it. See [the contract](/docs/r1-alpha8/setup/architecture#the-contract).
+- **The editor contract is opt-in.** `renzora`'s default features are empty; a crate that derives `Inspectable` or uses the inspector, toolbar or shortcut registries depends on `renzora_editor_api` (or on `renzora` with `features = ["editor"]`). A crate that ships in games keeps that dependency optional behind its own `editor` feature.
+- **Nothing built on Bevy from crates.io.** Copy it into `vendor/`, point its Bevy dependency at `bevy/` by path, and add it to the workspace. `cargo renzora check-bevy` fails the build otherwise.
+- **Keep dependencies few.** A crate with many dependents passes every edit below it on to all of them.
 
-## Registering a plugin
+## Bevy idioms
 
-Wire a plugin in with a table in the crate's `Cargo.toml`. There is no central plugin list and no manual `app.add_plugins(...)` call:
+- Follow Bevy's ECS patterns: systems, components, resources, messages, observers. Order systems with system sets rather than plugin priority.
+- **When Bevy removes something, move to what Bevy offers instead.** Read the removing pull request or the deprecation note and migrate every caller. Never re-create the removed API on Renzora's side: a port of deleted Bevy code is a fork that drifts further from everything around it.
+- **Never edit `bevy/`.** If a change seems to need one, describe it to the maintainer and work around it from Renzora's side.
 
-```rust
-use bevy::prelude::*;
-
-#[derive(Default)]
-pub struct MyPlugin;
-
-impl Plugin for MyPlugin {
-    fn build(&self, app: &mut App) { /* ... */ }
-}
-```
-
-```toml
-[[package.metadata.renzora.plugin]]
-type = "MyPlugin"                   # Runtime scope (default)
-
-# [[package.metadata.renzora.plugin]]
-# type = "MyEditorTool"
-# scope = "Editor"
-
-# [[package.metadata.renzora.plugin]]
-# type = "MyFoundation"
-# priority = -100
-```
-
-`PluginScope` is exactly `{ Editor, Runtime }` with equality matching — there is **no "both" scope**. A feature that needs editor tooling on top of runtime behaviour ships two plugins (e.g. `GameUiPlugin` + `GameUiEditorPlugin`). See [Building Plugins](/docs/r1-alpha8/extending/plugins) for the full model.
-
-## Error handling and panics
+## Errors and panics
 
 | Context | Approach |
-|---------|----------|
-| Library crates with a real error domain | A `thiserror`-derived error enum (`renzora_engine`, `renzora_import`, `renzora_rmip` do this) |
-| Fallible functions | Return `Result<_, _>` and propagate with `?` |
-| Bevy systems | Log and continue — `warn!()` / `error!()`, never panic to unwind a frame |
-| Genuinely infallible operations | `.expect("clear reason")`, never a bare `.unwrap()` in shipping code |
+|---|---|
+| A library with a real error domain | a `thiserror` error enum (as `renzora_engine`, `renzora_import`, `renzora_rmip` and others do) |
+| A fallible function | return `Result` and propagate with `?` |
+| A Bevy system | log and continue (`warn!`, `error!`), or return a `Result` and let Bevy's error handling report it |
+| A genuinely infallible operation | `.expect("the reason it cannot fail")` |
 
-> `anyhow` is **not** a workspace convention here — it appears in only one (vendored) crate. Prefer a typed `thiserror` error for libraries, or Bevy's own `Result`/`BevyError` for system-level fallibility.
+Avoid bare `unwrap()` in production paths; tests may use it freely.
 
-```rust
-// Good: log and continue inside a system
-if let Err(e) = save_scene(&scene) {
-    error!("failed to save scene: {e}");
-}
-
-// Avoid: unwrap without context in non-test code
-let file = std::fs::read_to_string(&path).unwrap(); // don't
-```
-
-> ⚠️ **Don't panic in `Plugin::build`.** The editor bundle installs each plugin inside `catch_unwind` and nothing unwinds across the FFI boundary — a panic there is caught and counted, but it silently drops your plugin. Surface recoverable problems through the engine's `runtime_warnings` ring buffer (in `renzora.dll`) instead.
+In the editor, a panicking system is caught by Bevy and logged to the Console rather than crashing the editor, but a shipped game keeps Bevy's default handler and a panicking system ends the game. Write systems as if every panic were fatal, because in the game it is.
 
 ## Unsafe code
 
-- Avoid `unsafe` unless it is genuinely necessary — the main legitimate places are loading a plugin or editor image (`Library::new` and the symbol lookup after it) and GPU interop.
-- Every `unsafe` block needs a `// SAFETY:` comment stating the invariant that makes it sound.
-- Prefer a safe abstraction over leaving `unsafe` at the call site.
+Avoid `unsafe` unless it is genuinely necessary. The legitimate places are few: loading a plugin or the editor image and looking up its entry symbol, and GPU or OS interop. Every `unsafe` block carries a `// SAFETY:` comment stating the invariant that makes it sound.
 
-```rust
-// SAFETY: TypeId is a #[repr(transparent)] wrapper around a 128-bit value;
-// transmuting it to [u64; 2] for the FFI ABI guard preserves the bits exactly.
-unsafe { std::mem::transmute(std::any::TypeId::of::<bevy::ecs::world::World>()) }
-```
+## Commits
 
-## Documentation
-
-- `///` doc comments on public items; the first line is a one-line summary (shown in IDE hover).
-- Skip private/internal items unless the logic is non-obvious.
-
-```rust
-/// Synchronizes physics body transforms back onto Bevy `Transform`s.
-///
-/// Runs after the physics step; handles interpolation when the physics
-/// tick rate differs from the frame rate.
-fn sync_physics_transforms(mut query: Query<(&mut Transform, &RigidBody)>) { /* ... */ }
-```
-
-## Commit messages
-
-The repo uses **`<scope>: <summary>`**, where the scope is the crate or subsystem touched and the summary is a short, lower-case, imperative phrase:
-
-```text
-shader: fix unnecessary_sort_by lint in MaterialPerf::snapshot
-ember: guard gauge/chart/waveform at both add sites
-editor: completely remove the renzora_gauges plugin
-physics: split into lean runtime + editor crate
-ci: re-enable renzora_shader in tests + clippy
-docs: refresh to post-merge state
-```
-
-Common scopes: a crate short-name (`physics`, `ember`, `shader`, `animation`), or an area (`editor`, `engine`, `scene`, `export`, `plugins`, `ci`, `docs`, `README`). Keep one logical change per commit.
-
-## Pull requests
-
-- One logical change per PR.
-- Describe **why**, not just what.
-- Add or update tests for new behaviour and bug fixes; make sure `renzora test` and `renzora check` pass before requesting review.
-- Keep vendored `bevy_*` / `vleue_navigator` crates out of scope — they are upstream copies, not first-party code.
-
-## What's next?
-
-- [Building From Source](/docs/r1-alpha8/setup/building-from-source) — the `renzora` CLI commands the workflow actually uses
-- [Project Structure](/docs/r1-alpha8/setup/project-structure) — how the workspace's ~187 crates are organized
-- [Building Plugins](/docs/r1-alpha8/extending/plugins) — the manifest-declared plugin model in depth
+Conventional Commits, `type(scope): subject`, imperative mood, no trailing period. See [Contributing Guide](/docs/r1-alpha8/contributing/guide#commit-messages).

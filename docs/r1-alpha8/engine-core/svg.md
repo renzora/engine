@@ -36,7 +36,9 @@ fonts = ["/fonts/Brand-Bold.ttf"]
 | `premultiplied_alpha` | `false` | Output premultiplied alpha. Leave it off: Bevy images, like PNGs, use straight alpha. Only a material with `AlphaMode::Premultiplied` wants this on. |
 | `fonts` | `[]` | Extra `.ttf`/`.otf` files for the SVG's text. See [Fonts](#fonts). |
 
-An unknown key is an error, so a typo such as `widht` is reported rather than ignored. A settings file that does not parse is a warning in the Console, and the SVG loads with the defaults.
+An unknown key makes the file fail to parse, so a typo such as `widht` is reported rather than ignored. A settings file that does not parse is a warning, and the SVG loads with the defaults. A file that parses but holds an impossible value (`width = 0`, `height = 0`, a `scale` of zero, negative or not a number) is different: that **fails the load**, because there is no sensible image to fall back to.
+
+Of the loader's own `ImageLoaderSettings`, `is_srgb`, `sampler` and `asset_usage` are honoured, and `texture_format` when it is `Rgba8Unorm` or `Rgba8UnormSrgb`. The output is always RGBA8.
 
 The background is always transparent.
 
@@ -73,21 +75,23 @@ Text in an SVG never uses the fonts installed on the computer. If it did, the sa
 1. **Noto Sans**, built into the engine. It is also what `serif`, `sans-serif`, `monospace`, `cursive` and `fantasy` mean. It is licensed under the SIL Open Font License 1.1; the licence text ships beside it in `crates/renzora_svg/embedded/OFL.txt`.
 2. **Your project's fonts**: every file listed under `fonts` in the settings file, and, for each `font-family` the SVG names, a matching file found in the project's `fonts/` folder or beside the SVG. For `font-family="Open Sans"` the loader looks for `Open Sans.ttf`, `OpenSans.ttf`, `Open-Sans.ttf`, each also with `-Regular`, as `.ttf` then `.otf`.
 
-**Text whose font cannot be found is drawn in Noto Sans** rather than disappearing. Characters Noto Sans does not have (for example Chinese, Japanese or emoji) are skipped unless your project supplies a font that has them. A font file you add after the SVG has loaded is picked up the next time the SVG is saved.
+**Text whose font cannot be found is drawn in Noto Sans** rather than disappearing. The missing font is noted in the log, not in the Console. Characters Noto Sans does not have (for example Chinese, Japanese or emoji) are skipped unless your project supplies a font that has them. A font file you add after the SVG has loaded is picked up the next time the SVG is saved.
 
 ## Exporting
 
-An exported game ships each SVG a scene (or anything else) references, together with its settings file, every picture it embeds by path, and the project fonts it found by family name. `.svgz` files are unpacked during the export so their references are found too.
+An exported game ships each SVG a scene (or anything else) references, together with its settings file, every picture it embeds by path, and the project fonts it names by family. The packer inflates an `.svgz` only to scan it for those references; the file itself ships still compressed.
+
+The loader is behind `renzora_runtime`'s `svg` feature and the `svg` export capability, which a lean export turns on automatically when the project contains an SVG.
 
 ## When loading fails
 
-A file that is not valid SVG (broken XML, no size, not UTF-8 text) fails to load. The error, with the file's path, appears in the **Console** under `SVG`, and whatever uses the image shows nothing rather than crashing. Fix the file and save it, and it loads.
+A file that is not valid SVG (broken XML, no usable size, not UTF-8 text) or whose settings hold an impossible value fails to load. The error, with the file's path, appears in the **Console** under `SVG`, and whatever uses the image shows nothing rather than crashing. Parsing and drawing run under the engine's panic guard, so even a renderer panic becomes a load error. Fix the file and save it, and it loads.
 
 ## Limitations
 
 - **No animation.** SMIL (`<animate>`) and CSS animations are ignored; the SVG draws as its first frame.
 - **No scripting.** `<script>` and event attributes are ignored.
-- **Filters** follow resvg's support, which covers the SVG 1.1 filter set (blur, offsets, lighting, displacement, turbulence and the rest) but not CSS filter functions beyond what resvg implements.
+- **Filters** are whatever resvg supports.
 - **No external `<use>` references** (`href="other.svg#icon"`); a `<use>` must point inside the same document.
 - **No external CSS** (`<?xml-stylesheet?>`, `@import`) and no `@font-face`; fonts come only from the places in [Fonts](#fonts).
 - **Fixed resolution once loaded.** The image is a raster at the size its settings give; scaling a UI node up past that size blurs it like any image. Raise `width` or `scale` for an image drawn larger.
@@ -96,5 +100,8 @@ A file that is not valid SVG (broken XML, no size, not UTF-8 text) fails to load
 
 ## For plugin authors
 
-- `renzora::IMAGE_EXTENSIONS` lists every extension that loads as an `Image`, SVG included, and `renzora::is_image_extension` / `renzora::is_image_path` test against it. Use these for a texture slot, a drop target or a file picker instead of writing a list, so the next format the engine learns arrives in your feature for free. `renzora::VECTOR_IMAGE_EXTENSIONS` is the SVG subset.
-- `renzora_svg::SvgRasterSettings` is the settings file's schema, and `renzora_svg::raster::rasterize` rasterizes SVG text without the asset server, for tools that want to.
+- `renzora::IMAGE_EXTENSIONS` lists every extension that loads as an `Image`, SVG included, and `renzora::is_image_extension` / `renzora::is_image_path` test against it. Use these for a texture slot, a drop target or a file picker instead of writing a list, so the next format the engine learns arrives in your feature for free. `renzora::VECTOR_IMAGE_EXTENSIONS` is the SVG subset and `renzora::is_vector_image_extension` tests for it. They are defined in `renzora_project_api::image_formats`.
+- `renzora_svg::SvgRasterSettings` is the settings file's schema (`from_toml`, `settings::sidecar_path`, `DEFAULT_MAX_SIZE`, `HARD_MAX_SIZE`).
+- `renzora_svg::raster::rasterize(text, &images, fontdb, &settings, &image_settings)` rasterizes SVG text without the asset server; pass `renzora_svg::fonts::base_database()` for the bundled fonts and `FetchedImages::new()` (a map from `href` to file bytes) when nothing is embedded by path. It needs the crate's `bevy` feature (on by default).
+- `renzora_svg::raster::thumbnail(path, size)` returns `(width, height, rgba)` for a file on disk, with bundled fonts only and no embedded files; it is what the companion process uses for Assets panel thumbnails. Not available on the web.
+- Without its `bevy` feature, `renzora_svg` is only the rasterizer, with no loader or plugin.

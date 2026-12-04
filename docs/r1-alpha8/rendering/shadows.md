@@ -1,69 +1,90 @@
 # Shadows
 
-Every light can cast shadows. The settings are in the light's section of the Inspector: **Directional Light**, **Point Light** or **Spot Light**. There, **Shadows** is a group: its switch sits in the group's row, and the softness, bias and near-plane settings below are folded inside it, with a directional light's cascade settings in a **Cascades** group within that.
+Shadows are Bevy's: shadow maps on directional, point and spot lights, cascades on directional lights, soft shadows through Bevy's PCSS, and screen-space contact shadows. Renzora's part is deciding a few things Bevy leaves to the application (the shadow map resolution, the filtering mode soft shadows need, which cameras carry contact shadows), letting the scene's `Sun` drive its light, and exposing the light fields in the Inspector without letting an edit panic Bevy's builders.
 
-## Turning shadows on
+## Who owns what
 
-| Field | Effect |
-|---|---|
-| **Shadows** | The light renders a shadow map and things block it. A shadowed spot light is one extra render of the scene and a point light six, one per cube face, so give shadows only to the lights where they show. |
-| **Contact Shadows** | Fills in the small shadows where objects meet surfaces (a cup on a table, the gap under a door) that a shadow map is too coarse to catch. Traced in screen space, so it is cheap and only sees what is on screen. |
-
-On the scene's Sun, both switches are in the **Sun** section instead, and the Directional Light section leaves them out. There, **Contact Shadows** is a group: its switch sits in the group's row, and unfolding it shows how contact shadows are traced:
-
-| Field | Default | Effect |
+| Setting | Lives on | Set by |
 |---|---|---|
-| **Length** | 0.8 m | How far a contact shadow reaches. Longer catches bigger overhangs (a deep window sill, an awning's edge) but spreads the same steps thinner. |
-| **Thickness** | 0.1 m | How thick surfaces are assumed to be. Too thin and shadows leak through; too thick and thin things (railings, wires) cast shadows as if they were solid. |
-| **Steps** | 32 | Steps along each ray, 4 to 64. More finds smaller occluders over a long reach; cost grows linearly. |
+| Shadow map on/off, biases, near plane, softness | The light (`DirectionalLight`, `PointLight`, `SpotLight`) | Inspector, or `sync_sun` for a Sun's light |
+| Cascade layout | `CascadeShadowConfig` on the directional light | Inspector |
+| Shadow map resolution | `DirectionalLightShadowMap` (one global resource) | The graphics quality tier |
+| Filtering method | `ShadowFilteringMethod` on each 3D camera | `renzora_lighting`, automatically |
+| Contact shadow switch | The light (`contact_shadows_enabled`) | Inspector, or the Sun |
+| Contact shadow reach, thickness, steps | `ContactShadows` on each camera | Copied from the Sun by `renzora_lighting` |
 
-These apply to every camera, and to contact shadows from any light, since the renderer traces them once per view.
+## The Sun's light
 
-## Fixing acne and floating shadows
+A scene's sun is a `Sun` component (`renzora_world_api`) on an entity that also has a `DirectionalLight`. `renzora_lighting::sync_sun` rewrites that light whenever the `Sun` changes: colour, illuminance, direction, and
 
-A shadow map stores depth at a fixed resolution, and two artifacts come from that:
+```rust
+light.shadow_maps_enabled = sun.shadows_enabled && state.lit;
+light.contact_shadows_enabled = sun.contact_shadows && state.lit;
+```
 
-- **Shadow acne**: stripes or speckles of shadow on a lit surface, where the surface shadows itself.
-- **Peter-panning**: a shadow that starts a little way from the object casting it, so the object seems to float.
+where `lit` is whether the sun or, after sunset, the moon is lighting the scene at all. A light with nothing to cast does not pay for a shadow map. `Sun` defaults to `shadows_enabled: true` and `contact_shadows: true`. See [Sky and Atmosphere](/docs/r1-alpha8/rendering/atmosphere) for the rest of `Sun`.
 
-The two bias fields push the comparison in opposite directions. Raise them to cure acne; lower them if shadows detach.
+Because `sync_sun` would overwrite an edit made to the light's own flag, the Inspector's directional light card writes both: toggling **Shadows** on a Sun's light sets `DirectionalLight::shadow_maps_enabled` and `Sun::shadows_enabled`. On a Sun entity the card shows Shadows as a plain group header and omits Contact Shadows, because those switches are the Sun card's.
 
-| Field | Default | Effect |
-|---|---|---|
-| **Shadow Depth Bias** | 0.02 directional and spot, 0.08 point | Pushes the stored depth away from the light. |
-| **Shadow Normal Bias** | 1.8 directional and spot, 0.6 point | Pushes along the surface normal, scaled to the shadow map's texel size, so it adapts to how stretched the map is. Usually the better one to adjust first on steep or curved surfaces. |
-| **Shadow Near Plane** | 0.1 | Point and spot only. Nothing closer to the light than this casts a shadow. Raising it sharpens shadows, so set it as high as the scene allows. |
+## Light fields
 
-## Cascades (directional lights)
+The Inspector cards are built in `renzora_editor_framework::bevy_inspectors`. Defaults are Bevy's.
 
-A directional light covers everything from your feet to the horizon, so one shadow map would be blurry everywhere. Instead the view is split into slices called **cascades**, each with its own map: the nearest slice gets fine detail and the far ones get coarse detail where you cannot tell.
+| Field | Lights | Default | Notes |
+|---|---|---|---|
+| **Shadows** | all | off (on for a Sun) | A shadowed spot light is one extra scene render; a point light six, one per cube face. |
+| **Shadow Depth Bias** | all | 0.02 directional and spot, 0.08 point | Pushes the stored depth away from the light. Raise against acne, lower if shadows detach. |
+| **Shadow Normal Bias** | all | 1.8 directional and spot, 0.6 point | Pushes along the normal, scaled to the shadow map texel size. |
+| **Shadow Near Plane** | point, spot | 0.1 | `shadow_map_near_z`: nothing nearer the light casts. |
+| **Soft Shadow Size** | directional | 0 | One field for Bevy's `Option<f32>`: 0 is `None` (hard shadows), above 0 is the light's size. |
+| **Soft Shadows** | point, spot | off | `soft_shadows_enabled`; the light's **Radius** sets how soft. |
+| **Contact Shadows** | all | off (on for a Sun) | Screen-space; see below. |
 
-| Field | Default | Effect |
-|---|---|---|
-| **Shadow Cascades** | 4 | How many slices, 1 to 4. Fewer is cheaper; a game with a fixed top-down camera often looks fine with 1 or 2. |
-| **Shadow Distance** | 150 | Beyond this distance from the camera nothing receives shadows. Lower it to spend the same resolution on a smaller area: a close third-person game gets much crisper shadows at 40 to 60. |
-| **First Cascade Distance** | 10 | Where the sharpest slice ends. The rest are spread out from here to the shadow distance. |
-| **Cascade Blend** | 0.2 | How much neighbouring slices overlap, so the change from one to the next is a soft blend instead of a visible line. |
+### Cascades
 
-## Soft shadows
+Bevy stores only the result of `CascadeShadowConfigBuilder` (each cascade's far bound), not the builder. The Inspector's **Cascades** group reads the settings back out of the bounds (`CascadeLayout::read`), changes one, and builds the whole config again:
 
-A real shadow is sharp where an object touches the ground and grows blurrier the further it falls from the object, because a light is not a single point. Soft shadows reproduce that.
+| Field | Builder field | Default | Range |
+|---|---|---|---|
+| **Shadow Cascades** | `num_cascades` | 4 (1 on WebGL2) | 1 to 4 |
+| **Shadow Distance** | `maximum_distance` | 150 | 1 to 10,000 |
+| **First Cascade Distance** | `first_cascade_far_bound` | 10 | clamped above the minimum distance and below the maximum |
+| **Cascade Blend** | `overlap_proportion` | 0.2 | 0 to 0.95 |
 
-| Light | Field | Effect |
-|---|---|---|
-| Directional | **Soft Shadow Size** | 0 is off, giving hard shadows. Above 0 is the size of the light: larger gives blurrier shadows away from the caster. 0.3 to 1.5 suits a sun; much above that the blur turns to grain. |
-| Point, Spot | **Soft Shadows** | Turns them on. |
-| Point, Spot | **Radius** | The size of the bulb. Sets how blurry the shadows get, and also how large the light's reflections look on shiny surfaces. |
+`CascadeLayout::build` clamps every value before calling the builder, because the builder asserts on an inconsistent layout and a drag that pushed the first cascade past the shadow distance would otherwise panic the editor. With one cascade the first bound is gone from the stored config, so reading it falls back to Bevy's default first bound; raising the count again then spreads the cascades sensibly instead of stacking them at the far end.
 
-Soft shadows cost noticeably more than hard ones, and each frame of them is grainy on its own. **Use TAA** (the **Anti-Aliasing** row of the camera's Camera section, which new cameras start on TAA) to average the grain into a smooth blur over a few frames. While any light has soft shadows on, the engine switches cameras to temporal shadow filtering, the mode TAA needs to smooth them; you do not set that yourself.
+## Resolution: the quality tier
 
-## Resolution and filtering
+`DirectionalLightShadowMap` is a single resource shared by every cascade of every directional light. `renzora_engine::graphics_quality` sets it from the tier: 2048 on High, 1024 on Medium, 512 on Low. Every cascade allocates and clears a target that size every frame regardless of what is in it, which is pure bandwidth, so halving the size quarters the per-cascade cost. See [Render Pipeline](/docs/r1-alpha8/rendering/pipeline).
 
-The shadow map's resolution is set per project by the graphics quality tier: 2048 on **High**, 1024 on **Medium**, 512 on **Low**, for every cascade.
+## Soft shadows need temporal filtering
 
-Shadow edges are softened with a small Gaussian filter, which is enough for hard shadows.
+Bevy's soft shadows sample the shadow map with a sparse, rotating pattern, so one frame of them is stippled. Only `ShadowFilteringMethod::Temporal` varies that pattern between frames, which is what lets TAA average it into a smooth penumbra; under the default filter the stipple is fixed and TAA has nothing to work with.
+
+`renzora_lighting::shadows::match_shadow_filtering` owns `ShadowFilteringMethod`: every frame it checks whether any shadow-casting light is soft (a directional light with `soft_shadow_size` set, or a point or spot light with `soft_shadows_enabled`) and sets every `Camera3d` to `Temporal` if so, back to Bevy's default if not. It writes only when the wanted value differs, so a steady scene costs a scan of its lights and no change-detection churn. Nothing else in the engine sets this component.
+
+Soft shadows therefore look right only with TAA on (the default anti-aliasing; see [Camera](/docs/r1-alpha8/rendering/camera)).
+
+## Contact shadows
+
+Contact shadows are Bevy's screen-space shadows for the small gaps a shadow map is too coarse to resolve. The per-light switch is on the light; the ray settings are a `ContactShadows` component on the camera.
+
+**Which cameras carry `ContactShadows`** is decided by `renzora_engine::ensure_contact_shadows_on_cameras`: every `Camera3d` except an `IsolatedCamera`, and on the web not a deferred one. The isolated utility cameras (thumbnails, previews, bakes) render through paths that specialize without the contact-shadows key, so `ContactShadows` there would expose a bind group entry the pipeline does not have, which wgpu rejects. On the web, a deferred camera's mesh view layout has no uniform slot left for it.
+
+**What values they carry** comes from the Sun. Bevy keeps the settings on the camera, but they are about the light, and the editor's viewport cameras cannot even be selected. `renzora_lighting::shadows::sync_contact_shadow_settings` copies the first `Sun`'s values onto every camera's `ContactShadows`, only when they differ so a still scene does not re-specialize:
+
+| Sun field | Inspector | Default | Notes |
+|---|---|---|---|
+| `contact_shadow_length` | **Length** | 0.8 m | Longer than Bevy's 0.3, which only darkened the very edges of sills. Kept above 0.01: a zero-length ray divides by zero in the march. |
+| `contact_shadow_thickness` | **Thickness** | 0.1 m | Bevy's default. Kept above 0.001. |
+| `contact_shadow_steps` | **Steps** | 32 | Clamped to `CONTACT_SHADOW_STEPS` (4 to 64). Doubled from Bevy's 16 to match the longer reach. |
+
+It runs only when a `Sun` changed or was removed, or a camera's `ContactShadows` changed (an added one counts), so a camera spawned later still gets the Sun's values on its first frame.
+
+These settings apply to contact shadows from every light, since the renderer traces them once per view.
 
 ## Related
 
-- [Camera System](./camera)
-- [Solari Ray-Traced GI](./solari)
+- [Render Pipeline](/docs/r1-alpha8/rendering/pipeline): the quality tier and why camera components are fixed at spawn.
+- [Sky and Atmosphere](/docs/r1-alpha8/rendering/atmosphere): the `Sun` component.
+- [Solari](/docs/r1-alpha8/rendering/solari): ray-traced lighting.

@@ -592,7 +592,7 @@ to write Rust is the `&mut World` no command vocabulary can stand in for. Gated
 on play mode exactly like Lua; recompiles on save, off the main thread.
 
 **When writing scripts, refer to the scripting API first**
-(`docs/r1-alpha8/scripting/` + `docs/r1-alpha8/api/scripting.md`). The
+(`docs/r1-alpha8/scripting/` + `docs/r1-alpha8/gameplay/rust-scripts.md`). The
 interpreter itself is not in this repository — see the note on plugins in §3.
 
 **If a script needs a function that doesn't exist yet:**
