@@ -397,7 +397,9 @@ pub(crate) fn solve(world: &mut World, dt: f32) {
     // its place, on every thread when there are enough of them.
     let mut order = std::mem::take(&mut scratch.order);
     order.clear();
-    for (i, b) in world.bodies.iter() {
+    // From the movable list, in the same index order as a walk of every body.
+    for (h, b) in world.moving_bodies() {
+        let i = h.index;
         if b.kind == BodyKind::Static || b.sleeping {
             continue;
         }

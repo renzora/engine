@@ -154,9 +154,6 @@ impl<T> Slots<T> {
         &mut self.items
     }
 
-    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (u32, &mut T)> {
-        self.items.iter_mut().enumerate().filter_map(|(i, t)| t.as_mut().map(|t| (i as u32, t)))
-    }
 
     pub(crate) fn capacity(&self) -> usize {
         self.items.len()
@@ -650,6 +647,14 @@ pub struct StepTimings {
 pub struct World {
     pub settings: WorldSettings,
     pub(crate) bodies: Slots<Body>,
+    /// The index of every body that is not static, in index order, so a pass
+    /// over the bodies that can move visits them in the same order a pass
+    /// over all of them would. Static bodies never move, sleep or wake, and a
+    /// level is mostly them: the step's seven passes over every body cost
+    /// about half a millisecond for 21,000 static slabs and one character.
+    /// Kept by `add_body`, `remove_body` and `set_body_kind`, the only places
+    /// a body's kind is set.
+    pub(crate) movable: Vec<u32>,
     pub(crate) colliders: Slots<Collider>,
     pub(crate) joints: Slots<Joint>,
     /// Every tracked pair, in one array (see `world::pairs`). Its order
@@ -798,9 +803,28 @@ impl World {
             body.lock_angular.y = true;
         }
         let (index, generation) = self.bodies.insert(body);
+        self.note_kind(index, desc.kind);
         let h = BodyHandle { index, generation };
         self.update_mass(h);
         h
+    }
+
+    /// Keep `movable` in step with a body's kind.
+    fn note_kind(&mut self, index: u32, kind: BodyKind) {
+        match (self.movable.binary_search(&index), kind) {
+            (Err(at), BodyKind::Dynamic | BodyKind::Kinematic) => self.movable.insert(at, index),
+            (Ok(at), BodyKind::Static) => {
+                self.movable.remove(at);
+            }
+            _ => {}
+        }
+    }
+
+    /// Every body that is not static, in index order.
+    pub fn moving_bodies(&self) -> impl Iterator<Item = (BodyHandle, &Body)> {
+        self.movable.iter().filter_map(|&i| {
+            self.bodies.at(i).map(|b| (BodyHandle { index: i, generation: self.bodies.generation(i) }, b))
+        })
     }
 
     pub fn remove_body(&mut self, h: BodyHandle) {
@@ -822,6 +846,7 @@ impl World {
             let generation = self.colliders.generation(c);
             self.colliders.remove(c, generation);
         }
+        self.note_kind(h.index, BodyKind::Static);
         self.bodies.remove(h.index, h.generation);
     }
 
@@ -844,6 +869,12 @@ impl World {
                     b.linvel = Vec3::ZERO;
                     b.angvel = Vec3::ZERO;
                 }
+                // The step clears forces only on the bodies it visits, which
+                // a static one is not; one pushed while static must not
+                // carry the push into its first step as something that moves.
+                b.force = Vec3::ZERO;
+                b.torque = Vec3::ZERO;
+                self.note_kind(h.index, kind);
                 self.update_mass(h);
             }
         }
@@ -900,6 +931,13 @@ impl World {
     /// Move a kinematic body to `iso` over the next step, pushing what is in
     /// the way as it goes (a teleport would leave it overlapping instead).
     pub fn set_kinematic_target(&mut self, h: BodyHandle, iso: Iso) {
+        // A target on a static body only ever placed it, at the start of the
+        // next step; the step no longer visits static bodies, so it is placed
+        // now instead.
+        if self.body(h).is_some_and(|b| b.kind == BodyKind::Static) {
+            self.set_body_iso(h, iso);
+            return;
+        }
         let Some(b) = self.body_mut(h) else { return };
         b.kinematic_target = Some(iso);
         b.sleeping = false;
@@ -1448,7 +1486,8 @@ impl World {
         let mut list = std::mem::take(&mut self.refresh);
         list.clear();
         let mut active = false;
-        for (_, b) in self.bodies.iter_mut() {
+        for &i in &self.movable {
+            let Some(b) = self.bodies.at_mut(i) else { continue };
             active |= b.is_active();
             Self::drive_kinematic(b, dt);
             Self::list_for_refresh(b, &mut list);
@@ -1486,7 +1525,8 @@ impl World {
         let mut list = std::mem::take(&mut self.refresh);
         list.clear();
         let (sleep, unit) = (self.settings.sleep_enabled, self.settings.length_unit);
-        for (_, b) in self.bodies.iter_mut() {
+        for &i in &self.movable {
+            let Some(b) = self.bodies.at_mut(i) else { continue };
             b.force = Vec3::ZERO;
             b.torque = Vec3::ZERO;
             if let Some(target) = b.kinematic_target.take() {
@@ -1661,7 +1701,7 @@ impl World {
         // Walked from the awake bodies, so a sleeping heap's colliders are
         // not even looked at.
         let mut grown = Vec::new();
-        for (_, body) in self.bodies.iter() {
+        for (_, body) in self.moving_bodies() {
             if body.kind == BodyKind::Static || body.sleeping {
                 continue;
             }
@@ -1950,7 +1990,7 @@ impl World {
         // Nothing asleep and no kinematic body moving: nothing to wake, and
         // the pass over every pair below is skipped. A collapsing heap is
         // all awake, every step.
-        let could_wake = self.bodies.iter().any(|(_, b)| {
+        let could_wake = self.moving_bodies().any(|(_, b)| {
             (b.sleeping && b.is_dynamic())
                 || (b.kind == BodyKind::Kinematic && (b.linvel != Vec3::ZERO || b.angvel != Vec3::ZERO))
         });
@@ -2037,7 +2077,7 @@ impl World {
         // is every step of a heap still settling; Box3D likewise only ever
         // looks at the sleepiest island.
         let time_to_sleep = self.settings.time_to_sleep;
-        let sleepy = self.bodies.iter().any(|(_, b)| b.is_dynamic() && !b.sleeping && b.sleep_time >= time_to_sleep);
+        let sleepy = self.moving_bodies().any(|(_, b)| b.is_dynamic() && !b.sleeping && b.sleep_time >= time_to_sleep);
         if !sleepy {
             return;
         }
@@ -2073,7 +2113,8 @@ impl World {
         }
         self.links = links;
         let mut island_awake = vec![false; n];
-        for (i, b) in self.bodies.iter() {
+        for (h, b) in self.moving_bodies() {
+            let i = h.index;
             if !b.is_dynamic() {
                 continue;
             }
@@ -2082,7 +2123,7 @@ impl World {
                 island_awake[r] = true;
             }
         }
-        for i in 0..n as u32 {
+        for &i in &self.movable {
             let r = find(&mut parent, i) as usize;
             let Some(b) = self.bodies.at_mut(i) else { continue };
             if !b.is_dynamic() {
