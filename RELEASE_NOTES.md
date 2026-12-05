@@ -1,5 +1,13 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-05 10:45
+- fix(inspector): scrolling past a large section such as Terrain no longer makes the inspector jump up and down
+
+## 2026-12-05 09:52
+- fix(code-editor): clicking outside the code editor takes typing focus away from it, so WASD in the viewport no longer types into an open script
+- feat(code-editor): the Minimap toggle now shows a minimap of the file, which you can click or drag to scroll
+- fix(camera): the mouse pointer no longer flashes at a stray spot for a frame when you let go of a right-drag in the viewport
+
 ## 2026-12-05 06:33
 - fix(runtime): a 3D game with a render scale below 1 no longer walks its whole scene for 2D draw order every frame
 - feat(bench): `pack_game` packs a project into a game's rpak without the editor, for benching a shipped game

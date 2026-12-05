@@ -36,6 +36,20 @@ const CULL_OVERSCAN_FRAC: f32 = 0.5;
 /// small scrolls.
 const CULL_OVERSCAN_MIN_PX: f32 = 200.0;
 
+/// Frames a restored section holds its reserved height as a minimum before it is
+/// measured again or allowed to be culled.
+///
+/// The rows come back in the frame of the restore, but a native drawer (the
+/// terrain one, with its chunk grid and stats tiles) finishes building over the
+/// next frame or two, and until then the body is shorter than the height it
+/// reserved. Read in that window it did two wrong things. It recorded the
+/// half-built height, so the next cull reserved too little and everything below
+/// moved. And a section restored at the top edge of the keep band shrank back
+/// out of it, was culled at its full height, came back into the band, and was
+/// restored again, every frame. Either way the content above the view changed
+/// height under the scroll position, and the inspector jumped up and down.
+const SETTLE_FRAMES: u8 = 10;
+
 /// Off-screen culling state for one section body, alongside its
 /// [`SectionBodySpec`].
 #[derive(Component, Default)]
@@ -50,6 +64,9 @@ pub(super) struct SectionCull {
     placeholder_h: f32,
     /// True while the rows have been thrown away for being off screen.
     pub(super) culled: bool,
+    /// Frames left before a just-restored body may be measured or culled again.
+    /// See [`SETTLE_FRAMES`].
+    settle: u8,
 }
 
 /// What [`cull_offscreen_sections`] decided to do with one section this frame.
@@ -59,8 +76,12 @@ enum CullAction {
     Keep,
     /// Throw the rows away and reserve `placeholder_h` in their place.
     Cull,
-    /// Release the reservation; the reconciler rebuilds the rows.
+    /// Release the reservation; the reconciler rebuilds the rows. The reserved
+    /// height stays as a minimum while they settle.
     Restore,
+    /// Restored recently: count down, neither measuring nor culling. On the last
+    /// frame the minimum height is dropped.
+    Settle,
     /// Still on screen and holding its rows — record its height for later.
     Measure(f32),
 }
@@ -85,6 +106,11 @@ fn cull_action(
     // Half-open overlap against the keep band: a section touching it at all
     // stays built.
     let visible = top < keep_bot && top + height > keep_top;
+    if state.settle > 0 && !state.culled {
+        // Whether or not it is still in the band: a body that is mid-rebuild has
+        // a height that means nothing yet, on either rule.
+        return CullAction::Settle;
+    }
     if visible {
         if state.culled {
             CullAction::Restore
@@ -184,7 +210,19 @@ pub(super) fn cull_offscreen_sections(
             CullAction::Measure(h) => cull.placeholder_h = h,
             CullAction::Restore => {
                 cull.culled = false;
+                cull.settle = SETTLE_FRAMES;
                 node.height = Val::Auto;
+                // Held open at the reserved height while the rows finish
+                // building; a taller body still grows past it.
+                node.min_height = Val::Px(cull.placeholder_h);
+            }
+            CullAction::Settle => {
+                cull.settle -= 1;
+                if cull.settle == 0 {
+                    // The body's own height from here on. If it really is a
+                    // different size now, the next frame measures it once.
+                    node.min_height = Val::Auto;
+                }
             }
             CullAction::Cull => {
                 cull.culled = true;
@@ -196,7 +234,7 @@ pub(super) fn cull_offscreen_sections(
 
 #[cfg(test)]
 mod cull_tests {
-    use super::{cull_action, CullAction, SectionCull};
+    use super::{cull_action, CullAction, SectionCull, SETTLE_FRAMES};
 
     // A 600px viewport with half a screen of overscan each side. Spelled out
     // rather than derived from the constants, so retuning the overscan can't
@@ -205,7 +243,7 @@ mod cull_tests {
     const KEEP_BOT: f32 = 900.0;
 
     fn measured(h: f32) -> SectionCull {
-        SectionCull { placeholder_h: h, culled: false }
+        SectionCull { placeholder_h: h, culled: false, settle: 0 }
     }
 
     #[test]
@@ -252,7 +290,7 @@ mod cull_tests {
 
     #[test]
     fn a_culled_section_scrolled_back_into_view_restores() {
-        let s = SectionCull { placeholder_h: 150.0, culled: true };
+        let s = SectionCull { placeholder_h: 150.0, culled: true, settle: 0 };
         assert_eq!(
             cull_action(&s, false, 100.0, 150.0, KEEP_TOP, KEEP_BOT),
             CullAction::Restore
@@ -284,6 +322,37 @@ mod cull_tests {
         assert_eq!(
             cull_action(&s, true, 100.0, 150.2, KEEP_TOP, KEEP_BOT),
             CullAction::Keep
+        );
+    }
+
+    /// The jump while scrolling: a section restored at the top of the band whose
+    /// drawer has not finished building is shorter than it reserved, so its
+    /// bottom edge falls back out of the band. Culling it there flipped it
+    /// between built and empty every frame.
+    #[test]
+    fn a_section_still_rebuilding_is_not_culled_again() {
+        let settling = SectionCull { placeholder_h: 400.0, culled: false, settle: SETTLE_FRAMES };
+        // Bottom edge at -320, above the band's top at -300: out of the band.
+        assert_eq!(
+            cull_action(&settling, true, -400.0, 80.0, KEEP_TOP, KEEP_BOT),
+            CullAction::Settle
+        );
+    }
+
+    /// The other half of it: the half-built height must not be recorded, or the
+    /// next cull reserves too little and everything below it moves up.
+    #[test]
+    fn a_section_still_rebuilding_is_not_measured() {
+        let settling = SectionCull { placeholder_h: 400.0, culled: false, settle: 3 };
+        assert_eq!(
+            cull_action(&settling, true, 100.0, 80.0, KEEP_TOP, KEEP_BOT),
+            CullAction::Settle
+        );
+        // Once settled, a real change of height is measured as before.
+        let settled = SectionCull { settle: 0, ..settling };
+        assert_eq!(
+            cull_action(&settled, true, 100.0, 380.0, KEEP_TOP, KEEP_BOT),
+            CullAction::Measure(380.0)
         );
     }
 
