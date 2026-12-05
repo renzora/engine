@@ -38,6 +38,7 @@ Everything for the newest run is in `target/bench/last/`:
 | `summary.txt` | The lines the bench prints. |
 | `start.png`, `end.png` | What the window showed when recording started and when it ended, to check that the project actually opened. |
 | `memory.txt` | The memory breakdown (assets by kind, images on the GPU by source, GPU allocations by label) taken when recording ended. The load report in the log is taken when loading finishes; anything created after that, while settling or recording, shows only here. |
+| `cameras.txt` | Every camera when recording ended, active ones first, with its order, kind, target, target size and name. Bevy gives each active camera with a target of its own a full set of frame textures, so this says whose the `main_texture` and `view_depth` sets in `memory.txt` are. |
 | `run.json` | The run's settings and frame count. |
 | `compare-<name>.txt` | With `--compare`, the comparison it printed. |
 

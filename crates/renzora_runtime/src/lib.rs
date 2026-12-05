@@ -100,6 +100,8 @@ pub mod schedule_shuffle;
 /// The hierarchy's eye: hidden while editing, and in the game when the
 /// project's `editor_hidden_in_game` asks.
 mod editor_hidden;
+/// Cameras inactive a while give back their render-world textures.
+mod idle_cameras;
 /// `[rendering_2d] image_filter`, applied live to sprite textures.
 #[cfg(feature = "render_2d")]
 mod sprite_filter;
@@ -1609,6 +1611,10 @@ pub fn add_engine_plugins(app: &mut App, is_editor: bool) {
     // The hierarchy's eye, in both sessions: the editor always hides what it
     // marks, and a game does when `editor_hidden_in_game` is on.
     editor_hidden::register(app);
+
+    // Inactive cameras keep a frame's worth of textures in the render world
+    // unless their render entity is released: see `idle_cameras`.
+    idle_cameras::register(app);
 
     // Viewport stretch: pixel-art game scaling. Only meaningful in
     // runtime builds (the editor renders to its own offscreen image

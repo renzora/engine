@@ -389,6 +389,7 @@ fn step(world: &mut World, bench: &mut Bench) {
                 let report = memory.report_in(world);
                 let _ = std::fs::write(bench.step_dir(index).join("memory.txt"), report);
             }
+            let _ = std::fs::write(bench.step_dir(index).join("cameras.txt"), camera_list(world));
             if let Some(writer) = bench.writer.take() {
                 let (done, wait) = channel();
                 if writer.send(Outgoing::Finish(done)).is_ok() {
@@ -510,6 +511,60 @@ fn send_new(bench: &mut Bench, profiler: &Profiler) {
         bench.frames += 1;
         let _ = writer.send(Outgoing::Frame(frame.clone()));
     }
+}
+
+/// Every camera, active ones first: name, order, kind, target and size.
+///
+/// Bevy gives each active camera with its own target a full set of frame
+/// textures (`main_texture_a`/`b`, `view_depth`, the prepass and G-buffer
+/// ones), and an editor runs several cameras besides the viewport's: overlays,
+/// previews, thumbnail captures. The memory report shows nine sets on the
+/// Bistro; this says whose they are.
+fn camera_list(world: &mut World) -> String {
+    use bevy::camera::RenderTarget;
+    use std::fmt::Write as _;
+    let mut cameras = world.query::<(
+        Entity,
+        &Camera,
+        Option<&RenderTarget>,
+        Option<&Name>,
+        Has<Camera3d>,
+        Has<Camera2d>,
+        Option<&ChildOf>,
+    )>();
+    let mut rows: Vec<(bool, String)> = Vec::new();
+    for (entity, camera, target, name, is_3d, is_2d, parent) in cameras.iter(world) {
+        let kind = if is_3d { "3d" } else if is_2d { "2d" } else { "other" };
+        let target = match target {
+            Some(RenderTarget::Window(_)) | None => "window".to_string(),
+            Some(RenderTarget::Image(image)) => format!("image {:?}", image.handle.id()),
+            Some(RenderTarget::TextureView(_)) => "texture view".to_string(),
+            Some(RenderTarget::None { .. }) => "none".to_string(),
+        };
+        let size = camera
+            .physical_target_size()
+            .map_or_else(|| "?".to_string(), |s| format!("{}x{}", s.x, s.y));
+        let name = name.map_or_else(|| format!("{entity}"), |n| n.as_str().to_string());
+        let parent = parent
+            .and_then(|p| world.get::<Name>(p.parent()))
+            .map_or_else(String::new, |n| format!(" (under {n})"));
+        rows.push((
+            camera.is_active,
+            format!(
+                "{:<8} order {:>4}  {kind:<5} {size:>10}  {target}  {name}{parent}",
+                if camera.is_active { "active" } else { "inactive" },
+                camera.order
+            ),
+        ));
+    }
+    rows.sort_by_key(|(active, _)| !*active);
+    let active = rows.iter().filter(|(a, _)| *a).count();
+    let mut out = String::new();
+    let _ = writeln!(out, "{} cameras, {active} active", rows.len());
+    for (_, row) in rows {
+        let _ = writeln!(out, "{row}");
+    }
+    out
 }
 
 fn screenshot(world: &mut World, dir: &Path, name: &str) {

@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-05 05:55
+- perf(render): cameras inactive for two seconds give back their render textures instead of keeping them all session
+
+## 2026-12-05 05:42
+- feat(bench): each step lists every camera at the end of its recording in `cameras.txt`
+
 ## 2026-12-05 05:39
 - perf(marketplace): store thumbnails nothing is showing are freed after 30 seconds instead of staying on the GPU all session
 
