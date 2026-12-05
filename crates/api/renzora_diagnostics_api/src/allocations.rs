@@ -327,18 +327,53 @@ pub fn live_large() -> Vec<LargeAllocation> {
 mod tests {
     use super::*;
 
+    // The tests below call `GLOBAL` directly rather than allocating through
+    // `vec!`. Whether ordinary allocations reach this allocator is a question
+    // of how the test binary is linked, not of the counting: in CI's Linux
+    // build, with the standard library linked dynamically (Bevy's
+    // `dynamic_linking`), the test binary's `vec!` calls went to the
+    // standard library's own allocator hook and this one counted nothing, so
+    // tests written against `vec!` failed there while the counting itself was
+    // fine. Going through `GLOBAL` tests the counting on every platform;
+    // `vec_allocations_reach_the_counter` checks the hookup where it holds.
+
+    /// Allocate `size` bytes through the counting allocator itself.
+    fn alloc(size: usize) -> (*mut u8, Layout) {
+        let layout = Layout::from_size_align(size, 8).unwrap();
+        // SAFETY: a non-zero size with a valid alignment.
+        let ptr = unsafe { GLOBAL.alloc(layout) };
+        assert!(!ptr.is_null());
+        (ptr, layout)
+    }
+
+    fn free((ptr, layout): (*mut u8, Layout)) {
+        // SAFETY: allocated by `alloc` above with this same layout.
+        unsafe { GLOBAL.dealloc(ptr, layout) }
+    }
+
     #[test]
     fn allocations_and_frees_on_this_thread_are_counted() {
+        let before = thread_counts();
+        let blocks: [_; 10] = std::array::from_fn(|i| alloc(100 + i));
+        let middle = thread_counts();
+        assert!(middle[0] - before[0] >= 10, "ten blocks, got {}", middle[0] - before[0]);
+        assert!(middle[1] - before[1] >= 1045);
+        blocks.into_iter().for_each(free);
+        let after = thread_counts();
+        assert!(after[2] - middle[2] >= 10, "all of them freed");
+        assert!(after[3] - middle[3] >= 1045);
+    }
+
+    /// Where the allocator is the one ordinary code uses (Windows here, and
+    /// every shipped build), a plain `Vec` is counted.
+    #[cfg(windows)]
+    #[test]
+    fn vec_allocations_reach_the_counter() {
         let before = thread_counts();
         let v: Vec<Vec<u8>> = (0..10).map(|i| vec![0u8; 100 + i]).collect();
         std::hint::black_box(&v);
         let middle = thread_counts();
         assert!(middle[0] - before[0] >= 11, "ten vectors and the outer one, got {}", middle[0] - before[0]);
-        assert!(middle[1] - before[1] >= 1045);
-        drop(v);
-        let after = thread_counts();
-        assert!(after[2] - middle[2] >= 11, "all of them freed");
-        assert!(after[3] - middle[3] >= 1045);
     }
 
     /// A large block made while tracking is listed until it is freed, with
@@ -348,20 +383,20 @@ mod tests {
     fn a_large_allocation_is_live_until_freed() {
         // Recording switches tracking too, so take turns with its tests.
         let _serial = crate::profiling::tests::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let before = vec![1u8; LARGE * 3];
+        let before = alloc(LARGE * 3);
         set_tracking(true);
-        let block = vec![7u8; LARGE * 2 + 17];
-        let size = block.capacity();
+        let size = LARGE * 2 + 17;
+        let block = alloc(size);
         let mine = |list: Vec<LargeAllocation>| list.into_iter().filter(|a| a.size == size).count();
         assert_eq!(mine(live_large()), 1);
         if cfg!(windows) {
             let entry = live_large().into_iter().find(|a| a.size == size).unwrap();
             assert!(entry.frames.len() > 2, "a stack was captured: {:?}", entry.frames);
         }
-        assert!(live_large().iter().all(|a| a.size != before.capacity()), "made before tracking");
-        drop(block);
+        assert!(live_large().iter().all(|a| a.size != LARGE * 3), "made before tracking");
+        free(block);
         assert_eq!(mine(live_large()), 0, "gone once freed");
         set_tracking(false);
-        drop(before);
+        free(before);
     }
 }

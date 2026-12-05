@@ -48,7 +48,9 @@ pub(crate) struct Symbolizer {
     by_address: HashMap<u64, Vec<String>>,
     /// Frames by the start of the function holding them, for functions whose
     /// names came without a location: every address in such a function names
-    /// the same way, so one lookup serves them all.
+    /// the same way, so one lookup serves them all. Only dbghelp names a
+    /// function, so this exists only where it does.
+    #[cfg(all(windows, target_arch = "x86_64"))]
     by_function: HashMap<u64, Vec<String>>,
     /// Each module's function table, by base, read from its file the first
     /// time an address in it is named. `None` when the file is not a PE
