@@ -27,6 +27,9 @@ fn cursor_follow_system(
     mut cursors: Query<(Entity, &mut Node, &Name, Option<&GlobalZIndex>)>,
     children: Query<&Children>,
     pickable: Query<&Pickable>,
+    // Whether a markup cursor existed last frame, so this system hid the OS
+    // cursor and owes it back once the markup cursor goes.
+    mut hid_os_cursor: Local<bool>,
     mut commands: Commands,
 ) {
     let Ok(window) = windows.single() else { return };
@@ -81,6 +84,19 @@ fn cursor_follow_system(
         }
     }
 
+    // Only the OS cursor this system hid is its to show again. It used to
+    // write `visible = !any_cursor_entity` every frame, which with no markup
+    // cursor (the whole editor, most of the time) meant re-showing the pointer
+    // every frame over anyone who had hidden it. The editor camera hides it for
+    // a right-drag and holds it at the press point for a few frames after
+    // release; this re-showed it on the release frame, wherever the drag's
+    // late pointer motion had carried it, a frame before it was put back.
+    let took_cursor = any_cursor_entity;
+    let gave_back = !any_cursor_entity && *hid_os_cursor;
+    *hid_os_cursor = any_cursor_entity;
+    if !took_cursor && !gave_back {
+        return;
+    }
     if let Ok(mut opts) = cursor_opts.single_mut() {
         let want_visible = !any_cursor_entity;
         if opts.visible != want_visible {
@@ -101,4 +117,49 @@ fn cursor_follow_system(
 
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, cursor_follow_system);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::ecs::system::RunSystemOnce;
+
+    fn world() -> (World, Entity) {
+        let mut world = World::new();
+        world.init_resource::<UiScale>();
+        let window = world.spawn((Window::default(), CursorOptions::default(), PrimaryWindow)).id();
+        (world, window)
+    }
+
+    fn visible(world: &World, window: Entity) -> bool {
+        world.get::<CursorOptions>(window).unwrap().visible
+    }
+
+    /// The editor camera hides the pointer for a right-drag. With no markup
+    /// cursor anywhere, this system has no claim on it and must leave it hidden.
+    #[test]
+    fn a_pointer_someone_else_hid_stays_hidden() {
+        let (mut world, window) = world();
+        world.get_mut::<CursorOptions>(window).unwrap().visible = false;
+        world.run_system_once(cursor_follow_system).unwrap();
+        assert!(!visible(&world, window));
+    }
+
+    /// The pointer this system hid for a markup cursor comes back, once, when
+    /// that cursor goes.
+    #[test]
+    fn the_pointer_comes_back_when_the_markup_cursor_goes() {
+        let (mut world, window) = world();
+        let follow = world.spawn((Node::default(), Name::new(CURSOR_NAME))).id();
+        let mut system = IntoSystem::into_system(cursor_follow_system);
+        system.initialize(&mut world);
+
+        system.run((), &mut world).unwrap();
+        world.flush();
+        assert!(!visible(&world, window), "a markup cursor hides the OS one");
+
+        world.despawn(follow);
+        system.run((), &mut world).unwrap();
+        assert!(visible(&world, window), "and gives it back when it goes");
+    }
 }

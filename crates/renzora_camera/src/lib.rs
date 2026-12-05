@@ -1500,6 +1500,19 @@ fn camera_controller(
             if cursor.grab_mode != DRAG_GRAB_MODE {
                 cursor.grab_mode = DRAG_GRAB_MODE;
             }
+        } else if drag.release_hold > 0 {
+            // The release tail: the grab is dropped at once (the macOS unfreeze
+            // warp above needs it gone), but the pointer stays hidden until the
+            // hold is over. Shown on the release frame, it appeared for one
+            // frame wherever the drag's late pointer-moved events had carried
+            // it, then jumped back to the anchor when the warp landed. Re-hidden
+            // every frame, as during the drag, in case anything else showed it.
+            if cursor.visible {
+                cursor.visible = false;
+            }
+            if cursor.grab_mode != CursorGrabMode::None {
+                cursor.grab_mode = CursorGrabMode::None;
+            }
         } else if !cursor.visible {
             cursor.visible = true;
             cursor.grab_mode = CursorGrabMode::None;
