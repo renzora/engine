@@ -203,7 +203,7 @@ Each group gets a holder with a grip, so a group moves and wraps whole; pass clu
 
 ### Code editor
 
-`code_editor` is a monospace, syntax-highlighted editable view that owns no document. The host attaches a `CodeBindingSpec` with `bind_code`: closures for the document identity (`doc_key`), `load`, `store`, `make_highlighter`, and optional `font_size`, `word_wrap`, `show_whitespace`, `auto_close` and `line_comment`. `renzora_code_editor` wires it to its open files; its highlighters cover Rust, WGSL and WESL, TOML, JSON, BSN, HTML and others, chosen by extension.
+`code_editor` is a monospace, syntax-highlighted editable view that owns no document. The host attaches a `CodeBindingSpec` with `bind_code`: closures for the document identity (`doc_key`), `load`, `store`, `make_highlighter`, and optional `font_size`, `word_wrap`, `show_whitespace`, `show_minimap`, `auto_close` and `line_comment`. `renzora_code_editor` wires it to its open files; its highlighters cover Rust, WGSL and WESL, TOML, JSON, BSN, HTML and others, chosen by extension.
 
 - **Rendering is incremental.** `code_render` hashes everything a row draws and leaves a row with an unchanged hash completely alone, so a keystroke rebuilds one row instead of the whole view.
 - **The advance is measured.** A hidden probe reads the mono font's real laid-out width, so carets line up for any monospace font.

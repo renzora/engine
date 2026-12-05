@@ -32,6 +32,8 @@ pub struct CodeBindingSpec {
     pub word_wrap: Option<Box<dyn Fn(&Rx) -> bool + Send + Sync>>,
     /// Live whitespace-marker toggle (host setting).
     pub show_whitespace: Option<Box<dyn Fn(&Rx) -> bool + Send + Sync>>,
+    /// Live minimap toggle (host setting). `None` leaves the minimap off.
+    pub show_minimap: Option<Box<dyn Fn(&Rx) -> bool + Send + Sync>>,
     /// Live auto-close-pairs toggle (host setting). `None` keeps the default on.
     pub auto_close: Option<Box<dyn Fn(&Rx) -> bool + Send + Sync>>,
     /// The active document's line-comment token (`"//"`, `"--"`, `"#"`, …) for
@@ -151,6 +153,7 @@ pub(crate) fn code_sync(world: &mut World) {
         // Push the live view preferences (each read is a cheap resource lookup).
         let wrap = spec.word_wrap.as_ref().map(|f| f(&Rx::new(&*world)));
         let ws = spec.show_whitespace.as_ref().map(|f| f(&Rx::new(&*world)));
+        let mini = spec.show_minimap.as_ref().map(|f| f(&Rx::new(&*world)));
         let ac = spec.auto_close.as_ref().map(|f| f(&Rx::new(&*world)));
         let comment = spec.line_comment.as_ref().map(|f| f(&Rx::new(&*world)));
         if let Some(mut ed) = world.get_mut::<CodeEditor>(e) {
@@ -163,6 +166,14 @@ pub(crate) fn code_sync(world: &mut World) {
             if let Some(w) = ws {
                 if ed.show_whitespace != w {
                     ed.show_whitespace = w;
+                    ed.dirty = true;
+                }
+            }
+            if let Some(m) = mini {
+                if ed.show_minimap != m {
+                    ed.show_minimap = m;
+                    // The text area narrows or widens, so wrapping and the
+                    // current-line band have to be laid out again.
                     ed.dirty = true;
                 }
             }

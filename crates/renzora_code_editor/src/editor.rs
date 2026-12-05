@@ -199,6 +199,9 @@ fn binding_spec() -> CodeBindingSpec {
         show_whitespace: Some(Box::new(|w: &Rx| {
             w.get_resource::<renzora_editor_framework::EditorSettings>().is_some_and(|s| s.code_show_whitespace)
         })),
+        show_minimap: Some(Box::new(|w: &Rx| {
+            w.get_resource::<renzora_editor_framework::EditorSettings>().is_some_and(|s| s.code_show_minimap)
+        })),
         auto_close: Some(Box::new(|w: &Rx| {
             w.get_resource::<renzora_editor_framework::EditorSettings>().is_none_or(|s| s.code_auto_close_pairs)
         })),

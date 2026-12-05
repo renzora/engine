@@ -50,6 +50,7 @@ mod folding;
 mod history;
 pub(crate) mod highlight;
 mod layout;
+mod minimap;
 mod systems;
 
 pub use binding::{bind_code, rewrite_code_lines, CodeBindingSpec};
@@ -150,6 +151,8 @@ impl Plugin for CodeEditorPlugin {
                     systems::code_pointer,
                     systems::code_theme_watch,
                     systems::code_render,
+                    // After the render so it sees this frame's scroll.
+                    minimap::code_minimap,
                     systems::code_caret,
                     systems::code_ime_position,
                     // After the wheel and after `code_measure`, so the thumb is
@@ -244,6 +247,11 @@ pub(crate) struct CodeEditor {
     wrap_cols: usize,
     /// Draw whitespace markers (host-driven).
     show_whitespace: bool,
+    /// Draw the minimap down the right edge (host-driven).
+    show_minimap: bool,
+    /// The current press started on the minimap, so dragging scrolls the view
+    /// instead of selecting text, even when the pointer strays left of it.
+    minimap_drag: bool,
     /// Insert the closing half of `()[]{}""''` when typing the opener.
     auto_close: bool,
     /// Line-comment token for the active language (`"//"`, `"--"`, `"#"`, …),
@@ -305,6 +313,24 @@ impl CodeEditor {
         self.line_h = line_h;
         self.gutter_w = gutter_w;
         changed
+    }
+
+    /// Whether the minimap is on screen: switched on, and the view wide enough
+    /// that it would not crowd out the code. A narrow docked panel keeps every
+    /// column for the text, which is what the strip would be taking.
+    fn minimap_visible(&self) -> bool {
+        self.show_minimap && self.view_w >= minimap::MIN_VIEW_W
+    }
+
+    /// Width of the text area: the view, less the minimap when it is showing.
+    /// Wrapping and the current-line band stop here so nothing is drawn under
+    /// the strip.
+    fn text_w(&self) -> f32 {
+        if self.minimap_visible() {
+            (self.view_w - minimap::WIDTH - SCROLLBAR_W).max(0.0)
+        } else {
+            self.view_w
+        }
     }
 
     fn metrics(&self) -> Metrics {
@@ -598,7 +624,9 @@ pub fn code_editor(commands: &mut Commands, text: &str) -> Entity {
         ))
         .id();
     commands.entity(track).add_child(thumb);
-    commands.entity(viewport).add_children(&[body, caret, probe, wide_probe, track]);
+    // After the body so it draws over any long line running underneath it.
+    let minimap = minimap::spawn(commands, root);
+    commands.entity(viewport).add_children(&[body, caret, probe, wide_probe, minimap, track]);
     commands.entity(root).add_child(viewport);
     let mut ed = CodeEditor {
         text: lines,
@@ -623,6 +651,8 @@ pub fn code_editor(commands: &mut Commands, text: &str) -> Entity {
         wrap: false,
         wrap_cols: 0,
         show_whitespace: false,
+        show_minimap: false,
+        minimap_drag: false,
         auto_close: true,
         line_comment: None,
         history: History::default(),
@@ -684,6 +714,8 @@ pub(crate) fn code_editor_for_test(text: &str) -> CodeEditor {
         wrap: false,
         wrap_cols: 0,
         show_whitespace: false,
+        show_minimap: false,
+        minimap_drag: false,
         auto_close: true,
         line_comment: None,
         history: History::default(),

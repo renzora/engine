@@ -23,6 +23,7 @@ use crate::UiInteraction;
 use super::edit::{self, bracket_match, has_selection, sel_range};
 use super::highlight::tokenize;
 use super::layout::{self, char_len};
+use super::minimap;
 use super::{
     mono, CodeEditor, CodeFoldToggle, CodeProbe, CodeScrollTrack, CodeViewport, Metrics,
     RenderedRow, FOLD_COL_W, PAD, PROBE_LEN, TAB_WIDTH,
@@ -155,7 +156,7 @@ pub(crate) fn code_measure(
             // Wrap width: columns of text that fit between the gutter and the
             // right edge (leaving a little right margin). 0 means "don't wrap".
             let cols = if ed.wrap && ed.char_w > 0.0 {
-                (((size.x - ed.gutter_w - PAD * 2.0) / ed.char_w).floor() as i32).max(1) as usize
+                (((ed.text_w() - ed.gutter_w - PAD * 2.0) / ed.char_w).floor() as i32).max(1) as usize
             } else {
                 0
             };
@@ -192,23 +193,38 @@ pub(crate) fn code_pointer(
     viewports: Query<(&UiInteraction, &UiCursor, &ComputedNode, &CodeViewport)>,
     mut editors: Query<(Entity, &mut CodeEditor)>,
 ) {
+    // A press of any button anywhere else (the 3D viewport, the inspector,
+    // another panel) takes focus away. Without this the editor kept typing
+    // focus after you clicked off it, so flying the camera with WASD filled the
+    // open script. Any button, not only the left: the camera flies on a right
+    // press, and that is the click that comes before the WASD.
+    //
+    // Tested on position rather than press state, so a fold chevron, which
+    // takes the press itself, still counts as inside the editor.
+    if mouse.get_just_pressed().next().is_some() && !viewports.iter().any(|(_, rcp, ..)| rcp.cursor_over) {
+        for (_, mut ed) in &mut editors {
+            if ed.focused {
+                ed.focused = false;
+            }
+        }
+    }
     if !mouse.pressed(MouseButton::Left) {
         return;
     }
     let just = mouse.just_pressed(MouseButton::Left);
     let shift = keyboard.pressed(KeyCode::ShiftLeft) || keyboard.pressed(KeyCode::ShiftRight);
-    let mut target: Option<(Entity, Vec2)> = None;
+    let mut target: Option<(Entity, Vec2, f32)> = None;
     for (interaction, rcp, cn, vp) in &viewports {
         let hit = if just { *interaction == UiInteraction::Pressed } else { rcp.cursor_over };
         if hit {
             if let Some(nrm) = rcp.normalized {
                 let size = cn.size() * cn.inverse_scale_factor();
-                target = Some((vp.editor, Vec2::new((nrm.x + 0.5) * size.x, (nrm.y + 0.5) * size.y)));
+                target = Some((vp.editor, Vec2::new((nrm.x + 0.5) * size.x, (nrm.y + 0.5) * size.y), size.y));
             }
             break;
         }
     }
-    let Some((editor, local)) = target else {
+    let Some((editor, local, view_h)) = target else {
         return;
     };
     let now = time.elapsed_secs();
@@ -220,6 +236,18 @@ pub(crate) fn code_pointer(
             }
         }
         if e != editor || !ed.focused || ed.char_w <= 0.0 {
+            continue;
+        }
+        // A press on the minimap scrolls for as long as it is held, wherever
+        // the pointer drifts; one on the text never turns into a minimap drag.
+        if just {
+            let on_minimap = minimap::contains_x(&ed, local.x);
+            if ed.minimap_drag != on_minimap {
+                ed.minimap_drag = on_minimap;
+            }
+        }
+        if ed.minimap_drag {
+            minimap::scroll_to(&mut ed, local.y, view_h);
             continue;
         }
         // Gutter clicks belong to the fold chevrons, not the caret.
@@ -602,7 +630,7 @@ pub(crate) fn code_render(
         // Shared inputs (zoom, theme, viewport width): a change here invalidates
         // every row at once, so they're folded into one value each row's hash
         // starts from instead of being repeated in it.
-        let epoch = render_epoch(m, &colors, ed.view_w, ed.show_whitespace);
+        let epoch = render_epoch(m, &colors, ed.text_w(), ed.show_whitespace);
 
         let selection = has_selection(&ed).then(|| sel_range(&ed));
         let bracket = if selection.is_none() { bracket_match(&ed) } else { None };
@@ -675,7 +703,7 @@ pub(crate) fn code_render(
                 whitespace: show_ws
                     .then(|| whitespace_overlay(&ed.text[row.line], row.start_col, row.end_col)),
                 current_line: row.line == ed.cursor_line && ed.view_w > 0.0,
-                current_w: ed.view_w,
+                current_w: ed.text_w(),
                 guides,
                 selection: sel_rect,
                 brackets,
@@ -1192,6 +1220,37 @@ mod tests {
                 (r, kids)
             })
             .collect()
+    }
+
+    /// Issue #124: click off the editor (the 3D viewport) and fly with WASD.
+    /// The press must take focus away, so the keys reach the camera and not
+    /// the open script.
+    ///
+    /// The right button above all: it is the one the camera flies on, so it is
+    /// usually the only click before the WASD. The first fix listened to the
+    /// left button alone and missed exactly that.
+    #[test]
+    fn clicking_elsewhere_drops_focus() {
+        use bevy::input::mouse::MouseButtonInput;
+
+        for button in [MouseButton::Right, MouseButton::Left, MouseButton::Middle] {
+            let (mut app, editor) = harness(SRC);
+            app.add_systems(Update, code_pointer.before(code_input));
+            app.world_mut().get_mut::<CodeEditor>(editor).unwrap().focused = true;
+
+            // No code viewport is under the mouse: this press lands elsewhere.
+            app.world_mut().write_message(MouseButtonInput {
+                button,
+                state: ButtonState::Pressed,
+                window: Entity::PLACEHOLDER,
+            });
+            send(&mut app, press(Key::Character("w".into()), KeyCode::KeyW));
+            app.update();
+
+            let ed = app.world().get::<CodeEditor>(editor).unwrap();
+            assert!(!ed.focused, "a {button:?} press outside the editor must drop its focus");
+            assert_eq!(ed.text.join("\n"), SRC, "after a {button:?} press, the W was typed into the script");
+        }
     }
 
     #[test]

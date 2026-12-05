@@ -23,6 +23,7 @@ When you select an object, the Code Editor shows that object's scripts and UI te
 | Button | What it does |
 |---|---|
 | - / + | Make the text smaller or bigger (`Ctrl+-` and `Ctrl+=`; `Ctrl+0` resets) |
+| Minimap | Show the whole file in miniature down the right edge. The outlined band, in your theme's accent colour, marks what is on screen; click or drag the minimap to move there. It hides itself when the panel is too narrow to spare the room |
 | Whitespace | Show spaces and tabs as faint marks |
 | Word Wrap | Wrap long lines to the panel's width instead of scrolling sideways |
 | Compile | Shown for shader files: save and rebuild the shader straight away |
@@ -36,6 +37,8 @@ The editor helps as you type:
 - **New lines keep their indent**.
 - **Folding**: click the arrow beside a block's first line to hide it.
 - **Typing in other languages** through your system's input method works, including Chinese, Japanese and Korean.
+
+The editor takes your typing only after you click in it. Click anywhere else, such as the Viewport, and the keys go there instead, so you can fly the camera with `WASD` while a script stays open beside it.
 
 | To | Press |
 |---|---|
@@ -63,6 +66,7 @@ Under **Settings > Scripting**, in the **Code Editor** section:
 |---|---|
 | Auto-close pairs | Close brackets and quotes as you type the opening one |
 | Trim on save | Remove spaces at the ends of lines when you save |
+| Minimap | Show the minimap |
 | Whitespace markers | Show spaces and tabs |
 | Word Wrap | Wrap long lines |
 
