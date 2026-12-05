@@ -31,6 +31,7 @@ mod games;
 mod jobs;
 mod profiler;
 mod render_graph;
+mod samples;
 
 /// The screens on the rail.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]

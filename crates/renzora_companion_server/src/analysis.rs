@@ -80,6 +80,411 @@ pub(crate) fn answer(kind: &str, payload: &str, profiling: &mut Profiling, event
     }
 }
 
+/// Every answer about a saved capture at once, for `renzora-companion
+/// --analyze` (which `cargo renzora bench` runs on a bench's capture): the
+/// summary, the slowest frames, and the median frame laid out. The same
+/// functions the live questions use, so a bench reads exactly as a profile
+/// recorded through the editor does.
+///
+/// `seconds` of 0 or less means the whole capture.
+pub(crate) fn offline(capture: &Capture, seconds: f32, limit: usize) -> Result<Value, String> {
+    let seconds = if seconds > 0.0 { seconds } else { f32::MAX };
+    let frames = window(capture, seconds);
+    if frames.is_empty() {
+        return Err("the capture holds no frames".into());
+    }
+    let limit = limit.clamp(1, 5000);
+    let median = frame_layout(capture, &frames, &ProfilerFrameQuery { limit: Some(limit.min(15)), ..Default::default() })?;
+    Ok(json!({
+        "source": capture.source,
+        "build": capture.build,
+        "summary": summary(capture, &frames, limit),
+        "spikes": spikes(capture, &frames, 10, None),
+        "median_frame": median,
+    }))
+}
+
+/// The per-pass counters the engine sends as `<prefix>: <pass>` (see
+/// `renzora_profiler::gpu_passes`), and the key each gets beside its pass in
+/// the summary.
+const PASS_DETAILS: [(&str, &str); 4] = [
+    ("GPU pass CPU encode (ms)", "cpu_encode_ms"),
+    ("GPU pass vertex invocations", "vertices"),
+    ("GPU pass fragment invocations", "fragments"),
+    ("GPU pass compute invocations", "compute_invocations"),
+];
+
+/// The per-thread counters the engine sends as `<prefix>: <thread>` (see
+/// `renzora_profiler::resources`), and the key each gets in `threads`.
+const THREAD_DETAILS: [(&str, &str); 7] = [
+    ("Thread CPU (%)", "cpu_percent"),
+    ("Thread waiting for a core (%)", "waiting_for_core_percent"),
+    // The CPU's own counters, per frame, from the kernel trace (see
+    // `renzora_profiler::etw`); only when run as administrator.
+    ("Thread cycles (M)", "cycles_millions_per_frame"),
+    ("Thread instructions (M)", "instructions_millions_per_frame"),
+    ("Thread IPC", "instructions_per_cycle"),
+    ("Thread cache misses (K)", "cache_misses_thousands_per_frame"),
+    ("Thread branch mispredicts (K)", "branch_mispredicts_thousands_per_frame"),
+];
+
+/// The resource counters the headline and a comparison show (see
+/// `renzora_profiler::resources`), in that order.
+const RESOURCE_COUNTERS: [&str; 7] = [
+    "CPU: this process (cores)",
+    "CPU: other processes (cores)",
+    "CPU: whole machine (%)",
+    "RAM: working set (MB)",
+    "RAM: committed (MB)",
+    "RAM: page faults (per s)",
+    "GPU memory: allocated (MB)",
+];
+
+/// Another program using more than this many cores while recording makes the
+/// run's absolute times suspect, and the headline says so.
+const BUSY_MACHINE_CORES: f64 = 1.0;
+
+/// A counter's mean over the window, from an [`offline`] answer.
+fn counter_mean(answer: &Value, name: &str) -> Option<f64> {
+    answer
+        .pointer("/summary/counters")?
+        .as_array()?
+        .iter()
+        .find(|c| c["name"] == name)?
+        .get("mean")?
+        .as_f64()
+}
+
+/// One [`offline`] answer in a few lines for a terminal: frame times and the
+/// schedules and systems that cost the most.
+pub(crate) fn headline(answer: &Value) -> String {
+    let s = &answer["summary"];
+    let f = &s["frame_ms"];
+    let mut out = format!(
+        "{} frames over {} s: {} fps, frame ms mean {} p50 {} p95 {} p99 {} max {}, gpu {} ms\n",
+        s["frames"], s["seconds"], s["fps"], f["mean"], f["p50"], f["p95"], f["p99"], f["max"], s["gpu_ms_per_frame"]
+    );
+    let resources: Vec<String> = RESOURCE_COUNTERS
+        .iter()
+        .filter_map(|name| Some(format!("{name} {}", counter_mean(answer, name)?)))
+        .collect();
+    if !resources.is_empty() {
+        out += &format!("  {}\n", resources.join(", "));
+    }
+    if let Some(other) = counter_mean(answer, "CPU: other processes (cores)").filter(|c| *c > BUSY_MACHINE_CORES) {
+        out += &format!(
+            "  warning: other programs used {other:.1} cores while recording, so these times may be slower than this build really is\n"
+        );
+    }
+    let list = |key: &str, title: &str, n: usize| -> String {
+        let mut text = format!("{title}\n");
+        for item in s[key].as_array().into_iter().flatten().take(n) {
+            text += &format!("  {:>8} ms  {}\n", item["ms_per_frame"], item["name"].as_str().unwrap_or("?"));
+        }
+        text
+    };
+    out += &list("schedules", "schedules:", 8);
+    out += &list("slowest_systems", "slowest systems:", 10);
+    let allocators: Vec<&Value> = s["allocations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|a| !is_wrapper(a["name"].as_str().unwrap_or("")))
+        .take(8)
+        .collect();
+    if !allocators.is_empty() {
+        out += "most allocations (per frame):\n";
+        for a in allocators {
+            out += &format!("  {:>8}  {:>9} KB  {}\n", a["per_frame"], a["kb_per_frame"], a["name"].as_str().unwrap_or("?"));
+        }
+    }
+    let off_core: Vec<&Value> = s["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["off_core_percent"].as_f64().is_some_and(|p| p >= OFF_CORE_NOTICE_PERCENT))
+        .collect();
+    if !off_core.is_empty() {
+        out += "threads inside systems but off their core:\n";
+        for t in off_core {
+            out += &format!(
+                "  {:>5}% of the time ({}% in spans, {}% on a core)  {}\n",
+                t["off_core_percent"], t["in_spans_percent"], t["cpu_percent"], t["thread"].as_str().unwrap_or("?")
+            );
+        }
+    }
+    let outside: Vec<&Value> = s["threads"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["cpu_outside_spans_percent"].as_f64().is_some_and(|p| p >= OFF_CORE_NOTICE_PERCENT))
+        .collect();
+    if !outside.is_empty() {
+        out += "threads busy outside any system (scheduling, the event loop):\n";
+        for t in outside {
+            out += &format!(
+                "  {:>5}% of a core ({}% on a core, {}% in spans)  {}\n",
+                t["cpu_outside_spans_percent"], t["cpu_percent"], t["in_spans_percent"], t["thread"].as_str().unwrap_or("?")
+            );
+        }
+    }
+    out += &sampled_headline(s);
+    out
+}
+
+/// The headline's lines from the samples, the kernel trace, live memory and
+/// the log; nothing for a capture without them.
+fn sampled_headline(s: &Value) -> String {
+    let mut out = String::new();
+    let items = |v: &Value| v.as_array().cloned().unwrap_or_default();
+    let text = |v: &Value| v.as_str().unwrap_or("?").to_string();
+    let sampling = &s["sampling"];
+    if !sampling.is_null() {
+        out += &format!("hottest functions (sampled, self ms per frame, {} samples):\n", sampling["samples"]);
+        for f in items(&sampling["functions"]).iter().take(10) {
+            out += &format!("  {:>8}  ({:>8} incl)  {}\n", f["self_ms_per_frame"], f["inclusive_ms_per_frame"], shorten_wide(&text(&f["function"])));
+        }
+        for t in items(&sampling["outside_systems"]).iter().take(2) {
+            out += &format!("outside any system on {} ({} ms a frame), in:\n", text(&t["thread"]), t["cpu_ms_per_frame"]);
+            for f in items(&t["functions"]).iter().take(5) {
+                out += &format!("  {:>8}  {}\n", f["ms_per_frame"], shorten_wide(&text(&f["function"])));
+            }
+        }
+        let locks = items(&sampling["locks"]);
+        if !locks.is_empty() {
+            out += "blocked on locks (ms per frame):\n";
+            for l in locks.iter().take(5) {
+                let system = l["system"].as_str().map(|s| format!(" in {}", shorten(s))).unwrap_or_default();
+                out += &format!("  {:>8}  {}{system}\n", l["blocked_ms_per_frame"], shorten_wide(&text(&l["taken_in"])));
+            }
+        }
+    }
+    match s["context_switches"]["threads"].as_array() {
+        Some(threads) => {
+            out += "on a core, exactly (kernel trace):\n";
+            for t in threads.iter().take(6) {
+                let why = items(&t["off_core"]).first().map(|o| format!(", off mostly for {}", text(&o["why"]))).unwrap_or_default();
+                out += &format!(
+                    "  {:>5}%  {:>6} switches a frame{why}  {}\n",
+                    t["on_core_percent"], t["switches_per_frame"], text(&t["thread"])
+                );
+            }
+        }
+        None if !sampling.is_null() => out += "  (no exact context switches or hardware counters: run as administrator for them)\n",
+        None => {}
+    }
+    let live = &s["live_memory"];
+    if !live.is_null() {
+        out += &format!(
+            "large allocations alive: {} MB at the start, {} MB at the end; largest:\n",
+            live["live_large_mb_at_start"], live["live_large_mb_at_end"]
+        );
+        for g in items(&live["groups"]).iter().take(3) {
+            let from = items(&g["from"]).first().map(&text).unwrap_or_else(|| "?".into());
+            out += &format!("  {:>8} MB  x{}  {}\n", g["mb"], g["count"], shorten_wide(&from));
+        }
+    }
+    let log = &s["log"];
+    if log["errors"].as_u64().unwrap_or(0) + log["warnings"].as_u64().unwrap_or(0) > 0 {
+        out += &format!("log while recording: {} errors, {} warnings\n", log["errors"], log["warnings"]);
+        for l in items(&log["lines"]).iter().take(5) {
+            out += &format!("  {} x{}: {}\n", text(&l["level"]), l["times"], text(&l["text"]).chars().take(110).collect::<String>());
+        }
+    }
+    out
+}
+
+/// [`shorten`] for the headline's wider column.
+fn shorten_wide(name: &str) -> String {
+    if name.chars().count() > 100 {
+        let tail: String = name.chars().rev().take(99).collect::<Vec<_>>().into_iter().rev().collect();
+        format!("…{tail}")
+    } else {
+        name.to_string()
+    }
+}
+
+/// A thread inside spans this much more of the time than it was on a core is
+/// worth naming in the headline: below it, the gap is sampling noise.
+const OFF_CORE_NOTICE_PERCENT: f64 = 10.0;
+
+/// Two [`offline`] answers side by side, as text for a terminal: the frame
+/// times, each schedule, and the systems that moved most. What `cargo renzora
+/// bench --compare` prints. `before` is the saved run, `after` the new one.
+///
+/// Systems are matched by name and only those that moved by at least
+/// [`NOTICE_MS`] are listed: across two runs of an unchanged build most
+/// systems wobble by a few microseconds, and a list of every one of them buries
+/// the few that a change actually moved.
+pub(crate) fn compare(before: &Value, after: &Value) -> String {
+    const NOTICE_MS: f64 = 0.02;
+    let num = |v: &Value, path: &[&str]| -> Option<f64> {
+        let mut v = v;
+        for key in path {
+            v = v.get(*key)?;
+        }
+        v.as_f64()
+    };
+    let per_name = |v: &Value, list: &str| -> Vec<(String, f64)> {
+        v.pointer(&format!("/summary/{list}"))
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|i| Some((i.get("name")?.as_str()?.to_string(), i.get("ms_per_frame")?.as_f64()?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let row = |label: &str, a: Option<f64>, b: Option<f64>| -> String {
+        match (a, b) {
+            (Some(a), Some(b)) => {
+                let pct = if a.abs() > f64::EPSILON { format!("{:+.1}%", (b - a) / a * 100.0) } else { String::new() };
+                format!("  {label:<44} {a:>9.3} {b:>9.3} {:>+9.3} {pct:>8}\n", b - a)
+            }
+            (Some(a), None) => format!("  {label:<44} {a:>9.3} {:>9}\n", "gone"),
+            (None, Some(b)) => format!("  {label:<44} {:>9} {b:>9.3}\n", "new"),
+            (None, None) => String::new(),
+        }
+    };
+    let header = |title: &str| format!("\n{title}\n  {:<44} {:>9} {:>9} {:>9} {:>8}\n", "", "before", "after", "change", "");
+
+    let mut out = header("frame (ms)");
+    for key in ["mean", "p50", "p95", "p99", "max"] {
+        out += &row(key, num(before, &["summary", "frame_ms", key]), num(after, &["summary", "frame_ms", key]));
+    }
+    out += &row("fps", num(before, &["summary", "fps"]), num(after, &["summary", "fps"]));
+    out += &row("gpu ms", num(before, &["summary", "gpu_ms_per_frame"]), num(after, &["summary", "gpu_ms_per_frame"]));
+
+    // What the machine was doing: a run slower everywhere with another
+    // program's CPU use up is the machine, not the change.
+    let mut machine = String::new();
+    for name in RESOURCE_COUNTERS {
+        machine += &row(name, counter_mean(before, name), counter_mean(after, name));
+    }
+    if !machine.is_empty() {
+        out += &header("machine (mean)");
+        out += &machine;
+    }
+
+    out += &header("schedules (ms per frame)");
+    let after_schedules = per_name(after, "schedules");
+    let before_schedules = per_name(before, "schedules");
+    for (name, a) in &before_schedules {
+        let b = after_schedules.iter().find(|(n, _)| n == name).map(|(_, b)| *b);
+        out += &row(name, Some(*a), b);
+    }
+    for (name, b) in after_schedules.iter().filter(|(n, _)| !before_schedules.iter().any(|(m, _)| m == n)) {
+        out += &row(name, None, Some(*b));
+    }
+
+    // Systems missing from one side's list fell below its cut-off, so they
+    // count as zero there rather than as gone.
+    let before_systems = per_name(before, "slowest_systems");
+    let after_systems = per_name(after, "slowest_systems");
+    let mut names: Vec<&String> = before_systems.iter().chain(&after_systems).map(|(n, _)| n).collect();
+    names.sort();
+    names.dedup();
+    let lookup = |list: &[(String, f64)], name: &str| list.iter().find(|(n, _)| n == name).map_or(0.0, |(_, v)| *v);
+    let mut moved: Vec<(&String, f64, f64)> = names
+        .into_iter()
+        .map(|n| (n, lookup(&before_systems, n), lookup(&after_systems, n)))
+        .filter(|(_, a, b)| (b - a).abs() >= NOTICE_MS)
+        .collect();
+    moved.sort_by(|x, y| (y.2 - y.1).abs().total_cmp(&(x.2 - x.1).abs()));
+    out += &header(&format!("systems that moved by {NOTICE_MS} ms or more"));
+    if moved.is_empty() {
+        out += "  (none)\n";
+    }
+    for (name, a, b) in moved.into_iter().take(25) {
+        out += &row(&shorten(name), Some(a), Some(b));
+    }
+
+    // Allocations a frame, by span: what a change made allocate more or less.
+    // Below the cut-off on one side counts as zero, as for systems.
+    let allocs = |v: &Value| -> Vec<(String, f64)> {
+        v.pointer("/summary/allocations")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|i| Some((i.get("name")?.as_str()?.to_string(), i.get("per_frame")?.as_f64()?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (before_allocs, after_allocs) = (allocs(before), allocs(after));
+    if !before_allocs.is_empty() || !after_allocs.is_empty() {
+        let mut names: Vec<&String> = before_allocs.iter().chain(&after_allocs).map(|(n, _)| n).collect();
+        names.sort();
+        names.dedup();
+        let mut moved: Vec<(&String, f64, f64)> = names
+            .into_iter()
+            .map(|n| (n, lookup(&before_allocs, n), lookup(&after_allocs, n)))
+            .filter(|(_, a, b)| (b - a).abs() >= NOTICE_ALLOCATIONS)
+            .collect();
+        moved.sort_by(|x, y| (y.2 - y.1).abs().total_cmp(&(x.2 - x.1).abs()));
+        out += &header(&format!("allocations a frame that moved by {NOTICE_ALLOCATIONS} or more"));
+        if moved.is_empty() {
+            out += "  (none)\n";
+        }
+        for (name, a, b) in moved.into_iter().take(25) {
+            out += &row(&shorten(name), Some(a), Some(b));
+        }
+    }
+
+    // Sampled self time by function: what moved inside the systems.
+    let functions = |v: &Value| -> Vec<(String, f64)> {
+        v.pointer("/summary/sampling/functions")
+            .and_then(Value::as_array)
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|i| Some((i.get("function")?.as_str()?.to_string(), i.get("self_ms_per_frame")?.as_f64()?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let (before_functions, after_functions) = (functions(before), functions(after));
+    if !before_functions.is_empty() && !after_functions.is_empty() {
+        let mut names: Vec<&String> = before_functions.iter().chain(&after_functions).map(|(n, _)| n).collect();
+        names.sort();
+        names.dedup();
+        let mut moved: Vec<(&String, f64, f64)> = names
+            .into_iter()
+            .map(|n| (n, lookup(&before_functions, n), lookup(&after_functions, n)))
+            .filter(|(_, a, b)| (b - a).abs() >= NOTICE_FUNCTION_MS)
+            .collect();
+        moved.sort_by(|x, y| (y.2 - y.1).abs().total_cmp(&(x.2 - x.1).abs()));
+        out += &header(&format!("sampled functions (self ms a frame) that moved by {NOTICE_FUNCTION_MS} or more"));
+        if moved.is_empty() {
+            out += "  (none)\n";
+        }
+        for (name, a, b) in moved.into_iter().take(20) {
+            out += &row(&shorten(name), Some(a), Some(b));
+        }
+    }
+    out
+}
+
+/// Sampled milliseconds a frame a function must move by to be listed: samples
+/// a millisecond apart are noisier than span times.
+const NOTICE_FUNCTION_MS: f64 = 0.05;
+
+/// Allocations a frame a span must move by to be listed in a comparison.
+const NOTICE_ALLOCATIONS: f64 = 5.0;
+
+/// A name cut to the comparison's column, keeping its end: the end of a
+/// system's path is the part that tells systems apart.
+fn shorten(name: &str) -> String {
+    if name.chars().count() > 44 {
+        let tail: String = name.chars().rev().take(43).collect::<Vec<_>>().into_iter().rev().collect();
+        format!("…{tail}")
+    } else {
+        name.to_string()
+    }
+}
+
 fn no_frames(profiling: &Profiling) -> String {
     match (&profiling.state, profiling.recording) {
         (ConnState::Connected, true) => "recording, but no frames have arrived yet: ask again in a second".into(),
@@ -189,6 +594,23 @@ fn tally<'a>(frames: impl IntoIterator<Item = &'a ProfileFrame>) -> HashMap<u32,
         }
     }
     out
+}
+
+/// Whether a GPU pass counts toward the frame's GPU total: true unless a pass
+/// it is nested in (by its `/` path) was timed too, which already includes it.
+///
+/// Not "depth 0", which it was: a group like Solari's `solari_lighting` times
+/// only its children (`solari_lighting/initial` and the rest), so with depth 0
+/// alone a frame spending 32 ms in Solari reported 3 ms of GPU.
+fn is_outermost_pass(path: &str, timed: impl Fn(&str) -> bool) -> bool {
+    let mut end = path.len();
+    while let Some(i) = path[..end].rfind('/') {
+        if timed(&path[..i]) {
+            return false;
+        }
+        end = i;
+    }
+    true
 }
 
 /// What the frames cost and where it went.
@@ -310,17 +732,75 @@ fn summary(capture: &Capture, frames: &[&ProfileFrame], limit: usize) -> Value {
             e.1 += 1;
         }
     }
-    let gpu_total: f64 = gpu.values().filter(|(_, _, d)| *d == 0).map(|(ms, runs, _)| ms / *runs as f64).sum();
+    let gpu_total: f64 = gpu
+        .iter()
+        .filter(|(name, _)| is_outermost_pass(capture.name(**name), |p| gpu.keys().any(|k| capture.name(*k) == p)))
+        .map(|(_, (ms, runs, _))| ms / *runs as f64)
+        .sum();
     let mut gpu: Vec<(u32, f64)> = gpu.into_iter().map(|(name, (ms, runs, _))| (name, ms / runs as f64)).collect();
     gpu.sort_by(|a, b| b.1.total_cmp(&a.1));
 
-    let counters: Vec<Value> = frames
-        .last()
-        .map(|f| f.counters.iter().map(|c| json!({"name": capture.name(c.name), "value": c.value})).collect())
-        .unwrap_or_default();
+    // Every counter over the window: the last value (what this used to give
+    // alone), and its mean, least and most, so memory growing or another
+    // program taking the CPU partway through shows. The per-pass ones
+    // (`<what>: <pass>`) go beside their pass instead, where they explain it.
+    let mut by_counter: HashMap<u32, (f64, u32, f64, f64, f64)> = HashMap::new();
+    let mut order: Vec<u32> = Vec::new();
+    for frame in frames {
+        for c in &frame.counters {
+            let e = by_counter.entry(c.name).or_insert_with(|| {
+                order.push(c.name);
+                (0.0, 0, f64::MAX, f64::MIN, 0.0)
+            });
+            e.0 += c.value;
+            e.1 += 1;
+            e.2 = e.2.min(c.value);
+            e.3 = e.3.max(c.value);
+            e.4 = c.value;
+        }
+    }
+    let mut pass_details: HashMap<String, serde_json::Map<String, Value>> = HashMap::new();
+    let mut thread_details: HashMap<String, serde_json::Map<String, Value>> = HashMap::new();
+    let mut counters: Vec<Value> = Vec::new();
+    for name in order {
+        let (sum, n, min, max, last) = by_counter[&name];
+        let mean = sum / n as f64;
+        let text = capture.name(name);
+        if let Some((what, pass)) = PASS_DETAILS.iter().find_map(|(prefix, key)| {
+            Some((*key, text.strip_prefix(prefix)?.strip_prefix(": ")?))
+        }) {
+            pass_details.entry(pass.to_string()).or_default().insert(what.into(), json!(round(mean)));
+            continue;
+        }
+        if let Some((what, thread)) = THREAD_DETAILS.iter().find_map(|(prefix, key)| {
+            Some((*key, text.strip_prefix(prefix)?.strip_prefix(": ")?))
+        }) {
+            thread_details.entry(thread.to_string()).or_default().insert(what.into(), json!(round(mean)));
+            continue;
+        }
+        counters.push(json!({"name": text, "value": last, "mean": round(mean), "min": round(min), "max": round(max)}));
+    }
+
+    let allocations = allocations_summary(capture, frames, limit);
+    let threads = threads_summary(capture, frames, thread_details);
+    let sampling = crate::sampling::summary(capture, frames, limit);
+    let switches = crate::sampling::switches(capture, frames, limit);
+    let live_memory = crate::sampling::live(capture, frames, limit);
+    let log = crate::sampling::log(capture, frames, limit);
+    let images = frames.iter().filter(|f| f.image.is_some()).count();
 
     let overlapped = frames.iter().filter(|f| capture.overlapped.contains(&f.index)).count();
     json!({
+        "sampling": sampling,
+        "context_switches": switches,
+        "context_switches_note": if switches.is_none() {
+            "No exact context switches or hardware counters: the kernel trace needs the engine run as administrator (on Windows). Waiting is still estimated from the samples."
+        } else {
+            "Exact, from the kernel trace."
+        },
+        "live_memory": live_memory,
+        "log": log,
+        "frames_with_a_picture": images,
         "game": capture.source,
         "frames": frames.len(),
         "frames_overlapping_companion_work": overlapped,
@@ -348,9 +828,131 @@ fn summary(capture: &Capture, frames: &[&ProfileFrame], limit: usize) -> Value {
         "main_app_not_in_a_recorded_schedule_ms": unattributed_ms.map(round),
         "system_runs_by_crate": crates,
         "gpu_ms_per_frame": round(gpu_total),
-        "gpu_passes": gpu.iter().take(limit).map(|(name, ms)| json!({"pass": capture.name(*name), "ms": round(*ms)})).collect::<Vec<_>>(),
+        "gpu_passes": gpu
+            .iter()
+            .take(limit)
+            .map(|(name, ms)| {
+                let pass = capture.name(*name);
+                let mut entry = serde_json::Map::new();
+                entry.insert("pass".into(), json!(pass));
+                entry.insert("ms".into(), json!(round(*ms)));
+                if let Some(details) = pass_details.get(pass) {
+                    entry.extend(details.clone());
+                }
+                Value::Object(entry)
+            })
+            .collect::<Vec<_>>(),
+        "gpu_passes_note": "ms is GPU time. cpu_encode_ms is the render thread's time recording the pass's commands. vertices, fragments and compute_invocations are shader invocations a frame, where the GPU supports pipeline statistics: a pass slow for its fragment count is fill-bound, for its vertex count geometry-bound.",
         "counters": counters,
+        "allocations": allocations,
+        "allocations_note": "Heap allocations made inside each span per frame, children included, like span times; frees_per_frame are the frees, and net_kb_per_frame what the span kept (negative: it freed more than it made, memory made elsewhere). Counted by Renzora's allocator, which sees the engine, the editor, the contract, the UI and native plugins, but not allocations inside Bevy's own image (Bevy's non-generic internals); a lean export counts everything. Empty when the build has no counting allocator.",
+        "threads": threads,
+        "threads_note": "Per thread: in_spans_percent is how much of the time it was inside a system or other work span (the wrappers around whole schedules and worlds are not counted); cpu_percent how much it was actually on a core. off_core_percent is time inside systems while not running, at least: blocked on a lock, the GPU or the disk, or pushed off its core by another thread or program. cpu_outside_spans_percent is the other way round, CPU spent outside any system: the executor scheduling systems and checking run conditions, the event loop, a task pool looking for work. waiting_for_core_percent (Linux only) is time ready to run with no free core.",
     })
+}
+
+/// The span names that allocate most per frame. See `allocations_note`.
+fn allocations_summary(capture: &Capture, frames: &[&ProfileFrame], limit: usize) -> Vec<Value> {
+    let n = frames.len().max(1) as f64;
+    let mut by_name: HashMap<u32, [u64; 4]> = HashMap::new();
+    for frame in frames {
+        for a in &frame.allocations {
+            let e = by_name.entry(a.name).or_default();
+            e[0] += u64::from(a.count);
+            e[1] += a.bytes;
+            e[2] += u64::from(a.frees);
+            e[3] += a.freed_bytes;
+        }
+    }
+    let mut list: Vec<(u32, [u64; 4])> = by_name.into_iter().collect();
+    list.sort_by_key(|a| std::cmp::Reverse(a.1[0]));
+    list.into_iter()
+        .take(limit)
+        .map(|(name, [count, bytes, frees, freed])| {
+            json!({
+                "name": capture.name(name),
+                "per_frame": round(count as f64 / n),
+                "kb_per_frame": round(bytes as f64 / n / 1024.0),
+                "frees_per_frame": round(frees as f64 / n),
+                "net_kb_per_frame": round((bytes as f64 - freed as f64) / n / 1024.0),
+            })
+        })
+        .collect()
+}
+
+/// Each thread's time inside spans set beside its time on a core. See
+/// `threads_note`.
+///
+/// Time inside spans counts only the spans that are work, not the wrappers
+/// around whole schedules and worlds ([`is_wrapper`]): the main thread sits
+/// inside `main app` for its whole frame, waiting for its workers much of it,
+/// and counting that read as the main thread being stalled a third of the time.
+/// A thread's work spans can nest, so their intervals are merged.
+fn threads_summary(
+    capture: &Capture,
+    frames: &[&ProfileFrame],
+    mut details: HashMap<String, serde_json::Map<String, Value>>,
+) -> Vec<Value> {
+    let (Some(first), Some(last)) = (frames.first(), frames.last()) else {
+        return Vec::new();
+    };
+    let wall_ns = last.end_ns.saturating_sub(first.start_ns).max(1) as f64;
+    let mut intervals: HashMap<u32, Vec<(u64, u64)>> = HashMap::new();
+    for frame in frames {
+        for s in frame.spans.iter().filter(|s| !is_wrapper(capture.name(s.name))) {
+            intervals.entry(s.thread).or_default().push((s.start_ns, s.end_ns));
+        }
+    }
+    let in_spans: HashMap<u32, u64> = intervals
+        .into_iter()
+        .map(|(thread, mut list)| {
+            list.sort_unstable();
+            let (mut total, mut open): (u64, Option<(u64, u64)>) = (0, None);
+            for (start, end) in list {
+                open = match open {
+                    Some((s, e)) if start <= e => Some((s, e.max(end))),
+                    Some((s, e)) => {
+                        total += e - s;
+                        Some((start, end))
+                    }
+                    None => Some((start, end)),
+                };
+            }
+            total += open.map_or(0, |(s, e)| e.saturating_sub(s));
+            (thread, total)
+        })
+        .collect();
+    let mut out: Vec<(f64, Value)> = Vec::new();
+    for (thread, ns) in in_spans {
+        let name = capture.thread_name(thread).to_string();
+        let in_spans_percent = (ns as f64 / wall_ns * 100.0).min(100.0);
+        let mut entry = details.remove(&name).unwrap_or_default();
+        let cpu = entry.get("cpu_percent").and_then(Value::as_f64);
+        if let Some(cpu) = cpu {
+            entry.insert("off_core_percent".into(), json!(round((in_spans_percent - cpu).max(0.0))));
+            entry.insert("cpu_outside_spans_percent".into(), json!(round((cpu - in_spans_percent).max(0.0))));
+        }
+        entry.insert("thread".into(), json!(name));
+        entry.insert("in_spans_percent".into(), json!(round(in_spans_percent)));
+        out.push((in_spans_percent, Value::Object(entry)));
+    }
+    // Threads that used the CPU without recording a span: the profiler's own
+    // sampler and symbol threads, and anything else registered. Listed after
+    // the rest, busiest first, so their cost is seen too.
+    let mut quiet: Vec<(f64, Value)> = details
+        .into_iter()
+        .filter_map(|(name, mut entry)| {
+            let cpu = entry.get("cpu_percent").and_then(Value::as_f64).filter(|c| *c >= 0.5)?;
+            entry.insert("thread".into(), json!(name));
+            entry.insert("in_spans_percent".into(), json!(0.0));
+            entry.insert("cpu_outside_spans_percent".into(), json!(round(cpu)));
+            Some((cpu, Value::Object(entry)))
+        })
+        .collect();
+    quiet.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.extend(quiet.into_iter().map(|(cpu, v)| (-cpu, v)));
+    out.into_iter().map(|(_, v)| v).collect()
 }
 
 /// How one frame ran: each thread's work, scheduling and idle time, and for
@@ -613,6 +1215,17 @@ mod tests {
     use renzora_companion_proto::frame::Span;
     use renzora_companion_proto::wire::GamePacket;
 
+    #[test]
+    fn a_nested_pass_counts_only_when_nothing_above_it_was_timed() {
+        let timed = ["ssil", "ssil/ssil_gather", "solari_lighting/initial", "a/b/c", "a"];
+        let has = |p: &str| timed.contains(&p);
+        assert!(is_outermost_pass("ssil", has));
+        assert!(!is_outermost_pass("ssil/ssil_gather", has));
+        // Solari times its children and not the group.
+        assert!(is_outermost_pass("solari_lighting/initial", has));
+        assert!(!is_outermost_pass("a/b/c", has));
+    }
+
     fn capture() -> Capture {
         let mut capture = Capture::default();
         capture.receive(
@@ -639,6 +1252,108 @@ mod tests {
             );
         }
         capture
+    }
+
+    /// Counters are summed over the window, not read off the last frame, and
+    /// a pass's own counters land beside that pass rather than in the list.
+    #[test]
+    fn counters_are_averaged_and_pass_details_sit_beside_their_pass() {
+        use renzora_companion_proto::frame::{Counter, GpuPass};
+        let mut capture = Capture::default();
+        capture.receive(
+            GamePacket::Names(vec![
+                (1, "RAM: committed (MB)".into()),
+                (2, "ssao".into()),
+                (3, "GPU pass fragment invocations: ssao".into()),
+                (4, "CPU: other processes (cores)".into()),
+            ]),
+            false,
+        );
+        for i in 0..4u64 {
+            let start = i * 10_000_000;
+            capture.receive(
+                GamePacket::Frame(ProfileFrame {
+                    index: i,
+                    start_ns: start,
+                    end_ns: start + 10_000_000,
+                    gpu: vec![GpuPass { name: 2, ms: 1.0, depth: 0 }],
+                    counters: vec![
+                        Counter { name: 1, value: 100.0 + i as f64 * 10.0 },
+                        Counter { name: 3, value: 2_000_000.0 },
+                        Counter { name: 4, value: 3.0 },
+                    ],
+                    ..Default::default()
+                }),
+                false,
+            );
+        }
+        let answer = offline(&capture, 0.0, 20).expect("an answer");
+        let committed = answer["summary"]["counters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == "RAM: committed (MB)")
+            .expect("the memory counter")
+            .clone();
+        assert_eq!(committed["mean"], 115.0);
+        assert_eq!(committed["min"], 100.0);
+        assert_eq!(committed["max"], 130.0);
+        assert_eq!(committed["value"], 130.0);
+        assert!(answer["summary"]["counters"].as_array().unwrap().iter().all(|c| c["name"] != "GPU pass fragment invocations: ssao"));
+        assert_eq!(answer["summary"]["gpu_passes"][0]["fragments"], 2_000_000.0);
+        assert!(headline(&answer).contains("other programs used 3.0 cores"));
+    }
+
+    /// Allocations sum per span name across frames; a thread's CPU share is
+    /// set beside its time inside spans, and the gap is named.
+    #[test]
+    fn allocations_and_off_core_time_are_summarised() {
+        use renzora_companion_proto::frame::{Allocations, Counter};
+        let mut capture = Capture::default();
+        capture.receive(
+            GamePacket::Names(vec![
+                (1, "game::spawn_bullets".into()),
+                (2, "Thread CPU (%): main".into()),
+                (3, "main app".into()),
+            ]),
+            false,
+        );
+        capture.receive(GamePacket::Threads(vec![(0, "main".into())]), false);
+        for i in 0..4u64 {
+            let start = i * 10_000_000;
+            capture.receive(
+                GamePacket::Frame(ProfileFrame {
+                    index: i,
+                    start_ns: start,
+                    end_ns: start + 10_000_000,
+                    // Inside a system 80% of every frame, nested spans and the
+                    // whole-frame wrapper around them counted once.
+                    spans: vec![
+                        Span { thread: 0, name: 3, start_ns: start, end_ns: start + 10_000_000, depth: 0 },
+                        Span { thread: 0, name: 1, start_ns: start, end_ns: start + 8_000_000, depth: 1 },
+                        Span { thread: 0, name: 1, start_ns: start + 1_000_000, end_ns: start + 2_000_000, depth: 2 },
+                    ],
+                    counters: vec![Counter { name: 2, value: 50.0 }],
+                    allocations: vec![Allocations { name: 1, count: 40, bytes: 4096, frees: 10, freed_bytes: 1024 }],
+                    ..Default::default()
+                }),
+                false,
+            );
+        }
+        let answer = offline(&capture, 0.0, 20).expect("an answer");
+        let s = &answer["summary"];
+        assert_eq!(s["allocations"][0]["name"], "game::spawn_bullets");
+        assert_eq!(s["allocations"][0]["per_frame"], 40.0);
+        assert_eq!(s["allocations"][0]["kb_per_frame"], 4.0);
+        let main = &s["threads"][0];
+        assert_eq!(main["thread"], "main");
+        assert_eq!(main["cpu_percent"], 50.0);
+        assert_eq!(main["in_spans_percent"], 80.0);
+        assert_eq!(main["off_core_percent"], 30.0);
+        assert_eq!(main["cpu_outside_spans_percent"], 0.0);
+        let text = headline(&answer);
+        assert!(text.contains("game::spawn_bullets"), "{text}");
+        assert!(text.contains("off their core"), "{text}");
     }
 
     #[test]

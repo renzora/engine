@@ -22,6 +22,16 @@ pub mod diagnostics;
 // and buffers must be one per process. See the module docs.
 pub mod profiling;
 
+// The global allocator, counting allocations per thread so the profiler can
+// say which systems allocate. Here, in the shared contract image, because an
+// allocator only sees the images built against it. See the module docs.
+pub mod allocations;
+
+// A bench run (`--bench`): the engine recording a profile of itself, unwatched,
+// in an off-screen window. Read by the runtime, which places the window, and
+// the profiler, which records. See the module docs.
+pub mod bench;
+
 // Debug readouts a process offers the companion: registered by any crate or
 // plugin, built only while a companion watches them. See the module docs.
 pub mod probes;

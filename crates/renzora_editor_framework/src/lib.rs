@@ -592,8 +592,13 @@ fn unfocused_throttle_out_of_date(
 }
 
 /// The unfocused update mode [`apply_unfocused_throttle`] wants.
+///
+/// Never throttled in a bench run (`--bench`): its window is off-screen and
+/// rarely has focus, so the throttle would hold it to 60 fps whenever the
+/// person running it is using another window, and the bench would measure the
+/// throttle instead of the editor.
 fn wanted_unfocused_mode(settings: &EditorSettings) -> bevy::winit::UpdateMode {
-    if settings.throttle_when_unfocused {
+    if settings.throttle_when_unfocused && !renzora_diagnostics_api::bench::BenchArgs::active() {
         bevy::winit::WinitSettings::game().unfocused_mode
     } else {
         bevy::winit::UpdateMode::Continuous

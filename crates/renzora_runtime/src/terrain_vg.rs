@@ -166,10 +166,13 @@ fn set_levels_visible(lods: Option<&ChunkLods>, visibility: &mut Query<&mut Visi
 fn probe(asset_server: &AssetServer, path: &str) -> ClusterFile {
     let server = asset_server.clone();
     let path = AssetPath::from(path.to_string());
-    ClusterFile::Probing(IoTaskPool::get().spawn(async move {
-        let Ok(source) = server.get_source(AssetSourceId::Default) else {
-            return false;
-        };
-        source.reader().read(path.path_cow()).await.is_ok()
-    }))
+    ClusterFile::Probing(IoTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move {
+            let Ok(source) = server.get_source(AssetSourceId::Default) else {
+                return false;
+            };
+            source.reader().read(path.path_cow()).await.is_ok()
+        },
+        bevy::log::info_span!("task", name = "terrain cluster file probe"),
+    )))
 }

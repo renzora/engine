@@ -21,6 +21,17 @@ use renzora_diagnostics_api::profiling;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod server;
 
+// `--bench`: the engine recording itself to disk, unwatched.
+#[cfg(not(target_arch = "wasm32"))]
+mod bench;
+// Exact context switches and hardware counters, where the kernel allows it.
+#[cfg(windows)]
+mod etw;
+#[cfg(not(target_arch = "wasm32"))]
+mod images;
+pub mod resources;
+pub mod sampler;
+
 // The stream format and the frame types live in `renzora_companion_proto`, so
 // the companion can read a profile without linking Bevy. Re-exported here so
 // every `renzora_profiler::wire` and `renzora_profiler::ProfileFrame` still
@@ -122,7 +133,10 @@ impl Plugin for ProfilerPlugin {
                 app.insert_resource(access);
             }
         }
-        let profilable = editor || app.world().contains_resource::<renzora_diagnostics_api::profiling::ProfilingAccess>();
+        // A bench run (`--bench`) records itself, so it is profilable too.
+        let profilable = editor
+            || app.world().contains_resource::<renzora_diagnostics_api::profiling::ProfilingAccess>()
+            || renzora_diagnostics_api::bench::BenchArgs::active();
 
         // GPU pass times come from Bevy's render diagnostics, which time every
         // pass every frame once added and cannot be added later. So they are on
@@ -136,6 +150,12 @@ impl Plugin for ProfilerPlugin {
             First,
             (collect_frame, server::start_server, server::stream).chain(),
         );
+        #[cfg(not(target_arch = "wasm32"))]
+        bench::register(app);
+        // Pictures of the window, in `Last` so the request rides this frame's
+        // render.
+        #[cfg(not(target_arch = "wasm32"))]
+        app.add_systems(Last, images::request);
         // Probes' reports, in `Last` so a report sees the frame's finished
         // state, and apart from the frame stream: a companion can watch
         // probes without recording.
@@ -152,6 +172,16 @@ impl Plugin for ProfilerPlugin {
         // schedules with `MainScheduleOrder::insert_after(PostUpdate, ..)`, which
         // panics once `PostUpdate` is no longer in the list.
         time_unspanned_schedules(app);
+        // GPU memory for the resource counters. A headless app has no render
+        // world and goes without.
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(render_app) = app.get_sub_app_mut(bevy::render::RenderApp) {
+            render_app.add_systems(
+                bevy::render::Render,
+                resources::watch_gpu_memory
+                    .run_if(bevy::ecs::schedule::common_conditions::resource_exists::<bevy::render::renderer::RenderDevice>),
+            );
+        }
     }
 }
 
@@ -236,13 +266,18 @@ pub fn collect_frame(
     mut system_counts: Local<(u32, Vec<Counter>)>,
     mut last_counts: Local<(Vec<Counter>, usize)>,
     mut ui_counts: Local<Vec<Counter>>,
+    mut machine: Local<resources::Machine>,
 ) {
+    #[cfg(windows)]
+    etw::follow_recording();
     if !profiling::is_recording() {
         if profiler.mark_ns.is_some() {
-            // Stopped: forget half-open spans so the next recording starts clean.
+            // Stopped: forget half-open spans and everything waiting for a
+            // frame, so the next recording starts clean.
             profiler.mark_ns = None;
             profiler.builder.reset();
             profiling::drain();
+            discard_side_records();
         }
         return;
     }
@@ -250,19 +285,32 @@ pub fn collect_frame(
     let Some(start_ns) = profiler.mark_ns.replace(now) else {
         // The first mark only starts the clock; events before it belong to a
         // frame that was already half over when recording began.
+        sampler::ensure_started();
         profiling::drain();
+        discard_side_records();
         return;
     };
 
-    let mut spans = Vec::new();
+    // Sized like the last frame's, which the next is usually close to, so it
+    // does not grow through a dozen reallocations every frame.
+    let mut spans = Vec::with_capacity(profiler.frames.back().map_or(0, |f| f.spans.len()));
     for thread in profiling::drain() {
         profiler.builder.feed(thread.thread, &thread.events, &mut spans);
+        profiling::recycle(thread);
     }
-    let gpu = diagnostics.as_deref().map(gpu_passes).unwrap_or_default();
+    let (gpu, pass_counters) = diagnostics.as_deref().map(gpu_passes).unwrap_or_default();
     let mut counters = vec![Counter {
         name: profiling::intern("Entities"),
         value: entities.count_spawned() as f64,
     }];
+    counters.extend(pass_counters);
+    counters.extend_from_slice(machine.counters(now));
+    #[cfg(windows)]
+    counters.extend(
+        etw::drain_hardware_counters(HARDWARE_COUNTER_THREADS)
+            .into_iter()
+            .map(|(name, value)| Counter { name: profiling::intern(&name), value }),
+    );
     if let Some(ms) = diagnostics
         .as_deref()
         .and_then(|d| d.get(&FrameTimeDiagnosticsPlugin::FRAME_TIME))
@@ -329,6 +377,15 @@ pub fn collect_frame(
     if profiler.frames.len() == HISTORY {
         profiler.frames.pop_front();
     }
+    let allocations = profiler.builder.take_allocations();
+    #[cfg(windows)]
+    let switches = etw::drain_switches();
+    #[cfg(not(windows))]
+    let switches = Vec::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    let image = images::take();
+    #[cfg(target_arch = "wasm32")]
+    let image = None;
     profiler.frames.push_back(Arc::new(ProfileFrame {
         index,
         start_ns,
@@ -336,7 +393,32 @@ pub fn collect_frame(
         spans,
         gpu,
         counters,
+        allocations,
+        samples: sampler::drain_samples(),
+        switches,
+        messages: profiling::drain_messages(),
+        live: sampler::take_live(),
+        image,
     }));
+}
+
+/// Threads whose hardware counters a frame carries, the busiest.
+#[cfg(windows)]
+const HARDWARE_COUNTER_THREADS: usize = 12;
+
+/// Throw away what the sampler, the kernel trace, the log and the window
+/// pictures gathered for frames that will not be recorded.
+fn discard_side_records() {
+    sampler::drain_samples();
+    sampler::take_live();
+    profiling::drain_messages();
+    #[cfg(windows)]
+    {
+        etw::drain_switches();
+        etw::drain_hardware_counters(usize::MAX);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    images::take();
 }
 
 /// How much UI the renderer draws: the visible nodes, the glyphs of their
@@ -488,13 +570,33 @@ fn schedule_shape(name: u32, schedule: &Schedule, keys: &[(bevy::ecs::schedule::
 /// timestamp queries. A pass that stopped running keeps its last value in the
 /// store forever, so anything measured well before the newest pass is left
 /// out rather than reported as still costing time.
-fn gpu_passes(diagnostics: &DiagnosticsStore) -> Vec<GpuPass> {
+///
+/// Alongside each pass's GPU time, the rest of what Bevy measures for it, as
+/// counters named `<what>: <pass>`: the CPU time spent recording its commands,
+/// and, where the GPU supports pipeline statistics, how many vertex, fragment
+/// and compute shader invocations it ran. GPU time alone says a pass is slow;
+/// these say whether it is slow because it shades too many pixels, runs too
+/// many vertices, or costs the render thread to record.
+fn gpu_passes(diagnostics: &DiagnosticsStore) -> (Vec<GpuPass>, Vec<Counter>) {
     const STALE_AFTER: Duration = Duration::from_millis(500);
+    /// The measurements kept, by path suffix, and the counter name each
+    /// becomes. `None` is the GPU time, which is the pass itself.
+    const MEASURED: [(&str, Option<&str>); 5] = [
+        ("/elapsed_gpu", None),
+        ("/elapsed_cpu", Some("GPU pass CPU encode (ms)")),
+        ("/vertex_shader_invocations", Some("GPU pass vertex invocations")),
+        ("/fragment_shader_invocations", Some("GPU pass fragment invocations")),
+        ("/compute_shader_invocations", Some("GPU pass compute invocations")),
+    ];
 
     let mut found = Vec::new();
     let mut newest = None;
     for diagnostic in diagnostics.iter() {
-        let Some(pass) = diagnostic.path().as_str().strip_suffix("/elapsed_gpu") else {
+        let path = diagnostic.path().as_str();
+        let Some((pass, kind)) = MEASURED
+            .iter()
+            .find_map(|(suffix, kind)| Some((path.strip_suffix(suffix)?, *kind)))
+        else {
             continue;
         };
         let Some(measurement) = diagnostic.measurement() else {
@@ -517,20 +619,30 @@ fn gpu_passes(diagnostics: &DiagnosticsStore) -> Vec<GpuPass> {
         newest = Some(newest.map_or(measurement.time, |n: bevy::platform::time::Instant| {
             n.max(measurement.time)
         }));
-        found.push((pass.to_string(), value as f32, measurement.time));
+        found.push((pass.to_string(), kind, value, measurement.time));
     }
     let Some(newest) = newest else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
-    found
-        .into_iter()
-        .filter(|(_, _, time)| newest.saturating_duration_since(*time) < STALE_AFTER)
-        .map(|(pass, ms, _)| GpuPass {
-            depth: pass.matches('/').count().min(u8::MAX as usize) as u8,
-            name: profiling::intern(&pass),
-            ms,
-        })
-        .collect()
+    let mut passes = Vec::new();
+    let mut counters = Vec::new();
+    for (pass, kind, value, time) in found {
+        if newest.saturating_duration_since(time) >= STALE_AFTER {
+            continue;
+        }
+        match kind {
+            None => passes.push(GpuPass {
+                depth: pass.matches('/').count().min(u8::MAX as usize) as u8,
+                name: profiling::intern(&pass),
+                ms: value as f32,
+            }),
+            Some(what) => counters.push(Counter {
+                name: profiling::intern(&format!("{what}: {pass}")),
+                value,
+            }),
+        }
+    }
+    (passes, counters)
 }
 
 
@@ -540,7 +652,7 @@ mod tests {
     use std::io::Write;
 
     /// The process-wide recorder is switched by these tests, so they take turns.
-    static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     /// A pass timed once per camera reports the frame's total, not whichever
     /// camera ran last: the scene camera's 4 ms of SSIL must not be replaced
@@ -560,7 +672,7 @@ mod tests {
         let mut store = DiagnosticsStore::default();
         store.add(diagnostic);
 
-        let passes = gpu_passes(&store);
+        let (passes, _) = gpu_passes(&store);
         assert_eq!(passes.len(), 1);
         assert!((passes[0].ms - 4.001).abs() < 1e-4, "got {}", passes[0].ms);
         assert_eq!(passes[0].depth, 0);

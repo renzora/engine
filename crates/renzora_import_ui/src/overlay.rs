@@ -558,17 +558,21 @@ pub(crate) fn apply_decision(world: &mut World, decision: PreviewDecision) {
     // a big model. The rest of the commit waits for it in `finish_commits`.
     let glb_path = st.glb_path.clone();
     let companion = world.get_resource::<renzora_platform_api::CompanionJobs>().map(|jobs| jobs.remote());
-    let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
-        // In the companion when one is connected; its answer is the extension
-        // the model was stored with, as the local build's is.
-        if let Some(answer) = companion.as_ref().and_then(|c| {
-            let target = glb_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            c.run(renzora_import::remote::BUILD_KIND, target, &glb_path, &mut |_, _| {})
-        }) {
-            return answer.map(|ext| if ext == "rvg" { "rvg" } else { "glb" });
+    use bevy::log::tracing::Instrument;
+    let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(
+        async move {
+            // In the companion when one is connected; its answer is the extension
+            // the model was stored with, as the local build's is.
+            if let Some(answer) = companion.as_ref().and_then(|c| {
+                let target = glb_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                c.run(renzora_import::remote::BUILD_KIND, target, &glb_path, &mut |_, _| {})
+            }) {
+                return answer.map(|ext| if ext == "rvg" { "rvg" } else { "glb" });
+            }
+            crate::staged::build_model_file(&glb_path).map_err(|e| e.to_string())
         }
-        crate::staged::build_model_file(&glb_path).map_err(|e| e.to_string())
-    });
+        .instrument(bevy::log::info_span!("task", name = "import model build")),
+    );
     world.resource_mut::<PendingCommits>().0.push(PendingCommit {
         staged: st,
         dropped_materials,

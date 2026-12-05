@@ -127,7 +127,8 @@
             { "slug": "editor-dev/theming", "title": "Theming" },
             { "slug": "editor-dev/inspector-fields", "title": "Custom Inspector Fields" },
             { "slug": "editor-dev/undo", "title": "Making Edits Undoable" },
-            { "slug": "editor-dev/companion", "title": "The Companion" }
+            { "slug": "editor-dev/companion", "title": "The Companion" },
+            { "slug": "editor-dev/bench", "title": "Benchmarking the Editor" }
           ]
         },
         {

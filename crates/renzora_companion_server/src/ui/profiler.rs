@@ -93,6 +93,8 @@ pub(super) struct Profiler {
     report: Option<(u64, bool, usize, FrameReport)>,
     /// Leave the critical path unmarked.
     hide_path: bool,
+    /// The window's picture, the samples and the log in view.
+    inspect: super::samples::Inspect,
 }
 
 impl Profiler {
@@ -123,6 +125,7 @@ impl Profiler {
             .show(ui, |ui| self.breakdown(ui, capture));
         self.toolbar(ui, capture);
         self.timeline(ui, capture);
+        self.inspect.source_window(ui.ctx());
     }
 
     /// Lay out the focused frame again if it, its successor or the systems
@@ -173,15 +176,28 @@ impl Profiler {
             );
         }
         legend(ui);
+        let focused = capture.frame(index);
+        let view = (self.view.start_ns, self.view.start_ns + self.view.width_ns);
+        let inspect = &mut self.inspect;
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            ui.add_space(4.0);
-            ui.label(RichText::new("Threads  ·  work / scheduling / idle").color(MUTED));
+            machine(ui, capture, focused);
+            inspect.ui(ui, capture, focused, view);
+
+            ui.add_space(8.0);
+            ui.label(RichText::new("Threads  ·  work / scheduling / idle  ·  on a core").color(MUTED));
             let mut threads: Vec<&ThreadUse> = report.threads.iter().filter(|t| t.work_ns + t.scheduling_ns > 0).collect();
             threads.sort_by_cached_key(|t| lane_order(capture.thread_name(t.thread)));
-            egui::Grid::new("threads").num_columns(2).striped(true).show(ui, |ui| {
+            egui::Grid::new("threads").num_columns(3).striped(true).show(ui, |ui| {
                 for t in threads {
-                    ui.monospace(RichText::new(short_thread(capture.thread_name(t.thread))).size(11.0));
+                    let name = capture.thread_name(t.thread);
+                    ui.monospace(RichText::new(short_thread(name)).size(11.0));
                     usage_bar(ui, t, frame_ns);
+                    // The thread's share of a core around this frame, beside
+                    // how busy its spans say it was: the gap is time inside
+                    // systems spent off the core (see `Thread CPU (%)`).
+                    let cpu = focused.and_then(|f| counter(capture, f, &format!("Thread CPU (%): {name}")));
+                    ui.monospace(RichText::new(cpu.map_or_else(String::new, |c| format!("{c:.0}%"))).size(11.0).color(MUTED))
+                        .on_hover_text("Share of a core this thread was running, sampled four times a second");
                     ui.end_row();
                 }
             });
@@ -496,6 +512,105 @@ impl Profiler {
     }
 }
 
+/// A counter's value in one frame, by name.
+fn counter(capture: &Capture, frame: &ProfileFrame, name: &str) -> Option<f64> {
+    frame.counters.iter().find(|c| capture.name(c.name) == name).map(|c| c.value)
+}
+
+/// The graphs of the machine around the game, over the frames the graph
+/// shows, as [`MACHINE_GRAPHS`]: what the engine and everything else used of
+/// the CPU, memory, GPU memory and allocations. Then the focused frame's
+/// heaviest allocators. Absent figures (an old build, a platform without
+/// them) leave their graph out.
+fn machine(ui: &mut egui::Ui, capture: &Capture, focused: Option<&ProfileFrame>) {
+    let frames: Vec<&ProfileFrame> = capture.frames.iter().rev().take(MACHINE_FRAMES).rev().collect();
+    let mut any = false;
+    for (name, title, unit) in MACHINE_GRAPHS {
+        let values: Vec<f64> = frames.iter().filter_map(|f| counter(capture, f, name)).collect();
+        let Some(&now) = values.last() else { continue };
+        if !any {
+            ui.label(RichText::new("Machine").color(MUTED));
+            any = true;
+        }
+        sparkline(ui, &values, title, &format!("{now:.1} {unit}"));
+    }
+    let allocations: Vec<f64> = frames.iter().map(|f| frame_allocations(capture, f) as f64).collect();
+    if allocations.iter().any(|a| *a > 0.0) {
+        if !any {
+            ui.label(RichText::new("Machine").color(MUTED));
+        }
+        let now = focused.map_or(0, |f| frame_allocations(capture, f));
+        sparkline(ui, &allocations, "Allocations", &format!("{now} this frame"));
+        if let Some(frame) = focused {
+            let mut top: Vec<_> = frame.allocations.iter().filter(|a| !is_wrapper(capture.name(a.name))).collect();
+            top.sort_by_key(|a| std::cmp::Reverse(a.count));
+            egui::Grid::new("allocators").num_columns(3).striped(true).show(ui, |ui| {
+                for a in top.into_iter().take(ALLOCATOR_ROWS) {
+                    ui.monospace(RichText::new(format!("{}", a.count)).size(11.0));
+                    ui.monospace(RichText::new(format!("{:.1} KB", a.bytes as f64 / 1024.0)).size(11.0).color(MUTED));
+                    ui.label(RichText::new(short(capture.name(a.name))).size(11.0)).on_hover_text(capture.name(a.name));
+                    ui.end_row();
+                }
+            });
+        }
+    }
+}
+
+/// A frame's allocations: the outermost recorded scopes, the main and render
+/// worlds' frames, which hold everything recorded inside them.
+fn frame_allocations(capture: &Capture, frame: &ProfileFrame) -> u64 {
+    frame
+        .allocations
+        .iter()
+        .filter(|a| matches!(capture.name(a.name), "main app" | "sub app: RenderApp"))
+        .map(|a| u64::from(a.count))
+        .sum()
+}
+
+/// One small graph: a title, the latest value, and a line over `values`
+/// scaled to their own range.
+fn sparkline(ui: &mut egui::Ui, values: &[f64], title: &str, now: &str) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(title).size(11.0));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.monospace(RichText::new(now).size(11.0));
+        });
+    });
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), SPARKLINE_H), Sense::hover());
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, 2.0, PANEL);
+    if values.len() < 2 {
+        return;
+    }
+    let (lo, hi) = values.iter().fold((f64::MAX, f64::MIN), |(lo, hi), v| (lo.min(*v), hi.max(*v)));
+    // A flat line sits in the middle rather than on an edge.
+    let span = if hi - lo > f64::EPSILON { hi - lo } else { 1.0 };
+    let points: Vec<Pos2> = values
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let x = rect.left() + rect.width() * i as f32 / (values.len() - 1) as f32;
+            let t = if hi - lo > f64::EPSILON { ((v - lo) / span) as f32 } else { 0.5 };
+            Pos2::new(x, rect.bottom() - 2.0 - t * (rect.height() - 4.0))
+        })
+        .collect();
+    painter.add(egui::Shape::line(points, Stroke::new(1.2, ACCENT)));
+}
+
+/// The counters graphed under Machine: name, title, unit.
+const MACHINE_GRAPHS: [(&str, &str, &str); 5] = [
+    ("CPU: this process (cores)", "CPU, this game", "cores"),
+    ("CPU: other processes (cores)", "CPU, other programs", "cores"),
+    ("RAM: committed (MB)", "RAM committed", "MB"),
+    ("GPU memory: allocated (MB)", "GPU memory", "MB"),
+    ("RAM: page faults (per s)", "Page faults", "/s"),
+];
+/// Frames the machine graphs span, the newest ones.
+const MACHINE_FRAMES: usize = 600;
+const SPARKLINE_H: f32 = 26.0;
+/// The focused frame's allocators listed under the graph.
+const ALLOCATOR_ROWS: usize = 6;
+
 /// A [`Hold`] in the breakdown's words.
 fn hold_label(hold: Hold) -> &'static str {
     match hold {
@@ -664,6 +779,20 @@ fn draw_timeline(
                 format!("frame {} · {:.1} ms", frame.index, frame_ms(frame)),
                 MUTED,
             );
+        }
+    }
+
+    // Log lines as marks under the ruler: a warning or error at the moment a
+    // frame went slow is often the reason it did. Info lines are faint.
+    for frame in &frames {
+        for m in frame.messages.iter().filter(|m| m.at_ns >= view.start_ns && m.at_ns <= end_ns && m.level <= 3) {
+            let x = px(m.at_ns);
+            let color = match m.level {
+                1 => Color32::from_rgb(220, 70, 60),
+                2 => WARN,
+                _ => FAINT,
+            };
+            painter.line_segment([Pos2::new(x, rect.top() + 16.0), Pos2::new(x, rect.top() + 26.0)], Stroke::new(2.0, color));
         }
     }
 

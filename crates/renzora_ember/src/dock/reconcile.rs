@@ -78,6 +78,13 @@ pub(crate) fn rebuild_dock(
             fixed.dirty = false;
         }
     }
+    // Looked at through a plain reference first: `iter_mut` on the `ResMut`
+    // marks `DockWindows` changed whether or not anything is dirty, which made
+    // it read as changed on every frame of every session and woke the layout
+    // saver (`renzora_shell`) into snapshotting the whole layout once a second.
+    if !wins.0.iter().any(|s| s.dirty) {
+        return;
+    }
     for st in wins.0.iter_mut().filter(|s| s.dirty) {
         // The area may not exist yet the frame the window spawns (commands
         // apply at the end of the frame) — leave it dirty and retry next frame.

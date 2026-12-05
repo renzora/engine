@@ -1206,6 +1206,13 @@ pub fn is_native_source(dir: &Path) -> bool {
 /// directories to look in, the loader would compile during `App` assembly —
 /// silently undoing the reason the pre-boot pass exists.
 pub(crate) fn plugin_entries(root: &Path) -> Vec<PathBuf> {
+    // `--no-plugins`: start with none, for a bench run that measures the
+    // engine alone (`cargo renzora bench --no-plugins`) or for ruling a plugin
+    // out of a problem. Here, so the pre-boot build and the loader both see
+    // nothing and neither compiles nor loads anything.
+    if std::env::args().any(|a| a == "--no-plugins") {
+        return Vec::new();
+    }
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut out = Vec::new();
     for dir in renzora_plugin_build::install::plugin_dirs(root) {

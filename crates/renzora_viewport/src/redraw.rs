@@ -178,6 +178,54 @@ pub(crate) struct DetectState {
     images: MessageCursor<AssetEvent<Image>>,
     /// The viewport was paused for a running game last frame.
     paused_for_game: bool,
+    /// What the scan reads in each scene archetype, by archetype index,
+    /// worked out the first time the archetype is seen (see [`ArchetypeScan`]).
+    archetypes: Vec<Option<ArchetypeScan>>,
+}
+
+/// The components of one archetype that the scene scan reads, split by where
+/// their change ticks live.
+///
+/// An archetype's components and its table never change, so this is worked
+/// out once. Worked out every frame, it was most of the scan: each archetype's
+/// component list walked and filtered against [`ignored_components`] and every
+/// column looked up, about 0.25 ms a frame whether the scene held 5,500
+/// entities or none, because the cost was per archetype, not per entity.
+struct ArchetypeScan {
+    /// Components stored in the table, read a whole column at a time.
+    columns: Vec<ComponentId>,
+    /// Sparse-set components, read per entity.
+    sparse: Vec<ComponentId>,
+    /// Whether the archetype has `RenderLayers`, so its entities can draw on
+    /// different layers and need looking at one by one.
+    has_layers: bool,
+}
+
+impl ArchetypeScan {
+    fn new(
+        archetype: &bevy::ecs::archetype::Archetype,
+        table: &bevy::ecs::storage::Table,
+        ignored: &[ComponentId],
+        layers_id: Option<ComponentId>,
+    ) -> Self {
+        let mut columns = Vec::new();
+        let mut sparse = Vec::new();
+        for &id in archetype.components() {
+            if ignored.contains(&id) {
+                continue;
+            }
+            if table.get_changed_ticks_slice_for(id).is_some() {
+                columns.push(id);
+            } else {
+                sparse.push(id);
+            }
+        }
+        Self {
+            columns,
+            sparse,
+            has_layers: layers_id.is_some_and(|id| archetype.contains(id)),
+        }
+    }
 }
 
 /// Scene entities: anything placed in the world that is not UI and not a
@@ -532,29 +580,84 @@ fn find_change(
     const MAX_NAMED: usize = 5;
     let mut found: Vec<String> = Vec::new();
     let layers_id = world.components().get_id(TypeId::of::<RenderLayers>());
+    // Where an entity with no `RenderLayers` draws, decided once rather than
+    // per entity (see the quiet-archetype pass below).
+    let default_in_view = RenderLayers::default().intersects(&view_layers);
+    let default_in_overlay = !default_in_view && RenderLayers::default().intersects(&overlay_layers);
     // Archetype by archetype, reading each component's change ticks straight
     // out of its table column rather than looking every component of every
     // entity up by id, which cost a storage lookup per component per entity.
-    // This loop is still the bulk of the system (about 0.3 ms a frame over
-    // the Bistro's 5,500 entities, paid every frame in Realtime to decide the
-    // overlay): a scan that sees any change on any component reads every tick.
+    // A scan that sees any change on any component reads every tick, but
+    // which components to read is cached per archetype (see `ArchetypeScan`).
+    let mut columns: Vec<(ComponentId, &[std::cell::UnsafeCell<bevy::ecs::change_detection::Tick>])> = Vec::new();
     for archetype_id in scene.matched_archetypes() {
         let archetype = &world.archetypes()[archetype_id];
+        // Archetypes are never deleted, so every kind of entity a closed scene
+        // held is still matched here, empty. Nothing in one can change.
+        if archetype.is_empty() {
+            continue;
+        }
         let table = &world.storages().tables[archetype.table_id()];
-        // The components that count, split by where their ticks live. Sparse
-        // set components are rare and keep the per-entity lookup.
-        let mut columns: Vec<(ComponentId, &[std::cell::UnsafeCell<bevy::ecs::change_detection::Tick>])> = Vec::new();
-        let mut sparse: Vec<ComponentId> = Vec::new();
-        for &id in archetype.components() {
-            if ignored.contains(&id) {
+        let index = archetype_id.index();
+        if state.archetypes.len() <= index {
+            state.archetypes.resize_with(index + 1, || None);
+        }
+        let scan = state.archetypes[index]
+            .get_or_insert_with(|| ArchetypeScan::new(archetype, table, &ignored, layers_id));
+        columns.clear();
+        columns.extend(
+            scan.columns
+                .iter()
+                .filter_map(|&id| Some((id, table.get_changed_ticks_slice_for(id)?))),
+        );
+        // Sparse-set components are rare and keep the per-entity lookup.
+        let sparse = &scan.sparse;
+        let has_layers = scan.has_layers;
+        // The quiet-archetype pass, which is nearly every archetype on an idle
+        // frame. Without `RenderLayers` every entity here draws in the same
+        // place, so the per-entity layer lookup is not needed, and "did
+        // anything here change" is answered one column at a time: a tight
+        // walk down one contiguous tick array instead of hopping across every
+        // column for each entity in turn. Only an archetype where something
+        // did change falls through to the per-entity loop, which names what
+        // changed for the report. Sparse-set components keep that loop too,
+        // their ticks not being in the table.
+        if !has_layers && sparse.is_empty() {
+            if !default_in_view && !default_in_overlay {
                 continue;
             }
-            match table.get_changed_ticks_slice_for(id) {
-                Some(ticks) => columns.push((id, ticks)),
-                None => sparse.push(id),
+            // The table holds only this archetype's entities, so its whole
+            // tick array can be read in order. Otherwise another archetype
+            // (one differing only in sparse-set components) shares the table,
+            // and only this archetype's rows are read.
+            let whole_table = archetype.len() == table.entity_count();
+            let newer = |tick: &std::cell::UnsafeCell<bevy::ecs::change_detection::Tick>| {
+                // SAFETY: as in the per-entity loop below, an exclusive
+                // system holds `&mut World`, so nothing writes these ticks.
+                unsafe { *tick.get() }.is_newer_than(last_run, this_run)
+            };
+            let any_changed = columns.iter().any(|(_, ticks)| {
+                if whole_table {
+                    ticks.iter().any(newer)
+                } else {
+                    archetype
+                        .entities()
+                        .iter()
+                        .any(|e| newer(&ticks[e.table_row().index()]))
+                }
+            });
+            if !any_changed {
+                for archetype_entity in archetype.entities() {
+                    let bits = mix(archetype_entity.id().to_bits(), archetype_id.index() as u64);
+                    if default_in_view {
+                        signature = signature.wrapping_add(bits);
+                    } else {
+                        overlay_signature = overlay_signature.wrapping_add(bits);
+                    }
+                }
+                continue;
             }
         }
-        let has_layers = layers_id.is_some_and(|id| archetype.contains(id));
         for archetype_entity in archetype.entities() {
             let entity = archetype_entity.id();
             let row = archetype_entity.table_row().index();
@@ -666,6 +769,37 @@ mod tests {
         set_game(&mut app, false);
         app.update();
         assert!(app.world().resource::<ViewportRedraw>().should_render(), "did not wake when the game stopped");
+    }
+
+    /// A still scene stops rendering, and a change to one entity wakes it, in
+    /// both a table of its own (read as one tick array) and a table shared
+    /// with an archetype that differs only in a sparse-set component (read
+    /// row by row).
+    #[test]
+    fn a_still_scene_idles_and_a_change_wakes_it() {
+        #[derive(Component)]
+        #[component(storage = "SparseSet")]
+        struct Marker;
+
+        let mut app = app();
+        let alone = app.world_mut().spawn((Transform::default(), GlobalTransform::default())).id();
+        let shared = app
+            .world_mut()
+            .spawn((Transform::default(), GlobalTransform::default(), Name::new("shared")))
+            .id();
+        app.world_mut()
+            .spawn((Transform::default(), GlobalTransform::default(), Name::new("other"), Marker));
+
+        for mover in [alone, shared] {
+            for _ in 0..SETTLE_FRAMES + 2 {
+                app.update();
+            }
+            assert!(!app.world().resource::<ViewportRedraw>().should_render(), "a still scene kept rendering");
+
+            app.world_mut().get_mut::<Transform>(mover).unwrap().translation.x += 1.0;
+            app.update();
+            assert!(app.world().resource::<ViewportRedraw>().should_render(), "a moved entity did not wake the viewport");
+        }
     }
 
     /// In Realtime the scene renders every frame, but the overlay settles like

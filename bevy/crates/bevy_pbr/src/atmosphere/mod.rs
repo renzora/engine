@@ -42,7 +42,7 @@ pub mod resources;
 
 use bevy_app::{App, Plugin};
 use bevy_asset::{embedded_asset, AssetId};
-use bevy_camera::{Camera3d, Hdr};
+use bevy_camera::{Camera, Camera3d, Hdr};
 use bevy_core_pipeline::{
     core_3d::{main_opaque_pass_3d, main_transparent_pass_3d},
     schedule::{Core3d, Core3dSystems},
@@ -207,15 +207,28 @@ pub fn extract_atmosphere(
     mut commands: Commands,
     atmosphere_entities: Extract<Query<(Entity, &Atmosphere, &GlobalTransform)>>,
     cameras: Extract<
-        Query<(RenderEntity, Option<&AtmosphereSettings>, &GlobalTransform), With<Camera3d>>,
+        Query<
+            (
+                RenderEntity,
+                &Camera,
+                Option<&AtmosphereSettings>,
+                &GlobalTransform,
+            ),
+            With<Camera3d>,
+        >,
     >,
 ) {
     let candidates: Vec<(Entity, &Atmosphere, &GlobalTransform)> =
         atmosphere_entities.iter().collect();
 
-    for (render_entity, settings, cam_global) in &cameras {
-        // Remove any stale render-world state when AtmosphereSettings is removed or candidates is empty
-        let (Some(settings), false) = (settings, candidates.is_empty()) else {
+    for (render_entity, camera, settings, cam_global) in &cameras {
+        // RENZORA PATCH (atmosphere-probe-missing-bindings): the inactive-camera
+        // check, same change as the RenzoraEngine/bevy branch of that name.
+        // Remove any stale render-world state when AtmosphereSettings is removed, candidates is
+        // empty, or the camera is inactive. An inactive camera never renders its lookup tables, so
+        // a probe given them would bake from textures nothing ever fills.
+        let (Some(settings), false, true) = (settings, candidates.is_empty(), camera.is_active)
+        else {
             commands.entity(render_entity).try_remove::<(
                 ExtractedAtmosphere,
                 GpuAtmosphereSettings,

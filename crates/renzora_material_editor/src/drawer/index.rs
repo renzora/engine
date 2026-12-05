@@ -185,7 +185,10 @@ pub(super) fn refresh_material_index(
     index.materials = Arc::new(Vec::new());
 
     let root = project.path.clone();
-    index.task = Some(IoTaskPool::get().spawn(async move { find_material_files(&root) }));
+    index.task = Some(IoTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move { find_material_files(&root) },
+        bevy::log::info_span!("task", name = "material scan"),
+    )));
 }
 
 #[cfg(test)]

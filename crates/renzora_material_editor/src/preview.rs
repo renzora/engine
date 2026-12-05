@@ -250,7 +250,10 @@ fn setup_material_preview(
     // below); the cubes are filled in when the task ends (`finish_backdrop`),
     // long before anyone can open the panel.
     let (sky_cube, env_cube) = (images.reserve_handle(), images.reserve_handle());
-    let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async { decode_backdrop_cubes() });
+    let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async { decode_backdrop_cubes() },
+        bevy::log::info_span!("task", name = "material preview backdrop"),
+    ));
     commands.insert_resource(BackdropTask { task, sky: sky_cube.clone(), env: env_cube.clone() });
     let (sky_cube, env_cube) = (Some(sky_cube), Some(env_cube));
     commands.insert_resource(MaterialPreviewEnv {

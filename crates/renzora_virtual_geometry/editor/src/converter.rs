@@ -140,7 +140,10 @@ fn follow_project(mut converter: ResMut<Converter>, project: Option<Res<CurrentP
     converter.queued.clear();
     converter.root = wanted.clone();
     converter.scan = wanted.map(|root| {
-        AsyncComputeTaskPool::get().spawn(async move { find_models(&root, is_ignored) })
+        AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+            async move { find_models(&root, is_ignored) },
+            bevy::log::info_span!("task", name = "virtual geometry model scan"),
+        ))
     });
 }
 
@@ -246,6 +249,9 @@ fn pump(
         return;
     }
     let path = next.clone();
-    let task = AsyncComputeTaskPool::get().spawn(async move { ensure_current(&path) });
+    let task = AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move { ensure_current(&path) },
+        bevy::log::info_span!("task", name = "virtual geometry convert"),
+    ));
     converter.running = Some((next, Pending::Local(task)));
 }

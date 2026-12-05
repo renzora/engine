@@ -64,11 +64,22 @@ fn reconcile_ssao(
     solari: Query<(), With<renzora_render_api::SolariLit>>,
     gained_solari: Query<(), Added<renzora_render_api::SolariLit>>,
     mut lost_solari: RemovedComponents<renzora_render_api::SolariLit>,
+    mut lost_sources: RemovedComponents<renzora_world_api::WorldEnvironment>,
 ) {
     let routing_changed = routing.is_changed();
     let lost: Vec<Entity> = lost_solari.read().collect();
+    let source_gone = lost_sources.read().next().is_some();
     for (target, source_list) in routing.iter() {
         let Some(env) = source_list.iter().find_map(|&s| sources.get(s).ok()) else {
+            // No environment for this camera any more: the scene that had one
+            // was closed, or its environment deleted. Its SSAO goes too, as
+            // bloom's and SSR's do. Left alone, the last scene's SSAO kept
+            // running on the camera: 0.9 ms of GPU a frame in an empty scene.
+            if routing_changed || source_gone {
+                if let Ok(mut ec) = commands.get_entity(*target) {
+                    ec.remove::<ScreenSpaceAmbientOcclusion>();
+                }
+            }
             continue;
         };
         let solari_changed = gained_solari.contains(*target) || lost.contains(target);
@@ -141,5 +152,19 @@ mod tests {
         app.world_mut().entity_mut(camera).remove::<renzora_render_api::SolariLit>();
         app.update();
         assert!(has_ssao(&app, camera), "SSAO should come back without Solari");
+    }
+
+    /// A camera left with no environment (its scene closed, or the
+    /// environment deleted) drops the SSAO that environment gave it.
+    #[test]
+    fn ssao_goes_with_the_environment() {
+        let (mut app, camera) = app();
+        app.update();
+        assert!(has_ssao(&app, camera));
+
+        let env = app.world().resource::<renzora_scene_api::EffectRouting>().routes[0].1[0];
+        app.world_mut().despawn(env);
+        app.update();
+        assert!(!has_ssao(&app, camera), "the deleted environment's SSAO stayed on");
     }
 }

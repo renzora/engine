@@ -128,7 +128,7 @@ The export template is cut by `scripts/package-release.sh --template-only <platf
 
 | Profile | Used by | Settings |
 |---|---|---|
-| `dist` | `cargo renzora`, every `--profile dist` command, and the published desktop lanes | `opt-level = 2`, no LTO, symbols stripped, incremental |
+| `dist` | `cargo renzora`, every `--profile dist` command, and the published desktop lanes | `opt-level = 2`, no LTO, symbols stripped, incremental for workspace crates only (Bevy's crates are not, so they keep cross-crate inlining) |
 | `release` | `docker/build-all.sh` (the container lanes) on Linux and macOS | `opt-level = "s"`, thin LTO, symbols stripped |
 
 `release` exists because shipping and iterating want opposite things: the smallest binary regardless of link time, against the fastest link regardless of size. `opt-level = "s"` and thin LTO are used together because neither works alone: at `opt-level = 2`, thin LTO inlines more than it removes and made the binaries bigger.

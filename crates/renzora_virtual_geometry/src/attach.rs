@@ -243,13 +243,16 @@ pub(crate) fn poll_files(
 fn probe(asset_server: &AssetServer, model: &AssetPath<'static>) -> FileState {
     let server = asset_server.clone();
     let rvg = rvg_file(model);
-    FileState::Probing(IoTaskPool::get().spawn(async move {
-        let source: AssetSourceId = rvg.source().clone_owned();
-        let Ok(source) = server.get_source(source) else {
-            return false;
-        };
-        source.reader().read(rvg.path_cow()).await.is_ok()
-    }))
+    FileState::Probing(IoTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move {
+            let source: AssetSourceId = rvg.source().clone_owned();
+            let Ok(source) = server.get_source(source) else {
+                return false;
+            };
+            source.reader().read(rvg.path_cow()).await.is_ok()
+        },
+        bevy::log::info_span!("task", name = "virtual geometry file probe"),
+    )))
 }
 
 /// Convert newly seen meshes whose `.rvg` is ready. Which materials qualify is

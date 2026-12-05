@@ -117,7 +117,7 @@ fn main() {
         builder.feed(thread.thread, &thread.events, &mut out);
     }
     let t_feed = t0.elapsed();
-    let frame = ProfileFrame { index: 0, start_ns: 0, end_ns: 1, spans: out, gpu: Vec::new(), counters: Vec::new() };
+    let frame = ProfileFrame { index: 0, start_ns: 0, end_ns: 1, spans: out, ..Default::default() };
 
     let t0 = Instant::now();
     let bytes = GamePacket::Frame(frame.clone()).encode();

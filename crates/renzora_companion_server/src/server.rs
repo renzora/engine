@@ -201,10 +201,14 @@ fn handle(state: &mut State, window: &mut Option<Window>, event: Event, events: 
                 // with it. The game's clock is not ours, so arrival is the
                 // measure: a local stream arrives within a millisecond.
                 let overlapped = state.queue.busy();
-                if let Some(open) = window.as_mut().filter(|w| !w.behind()) {
-                    open.forward(&packet, overlapped);
+                // Named here first, so the window gets named stacks and never
+                // needs the game's PDBs.
+                for packet in state.profiling.capture.expand(packet) {
+                    if let Some(open) = window.as_mut().filter(|w| !w.behind()) {
+                        open.forward(&packet, overlapped);
+                    }
+                    state.profiling.capture.store(packet, overlapped);
                 }
-                state.profiling.capture.receive(packet, overlapped);
             }
         }
         Event::Worker(serial, event) => {

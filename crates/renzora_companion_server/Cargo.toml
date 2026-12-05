@@ -35,5 +35,16 @@ notify = "8"
 # device. Not built on Bevy, so it comes from crates.io like any plain crate.
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 
+# Naming the game's sampled call stacks from its PDBs (`src/symbols.rs`):
+# dbghelp, and Rust's mangled symbol names back into paths.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Threading",
+] }
+rustc-demangle = "0.1"
+
 [lints]
 workspace = true

@@ -170,6 +170,22 @@ impl TlasState {
             return;
         }
 
+        // RENZORA PATCH: a scene whose traced instances are all gone (Solari switched off, the
+        // scene closed) stops building and frees its TLAS. Sized and built from the high-water
+        // mark, which never shrinks, it went on being rebuilt over nothing but holes every frame
+        // for the rest of the session: 0.4 ms of CPU a frame in an empty editor scene. Not while
+        // double buffered, where last frame's structure may still be traced; a single structure
+        // is read by nothing once the instances are gone.
+        if !self.double_buffered && instances.slots.live() == 0 {
+            let current_index = self.current_index;
+            if self.structures[current_index].take().is_some() {
+                self.capacity[current_index] = 0;
+                self.built[current_index] = false;
+                bind_groups.invalid = true;
+            }
+            return;
+        }
+
         debug_assert!(
             instances.slots.high_water_mark() < 1 << TLAS_CUSTOM_DATA_BITS,
             "instance slot count {} does not fit in a TLAS instance's custom data",

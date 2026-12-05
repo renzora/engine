@@ -35,6 +35,8 @@ pub(crate) struct Capture {
     pub build: String,
     pub names: HashMap<u32, String>,
     pub threads: BTreeMap<u32, String>,
+    /// Sampled call stacks by id: frame name ids, innermost first.
+    pub stacks: HashMap<u32, Vec<u32>>,
     pub frames: VecDeque<ProfileFrame>,
     /// Frames kept before the oldest drops off.
     pub limit: usize,
@@ -58,7 +60,28 @@ pub(crate) struct Capture {
     pub system_index: SystemIndex,
     /// Counts every change, so a view can tell whether there is anything new.
     pub revision: u64,
+    /// Naming the game's raw stacks (see [`Capture::expand`]).
+    naming: Naming,
 }
+
+/// What turns the game's raw stacks into named ones.
+#[derive(Default)]
+struct Naming {
+    /// The game sent modules or raw stacks, so its frames' stacks are raw.
+    /// A capture this companion saved has neither: its frames are named.
+    active: bool,
+    symbols: crate::symbols::Symbolizer,
+    raw: HashMap<u32, Vec<u64>>,
+    /// Each raw stack's frames as name ids, once named.
+    raw_named: HashMap<u32, Vec<u32>>,
+    /// Names made here, by text. Their ids start at [`OWN_NAMES`], clear of
+    /// the game's, which count up from 0.
+    names: HashMap<String, u32>,
+    stacks: HashMap<Vec<u32>, u32>,
+}
+
+/// The first id of a name the companion made rather than the game.
+const OWN_NAMES: u32 = 0x8000_0000;
 
 impl Default for Capture {
     fn default() -> Self {
@@ -73,6 +96,7 @@ impl Capture {
             build: String::new(),
             names: HashMap::new(),
             threads: BTreeMap::new(),
+            stacks: HashMap::new(),
             frames: VecDeque::new(),
             limit: limit.max(1),
             from_file: None,
@@ -83,6 +107,7 @@ impl Capture {
             shapes: Vec::new(),
             system_index: SystemIndex::default(),
             revision: 0,
+            naming: Naming::default(),
         }
     }
 
@@ -99,6 +124,104 @@ impl Capture {
     /// Take in one packet. `overlapped` marks a frame recorded while a job
     /// ran.
     pub(crate) fn receive(&mut self, packet: GamePacket, overlapped: bool) {
+        for packet in self.expand(packet) {
+            self.store(packet, overlapped);
+        }
+    }
+
+    /// A packet from the game as the packets to store and pass on: the same
+    /// packet, except that the game's modules and raw stacks are kept here
+    /// and a frame's samples and live allocations are rewritten to named
+    /// stacks, preceded by the names and stacks that are new. The window and
+    /// a saved file only ever see named stacks, so neither needs the PDBs.
+    pub(crate) fn expand(&mut self, packet: GamePacket) -> Vec<GamePacket> {
+        match packet {
+            GamePacket::Modules { symbol_path, modules } => {
+                self.naming.active = true;
+                self.naming.symbols.set_modules(&symbol_path, modules);
+                Vec::new()
+            }
+            GamePacket::RawStacks(stacks) => {
+                self.naming.active = true;
+                self.naming.raw.extend(stacks);
+                Vec::new()
+            }
+            GamePacket::Frame(mut frame) if self.naming.active => {
+                let (mut names, mut stacks) = (Vec::new(), Vec::new());
+                for sample in &mut frame.samples {
+                    sample.stack = self.name_stack(sample.stack, sample.pc, &mut names, &mut stacks);
+                    sample.pc = 0;
+                }
+                for group in frame.live.iter_mut().flatten() {
+                    group.stack = self.name_stack(group.stack, 0, &mut names, &mut stacks);
+                }
+                let mut out = Vec::with_capacity(3);
+                if !names.is_empty() {
+                    out.push(GamePacket::Names(names));
+                }
+                if !stacks.is_empty() {
+                    out.push(GamePacket::Stacks(stacks));
+                }
+                out.push(GamePacket::Frame(frame));
+                out
+            }
+            other => vec![other],
+        }
+    }
+
+    /// The named stack for a raw stack and the address the thread was at
+    /// (0 for none), made if new; what is made is added to `names` and
+    /// `stacks` for sending.
+    fn name_stack(&mut self, raw: u32, pc: u64, names: &mut Vec<(u32, String)>, stacks: &mut Vec<(u32, Vec<u32>)>) -> u32 {
+        use renzora_companion_proto::frame::NO_STACK;
+        if raw == NO_STACK && pc == 0 {
+            return NO_STACK;
+        }
+        let mut ids = Vec::new();
+        if pc != 0 {
+            for text in self.naming.symbols.frames(pc).to_vec() {
+                ids.push(self.own_name(text, names));
+            }
+        }
+        if raw != NO_STACK {
+            let tail = match self.naming.raw_named.get(&raw) {
+                Some(tail) => tail.clone(),
+                None => {
+                    let mut tail = Vec::new();
+                    for address in self.naming.raw.get(&raw).cloned().unwrap_or_default() {
+                        // A return address: the call is the byte before it.
+                        for text in self.naming.symbols.frames(address.saturating_sub(1)).to_vec() {
+                            tail.push(self.own_name(text, names));
+                        }
+                    }
+                    self.naming.raw_named.insert(raw, tail.clone());
+                    tail
+                }
+            };
+            ids.extend(tail);
+        }
+        if let Some(id) = self.naming.stacks.get(&ids) {
+            return *id;
+        }
+        let id = self.naming.stacks.len() as u32;
+        self.naming.stacks.insert(ids.clone(), id);
+        stacks.push((id, ids));
+        id
+    }
+
+    /// The id of a name made here, made if new.
+    fn own_name(&mut self, text: String, names: &mut Vec<(u32, String)>) -> u32 {
+        if let Some(id) = self.naming.names.get(&text) {
+            return *id;
+        }
+        let id = OWN_NAMES + self.naming.names.len() as u32;
+        self.naming.names.insert(text.clone(), id);
+        names.push((id, text));
+        id
+    }
+
+    /// Keep one packet as it is.
+    pub(crate) fn store(&mut self, packet: GamePacket, overlapped: bool) {
         match packet {
             GamePacket::Hello { name, build, .. } => {
                 self.source = name;
@@ -106,6 +229,10 @@ impl Capture {
             }
             GamePacket::Names(names) => self.names.extend(names),
             GamePacket::Threads(threads) => self.threads.extend(threads),
+            GamePacket::Stacks(stacks) => self.stacks.extend(stacks),
+            // Taken by `expand` while naming; a stream that reaches here
+            // without it (a test) has nothing to name them with.
+            GamePacket::Modules { .. } | GamePacket::RawStacks(_) => return,
             GamePacket::Frame(frame) => {
                 while self.frames.len() >= self.limit {
                     match self.frames.pop_front() {
@@ -194,6 +321,11 @@ impl Capture {
         names.sort_by_key(|(k, _)| *k);
         out.push((GamePacket::Names(names), false));
         out.push((GamePacket::Threads(self.threads.iter().map(|(k, v)| (*k, v.clone())).collect()), false));
+        if !self.stacks.is_empty() {
+            let mut stacks: Vec<(u32, Vec<u32>)> = self.stacks.iter().map(|(k, v)| (*k, v.clone())).collect();
+            stacks.sort_by_key(|(k, _)| *k);
+            out.push((GamePacket::Stacks(stacks), false));
+        }
         if !self.systems.is_empty() {
             out.push((GamePacket::Systems(self.systems.clone()), false));
         }
@@ -390,5 +522,40 @@ mod tests {
         assert_eq!(copy.frames.iter().map(|f| f.index).collect::<Vec<_>>(), [2, 3, 4]);
         assert_eq!(copy.name(0), "a");
         assert!(copy.overlapped.contains(&4));
+    }
+
+    /// The game's raw stacks are named on arrival, samples are rewritten to
+    /// named stacks, and what is passed on and saved is only named stacks.
+    #[test]
+    fn raw_stacks_are_named_and_only_names_go_on() {
+        use renzora_companion_proto::frame::Sample;
+        use renzora_companion_proto::wire::Module;
+        let mut capture = Capture::default();
+        let module = Module { base: 0x1000_0000, size: 0x10_0000, path: "C:/game/nowhere.dll".into() };
+        assert!(capture.expand(GamePacket::Modules { symbol_path: String::new(), modules: vec![module] }).is_empty());
+        assert!(capture.expand(GamePacket::RawStacks(vec![(7, vec![0x1000_0101, 0x1000_0201])])).is_empty());
+        let mut frame = frame(0, 0, Vec::new());
+        frame.samples = vec![Sample { thread: 0, at_ns: 5, stack: 7, pc: 0x1000_0040, running: true }];
+        let out = capture.expand(GamePacket::Frame(frame));
+        assert!(matches!(&out[0], GamePacket::Names(n) if n.len() == 3), "{out:?}");
+        assert!(matches!(&out[1], GamePacket::Stacks(s) if s.len() == 1));
+        let GamePacket::Frame(named) = &out[2] else { panic!("{out:?}") };
+        assert_eq!(named.samples[0].pc, 0);
+        for packet in out {
+            capture.store(packet, false);
+        }
+        let stack = &capture.stacks[&capture.frames[0].samples[0].stack];
+        let names: Vec<&str> = stack.iter().map(|id| capture.name(*id)).collect();
+        // The return addresses are looked up a byte early, inside the call.
+        assert_eq!(names, ["nowhere!0x40", "nowhere!0x100", "nowhere!0x200"]);
+
+        // Reopened from what was saved, nothing is named again.
+        let mut copy = Capture::default();
+        for (packet, overlapped) in capture.packets(usize::MAX) {
+            assert!(!matches!(packet, GamePacket::RawStacks(_) | GamePacket::Modules { .. }));
+            copy.receive(packet, overlapped);
+        }
+        let stack = &copy.stacks[&copy.frames[0].samples[0].stack];
+        assert_eq!(copy.name(stack[2]), "nowhere!0x200");
     }
 }

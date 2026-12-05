@@ -102,7 +102,10 @@ fn glb_models(root: &Path) -> Vec<PathBuf> {
 }
 
 fn scan(root: PathBuf) -> Task<Vec<PathBuf>> {
-    AsyncComputeTaskPool::get().spawn(async move { glb_models(&root) })
+    AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move { glb_models(&root) },
+        bevy::log::info_span!("task", name = "virtual geometry migration scan"),
+    ))
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -254,7 +257,13 @@ fn pump(world: &mut World, root: &Path) {
     let mut m = world.resource_mut::<Migration>();
     let Some(next) = m.queue.pop_front() else { return };
     let path = next.clone();
-    m.running = Some((next, AsyncComputeTaskPool::get().spawn(async move { convert(&path, remote) })));
+    m.running = Some((
+        next,
+        AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+            async move { convert(&path, remote) },
+            bevy::log::info_span!("task", name = "virtual geometry migration"),
+        )),
+    ));
 }
 
 /// Build one model: in the companion when one is connected (job kind

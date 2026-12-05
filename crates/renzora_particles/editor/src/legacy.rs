@@ -119,7 +119,12 @@ pub fn start_scan(project: Option<Res<CurrentProject>>, mut scan: ResMut<LegacyS
         return;
     }
     scan.project = root.clone();
-    scan.task = root.map(|root| IoTaskPool::get().spawn(async move { convert_project(&root) }));
+    scan.task = root.map(|root| {
+        IoTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+            async move { convert_project(&root) },
+            bevy::log::info_span!("task", name = "legacy particle conversion"),
+        ))
+    });
 }
 
 /// Run condition for [`finish_scan`]: a pass is in flight, the only case its

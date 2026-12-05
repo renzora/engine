@@ -88,7 +88,12 @@ impl Capture {
             }
             // The frame analysis that reads it is in the standalone
             // companion only; this one is the fallback, and goes at step 10.
-            GamePacket::Systems(_) | GamePacket::Shapes(_) => return,
+            // So are the sampled call stacks.
+            GamePacket::Systems(_)
+            | GamePacket::Shapes(_)
+            | GamePacket::Stacks(_)
+            | GamePacket::Modules { .. }
+            | GamePacket::RawStacks(_) => return,
         }
         self.revision += 1;
     }

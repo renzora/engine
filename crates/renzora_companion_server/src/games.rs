@@ -61,6 +61,11 @@ pub(crate) enum ConnState {
 }
 
 /// What the reader thread of a connection reports.
+///
+/// Nearly every value is a packet, and nearly every packet a frame, so the
+/// frame's size is the size this always moves; boxing it would add an
+/// allocation per frame to save nothing.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Incoming {
     Packet(GamePacket),
     Failed(String),

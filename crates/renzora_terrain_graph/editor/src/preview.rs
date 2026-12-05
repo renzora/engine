@@ -156,10 +156,13 @@ pub fn schedule_previews(world: &mut World) {
     let cache = job.cache.clone();
     let control = EvalControl::new();
     let ctl = control.clone();
-    let task = AsyncComputeTaskPool::get().spawn(async move {
-        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
-        evaluate(&graph, &req, &mut cache, &ctl)
-    });
+    let task = AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move {
+            let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+            evaluate(&graph, &req, &mut cache, &ctl)
+        },
+        bevy::log::info_span!("task", name = "terrain graph preview"),
+    ));
     job.running = Some(Running { task, control, sig });
     job.progress = Some(0.0);
 }

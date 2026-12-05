@@ -15,11 +15,16 @@
 
 use std::io::{self, Read, Write};
 
-use crate::frame::{Counter, GpuPass, ProfileFrame, ScheduleShape, Span, SystemInfo};
+use crate::frame::{
+    Allocations, Counter, FrameImage, GpuPass, LiveAllocations, LogMessage, ProfileFrame, Sample, ScheduleShape, Span,
+    Switch, SystemInfo,
+};
 
 /// Bumped whenever a packet's layout changes. 2 added probes, 3 the systems
-/// list, 4 schedule shapes.
-pub const VERSION: u16 = 4;
+/// list, 4 schedule shapes, 5 each frame's allocations, 6 frees, samples and
+/// their stacks, context switches, log lines, live allocations and pictures,
+/// 7 raw stacks and modules for the companion to name.
+pub const VERSION: u16 = 7;
 
 /// Where companions listen for the beacons games send once a second (see
 /// `renzora_profiler::server`, which re-exports this).
@@ -35,6 +40,15 @@ pub struct ProbeInfo {
     pub title: String,
     pub icon: String,
     pub category: String,
+}
+
+/// A code module loaded in the game: where, how big, and the file it came
+/// from, for naming its addresses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Module {
+    pub base: u64,
+    pub size: u64,
+    pub path: String,
 }
 
 /// Largest packet either end accepts. A frame of 100,000 spans is about 2 MB;
@@ -74,6 +88,22 @@ pub enum GamePacket {
     /// Every schedule's ordering and conflicts, replacing the last set. Sent
     /// with [`GamePacket::Systems`], after it.
     Shapes(Vec<ScheduleShape>),
+    /// Named call stacks, with their ids. A stack is a list of name ids,
+    /// innermost frame first; each frame's name is
+    /// `module!function @ file:line` (the location left out where the
+    /// symbols have none). The game never sends these: the companion makes
+    /// them from [`GamePacket::RawStacks`], and they are what it passes on to
+    /// its window and saves.
+    Stacks(Vec<(u32, Vec<u32>)>),
+    /// The game's code modules, replacing the last list, and where it was
+    /// told to look for their symbols (`RENZORA_SYMBOL_PATH`). Sent before
+    /// the raw stacks that need them, and again when a module loads.
+    Modules { symbol_path: String, modules: Vec<Module> },
+    /// Interned stacks of return addresses, innermost first, with their ids,
+    /// sent before the first frame that uses them. The game does not name
+    /// them: naming from PDBs took most of a core and half a gigabyte inside
+    /// the game being measured, so the companion does it.
+    RawStacks(Vec<(u32, Vec<u64>)>),
 }
 
 /// What the companion sends.
@@ -100,10 +130,13 @@ const PROBES: u8 = 5;
 const PROBE_REPORT: u8 = 6;
 const SYSTEMS: u8 = 7;
 const SHAPES: u8 = 8;
+const STACKS: u8 = 9;
 const CONTROL_HELLO: u8 = 10;
 const RECORD: u8 = 11;
 const WATCH: u8 = 12;
 const PROBE_ACT: u8 = 13;
+const MODULES: u8 = 14;
+const RAW_STACKS: u8 = 15;
 
 // ── Writing ─────────────────────────────────────────────────────────────────
 
@@ -219,6 +252,41 @@ impl GamePacket {
                 }
                 o.finish()
             }
+            GamePacket::Stacks(stacks) => {
+                let mut o = Out::new(STACKS);
+                o.u32(stacks.len() as u32);
+                for (id, frames) in stacks {
+                    o.u32(*id);
+                    o.u16(frames.len().min(u16::MAX as usize) as u16);
+                    for f in frames.iter().take(u16::MAX as usize) {
+                        o.u32(*f);
+                    }
+                }
+                o.finish()
+            }
+            GamePacket::Modules { symbol_path, modules } => {
+                let mut o = Out::new(MODULES);
+                o.long_str(symbol_path);
+                o.u32(modules.len() as u32);
+                for m in modules {
+                    o.u64(m.base);
+                    o.u64(m.size);
+                    o.long_str(&m.path);
+                }
+                o.finish()
+            }
+            GamePacket::RawStacks(stacks) => {
+                let mut o = Out::new(RAW_STACKS);
+                o.u32(stacks.len() as u32);
+                for (id, frames) in stacks {
+                    o.u32(*id);
+                    o.u16(frames.len().min(u16::MAX as usize) as u16);
+                    for f in frames.iter().take(u16::MAX as usize) {
+                        o.u64(*f);
+                    }
+                }
+                o.finish()
+            }
         }
     }
 
@@ -259,6 +327,63 @@ impl GamePacket {
         for c in frame.counters.iter().take(u16::MAX as usize) {
             o.u32(c.name);
             o.f64(c.value);
+        }
+        o.u32(frame.allocations.len() as u32);
+        for a in &frame.allocations {
+            o.u32(a.name);
+            o.u32(a.count);
+            o.u64(a.bytes);
+            o.u32(a.frees);
+            o.u64(a.freed_bytes);
+        }
+        o.u32(frame.samples.len() as u32);
+        for s in &frame.samples {
+            o.u32(s.thread);
+            o.u64(s.at_ns);
+            o.u32(s.stack);
+            o.u64(s.pc);
+            o.u8(u8::from(s.running));
+        }
+        o.u32(frame.switches.len() as u32);
+        for s in &frame.switches {
+            o.u32(s.thread);
+            o.u64(s.at_ns);
+            o.u8(u8::from(s.on));
+            o.u16(s.cpu);
+            o.u8(s.reason);
+            o.u8(s.state);
+        }
+        o.u32(frame.messages.len() as u32);
+        for m in &frame.messages {
+            o.u32(m.thread);
+            o.u64(m.at_ns);
+            o.u8(m.level);
+            o.u32(m.target);
+            o.long_str(&m.text);
+        }
+        match &frame.live {
+            Some(live) => {
+                o.u8(1);
+                o.u32(live.len() as u32);
+                for l in live {
+                    o.u32(l.stack);
+                    o.u32(l.count);
+                    o.u64(l.bytes);
+                    o.u64(l.oldest_ns);
+                }
+            }
+            None => o.u8(0),
+        }
+        match &frame.image {
+            Some(image) => {
+                o.u8(1);
+                o.u64(image.at_ns);
+                o.u16(image.width);
+                o.u16(image.height);
+                o.u32(image.rgb.len() as u32);
+                o.0.extend_from_slice(&image.rgb);
+            }
+            None => o.u8(0),
         }
         o.finish()
     }
@@ -308,7 +433,82 @@ impl GamePacket {
                 let counters = (0..i.u16()?)
                     .map(|_| Ok(Counter { name: i.u32()?, value: i.f64()? }))
                     .collect::<io::Result<Vec<_>>>()?;
-                GamePacket::Frame(ProfileFrame { index, start_ns, end_ns, spans, gpu, counters })
+                let count = i.u32()? as usize;
+                let mut allocations = Vec::with_capacity(count.min(1 << 16));
+                for _ in 0..count {
+                    allocations.push(Allocations {
+                        name: i.u32()?,
+                        count: i.u32()?,
+                        bytes: i.u64()?,
+                        frees: i.u32()?,
+                        freed_bytes: i.u64()?,
+                    });
+                }
+                let count = i.u32()? as usize;
+                let mut samples = Vec::with_capacity(count.min(1 << 20));
+                for _ in 0..count {
+                    samples.push(Sample {
+                        thread: i.u32()?,
+                        at_ns: i.u64()?,
+                        stack: i.u32()?,
+                        pc: i.u64()?,
+                        running: i.u8()? != 0,
+                    });
+                }
+                let count = i.u32()? as usize;
+                let mut switches = Vec::with_capacity(count.min(1 << 20));
+                for _ in 0..count {
+                    switches.push(Switch {
+                        thread: i.u32()?,
+                        at_ns: i.u64()?,
+                        on: i.u8()? != 0,
+                        cpu: i.u16()?,
+                        reason: i.u8()?,
+                        state: i.u8()?,
+                    });
+                }
+                let count = i.u32()? as usize;
+                let mut messages = Vec::with_capacity(count.min(1 << 16));
+                for _ in 0..count {
+                    messages.push(LogMessage {
+                        thread: i.u32()?,
+                        at_ns: i.u64()?,
+                        level: i.u8()?,
+                        target: i.u32()?,
+                        text: i.long_str()?,
+                    });
+                }
+                let live = if i.u8()? != 0 {
+                    let count = i.u32()? as usize;
+                    let mut live = Vec::with_capacity(count.min(1 << 16));
+                    for _ in 0..count {
+                        live.push(LiveAllocations { stack: i.u32()?, count: i.u32()?, bytes: i.u64()?, oldest_ns: i.u64()? });
+                    }
+                    Some(live)
+                } else {
+                    None
+                };
+                let image = if i.u8()? != 0 {
+                    let (at_ns, width, height) = (i.u64()?, i.u16()?, i.u16()?);
+                    let len = i.u32()? as usize;
+                    Some(FrameImage { at_ns, width, height, rgb: i.take(len)?.to_vec() })
+                } else {
+                    None
+                };
+                GamePacket::Frame(ProfileFrame {
+                    index,
+                    start_ns,
+                    end_ns,
+                    spans,
+                    gpu,
+                    counters,
+                    allocations,
+                    samples,
+                    switches,
+                    messages,
+                    live,
+                    image,
+                })
             }
             PROBES => {
                 let count = i.u32()? as usize;
@@ -345,6 +545,35 @@ impl GamePacket {
                     shapes.push(ScheduleShape { schedule, systems, sets, edges, conflicts });
                 }
                 GamePacket::Shapes(shapes)
+            }
+            STACKS => {
+                let count = i.u32()? as usize;
+                let mut stacks = Vec::with_capacity(count.min(1 << 16));
+                for _ in 0..count {
+                    let id = i.u32()?;
+                    let n = i.u16()? as usize;
+                    stacks.push((id, (0..n).map(|_| i.u32()).collect::<io::Result<Vec<_>>>()?));
+                }
+                GamePacket::Stacks(stacks)
+            }
+            MODULES => {
+                let symbol_path = i.long_str()?;
+                let count = i.u32()? as usize;
+                let mut modules = Vec::with_capacity(count.min(4096));
+                for _ in 0..count {
+                    modules.push(Module { base: i.u64()?, size: i.u64()?, path: i.long_str()? });
+                }
+                GamePacket::Modules { symbol_path, modules }
+            }
+            RAW_STACKS => {
+                let count = i.u32()? as usize;
+                let mut stacks = Vec::with_capacity(count.min(1 << 16));
+                for _ in 0..count {
+                    let id = i.u32()?;
+                    let n = i.u16()? as usize;
+                    stacks.push((id, (0..n).map(|_| i.u64()).collect::<io::Result<Vec<_>>>()?));
+                }
+                GamePacket::RawStacks(stacks)
             }
             other => return Err(bad(format!("unknown game packet kind {other}"))),
         };
@@ -516,7 +745,24 @@ mod tests {
             ],
             gpu: vec![GpuPass { name: 9, ms: 6.9, depth: 0 }],
             counters: vec![Counter { name: 4, value: 41288.0 }],
+            allocations: vec![Allocations { name: 1, count: 37, bytes: 9_000_000_000, frees: 30, freed_bytes: 1_000 }],
+            samples: vec![
+                Sample { thread: 0, at_ns: 1_500_000, stack: 2, pc: 0x7ff6_1234_5678, running: true },
+                Sample { thread: 1, at_ns: 900_000, stack: crate::frame::NO_STACK, pc: 0, running: false },
+            ],
+            switches: vec![Switch { thread: 0, at_ns: 1_600_000, on: false, cpu: 11, reason: 32, state: 1 }],
+            messages: vec![LogMessage { thread: 0, at_ns: 2_000_000, level: 2, target: 5, text: "no material".into() }],
+            live: Some(vec![LiveAllocations { stack: 2, count: 3, bytes: 3 << 20, oldest_ns: 1_000 }]),
+            image: Some(FrameImage { at_ns: 1_000_000, width: 2, height: 1, rgb: vec![1, 2, 3, 4, 5, 6] }),
         }));
+        // A frame without a live-allocation measurement or a picture.
+        round_trip_game(GamePacket::Frame(ProfileFrame { index: 43, live: None, image: None, ..Default::default() }));
+        round_trip_game(GamePacket::Stacks(vec![(0, vec![4, 5, 6]), (1, Vec::new())]));
+        round_trip_game(GamePacket::RawStacks(vec![(0, vec![0x7ff6_0000_1000, 0x7ffd_2000_0040]), (1, Vec::new())]));
+        round_trip_game(GamePacket::Modules {
+            symbol_path: "C:/engine/target/dist".into(),
+            modules: vec![Module { base: 0x7ff6_0000_0000, size: 0x4000_0000, path: "C:/engine/dist/renzora.exe".into() }],
+        });
         round_trip_game(GamePacket::Probes(vec![ProbeInfo {
             id: "camera_debug".into(),
             title: "Camera Debug".into(),

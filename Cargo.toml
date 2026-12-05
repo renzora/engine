@@ -644,6 +644,19 @@ strip = "symbols"
 # `target/dist/incremental`.
 incremental = true
 
+# Except for everything outside the workspace members, which here means Bevy's
+# own crates under `bevy/crates/` (crates.io dependencies are never incremental
+# anyway). An incremental crate gives up two things a hot path needs: rustc
+# stops inferring which small functions other crates may inline, so only the
+# ones marked `#[inline]` by hand still inline across a crate boundary, and
+# its code is split into 256 codegen units instead of 16. For an engine
+# crate that is the right trade, because it is edited all day. Bevy is
+# edited only when the maintainer pulls it, and a pull rebuilds those crates
+# from scratch whatever this says, so here incremental only costs runtime
+# speed and the disk its cache takes.
+[profile.dist.package."*"]
+incremental = false
+
 [profile.release]
 # Size-optimised, for what actually ships. `renzora.exe` had reached 187 MB and
 # `renzora-editor.exe` 266 MB, of which 68% was `.text` — monomorphized generic

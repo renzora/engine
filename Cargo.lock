@@ -6887,8 +6887,10 @@ dependencies = [
  "renzora_rmip",
  "renzora_rvg",
  "renzora_svg",
+ "rustc-demangle",
  "serde",
  "serde_json",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6927,6 +6929,7 @@ dependencies = [
  "renzora_companion_proto",
  "renzora_log_api",
  "renzora_scene_api",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7118,6 +7121,7 @@ dependencies = [
  "bevy",
  "raw-window-handle",
  "renzora_animation_api",
+ "renzora_diagnostics_api",
  "renzora_editor_api",
  "renzora_ember",
  "renzora_log_api",
@@ -8040,7 +8044,11 @@ dependencies = [
  "renzora_diagnostics_api",
  "renzora_platform_api",
  "renzora_project_api",
+ "renzora_scripting_api",
+ "renzora_world_api",
  "serde_json",
+ "toml 0.8.23",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -9151,6 +9159,12 @@ name = "rtrb"
 version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fae8ee26b0371a29a77d2b2d6b3ae13aa81def6f9bf1b1b92a32d279a5e709b7"
+
+[[package]]
+name = "rustc-demangle"
+version = "0.1.28"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b74b56ffa8bb2830709a538c2cbcae9aa062db0d2a42563bfb09bdaae44020eb"
 
 [[package]]
 name = "rustc-hash"

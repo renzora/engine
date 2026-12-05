@@ -65,7 +65,10 @@ pub fn drive(
     let editor = session.is_some_and(|s| s.is_editor());
     if *state == RustToolchain::Unknown && editor {
         if let Some(sdk_dir) = crate::sdk_dir() {
-            tasks.check = Some(AsyncComputeTaskPool::get().spawn(async move { check(sdk_dir) }));
+            tasks.check = Some(AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+                async move { check(sdk_dir) },
+                bevy::log::info_span!("task", name = "rust toolchain check"),
+            )));
             *state = RustToolchain::Checking;
         } else {
             // No SDK beside the editor: nothing could build either way, and the
@@ -107,7 +110,10 @@ pub fn drive(
                 console_info("Rust", format!("Installing Rust {version}."));
                 let v = version.clone();
                 tasks.install = Some(
-                    AsyncComputeTaskPool::get().spawn(async move { install(&v, rustup_installed) }),
+                    AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+                        async move { install(&v, rustup_installed) },
+                        bevy::log::info_span!("task", name = "rust toolchain install"),
+                    )),
                 );
                 *state = RustToolchain::Installing { version };
             }

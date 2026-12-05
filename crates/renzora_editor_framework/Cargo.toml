@@ -21,6 +21,8 @@ renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }
 renzora_editor_api = { path = "../api/renzora_editor_api" }
+# `bench::BenchArgs`: a bench run is never throttled for being unfocused.
+renzora_diagnostics_api = { path = "../api/renzora_diagnostics_api" }
 bevy = { workspace = true }
 renzora_ui = { path = "../renzora_ui" }
 renzora_theme = { path = "../renzora_theme" }

@@ -26,6 +26,13 @@ impl IndexAllocator {
         self.high_water_mark
     }
 
+    // RENZORA PATCH: how many indices are held right now, for telling a scene whose instances are
+    // all gone from one that still has some (`high_water_mark` cannot, it never shrinks).
+    /// How many indices are held: handed out and neither released nor retired.
+    pub fn live(&self) -> u32 {
+        self.high_water_mark - self.free.len() as u32 - self.retired.len() as u32
+    }
+
     pub fn allocate(&mut self) -> u32 {
         self.free.pop().unwrap_or_else(|| {
             let index = self.high_water_mark;
@@ -228,6 +235,21 @@ mod tests {
         slots.release(0);
         assert_eq!(slots.allocate(), 0);
         assert_eq!(slots.high_water_mark(), 2);
+    }
+
+    // RENZORA PATCH: `live` reaches zero once every index is given back, whatever the high-water
+    // mark says.
+    #[test]
+    fn index_allocator_counts_live_slots_down_to_zero() {
+        let mut slots = IndexAllocator::new();
+        let (a, b, c) = (slots.allocate(), slots.allocate(), slots.allocate());
+        assert_eq!(slots.live(), 3);
+        slots.release(a);
+        slots.retire(b);
+        assert_eq!(slots.live(), 1);
+        slots.recycle_retired();
+        slots.release(c);
+        assert_eq!((slots.live(), slots.high_water_mark()), (0, 3));
     }
 
     #[test]

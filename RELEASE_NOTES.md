@@ -1,8 +1,63 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-05 03:42
+- perf(profiler): the companion names sampled call stacks, so the game being profiled no longer loads its own symbols
+- feat(bench): `cargo renzora bench` records without call-stack sampling unless `--sample` is passed
+
+## 2026-12-05 03:22
+- perf(profiler): call-stack sampling names each function once, no longer reloads symbols every second, and no longer grows the engine's memory while recording
+- feat(profiler): profiles show the CPU used by threads that record no spans, including the profiler's own
+
+## 2026-12-05 02:34
+- feat(profiler): profiles sample every thread's call stack 250 times a second on Windows
+- feat(profiler): profiles show what each thread waited on, including lock contention by the function that took the lock
+- feat(profiler): run as administrator, profiles record exact context switches and per-thread hardware counters
+- feat(profiler): profiles count frees per system and list large allocations still alive with the stack that made them
+- feat(profiler): log lines written while recording travel with their frame
+- feat(profiler): profiles keep a small picture of the window four times a second
+- feat(companion): the Profiler screen shows the sampled functions and waits in view, the window's picture, log marks on the timeline and a source view
+
+## 2026-12-05 01:41
+- perf(profiler): recording a profile no longer allocates new event buffers every frame
+- fix(profiler): a thread's time inside systems no longer counts the schedule wrappers, so the main thread is no longer reported as stalled
+
+## 2026-12-05 00:26
+- feat(profiler): profiles show how many heap allocations each system makes per frame
+- feat(profiler): profiles show each thread's time on a core beside its time inside systems
+- feat(profiler): profiles name the resources holding the most GPU memory
+- feat(profiler): background tasks such as scene parsing, thumbnails and script builds appear in profiles
+- feat(companion): the Profiler screen graphs CPU, RAM, GPU memory and allocations, and lists each frame's heaviest allocators
+
+## 2026-12-04 23:59
+- feat(profiler): profiles record CPU use by the engine and by other programs, RAM, and GPU memory
+- feat(profiler): each GPU pass in a profile shows its CPU encode time and shader invocation counts
+
+## 2026-12-04 20:00
+- feat(profiler): `cargo renzora bench` profiles a project in an off-screen editor and compares the result with a saved run
+- feat(plugin): `--no-plugins` starts the engine without loading any native plugin
+- perf(editor): the dock layout is no longer re-saved every second when nothing about it changed
+- perf(render): turning Solari off no longer leaves its ray tracing structure being rebuilt every frame
+- fix(profiler): the GPU time of a frame now includes passes nested in an untimed group, such as Solari's
+- fix(render): SSAO stops when the scene's World Environment is deleted or the scene is closed
+- feat(profiler): `cargo renzora bench --scenario` measures a list of settings in one run, each recorded on its own
+- fix(scripting): `set` works on fields of components that hold arrays, such as the World Environment's fog and SSAO settings
+- perf(editor): the viewport's check for scene changes costs less each frame
+
+## 2026-12-04 19:10
+- perf(viewport): the check for whether the viewport needs to redraw skips unchanged entities much faster
+
+## 2026-12-04 18:40
+- perf(build): Bevy's crates are compiled without incremental in `dist` builds so the engine can inline across them
+
 ## 2026-12-04 13:13
 - docs: the r1-alpha8 docs are rewritten as a Making Games track with editor screenshots and an Engine Development track
 - fix(scripting): the new Rust script template no longer mentions Lua
+
+## 2026-12-04 07:38
+- fix(render): sky lighting is no longer wrong after opening a scene whose camera has a sky
+
+## 2026-12-04 07:22
+- fix(render): opening a scene whose camera has a sky no longer panics in the atmosphere probe while the editor loads
 
 ## 2026-12-04 06:59
 - fix(render): meshes no longer build ray tracing structures while Solari is off, which leaked GPU memory on every scene reload

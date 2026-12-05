@@ -156,6 +156,7 @@ fn start_stream_inner(world: &mut World, path: &Path, spawn_parent: Option<Entit
     let registry = world.resource::<AppTypeRegistry>().clone();
     let task_path = path.to_path_buf();
 
+    use bevy::log::tracing::Instrument;
     let task = AsyncComputeTaskPool::get().spawn(async move {
         // Vfs (rpak archive) first — normalize to a forward-slash archive key.
         let content = vfs.as_ref().and_then(|vfs| {
@@ -195,7 +196,8 @@ fn start_stream_inner(world: &mut World, path: &Path, spawn_parent: Option<Entit
             pruned_orphans,
             pruned_ui,
         }))
-    });
+    }
+    .instrument(bevy::log::info_span!("task", name = "scene parse")));
 
     world.resource_mut::<SceneStreams>().streams.push(SceneStream {
         path_str,

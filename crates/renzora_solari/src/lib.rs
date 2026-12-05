@@ -1194,7 +1194,10 @@ fn traceable_mesh(
     // The copy is built on a worker thread from a copy of the source, and
     // picked up above on a later frame.
     let source = mesh.clone();
-    let task = AsyncComputeTaskPool::get().spawn(async move { build_raytracing_proxy(&source) });
+    let task = AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move { build_raytracing_proxy(&source) },
+        bevy::log::info_span!("task", name = "solari ray tracing proxy"),
+    ));
     proxies.copying.insert(handle.id(), task);
     Traceable::Loading
 }
@@ -1241,7 +1244,10 @@ fn conform_in_background(
     let Some(source) = meshes.get(handle).cloned() else {
         return Traceable::Loading;
     };
-    let task = AsyncComputeTaskPool::get().spawn(async move { conform(source) });
+    let task = AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move { conform(source) },
+        bevy::log::info_span!("task", name = "solari mesh conform"),
+    ));
     proxies.conforming.insert(id, task);
     Traceable::Loading
 }

@@ -525,10 +525,14 @@ fn generate_lip_sync(world: &mut World) {
     };
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_string();
     let file = path.clone();
-    let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(async move {
-        let decoded = std::fs::read(&file).map_err(|e| e.to_string()).and_then(|b| renzora_audio::decode::decode(b, &ext))?;
-        Ok(super::lipsync::envelope(&decoded.samples, decoded.sample_rate, 2, LIP_SYNC_FPS))
-    });
+    use bevy::log::tracing::Instrument;
+    let task = bevy::tasks::AsyncComputeTaskPool::get().spawn(
+        async move {
+            let decoded = std::fs::read(&file).map_err(|e| e.to_string()).and_then(|b| renzora_audio::decode::decode(b, &ext))?;
+            Ok(super::lipsync::envelope(&decoded.samples, decoded.sample_rate, 2, LIP_SYNC_FPS))
+        }
+        .instrument(bevy::log::info_span!("task", name = "lip sync envelope")),
+    );
     world.insert_resource(LipSyncTask { task, path });
 }
 

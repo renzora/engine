@@ -67,7 +67,10 @@ fn start(world: &mut World, terrain: Entity) -> Result<(), String> {
     let control = EvalControl::new();
     let ctl = control.clone();
     // No cache: a build's fields are full size and are not reused.
-    let task = AsyncComputeTaskPool::get().spawn(async move { evaluate(&graph, &req, &mut EvalCache::with_capacity(0), &ctl) });
+    let task = AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move { evaluate(&graph, &req, &mut EvalCache::with_capacity(0), &ctl) },
+        bevy::log::info_span!("task", name = "terrain graph build"),
+    ));
     jobs.jobs.push(Job { terrain, task, control });
     Ok(())
 }

@@ -19,6 +19,11 @@ renzora_log_api = { path = "../renzora_log_api" }
 # companion can link it without Bevy.
 renzora_companion_proto = { path = "../../renzora_companion_proto" }
 
+[target.'cfg(windows)'.dependencies]
+# Each recorded thread's OS id, so the profiler can read its CPU time, and the
+# allocator's stack capture for large allocations.
+windows-sys = { version = "0.61", features = ["Win32_System_Threading", "Win32_System_Diagnostics_Debug"] }
+
 [features]
 # What the debug panels read: the material and script perf tables, plus the two
 # count resources their owners publish. Turned on by `renzora_shader` and

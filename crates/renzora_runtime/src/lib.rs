@@ -519,6 +519,10 @@ pub fn add_default_rendering(app: &mut App, is_editor: bool) {
     // its user's backend, a game for its project's. See `renderer_backend`.
     #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
     let backend_choice = renderer_backend::select(is_editor);
+    #[cfg(not(target_arch = "wasm32"))]
+    use renzora_diagnostics_api::bench::{BenchArgs, OFFSCREEN as BENCH_AT, SIZE as BENCH_SIZE};
+    #[cfg(not(target_arch = "wasm32"))]
+    let bench = BenchArgs::active();
     let plugins = DefaultPlugins
             .set(RenderPlugin {
                 render_creation: RenderCreation::Automatic(Box::new(platform_wgpu_settings())),
@@ -591,17 +595,35 @@ pub fn add_default_rendering(app: &mut App, is_editor: bool) {
                     // down to a launcher is a visible flinch, and on Windows a
                     // post-creation resize of an undecorated window has its own
                     // outer-vs-inner size problems (see `decorations` above).
+                    //
+                    // A bench run (`--bench`) instead gets a fixed size in a
+                    // shown window beyond every monitor, from its first frame:
+                    // see `renzora_diagnostics_api::bench` for why shown and
+                    // not hidden. `renzora_profiler::bench` keeps it there when
+                    // the splash maximizes it or a saved layout moves it.
                     #[cfg(not(target_arch = "wasm32"))]
-                    resolution: if is_editor {
+                    resolution: if bench {
+                        bevy::window::WindowResolution::new(BENCH_SIZE.0, BENCH_SIZE.1)
+                    } else if is_editor {
                         bevy::window::WindowResolution::new(SPLASH_WINDOW.0, SPLASH_WINDOW.1)
                     } else {
                         default()
                     },
                     #[cfg(not(target_arch = "wasm32"))]
-                    position: if is_editor {
+                    position: if bench {
+                        bevy::window::WindowPosition::At(IVec2::new(BENCH_AT.0, BENCH_AT.1))
+                    } else if is_editor {
                         bevy::window::WindowPosition::Centered(
                             bevy::window::MonitorSelection::Primary,
                         )
+                    } else {
+                        default()
+                    },
+                    #[cfg(not(target_arch = "wasm32"))]
+                    skip_taskbar: bench,
+                    #[cfg(not(target_arch = "wasm32"))]
+                    present_mode: if bench {
+                        bevy::window::PresentMode::AutoNoVsync
                     } else {
                         default()
                     },

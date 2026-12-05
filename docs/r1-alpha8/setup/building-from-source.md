@@ -62,7 +62,7 @@ A full disk does not fail cleanly. rustc writes truncated `.rmeta` and `.rlib` f
 
 Even within `dist`, cargo keeps a separate copy of every crate for each way it is compiled: `check` output is stored apart from `build` output, and a different feature set compiles a second Bevy. So use the per-crate commands above for iterating on one crate, and go through `cargo renzora dist` for a whole-workspace build. When you want every error a workspace build has rather than the stop at the first failing crate, rerun the command it printed with `--keep-going` added.
 
-`dist` inherits `release` with `opt-level = 2`, no LTO, stripped symbols and incremental compilation: fast to link, which is what you want all day. The size-optimised `release` profile exists for shipping and is described in [Releases](/docs/r1-alpha8/contributing/releases#build-profiles).
+`dist` inherits `release` with `opt-level = 2`, no LTO, stripped symbols and incremental compilation: fast to link, which is what you want all day. Bevy's own crates are the exception and build without incremental, because an incremental crate loses cross-crate inlining and Bevy only changes when it is pulled. The size-optimised `release` profile exists for shipping and is described in [Releases](/docs/r1-alpha8/contributing/releases#build-profiles).
 
 ## `cargo renzora` commands
 

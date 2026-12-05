@@ -61,6 +61,9 @@ struct Client {
     next_frame: u64,
     names_sent: u32,
     threads_sent: u32,
+    stacks_sent: u32,
+    /// The revision of the module list this companion last got.
+    modules_sent: Option<u64>,
     /// The revision of the systems list this companion last got.
     systems_sent: u64,
     /// The probes this companion is showing; set by its reader thread.
@@ -169,7 +172,12 @@ fn announce(port: u16, lan: bool, name: String) {
 
 /// Take in new companions, follow what they ask for, and send each the frames
 /// it has not had. After `collect_frame`, so the newest frame goes out at once.
-pub(crate) fn stream(server: Option<ResMut<Server>>, profiler: Res<Profiler>, access: Option<Res<ProfilingAccess>>) {
+pub(crate) fn stream(
+    server: Option<ResMut<Server>>,
+    profiler: Res<Profiler>,
+    access: Option<Res<ProfilingAccess>>,
+    bench: Option<Res<crate::bench::Bench>>,
+) {
     let Some(mut server) = server else { return };
     let server = &mut *server;
 
@@ -185,13 +193,20 @@ pub(crate) fn stream(server: Option<ResMut<Server>>, profiler: Res<Profiler>, ac
     server.clients.retain(|c| c.alive.load(Ordering::Relaxed));
 
     let recording = server.clients.iter().any(|c| c.recording.load(Ordering::Relaxed));
-    if recording != profiling::is_recording() {
+    // A bench run records with no companion asking, and switches recording
+    // itself; left alone here, this would turn it off every frame.
+    let bench = bench.is_some_and(|b| b.recording());
+    if recording != profiling::is_recording() && !bench {
         profiling::set_recording(recording);
     }
     if !recording {
         return;
     }
 
+    // Every stack a frame below uses was interned before the frame was
+    // collected, so before this count.
+    let stack_count = profiling::stack_count();
+    let (modules_revision, modules) = crate::sampler::modules();
     let name_count = profiling::name_count();
     let thread_count = profiling::thread_count();
     let mut dropped = 0;
@@ -218,6 +233,22 @@ pub(crate) fn stream(server: Option<ResMut<Server>>, profiler: Res<Profiler>, ac
                 continue;
             }
             client.threads_sent = thread_count;
+        }
+        // The modules, then the raw stacks the companion names with them,
+        // before the frames that use them.
+        if client.modules_sent != Some(modules_revision) {
+            let packet = GamePacket::Modules { symbol_path: crate::sampler::symbol_path(), modules: modules.clone() };
+            if !send(Outgoing::Packet(packet.encode())) {
+                continue;
+            }
+            client.modules_sent = Some(modules_revision);
+        }
+        if client.stacks_sent < stack_count {
+            let stacks = profiling::stacks_from(client.stacks_sent).into_iter().take_while(|(id, _)| *id < stack_count).collect();
+            if !send(Outgoing::Packet(GamePacket::RawStacks(stacks).encode())) {
+                continue;
+            }
+            client.stacks_sent = stack_count;
         }
         // After the names, which carry the systems' names.
         let (systems_revision, systems, shapes) = profiler.systems();
@@ -322,6 +353,8 @@ fn connect(stream: TcpStream, access: Option<&ProfilingAccess>, profiler: &Profi
         next_frame: profiler.frames().next_back().map_or(0, |f| f.index + 1),
         names_sent: 0,
         threads_sent: 0,
+        stacks_sent: 0,
+        modules_sent: None,
         systems_sent: 0,
         watching,
         acts,

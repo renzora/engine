@@ -157,18 +157,21 @@ pub fn scan_on_project_open(
     // the previous build still loaded and nothing logged). So the breadth is
     // deliberate, and the cost of it is paid off the main thread.
     let root = project.path.clone();
-    watcher.scan = Some(AsyncComputeTaskPool::get().spawn(async move {
-        // Stat in the same task: a `metadata` call per script is small next to
-        // the walk, but it is the same kind of blocking work and there is no
-        // reason to hand it back to the main thread.
-        crate::collect_project_scripts(&root)
-            .into_iter()
-            .filter_map(|src| {
-                let mtime = std::fs::metadata(&src).and_then(|m| m.modified()).ok()?;
-                Some((src, mtime))
-            })
-            .collect()
-    }));
+    watcher.scan = Some(AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move {
+            // Stat in the same task: a `metadata` call per script is small next to
+            // the walk, but it is the same kind of blocking work and there is no
+            // reason to hand it back to the main thread.
+            crate::collect_project_scripts(&root)
+                .into_iter()
+                .filter_map(|src| {
+                    let mtime = std::fs::metadata(&src).and_then(|m| m.modified()).ok()?;
+                    Some((src, mtime))
+                })
+                .collect()
+        },
+        bevy::log::info_span!("task", name = "rust script scan"),
+    )));
 }
 
 /// Build scripts that changed on disk, and land the opening walk when it
@@ -310,14 +313,17 @@ pub fn watch(
         let sdk_dir = sdk_dir.clone();
         let project_path = project_path.clone();
         let build_src = src.clone();
-        let task = AsyncComputeTaskPool::get().spawn(async move {
-            // The SDK is re-read in the task rather than shared: it is a small
-            // JSON file, and this keeps anything with a lifetime out of the
-            // closure.
-            let sdk = renzora_plugin_build::Sdk::load(sdk_dir)
-                .map_err(|e| e.to_string())?;
-            crate::build_to_path(&sdk, &project_path, &build_src)
-        });
+        let task = AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+            async move {
+                // The SDK is re-read in the task rather than shared: it is a small
+                // JSON file, and this keeps anything with a lifetime out of the
+                // closure.
+                let sdk = renzora_plugin_build::Sdk::load(sdk_dir)
+                    .map_err(|e| e.to_string())?;
+                crate::build_to_path(&sdk, &project_path, &build_src)
+            },
+            bevy::log::info_span!("task", name = "rust script build"),
+        ));
         watcher.building.insert(src, task);
     }
 }

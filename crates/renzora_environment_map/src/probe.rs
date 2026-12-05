@@ -138,7 +138,10 @@ pub fn apply_reflection_probe_source(
                     // (the skybox can use the same file).
                     let src = src.clone();
                     st.converting = Some(
-                        bevy::tasks::AsyncComputeTaskPool::get().spawn(async move { equirect_to_pot_cube(&src) }),
+                        bevy::tasks::AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+                            async move { equirect_to_pot_cube(&src) },
+                            bevy::log::info_span!("task", name = "environment map to cube"),
+                        )),
                     );
                     None
                 } else {

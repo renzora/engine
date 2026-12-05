@@ -149,6 +149,9 @@ pub(crate) enum Command {
 }
 
 /// One message from the server, as the window reads it.
+///
+/// Mostly frames: see `crate::games::Incoming` for why the packet is not boxed.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum Received {
     Line(ToWindow),
     Packet(GamePacket, bool),

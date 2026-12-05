@@ -50,8 +50,10 @@ static DROPPED: AtomicU64 = AtomicU64::new(0);
 /// [`dropped`] and discarded. A million is many seconds of a busy thread.
 const MAX_PENDING: usize = 1 << 20;
 
-/// Start or stop recording. Off by default.
+/// Start or stop recording. Off by default. Large allocations are tracked
+/// while recording (see [`crate::allocations`]).
 pub fn set_recording(on: bool) {
+    crate::allocations::set_tracking(on);
     RECORDING.store(on, Ordering::Relaxed);
 }
 
@@ -137,14 +139,115 @@ pub fn names_from(first: u32) -> Vec<(u32, String)> {
         .collect()
 }
 
+// ── Call stacks ─────────────────────────────────────────────────────────────
+
+#[derive(Default)]
+struct Stacks {
+    ids: HashMap<Vec<u64>, u32>,
+    list: Vec<Vec<u64>>,
+}
+
+fn stacks() -> &'static Mutex<Stacks> {
+    static STACKS: OnceLock<Mutex<Stacks>> = OnceLock::new();
+    STACKS.get_or_init(Default::default)
+}
+
+/// The id for a call stack of return addresses, innermost first, the same
+/// one every time. A stream sends each stack once, like a name, and samples
+/// and allocations refer to it by number. The addresses stay unnamed here:
+/// the companion names them, so the game never loads a PDB.
+///
+/// A sample's innermost address is not part of its stack (see the
+/// companion protocol's `Sample::pc`): it differs in nearly every sample,
+/// while the call paths above it number in the thousands, so the table stays
+/// small for a whole session.
+pub fn intern_stack(frames: &[u64]) -> u32 {
+    let mut stacks = stacks().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(&id) = stacks.ids.get(frames) {
+        return id;
+    }
+    let id = stacks.list.len() as u32;
+    stacks.list.push(frames.to_vec());
+    stacks.ids.insert(frames.to_vec(), id);
+    id
+}
+
+/// How many stacks are interned; with [`stacks_from`], what a stream sends.
+pub fn stack_count() -> u32 {
+    stacks().lock().unwrap_or_else(|e| e.into_inner()).list.len() as u32
+}
+
+/// Every stack with an id of `first` or more, in id order.
+pub fn stacks_from(first: u32) -> Vec<(u32, Vec<u64>)> {
+    let stacks = stacks().lock().unwrap_or_else(|e| e.into_inner());
+    stacks.list.iter().enumerate().skip(first as usize).map(|(id, s)| (id as u32, s.clone())).collect()
+}
+
+// ── Log lines ───────────────────────────────────────────────────────────────
+
+/// One log line written while recording. See `renzora_companion_proto`'s
+/// `LogMessage`, which this becomes.
+pub use renzora_companion_proto::frame::LogMessage;
+
+/// Log lines a recording may hold undrained. Past it, lines are dropped: a
+/// system logging every frame for minutes must not grow memory without end.
+const MAX_MESSAGES: usize = 16_384;
+
+fn messages() -> &'static Mutex<Vec<LogMessage>> {
+    static MESSAGES: OnceLock<Mutex<Vec<LogMessage>>> = OnceLock::new();
+    MESSAGES.get_or_init(Default::default)
+}
+
+/// Take every log line recorded since the last call.
+pub fn drain_messages() -> Vec<LogMessage> {
+    std::mem::take(&mut *messages().lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Gathers an event's text: its `message` field, then the other fields as
+/// `name=value`.
+#[derive(Default)]
+struct MessageText(String);
+
+impl Visit for MessageText {
+    fn record_str(&mut self, field: &Field, value: &str) {
+        self.add(field, value);
+    }
+    fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
+        self.add(field, &format!("{value:?}"));
+    }
+}
+
+impl MessageText {
+    fn add(&mut self, field: &Field, value: &str) {
+        if field.name() == "message" {
+            if self.0.is_empty() {
+                self.0 = value.to_string();
+            } else {
+                self.0.insert_str(0, &format!("{value} "));
+            }
+        } else {
+            if !self.0.is_empty() {
+                self.0.push(' ');
+            }
+            self.0.push_str(&format!("{}={value}", field.name()));
+        }
+    }
+}
+
 // ── Per-thread buffers ──────────────────────────────────────────────────────
 
 struct ThreadBuffer {
     id: u32,
     name: String,
+    /// The operating system's id for the thread, so its CPU time can be read
+    /// from another thread (see [`os_threads`]). 0 where there is none.
+    os_id: u64,
     /// Locked once per event by its own thread and once per frame by the
     /// drain, so it is all but never contended.
     pending: Mutex<Vec<SpanEvent>>,
+    /// The buffer handed back by [`recycle`], emptied, to swap in at the next
+    /// drain.
+    spare: Mutex<Vec<SpanEvent>>,
 }
 
 fn threads() -> &'static Mutex<Vec<Arc<ThreadBuffer>>> {
@@ -156,11 +259,20 @@ thread_local! {
     static LOCAL: RefCell<Option<Arc<ThreadBuffer>>> = const { RefCell::new(None) };
 }
 
-fn push(event: SpanEvent) {
+/// Run `f` with the calling thread's buffer, made the first time.
+///
+/// A thread the sampler listed before it recorded anything (see
+/// [`register_thread`]) already has a buffer under its operating-system id;
+/// that one is taken over, so the thread keeps one id and one lane.
+fn with_local<R>(f: impl FnOnce(&ThreadBuffer) -> R) -> R {
     LOCAL.with(|local| {
         let mut local = local.borrow_mut();
         let buffer = local.get_or_insert_with(|| {
             let mut all = threads().lock().unwrap_or_else(|e| e.into_inner());
+            let os_id = os_thread_id();
+            if let Some(known) = all.iter().find(|b| os_id != 0 && b.os_id == os_id) {
+                return known.clone();
+            }
             let current = std::thread::current();
             let buffer = Arc::new(ThreadBuffer {
                 id: all.len() as u32,
@@ -168,11 +280,19 @@ fn push(event: SpanEvent) {
                     .name()
                     .map(str::to_string)
                     .unwrap_or_else(|| format!("{:?}", current.id())),
+                os_id,
                 pending: Mutex::new(Vec::new()),
+                spare: Mutex::new(Vec::new()),
             });
             all.push(buffer.clone());
             buffer
         });
+        f(buffer)
+    })
+}
+
+fn push(event: SpanEvent) {
+    with_local(|buffer| {
         let mut pending = buffer.pending.lock().unwrap_or_else(|e| e.into_inner());
         if pending.len() < MAX_PENDING {
             pending.push(event);
@@ -182,18 +302,43 @@ fn push(event: SpanEvent) {
     });
 }
 
+/// Give a thread that records no spans of its own an id, so the sampler's
+/// and the scheduler's records of it have a lane: the window's event loop
+/// before it enters a system, the GPU driver's threads, the audio thread.
+/// Returns the id it already has if it is known.
+pub fn register_thread(os_id: u64, name: String) -> u32 {
+    let mut all = threads().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(known) = all.iter().find(|b| b.os_id == os_id) {
+        return known.id;
+    }
+    let id = all.len() as u32;
+    all.push(Arc::new(ThreadBuffer {
+        id,
+        name,
+        os_id,
+        pending: Mutex::new(Vec::new()),
+        spare: Mutex::new(Vec::new()),
+    }));
+    id
+}
+
 /// Take every event recorded since the last call, per thread. Threads with
 /// nothing new are left out.
 pub fn drain() -> Vec<ThreadEvents> {
     let all = threads().lock().unwrap_or_else(|e| e.into_inner()).clone();
     all.iter()
         .filter_map(|buffer| {
+            // The buffer given back last frame, or else a new one with room
+            // for as many as the thread just recorded: a thread records about
+            // the same each frame, and an empty Vec would regrow through a
+            // dozen reallocations every frame, on the recording thread.
+            // Recycled, the buffers cost no allocation at all; a new one each
+            // frame was about 900 KB a frame in a busy editor, the profiler
+            // the heaviest allocator in its own profile.
+            let spare = std::mem::take(&mut *buffer.spare.lock().unwrap_or_else(|e| e.into_inner()));
             let mut pending = buffer.pending.lock().unwrap_or_else(|e| e.into_inner());
-            // Left with room for as many as it just held: a thread records
-            // about the same each frame, and an empty Vec would regrow through
-            // a dozen reallocations every frame, on the recording thread.
-            let room = pending.len();
-            let events = std::mem::replace(&mut *pending, Vec::with_capacity(room));
+            let replacement = if spare.capacity() >= pending.len() { spare } else { Vec::with_capacity(pending.len()) };
+            let events = std::mem::replace(&mut *pending, replacement);
             drop(pending);
             (!events.is_empty()).then_some(ThreadEvents {
                 thread: buffer.id,
@@ -201,6 +346,51 @@ pub fn drain() -> Vec<ThreadEvents> {
             })
         })
         .collect()
+}
+
+/// Hand a drained buffer back once its events are read, so the next [`drain`]
+/// swaps it in instead of allocating. Optional: a buffer not given back is
+/// simply freed.
+pub fn recycle(drained: ThreadEvents) {
+    let all = threads().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(buffer) = all.get(drained.thread as usize) {
+        let mut events = drained.events;
+        events.clear();
+        let mut spare = buffer.spare.lock().unwrap_or_else(|e| e.into_inner());
+        if events.capacity() > spare.capacity() {
+            *spare = events;
+        }
+    }
+}
+
+/// Every thread that has recorded anything: its recorder id, its name and
+/// its operating-system id (0 where unknown), for reading each thread's CPU
+/// time from outside it.
+pub fn os_threads() -> Vec<(u32, String, u64)> {
+    let all = threads().lock().unwrap_or_else(|e| e.into_inner());
+    all.iter().map(|b| (b.id, b.name.clone(), b.os_id)).collect()
+}
+
+/// The calling thread's id as the operating system knows it.
+#[cfg(windows)]
+pub fn os_thread_id() -> u64 {
+    // SAFETY: no arguments, no preconditions.
+    u64::from(unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() })
+}
+
+/// The calling thread's id as the operating system knows it, from the
+/// `/proc/thread-self` link, which names `<pid>/task/<tid>`.
+#[cfg(target_os = "linux")]
+pub fn os_thread_id() -> u64 {
+    std::fs::read_link("/proc/thread-self")
+        .ok()
+        .and_then(|p| p.file_name()?.to_str()?.parse().ok())
+        .unwrap_or(0)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn os_thread_id() -> u64 {
+    0
 }
 
 /// How many threads have recorded anything; ids run from 0 to this.
@@ -482,6 +672,37 @@ where
             record(id, &ctx, Edge::Exit);
         }
     }
+
+    /// A log line, kept with its thread and time so the timeline can show it
+    /// where it happened: a warning that fires on the slow frame is often the
+    /// reason it was slow.
+    fn on_event(&self, event: &bevy::log::tracing::Event<'_>, _ctx: Context<'_, S>) {
+        if !is_recording() {
+            return;
+        }
+        let mut text = MessageText::default();
+        event.record(&mut text);
+        let meta = event.metadata();
+        use bevy::log::tracing::Level;
+        let level = match *meta.level() {
+            Level::ERROR => 1,
+            Level::WARN => 2,
+            Level::INFO => 3,
+            Level::DEBUG => 4,
+            Level::TRACE => 5,
+        };
+        let message = LogMessage {
+            thread: with_local(|b| b.id),
+            at_ns: now_ns(),
+            level,
+            target: intern(meta.target()),
+            text: text.0,
+        };
+        let mut all = messages().lock().unwrap_or_else(|e| e.into_inner());
+        if all.len() < MAX_MESSAGES {
+            all.push(message);
+        }
+    }
 }
 
 fn record<S>(id: &Id, ctx: &Context<'_, S>, edge: Edge)
@@ -498,15 +719,20 @@ where
             name
         }
     };
+    let [allocs, alloc_bytes, frees, free_bytes] = crate::allocations::thread_counts();
     push(SpanEvent {
         at_ns: now_ns(),
         name,
         edge,
+        allocs,
+        alloc_bytes,
+        frees,
+        free_bytes,
     });
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use bevy::log::tracing;
     use bevy::log::tracing_subscriber::prelude::*;
@@ -514,7 +740,7 @@ mod tests {
 
     /// The recorder's state is process-wide, so tests that switch it take
     /// turns.
-    static SERIAL: Mutex<()> = Mutex::new(());
+    pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
 
     fn events_for_this_thread(drained: Vec<ThreadEvents>) -> Vec<SpanEvent> {
         let me = LOCAL.with(|l| l.borrow().as_ref().map(|b| b.id));
@@ -555,6 +781,84 @@ mod tests {
             ]
         );
         assert!(events.windows(2).all(|w| w[0].at_ns <= w[1].at_ns));
+    }
+
+    /// A log line written while recording is kept with its level, module and
+    /// fields; one written while not is not.
+    #[test]
+    fn log_lines_are_kept_while_recording() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let subscriber = Registry::default().with(ProfileLayer);
+        tracing::subscriber::with_default(subscriber, || {
+            drain_messages();
+            tracing::warn!("before");
+            set_recording(true);
+            tracing::warn!(entity = 7, "no material on mesh");
+            set_recording(false);
+        });
+        let lines = drain_messages();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(lines[0].level, 2);
+        assert_eq!(lines[0].text, "no material on mesh entity=7");
+        assert_eq!(name(lines[0].target).as_deref(), Some(module_path!()));
+    }
+
+    /// A thread listed before it records keeps that id once it does.
+    #[test]
+    fn a_registered_thread_keeps_its_id_when_it_records() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (go, wait) = std::sync::mpsc::channel::<()>();
+        let worker = std::thread::spawn(move || {
+            tx.send(os_thread_id()).unwrap();
+            wait.recv().unwrap();
+            with_local(|b| b.id)
+        });
+        let os_id = rx.recv().unwrap();
+        let listed = register_thread(os_id, "worker".into());
+        assert_eq!(register_thread(os_id, "again".into()), listed, "listed once");
+        go.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), listed);
+    }
+
+    #[test]
+    fn a_stack_is_interned_once() {
+        let a = intern_stack(&[901, 902, 903]);
+        let b = intern_stack(&[901, 902]);
+        assert_ne!(a, b);
+        assert_eq!(intern_stack(&[901, 902, 903]), a);
+        let sent = stacks_from(a);
+        assert_eq!(sent[0], (a, vec![901, 902, 903]));
+    }
+
+    /// A recycled buffer is the one the next drain hands out, empty, so a
+    /// steady recording allocates no new event buffers.
+    #[test]
+    fn a_recycled_buffer_is_reused_by_the_next_drain() {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let subscriber = Registry::default().with(ProfileLayer);
+        let me = |drained: Vec<ThreadEvents>| {
+            let id = LOCAL.with(|l| l.borrow().as_ref().map(|b| b.id));
+            drained.into_iter().find(|t| Some(t.thread) == id)
+        };
+        tracing::subscriber::with_default(subscriber, || {
+            set_recording(true);
+            drain();
+            for _ in 0..50 {
+                drop(tracing::info_span!("work").entered());
+            }
+            let first = me(drain()).expect("this thread's events");
+            let pointer = first.events.as_ptr();
+            recycle(first);
+            drop(tracing::info_span!("work").entered());
+            // This drain swapped the recycled buffer in for recording.
+            drain();
+            drop(tracing::info_span!("work").entered());
+            let second = me(drain()).expect("this thread's events");
+            set_recording(false);
+            assert_eq!(second.events.as_ptr(), pointer, "the recycled buffer came back");
+            assert_eq!(second.events.len(), 2);
+        });
     }
 
     /// The subscriber hands a closed span's id to the next span. The name

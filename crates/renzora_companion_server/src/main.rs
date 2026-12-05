@@ -47,7 +47,9 @@ mod jobs;
 mod link;
 mod log;
 mod render;
+mod sampling;
 mod server;
+mod symbols;
 mod ui;
 mod view;
 mod window;
@@ -56,6 +58,9 @@ mod work;
 fn main() {
     if std::env::args().any(|a| a == window::WINDOW_FLAG) {
         ui::main();
+    }
+    if let Some(code) = analyze_from_args() {
+        std::process::exit(code);
     }
     let Some((port, token)) = link::args() else {
         log::error("started without --companion-port and --companion-token; exiting");
@@ -84,6 +89,72 @@ fn main() {
     link::read_lines(reader, events.clone());
     games::listen(events.clone());
     server::run(incoming, events, writer, games::pairing_key());
+}
+
+/// `--analyze <capture> [--seconds <s>] [--limit <n>] [--out <file>]`: answer
+/// about a saved capture as JSON, with no editor and no window, into `--out`
+/// or else to stdout. `--compare <before.json> <after.json> [--out <file>]`
+/// sets two such answers side by side. What `cargo renzora bench` runs.
+/// `--out` is the dependable form: this is a GUI-subsystem program on Windows,
+/// whose stdout exists only when its parent redirected it. `None` when not
+/// asked, so the companion starts as usual; otherwise the exit code.
+fn analyze_from_args() -> Option<i32> {
+    let args: Vec<String> = std::env::args().collect();
+    let value = |flag: &str| args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1));
+    let write = |text: String| match value("--out") {
+        Some(out) => match std::fs::write(out, text) {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("cannot write {out}: {e}");
+                1
+            }
+        },
+        None => {
+            print!("{text}");
+            0
+        }
+    };
+    // `--compare <before.json> <after.json>`: two `--analyze` answers, side
+    // by side as text.
+    if let Some(i) = args.iter().position(|a| a == "--compare") {
+        let read = |path: Option<&String>| -> Result<serde_json::Value, String> {
+            let path = path.ok_or("--compare needs two analysis files")?;
+            let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
+            serde_json::from_str(&text).map_err(|e| format!("{path}: {e}"))
+        };
+        return Some(match (read(args.get(i + 1)), read(args.get(i + 2))) {
+            (Ok(before), Ok(after)) => write(analysis::compare(&before, &after)),
+            (Err(e), _) | (_, Err(e)) => {
+                eprintln!("{e}");
+                1
+            }
+        });
+    }
+    let path = value("--analyze")?;
+    let seconds = value("--seconds").and_then(|v| v.parse().ok()).unwrap_or(0.0);
+    let limit = value("--limit").and_then(|v| v.parse().ok()).unwrap_or(40);
+    let capture = match capture::Capture::open(std::path::Path::new(path)) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("cannot read {path}: {e}");
+            return Some(1);
+        }
+    };
+    match analysis::offline(&capture, seconds, limit) {
+        Ok(answer) => {
+            // `--text <file>`: the few lines worth printing, beside the JSON.
+            if let Some(text) = value("--text") {
+                if let Err(e) = std::fs::write(text, analysis::headline(&answer)) {
+                    eprintln!("cannot write {text}: {e}");
+                }
+            }
+            Some(write(format!("{answer:#}\n")))
+        }
+        Err(e) => {
+            eprintln!("{path}: {e}");
+            Some(1)
+        }
+    }
 }
 
 /// Ask the OS to schedule the companion below the editor.

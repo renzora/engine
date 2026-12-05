@@ -53,6 +53,25 @@ fn find_registration<'a>(
     })
 }
 
+/// A concrete copy of a reflected component.
+///
+/// `reflect_clone` first, then `FromReflect`: Bevy implements `reflect_clone`
+/// for neither arrays nor anything containing one, so a component with a
+/// `[f32; 3]` colour anywhere in it (`WorldEnvironment`'s fog) could not be
+/// copied, and every write to it through [`set_reflected_field`] failed, as did
+/// [`capture_component`]'s undo snapshot. `FromReflect` builds the value field
+/// by field, and arrays support it.
+fn clone_component(
+    reflected: &dyn bevy::reflect::Reflect,
+    registration: &TypeRegistration,
+) -> Option<Box<dyn bevy::reflect::Reflect>> {
+    reflected.reflect_clone().ok().or_else(|| {
+        registration
+            .data::<bevy::reflect::ReflectFromReflect>()?
+            .from_reflect(reflected.as_partial_reflect())
+    })
+}
+
 /// The reflected component on `entity`, by short type name.
 fn reflect_on<'a>(
     world: &'a World,
@@ -196,9 +215,10 @@ pub fn set_reflected_field(
 ) -> bool {
     let type_registry = world.resource::<AppTypeRegistry>().clone();
     let registry = type_registry.read();
-    let Some(reflect_component) =
-        find_registration(&registry, component_type).and_then(|r| r.data::<ReflectComponent>())
-    else {
+    let Some(registration) = find_registration(&registry, component_type) else {
+        return false;
+    };
+    let Some(reflect_component) = registration.data::<ReflectComponent>() else {
         return false;
     };
     let Some(reflected) = reflect_on(world, entity, &registry, component_type) else {
@@ -207,7 +227,7 @@ pub fn set_reflected_field(
     // Mutate a clone and `apply` the whole component rather than poking the live
     // one: `apply` goes through `Mut`, so change detection fires — which the
     // inspector's two-way bindings and every `Changed<T>` system depend on.
-    let Ok(mut cloned) = reflected.reflect_clone() else {
+    let Some(mut cloned) = clone_component(reflected, registration) else {
         return false;
     };
 
@@ -236,9 +256,8 @@ pub fn capture_component(
 ) -> Option<Box<dyn bevy::reflect::Reflect>> {
     let type_registry = world.resource::<AppTypeRegistry>().clone();
     let registry = type_registry.read();
-    reflect_on(world, entity, &registry, component_type)?
-        .reflect_clone()
-        .ok()
+    let registration = find_registration(&registry, component_type)?;
+    clone_component(reflect_on(world, entity, &registry, component_type)?, registration)
 }
 
 /// Insert a previously [`capture_component`]-ed value back onto `entity`,

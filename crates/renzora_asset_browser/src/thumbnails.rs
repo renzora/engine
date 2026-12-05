@@ -399,9 +399,11 @@ impl ThumbnailCache {
         // reading a PNG would be).
         if is_rmip(&path) {
             let source = path.clone();
-            let task = bevy::tasks::IoTaskPool::get().spawn(async move {
-                renzora_rmip::preview_image(&source, CACHE_THUMB_SIZE).ok()
-            });
+            use bevy::log::tracing::Instrument;
+            let task = bevy::tasks::IoTaskPool::get().spawn(
+                async move { renzora_rmip::preview_image(&source, CACHE_THUMB_SIZE).ok() }
+                    .instrument(bevy::log::info_span!("task", name = "texture thumbnail")),
+            );
             self.rmip.insert(path, task);
             return true;
         }

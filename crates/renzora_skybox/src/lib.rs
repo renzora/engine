@@ -502,7 +502,10 @@ fn sync_skybox(
             // browser's tile of the same file), so it cannot be taken out.
             let source = equirect_image.clone();
             skybox_state.conversion = Some(
-                bevy::tasks::AsyncComputeTaskPool::get().spawn(async move { equirectangular_to_cubemap(&source) }),
+                bevy::tasks::AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+                    async move { equirectangular_to_cubemap(&source) },
+                    bevy::log::info_span!("task", name = "skybox to cube"),
+                )),
             );
             // The panorama was only the conversion's input. Held, a 4K one is
             // 128 MB on the CPU and again on the GPU; `current_path` still says

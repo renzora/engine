@@ -161,7 +161,10 @@ pub(crate) fn provide_default_textures(
             }
             let (bytes, role) = (*bytes, *role);
             let remote = companion.as_ref().map(|c| c.remote());
-            let task = AsyncComputeTaskPool::get().spawn(async move { bake_default(bytes, role, target, remote) });
+            let task = AsyncComputeTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+                async move { bake_default(bytes, role, target, remote) },
+                bevy::log::info_span!("task", name = "terrain surface bake"),
+            ));
             bakes.0.push((path.clone(), task));
         }
     }

@@ -62,6 +62,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod bench;
 mod bevy_source;
 mod bundle;
 mod coverage;
@@ -300,6 +301,12 @@ fn main() -> ExitCode {
             let args: Vec<String> = std::env::args().skip(2).collect();
             wasm::build_and_stage(&repo, &args)
         }
+        // Profile the staged engine on a copy of a project, off-screen and
+        // unattended, and compare with a saved run. See `bench.rs`.
+        "bench" => {
+            let argv: Vec<String> = std::env::args().skip(2).collect();
+            bench::run(&repo, &plat, &argv)
+        }
         // Fail if anything built on Bevy comes from crates.io instead of
         // `bevy/` or `vendor/`. Runs before every build; standalone for CI.
         // See `bevy_source.rs`.
@@ -317,7 +324,8 @@ fn main() -> ExitCode {
             eprintln!(
                 "[xtask] unknown command '{other}' \
                  (expected: run | xr | dist | sdk | wasm [--no-opt] [--no-serve] | profile | \
-                 coverage [--check|--bless] | sync [--check] | check-bevy | remove <crate-name>)"
+                 coverage [--check|--bless] | sync [--check] | check-bevy | remove <crate-name> | \
+                 bench --project <dir>)"
             );
             ExitCode::from(2)
         }

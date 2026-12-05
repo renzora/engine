@@ -19,6 +19,34 @@ renzora_platform_api = { path = "../api/renzora_platform_api" }
 renzora_companion_proto = { path = "../renzora_companion_proto" }
 # Probe reports travel as JSON (see `wire::GamePacket::ProbeReport`).
 serde_json = "1"
+# Bench scenarios (`--bench-scenario`): the file format, and the reflected
+# setter scripts use, so a step addresses a field the way a script does.
+toml = "0.8"
+renzora_scripting_api = { path = "../api/renzora_scripting_api" }
+
+[target.'cfg(windows)'.dependencies]
+# Process CPU time, the machine's CPU time and the process's memory, for the
+# resource counters (`src/resources.rs`); thread suspension, stack unwinding
+# and symbols for the sampler (`src/sampler/`); kernel event tracing for
+# context switches and hardware counters (`src/etw.rs`).
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_Etw",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Kernel",
+    "Win32_System_Memory",
+    "Win32_System_Performance",
+    "Win32_System_ProcessStatus",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_System_WindowsProgramming",
+] }
+
+[dev-dependencies]
+# A real component with nested sections, for the scenario setter's test.
+renzora_world_api = { path = "../api/renzora_world_api" }
 
 [lints]
 workspace = true

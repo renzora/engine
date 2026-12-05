@@ -440,7 +440,10 @@ fn refresh_script_index(
     // `renzora_runtime::init_io_task_pool_with_large_stack` — the headroom a
     // deep recursive directory walk wants.
     let root = project.path.clone();
-    index.task = Some(IoTaskPool::get().spawn(async move { scan_scripts_at(&root, &exts) }));
+    index.task = Some(IoTaskPool::get().spawn(bevy::log::tracing::Instrument::instrument(
+        async move { scan_scripts_at(&root, &exts) },
+        bevy::log::info_span!("task", name = "script scan"),
+    )));
 }
 
 /// Content hash of a scan result — see [`ScriptIndex::hash`].
