@@ -25,6 +25,14 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 #[derive(Resource, Default)]
 pub struct GpuImageSizes(HashMap<AssetId<Image>, UVec2>);
 
+impl GpuImageSizes {
+    /// Forget an image a cache has let go of, so the table does not keep a
+    /// row for every image a long session ever showed.
+    pub fn forget(&mut self, id: AssetId<Image>) {
+        self.0.remove(&id);
+    }
+}
+
 /// Register decoded sRGB RGBA8 pixels as a GPU-only `Image`, remembering its
 /// size so an `ImageNode` showing it can still be laid out.
 pub fn add_gpu_image(

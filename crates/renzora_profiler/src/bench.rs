@@ -381,6 +381,14 @@ fn step(world: &mut World, bench: &mut Bench) {
             }
             profiling::set_recording(false);
             screenshot(world, &bench.step_dir(index), "end.png");
+            // What is held after the recording, not after loading: the load
+            // report is taken the moment loading finishes, and on the Bistro
+            // the GPU went on to gain a gigabyte and 1,600 textures before the
+            // recording started, which only a report from here could name.
+            if let Some(memory) = world.get_resource::<renzora_diagnostics_api::load_timeline::AssetMemory>() {
+                let report = memory.report_in(world);
+                let _ = std::fs::write(bench.step_dir(index).join("memory.txt"), report);
+            }
             if let Some(writer) = bench.writer.take() {
                 let (done, wait) = channel();
                 if writer.send(Outgoing::Finish(done)).is_ok() {

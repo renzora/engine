@@ -197,6 +197,7 @@ impl Plugin for MarketplacePlugin {
                 // Nothing queued and nothing landed means nothing to start or
                 // register; a `request` refills the queue before the next check.
                 thumbs::poll_thumbs.run_if(thumbs::busy),
+                thumbs::forget_idle,
                 avatars::poll_avatars.run_if(avatars::downloads_landed),
             )
                 .run_if(

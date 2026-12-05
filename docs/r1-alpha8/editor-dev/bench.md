@@ -37,6 +37,7 @@ Everything for the newest run is in `target/bench/last/`:
 | `analysis.json` | The full analysis: `summary` (what the MCP `profiler_summary` tool gives), `spikes` (the slowest frames) and `median_frame` (the median frame laid out by thread, with each schedule's critical path). |
 | `summary.txt` | The lines the bench prints. |
 | `start.png`, `end.png` | What the window showed when recording started and when it ended, to check that the project actually opened. |
+| `memory.txt` | The memory breakdown (assets by kind, images on the GPU by source, GPU allocations by label) taken when recording ended. The load report in the log is taken when loading finishes; anything created after that, while settling or recording, shows only here. |
 | `run.json` | The run's settings and frame count. |
 | `compare-<name>.txt` | With `--compare`, the comparison it printed. |
 
@@ -86,6 +87,7 @@ Every profile, from the bench, the companion or the MCP tools, also records what
 | `RAM: page faults (per s)` | |
 | `GPU memory: allocated (MB)`, `GPU memory: reserved (MB)`, `GPU memory: allocations` | What wgpu's allocator has handed out, the memory blocks it holds, and how many allocations. Measured once a second on a thread of its own, since building the report on the render thread would show up as a stall in the same profile. |
 | `GPU memory by label (MB): <label>` | The twelve resource labels holding the most GPU memory, each summed over its allocations. Bevy leaves many resources unlabelled; they add up under `(unlabelled)`. |
+| `GPU objects: <kind>` | Live textures, texture views, buffers, bind groups, samplers and render pipelines, from wgpu's resource registry. wgpu sizes every render pass's, compute pass's and submit's resource tracker to the device's whole range of texture and buffer indices, so every live texture and buffer costs every pass some render-thread CPU, used by that pass or not. Textures and buffers are in the headline and in `--compare`. |
 | `Thread CPU (%): <thread>` | How much of the time each recorded thread was running on a core. |
 | `Thread waiting for a core (%): <thread>` | Linux only: time the thread was ready to run but had no core. |
 

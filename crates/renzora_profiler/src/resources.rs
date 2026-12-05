@@ -67,6 +67,9 @@ impl Machine {
             for (label, bytes) in gpu.largest {
                 values.push((format!("GPU memory by label (MB): {label}"), bytes as f64 / MB));
             }
+            for (kind, count) in gpu.objects {
+                values.push((format!("GPU objects: {kind}"), count as f64));
+            }
         }
         self.counters = values
             .into_iter()
@@ -148,6 +151,8 @@ struct GpuMemory {
     allocations: usize,
     /// The labels holding the most memory, summed per label, largest first.
     largest: Vec<(String, u64)>,
+    /// Live GPU objects by kind, from wgpu's resource registry.
+    objects: Vec<(&'static str, usize)>,
 }
 
 /// How many labels [`GpuMemory::largest`] keeps. Enough to name what fills
@@ -178,7 +183,7 @@ fn summarise<'a>(allocated: u64, reserved: u64, allocations: impl Iterator<Item 
     let mut largest: Vec<(String, u64)> = by_label.into_iter().map(|(l, b)| (l.to_string(), b)).collect();
     largest.sort_by_key(|a| std::cmp::Reverse(a.1));
     largest.truncate(LARGEST_LABELS);
-    GpuMemory { allocated, reserved, allocations: count, largest }
+    GpuMemory { allocated, reserved, allocations: count, largest, objects: Vec::new() }
 }
 
 /// Render-world system: hands the render device to the GPU memory thread
@@ -190,19 +195,39 @@ fn summarise<'a>(allocated: u64, reserved: u64, allocations: impl Iterator<Item 
 /// it is part of. Off it, a frame pays only the allocator's lock while the
 /// list is copied, once a second, and only while recording.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn watch_gpu_memory(device: bevy::prelude::Res<bevy::render::renderer::RenderDevice>) {
+pub(crate) fn watch_gpu_memory(
+    device: bevy::prelude::Res<bevy::render::renderer::RenderDevice>,
+    instance: Option<bevy::prelude::Res<bevy::render::renderer::RenderInstance>>,
+) {
     use bevy::ecs::change_detection::DetectChanges;
     if !device.is_changed() {
         return;
     }
     let device = device.wgpu_device().clone();
+    let instance = instance.map(|i| (**i).clone());
     let report: Report = Box::new(move || {
         device.generate_allocator_report().map(|r| {
-            summarise(
+            let mut gpu = summarise(
                 r.total_allocated_bytes,
                 r.total_reserved_bytes,
                 r.allocations.iter().map(|a| (a.name.as_str(), a.size)),
-            )
+            );
+            // Live objects, because wgpu sizes every pass's and every
+            // submit's resource tracker to the device's whole range of
+            // texture and buffer indices, not to what the pass uses: each
+            // live texture and buffer costs every pass a little CPU on the
+            // render thread, and the editor holds thousands.
+            if let Some(hub) = instance.as_ref().and_then(|i| i.generate_report()).map(|r| r.hub) {
+                gpu.objects = vec![
+                    ("textures", hub.textures.num_kept_from_user),
+                    ("texture views", hub.texture_views.num_kept_from_user),
+                    ("buffers", hub.buffers.num_kept_from_user),
+                    ("bind groups", hub.bind_groups.num_kept_from_user),
+                    ("samplers", hub.samplers.num_kept_from_user),
+                    ("render pipelines", hub.render_pipelines.num_kept_from_user),
+                ];
+            }
+            gpu
         })
     });
     *GPU_REPORT.lock().unwrap_or_else(|e| e.into_inner()) = Some(report);

@@ -14,6 +14,7 @@
 
 use std::any::Any;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use bevy::asset::UntypedAssetId;
 use bevy::camera::Camera3d;
@@ -211,7 +212,7 @@ pub(crate) fn queue(
     render_materials: Res<ErasedRenderAssets<PreparedMaterial>>,
     allocators: Res<MaterialBindGroupAllocators>,
     mut vertex_layouts: ResMut<MeshVertexBufferLayouts>,
-    mut cache: Local<HashMap<(Pass, ErasedMaterialPipelineKey), CachedRenderPipelineId>>,
+    mut cache: Local<QueuedPipelines>,
     view_keys: Res<ViewKeyCache>,
     types: Option<Res<VgMaterialTypes>>,
     views: Query<
@@ -247,9 +248,14 @@ pub(crate) fn queue(
                 None,
             );
 
-        let mut out = VgViewMaterials::default();
+        let count = gpu.materials.len();
+        let mut out = VgViewMaterials {
+            forward: Vec::with_capacity(count),
+            prepass: Vec::with_capacity(if normal_prepass || motion_prepass { count } else { 0 }),
+            deferred: Vec::with_capacity(if deferred_prepass { count } else { 0 }),
+        };
         for &(material_id, id) in &gpu.materials {
-            if let Some(entries) = queue_material(
+            queue_material(
                 material_id,
                 id,
                 view_key,
@@ -264,21 +270,44 @@ pub(crate) fn queue(
                 &pipeline_cache,
                 &layout,
                 &mut cache,
-            ) {
-                for (pass, entry) in entries {
-                    match pass {
-                        Pass::Forward => out.forward.push(entry),
-                        Pass::Prepass => out.prepass.push(entry),
-                        Pass::Deferred => out.deferred.push(entry),
-                    }
-                }
-            }
+                &mut out,
+            );
         }
         commands.entity(view_entity).insert(out);
     }
+    cache.forget_replaced(gpu.materials.len());
 }
 
-type Entry = (u16, CachedRenderPipelineId, BindGroup);
+/// Pipelines already queued, found two ways.
+///
+/// `by_key` is the real cache: materials with the same pipeline key share one
+/// pipeline, so sixty `StandardMaterial`s compile a handful. Looking it up
+/// means building the key, and that clones the material's key, an allocation,
+/// twice per material, per pass, per view, every frame: most of the 270
+/// allocations this system made a frame on the bistro.
+///
+/// `by_properties` answers the same question without building anything: a
+/// material's properties are an `Arc` Bevy replaces whenever the material
+/// changes, so the same `Arc` with the same view key and pass is the same
+/// pipeline. The `Arc` is held in the entry, so its address cannot be reused
+/// by another material's while the entry exists.
+#[derive(Default)]
+pub(crate) struct QueuedPipelines {
+    by_key: HashMap<(Pass, ErasedMaterialPipelineKey), CachedRenderPipelineId>,
+    by_properties: HashMap<(usize, Pass, MeshPipelineKey), (Arc<MaterialProperties>, CachedRenderPipelineId)>,
+}
+
+impl QueuedPipelines {
+    /// Drop entries for properties nobody but this cache holds any more (a
+    /// material that changed or went), once there are noticeably more
+    /// entries than materials, so editing a material for an hour does not
+    /// keep every version of it.
+    fn forget_replaced(&mut self, materials: usize) {
+        if self.by_properties.len() > 4 * materials + 64 {
+            self.by_properties.retain(|_, (properties, _)| Arc::strong_count(properties) > 1);
+        }
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 fn queue_material(
@@ -295,8 +324,9 @@ fn queue_material(
     types: &VgMaterialTypes,
     pipeline_cache: &PipelineCache,
     layout: &MeshVertexBufferLayoutRef,
-    cache: &mut HashMap<(Pass, ErasedMaterialPipelineKey), CachedRenderPipelineId>,
-) -> Option<Vec<(Pass, Entry)>> {
+    cache: &mut QueuedPipelines,
+    out: &mut VgViewMaterials,
+) -> Option<()> {
     let material = render_materials.get(material_id)?;
     let type_id = material_id.type_id();
     // A type that never registered may not have a visibility buffer branch in
@@ -324,18 +354,13 @@ fn queue_material(
         type_id,
     };
 
-    let mut passes = Vec::new();
-    if deferred_prepass && wants_deferred {
-        passes.push(Pass::Deferred);
+    let passes = if deferred_prepass && wants_deferred {
+        [Some(Pass::Deferred), None]
     } else {
-        passes.push(Pass::Forward);
-        if normal_prepass || motion_prepass {
-            passes.push(Pass::Prepass);
-        }
-    }
+        [Some(Pass::Forward), (normal_prepass || motion_prepass).then_some(Pass::Prepass)]
+    };
 
-    let mut out = Vec::new();
-    for pass in passes {
+    for pass in passes.into_iter().flatten() {
         // The prepass and G-buffer pipelines are specialized without the
         // deferred bit unless they are the G-buffer one, exactly as Bevy does.
         let mesh_key = match pass {
@@ -343,56 +368,95 @@ fn queue_material(
             Pass::Prepass => view_key & !MeshPipelineKey::DEFERRED_PREPASS,
             Pass::Deferred => view_key | MeshPipelineKey::DEFERRED_PREPASS,
         };
-        let key = key_for(mesh_key);
-        let pipeline = if let Some(&cached) = cache.get(&(pass, key.clone())) {
+        let fast = (Arc::as_ptr(properties) as usize, pass, mesh_key);
+        let pipeline = if let Some(&(_, cached)) = cache.by_properties.get(&fast) {
             cached
         } else {
-            let descriptor = match pass {
-                Pass::Forward => {
-                    let base = specialize_main(material_pipeline, properties, key.clone(), layout).ok()?;
-                    let view_layout = mesh_pipeline.get_view_layout(mesh_key.into());
-                    material_pass_descriptor(
-                        base,
-                        [view_layout.main_layout, view_layout.binding_array_layout],
-                        properties,
-                        pipelines,
-                        None,
-                    )?
-                }
-                Pass::Prepass | Pass::Deferred => {
-                    let specializer = PrepassPipelineSpecializer {
-                        pipeline: prepass_pipeline.clone(),
-                        properties: material.properties.clone(),
-                    };
-                    let base = specializer.specialize(key.clone(), layout).ok()?;
-                    let view_layout = if mesh_key.contains(MeshPipelineKey::MOTION_VECTOR_PREPASS) {
-                        prepass_pipeline.view_layout_motion_vectors.clone()
-                    } else {
-                        prepass_pipeline.view_layout_no_motion_vectors.clone()
-                    };
-                    // Bevy's own `StandardMaterial` prepass shader does not
-                    // compile for a visibility buffer pass; see
-                    // `standard_prepass.wesl`. Its G-buffer shader is fine.
-                    // Every registered type starts with `StandardMaterial`'s
-                    // bindings (see `material.rs`), and the node-graph
-                    // material's prepass is that base shader anyway, so the
-                    // replacement serves them all.
-                    let fragment_override =
-                        (pass == Pass::Prepass).then(|| pipelines.standard_prepass.clone());
-                    material_pass_descriptor(
-                        base,
-                        [view_layout, prepass_pipeline.empty_layout.clone()],
-                        properties,
-                        pipelines,
-                        fragment_override,
-                    )?
-                }
-            };
-            let id = pipeline_cache.queue_render_pipeline(descriptor);
-            cache.insert((pass, key), id);
-            id
+            let pipeline = pipeline_for(
+                pass,
+                key_for(mesh_key),
+                mesh_key,
+                material,
+                mesh_pipeline,
+                material_pipeline,
+                prepass_pipeline,
+                pipelines,
+                pipeline_cache,
+                layout,
+                &mut cache.by_key,
+            )?;
+            cache.by_properties.insert(fast, (properties.clone(), pipeline));
+            pipeline
         };
-        out.push((pass, (id, pipeline, bind_group.clone())));
+        let entry = (id, pipeline, bind_group.clone());
+        match pass {
+            Pass::Forward => out.forward.push(entry),
+            Pass::Prepass => out.prepass.push(entry),
+            Pass::Deferred => out.deferred.push(entry),
+        }
     }
-    Some(out)
+    Some(())
+}
+
+/// The pipeline for `pass` with `key`, from the key cache or queued now.
+#[allow(clippy::too_many_arguments)]
+fn pipeline_for(
+    pass: Pass,
+    key: ErasedMaterialPipelineKey,
+    mesh_key: MeshPipelineKey,
+    material: &PreparedMaterial,
+    mesh_pipeline: &MeshPipeline,
+    material_pipeline: &MaterialPipeline,
+    prepass_pipeline: &PrepassPipeline,
+    pipelines: &VgPipelines,
+    pipeline_cache: &PipelineCache,
+    layout: &MeshVertexBufferLayoutRef,
+    cache: &mut HashMap<(Pass, ErasedMaterialPipelineKey), CachedRenderPipelineId>,
+) -> Option<CachedRenderPipelineId> {
+    let properties = &material.properties;
+    if let Some(&cached) = cache.get(&(pass, key.clone())) {
+        return Some(cached);
+    }
+    let descriptor = match pass {
+        Pass::Forward => {
+            let base = specialize_main(material_pipeline, properties, key.clone(), layout).ok()?;
+            let view_layout = mesh_pipeline.get_view_layout(mesh_key.into());
+            material_pass_descriptor(
+                base,
+                [view_layout.main_layout, view_layout.binding_array_layout],
+                properties,
+                pipelines,
+                None,
+            )?
+        }
+        Pass::Prepass | Pass::Deferred => {
+            let specializer = PrepassPipelineSpecializer {
+                pipeline: prepass_pipeline.clone(),
+                properties: material.properties.clone(),
+            };
+            let base = specializer.specialize(key.clone(), layout).ok()?;
+            let view_layout = if mesh_key.contains(MeshPipelineKey::MOTION_VECTOR_PREPASS) {
+                prepass_pipeline.view_layout_motion_vectors.clone()
+            } else {
+                prepass_pipeline.view_layout_no_motion_vectors.clone()
+            };
+            // Bevy's own `StandardMaterial` prepass shader does not compile
+            // for a visibility buffer pass; see `standard_prepass.wesl`. Its
+            // G-buffer shader is fine. Every registered type starts with
+            // `StandardMaterial`'s bindings (see `material.rs`), and the
+            // node-graph material's prepass is that base shader anyway, so
+            // the replacement serves them all.
+            let fragment_override = (pass == Pass::Prepass).then(|| pipelines.standard_prepass.clone());
+            material_pass_descriptor(
+                base,
+                [view_layout, prepass_pipeline.empty_layout.clone()],
+                properties,
+                pipelines,
+                fragment_override,
+            )?
+        }
+    };
+    let id = pipeline_cache.queue_render_pipeline(descriptor);
+    cache.insert((pass, key), id);
+    Some(id)
 }

@@ -12,6 +12,7 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use std::sync::Mutex;
 
 use bevy::prelude::*;
 use crossbeam_channel::{unbounded, Receiver, Sender};
@@ -130,11 +131,28 @@ struct Downloaded {
 /// Async URL → `Handle<Image>` cache. `request` queues an image; `poll_thumbs`
 /// starts fetches and registers finished images each frame; `get` returns the
 /// handle.
+///
+/// Images nothing else holds are let go after [`IDLE_SECS`] (see
+/// [`forget_idle`]). The launcher's Plugins and Templates pages ask for every
+/// listing's picture, and kept, those were 1,240 pairs of images and 1.4 GB on
+/// the GPU for the whole editor session after the launcher closed. Every live
+/// texture costs every render pass a little tracking on the render thread, so
+/// they slowed every frame too. A panel shown again gets its pictures back
+/// from the PNGs already cached on disk: `get` notes the miss and
+/// `poll_thumbs` asks for it.
 #[derive(Resource)]
 pub(crate) struct HubThumbs {
     handles: HashMap<String, Handle<Image>>,
     /// Blurred backdrop variant of each loaded image, keyed by the same URL.
     blurred: HashMap<String, Handle<Image>>,
+    /// Loaded images asked for since the last [`forget_idle`] pass, which
+    /// counts as being in use even when no node holds them yet.
+    wanted: Mutex<HashSet<String>>,
+    /// When each loaded image was last in use, in seconds of app time.
+    last_used: HashMap<String, f64>,
+    /// URLs `get` was asked for and did not have. Behind a lock because the
+    /// bindings that call `get` see the world read-only.
+    missed: Mutex<HashSet<String>>,
     in_flight: HashSet<String>,
     failed: HashSet<String>,
     /// Requested and not started yet, oldest first.
@@ -151,6 +169,9 @@ impl Default for HubThumbs {
         Self {
             handles: HashMap::new(),
             blurred: HashMap::new(),
+            wanted: Mutex::new(HashSet::new()),
+            last_used: HashMap::new(),
+            missed: Mutex::new(HashSet::new()),
             in_flight: HashSet::new(),
             failed: HashSet::new(),
             queue: VecDeque::new(),
@@ -165,17 +186,47 @@ impl Default for HubThumbs {
 impl HubThumbs {
     /// The loaded handle for `url`, or `None` if not ready / failed.
     pub fn get(&self, url: &str) -> Option<Handle<Image>> {
-        self.handles.get(url).cloned()
+        self.looked_up(url, self.handles.get(url))
     }
 
     /// The blurred backdrop handle for `url`, or `None` if not ready / failed.
     pub fn get_blurred(&self, url: &str) -> Option<Handle<Image>> {
-        self.blurred.get(url).cloned()
+        self.looked_up(url, self.blurred.get(url))
+    }
+
+    /// Mark a loaded image as in use. The launcher's pages ask for every
+    /// listing every frame, so this allocates only the first time.
+    fn touch(&self, url: &str) {
+        let mut wanted = lock(&self.wanted);
+        if !wanted.contains(url) {
+            wanted.insert(url.to_string());
+        }
+    }
+
+    /// A hit counts as a use; a miss on an image that was let go is noted so
+    /// `poll_thumbs` fetches it back.
+    fn looked_up(&self, url: &str, found: Option<&Handle<Image>>) -> Option<Handle<Image>> {
+        match found {
+            Some(handle) => {
+                self.touch(url);
+                Some(handle.clone())
+            }
+            None => {
+                if !self.in_flight.contains(url) && !self.failed.contains(url) {
+                    lock(&self.missed).insert(url.to_string());
+                }
+                None
+            }
+        }
     }
 
     /// Queue `url` if not already loaded / in flight / failed.
     pub fn request(&mut self, url: &str) {
-        if self.handles.contains_key(url) || self.in_flight.contains(url) || self.failed.contains(url) {
+        if self.handles.contains_key(url) {
+            self.touch(url);
+            return;
+        }
+        if self.in_flight.contains(url) || self.failed.contains(url) {
             return;
         }
         self.in_flight.insert(url.to_string());
@@ -230,7 +281,66 @@ fn start_download(_url: String, _remote: Option<renzora_platform_api::CompanionR
 /// nothing can start until one of them answers, which makes the channel
 /// non-empty.
 pub(crate) fn busy(thumbs: Res<HubThumbs>) -> bool {
-    !thumbs.rx.is_empty() || (!thumbs.queue.is_empty() && thumbs.running < CONCURRENT)
+    !thumbs.rx.is_empty()
+        || (!thumbs.queue.is_empty() && thumbs.running < CONCURRENT)
+        || !lock(&thumbs.missed).is_empty()
+}
+
+/// How long an image nothing but this cache holds, and nobody asked for, is
+/// kept before it is let go.
+const IDLE_SECS: f64 = 30.0;
+
+/// How often [`forget_idle`] looks.
+const FORGET_EVERY_SECS: f64 = 5.0;
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Whether anything besides the cache holds `handle`: a node showing it, a
+/// panel keeping it.
+fn held_elsewhere(handle: &Handle<Image>) -> bool {
+    match handle {
+        Handle::Strong(arc) => std::sync::Arc::strong_count(arc) > 1,
+        _ => false,
+    }
+}
+
+/// Every [`FORGET_EVERY_SECS`], let go of images that nothing but the cache
+/// has held, and nobody has asked for, for [`IDLE_SECS`]. Dropping the last
+/// handle is what frees the texture: Bevy removes the GPU copy when an image
+/// goes unused.
+pub(crate) fn forget_idle(
+    time: Res<Time<Real>>,
+    mut thumbs: ResMut<HubThumbs>,
+    mut sizes: ResMut<GpuImageSizes>,
+    mut last_pass: Local<f64>,
+) {
+    let now = time.elapsed_secs_f64();
+    if now - *last_pass < FORGET_EVERY_SECS {
+        return;
+    }
+    *last_pass = now;
+    let thumbs = &mut *thumbs;
+    let wanted = std::mem::take(&mut *lock(&thumbs.wanted));
+    let mut idle = Vec::new();
+    for (url, handle) in &thumbs.handles {
+        let in_use = wanted.contains(url)
+            || held_elsewhere(handle)
+            || thumbs.blurred.get(url).is_some_and(held_elsewhere);
+        let last = thumbs.last_used.entry(url.clone()).or_insert(now);
+        if in_use {
+            *last = now;
+        } else if now - *last >= IDLE_SECS {
+            idle.push(url.clone());
+        }
+    }
+    for url in idle {
+        thumbs.last_used.remove(&url);
+        for handle in [thumbs.handles.remove(&url), thumbs.blurred.remove(&url)].into_iter().flatten() {
+            sizes.forget(handle.id());
+        }
+    }
 }
 
 /// Start queued fetches within [`CONCURRENT`], and register finished images as
@@ -243,6 +353,11 @@ pub(crate) fn poll_thumbs(
 ) {
     if thumbs.remote.is_none() {
         thumbs.remote = companion.map(|c| c.remote());
+    }
+    // Pictures a panel looked up after they were let go: fetch them back.
+    let missed = std::mem::take(&mut *lock(&thumbs.missed));
+    for url in missed {
+        thumbs.request(&url);
     }
     while thumbs.running < CONCURRENT {
         let Some(url) = thumbs.queue.pop_front() else { break };

@@ -62,6 +62,16 @@ pub struct GpuIsIntegrated {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct SolariLit;
 
+/// On a camera drawing screen-space indirect lighting right now: added and
+/// removed by the SSIL plugin with its own per-camera component.
+///
+/// Here so SSAO can stand aside without linking the SSIL plugin. SSIL takes
+/// ambient light away where neighbours block it, which is what SSAO does, so
+/// running both darkened every corner twice and paid a second full-resolution
+/// pass for it.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct SsilLit;
+
 // ── Stand-in materials for the ray tracer ──────────────────────────────────
 
 /// A plain `StandardMaterial` standing in for a mesh's real material, on a mesh

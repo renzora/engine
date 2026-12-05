@@ -48,7 +48,7 @@ use bevy::prelude::*;
 use bevy::render::extract_component::ExtractComponent;
 use renzora_scene_api::EffectRouting;
 use renzora_project_api::ResolvedGraphicsQuality;
-use renzora_render_api::SolariLit;
+use renzora_render_api::{SolariLit, SsilLit};
 use serde::{Deserialize, Serialize};
 
 /// The authored SSIL settings, on a World Environment or a camera, routed to
@@ -64,8 +64,9 @@ pub struct SsilSettings {
     /// Separate from [`Self::intensity`] because the reference ties the two
     /// together, and under bright physical sky light the dimming outweighs a
     /// bounce gathered from mostly shaded surfaces: raising one setting for
-    /// both darkened the scene. 0 leaves only the bounce; Bevy's own SSAO, if
-    /// the camera has it, dims ambient light too.
+    /// both darkened the scene. 0 leaves only the bounce and no contact
+    /// darkening at all: SSAO stands down on a camera drawing SSIL, so this
+    /// is the only ambient occlusion it gets.
     #[reflect(default = "default_occlusion")]
     #[serde(default = "default_occlusion")]
     pub occlusion: f32,
@@ -89,10 +90,11 @@ pub struct SsilSettings {
 /// Below the reference's 1. Tuned in the Bistro under a 120,000 lux sun: at 1
 /// the dimming outweighed the bounce over a quarter of the frame, because the
 /// environment light's own bright ground already stands in for much of the
-/// light SSIL gathers, and Bevy's SSAO dims the same ambient light again. 0.3
-/// keeps contact darkening in corners without darkening the scene overall.
+/// light SSIL gathers. It was 0.3 while Bevy's SSAO dimmed the same ambient
+/// light a second time; SSAO now stands down for SSIL, so this carries all of
+/// the contact darkening and is raised to make up for it.
 fn default_occlusion() -> f32 {
-    0.3
+    0.5
 }
 
 impl Default for SsilSettings {
@@ -225,10 +227,10 @@ pub fn sync_ssil(
                 .map(|s| Ssil::from_settings(s, ambient));
             match want {
                 Some(ssil) if current != Some(&ssil) => {
-                    commands.entity(*target).try_insert(ssil);
+                    commands.entity(*target).try_insert((ssil, SsilLit));
                 }
                 None if current.is_some() => {
-                    commands.entity(*target).try_remove::<Ssil>();
+                    commands.entity(*target).try_remove::<(Ssil, SsilLit)>();
                 }
                 _ => {}
             }
@@ -236,7 +238,7 @@ pub fn sync_ssil(
     }
     for camera in &drawing {
         if !routed.contains(&camera) {
-            commands.entity(camera).try_remove::<Ssil>();
+            commands.entity(camera).try_remove::<(Ssil, SsilLit)>();
         }
     }
 }

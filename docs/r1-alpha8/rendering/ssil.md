@@ -29,7 +29,7 @@ enabled. That is safe because `sync_ssil` only lets it draw where it can.
 |---|---|---|---|
 | `enabled` | `true` | header switch | |
 | `intensity` | `1.0` | Intensity, 0 to 8 | Strength of the bounce light. |
-| `occlusion` | `0.3` | Occlusion, 0 to 2 | How much of the ambient (environment) light that neighbouring surfaces block is taken away. Kept separate from intensity because under a bright physical sky the dimming outweighs a bounce gathered from mostly shaded surfaces; 0.3 keeps contact darkening in corners without darkening the scene overall, and Bevy's SSAO, if the camera has it, dims the same ambient light again. |
+| `occlusion` | `0.5` | Occlusion, 0 to 2 | How much of the ambient (environment) light that neighbouring surfaces block is taken away. Kept separate from intensity because under a bright physical sky the dimming outweighs a bounce gathered from mostly shaded surfaces. SSAO stands down while SSIL draws, so this is the camera's only contact darkening; at 0 there is none. Scenes saved with the old default keep their `0.3`. |
 | `radius` | `5.0` m | Radius, 0.1 to 50 | How far light travels between surfaces. Larger reaches further but spreads the same taps thinner. |
 | `samples` | `12` | Quality > Samples, 3 to 32 | Taps per half-resolution pixel, each with a mirrored twin. Cost is linear. |
 | `sharpness` | `0.98` | Quality > Sharpness, 0 to 1 | How firmly the blur stops at depth edges. |
@@ -63,6 +63,13 @@ source with `SsilSettings` and inserts `Ssil` only when all of these hold:
 
 `Ssil` is rewritten only when the answer changes, so a still scene does not
 re-extract it every frame. Cameras that lose their routing lose `Ssil`.
+
+`SsilLit` (in `renzora_render_api`) goes on and off with `Ssil`, and
+`renzora_ssao` removes SSAO from any camera carrying it. SSIL's occlusion term
+already takes away the ambient light neighbours block, so SSAO on top darkened
+every corner twice and cost a second full-resolution pass (0.6 ms of GPU a
+frame on the Bistro). The SSAO section keeps its value, so SSAO returns when
+SSIL stops drawing.
 
 The inspector reflects the same gates: while Solari lights a routed camera, or
 the project renders forward, the switch reads off and cannot be turned on, and a

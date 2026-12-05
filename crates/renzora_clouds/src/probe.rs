@@ -368,26 +368,32 @@ fn prepare(
         return;
     };
 
-    let mut clouds_bytes = UniformBuffer::new(Vec::<u8>::new());
-    if clouds_bytes.write(uniform).is_err() {
-        return;
-    }
-    let clouds_buffer = render_device.create_buffer_with_data(&BufferInitDescriptor {
-        label: Some("cloud_probe_clouds"),
-        contents: clouds_bytes.as_ref(),
-        usage: BufferUsages::UNIFORM,
-    });
-    let clouds = render_device.create_bind_group(
-        "cloud_probe_clouds",
-        &pipeline_cache.get_bind_group_layout(&pipelines.clouds_layout),
-        &BindGroupEntries::sequential((
-            clouds_buffer.as_entire_binding(),
-            &base.texture_view,
-            &base.sampler,
-            &detail.texture_view,
-            &detail.sampler,
-        )),
-    );
+    // Made on first use: on most frames the filter gate below skips every
+    // probe, and a buffer and bind group made anyway were thrown away unused.
+    let mut clouds_made: Option<BindGroup> = None;
+    let clouds_group = |made: &mut Option<BindGroup>| -> Option<BindGroup> {
+        if made.is_none() {
+            let mut clouds_bytes = UniformBuffer::new(Vec::<u8>::new());
+            clouds_bytes.write(uniform).ok()?;
+            let clouds_buffer = render_device.create_buffer_with_data(&BufferInitDescriptor {
+                label: Some("cloud_probe_clouds"),
+                contents: clouds_bytes.as_ref(),
+                usage: BufferUsages::UNIFORM,
+            });
+            *made = Some(render_device.create_bind_group(
+                "cloud_probe_clouds",
+                &pipeline_cache.get_bind_group_layout(&pipelines.clouds_layout),
+                &BindGroupEntries::sequential((
+                    clouds_buffer.as_entire_binding(),
+                    &base.texture_view,
+                    &base.sampler,
+                    &detail.texture_view,
+                    &detail.sampler,
+                )),
+            ));
+        }
+        made.clone()
+    };
 
     for (entity, probe, cursor, filtering) in &mut probes {
         let (Some(source), Some(target)) = (gpu_images.get(&probe.source), gpu_images.get(&probe.target)) else {
@@ -458,8 +464,11 @@ fn prepare(
                 &layers(target),
             )),
         );
+        let Some(clouds) = clouds_group(&mut clouds_made) else {
+            return;
+        };
         commands.entity(entity).insert(PreparedProbe {
-            clouds: clouds.clone(),
+            clouds,
             probe: probe_group,
             faces,
             size: target.size_2d(),

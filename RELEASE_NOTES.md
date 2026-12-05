@@ -1,5 +1,26 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-05 05:39
+- perf(marketplace): store thumbnails nothing is showing are freed after 30 seconds instead of staying on the GPU all session
+
+## 2026-12-05 05:22
+- feat(profiler): live GPU object counts (textures, buffers, views, bind groups) are recorded as counters and shown by the bench
+- feat(bench): each step writes the memory breakdown at the end of its recording to `memory.txt`
+
+## 2026-12-05 05:06
+- perf(viewport): the viewport no longer paints a background under its scene image
+
+## 2026-12-05 04:53
+- perf(render): SSAO switches off on cameras drawing SSIL, whose own occlusion replaces it
+- feat(ssil): occlusion defaults to 0.5, since it is now the camera's only ambient occlusion
+- feat(ui): `RENZORA_UI_OVERDRAW=<file>` reports which UI nodes paint how much of the window
+
+## 2026-12-05 04:31
+- perf(render): virtual geometry no longer rebuilds its mesh list every frame when the scene's models have not changed
+- perf(render): virtual geometry finds each material's pipelines without allocating every frame
+- perf(terrain): grass makes its view bind group once instead of once per view every frame
+- perf(clouds): the cloud sky probe no longer makes a buffer and bind group on frames it does not march
+
 ## 2026-12-05 03:42
 - perf(profiler): the companion names sampled call stacks, so the game being profiled no longer loads its own symbols
 - feat(bench): `cargo renzora bench` records without call-stack sampling unless `--sample` is passed

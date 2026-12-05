@@ -43,7 +43,7 @@ use bevy::ecs::{
 use bevy::math::Vec4;
 use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
-use bevy::render::render_resource::DynamicUniformBuffer;
+use bevy::render::render_resource::{BufferId, DynamicUniformBuffer};
 use bevy::render::{
     camera::ExtractedCamera,
     mesh::{allocator::MeshSlabs, VertexBufferLayout},
@@ -308,44 +308,63 @@ struct GrassParamsBindGroup(BindGroup);
 #[derive(Component)]
 struct GrassViewBindGroup(BindGroup);
 
+/// The view bind group, made again only when the view uniform buffer is
+/// replaced (it grows), and shared by every view.
+///
+/// It binds the whole buffer; each view's own uniforms are picked by the
+/// dynamic offset at draw time, so one bind group serves them all. Making
+/// one per view per frame, shadow views included and with no grass in the
+/// scene, was a steady cost on the render thread.
 fn prepare_grass_view_bind_groups(
     mut commands: Commands,
     render_device: Res<RenderDevice>,
     pipeline: Res<GrassPipeline>,
     pipeline_cache: Res<PipelineCache>,
     view_uniforms: Res<ViewUniforms>,
-    views: Query<Entity, With<ViewUniformOffset>>,
+    views: Query<(Entity, Option<&GrassViewBindGroup>), With<ViewUniformOffset>>,
+    mut made: Local<Option<(BufferId, BindGroup)>>,
 ) {
-    let Some(binding) = view_uniforms.uniforms.binding() else {
+    let (Some(buffer), Some(binding)) = (view_uniforms.uniforms.buffer(), view_uniforms.uniforms.binding()) else {
         return;
     };
-    for entity in views.iter() {
+    if made.as_ref().is_none_or(|(id, _)| *id != buffer.id()) {
         let bind_group = render_device.create_bind_group(
             "grass_view_bind_group",
             &pipeline_cache.get_bind_group_layout(&pipeline.view_layout),
-            &BindGroupEntries::single(binding.clone()),
+            &BindGroupEntries::single(binding),
         );
-        commands
-            .entity(entity)
-            .insert(GrassViewBindGroup(bind_group));
+        *made = Some((buffer.id(), bind_group));
+    }
+    let Some((_, bind_group)) = made.as_ref() else { return };
+    for (entity, current) in &views {
+        if current.is_none_or(|c| c.0.id() != bind_group.id()) {
+            commands.entity(entity).insert(GrassViewBindGroup(bind_group.clone()));
+        }
     }
 }
 
+/// The params bind group, made again only when its buffer is replaced.
 fn prepare_grass_bind_group(
     mut commands: Commands,
     render_device: Res<RenderDevice>,
     pipeline: Res<GrassPipeline>,
     pipeline_cache: Res<PipelineCache>,
     uniforms: Res<GrassParamsUniforms>,
+    current: Option<Res<GrassParamsBindGroup>>,
+    mut made_for: Local<Option<BufferId>>,
 ) {
-    let Some(binding) = uniforms.buffer.binding() else {
+    let (Some(buffer), Some(binding)) = (uniforms.buffer.buffer(), uniforms.buffer.binding()) else {
         return;
     };
+    if current.is_some() && *made_for == Some(buffer.id()) {
+        return;
+    }
     let bind_group = render_device.create_bind_group(
         "grass_params_bind_group",
         &pipeline_cache.get_bind_group_layout(&pipeline.params_layout),
         &BindGroupEntries::single(binding),
     );
+    *made_for = Some(buffer.id());
     commands.insert_resource(GrassParamsBindGroup(bind_group));
 }
 

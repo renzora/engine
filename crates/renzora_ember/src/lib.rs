@@ -62,6 +62,7 @@ pub mod style;
 pub mod theme;
 pub mod toolbar;
 mod ui_churn;
+mod ui_overdraw;
 pub mod virtual_scroll;
 pub mod widgets;
 /// Workspace registration, for a plugin contributing a whole editor mode rather
@@ -137,6 +138,8 @@ impl Plugin for EmberRuntimePlugin {
         resize::plugin(app);
         // Off unless `RENZORA_UI_CHURN` is set: see `ui_churn`.
         ui_churn::plugin(app);
+        // Off unless `RENZORA_UI_OVERDRAW` names a file: see `ui_overdraw`.
+        ui_overdraw::plugin(app);
     }
 }
 

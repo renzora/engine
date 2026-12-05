@@ -130,7 +130,7 @@ const THREAD_DETAILS: [(&str, &str); 7] = [
 
 /// The resource counters the headline and a comparison show (see
 /// `renzora_profiler::resources`), in that order.
-const RESOURCE_COUNTERS: [&str; 7] = [
+const RESOURCE_COUNTERS: [&str; 9] = [
     "CPU: this process (cores)",
     "CPU: other processes (cores)",
     "CPU: whole machine (%)",
@@ -138,6 +138,10 @@ const RESOURCE_COUNTERS: [&str; 7] = [
     "RAM: committed (MB)",
     "RAM: page faults (per s)",
     "GPU memory: allocated (MB)",
+    // Every live texture and buffer costs every render pass some tracking on
+    // the render thread, so these are in the headline beside the memory.
+    "GPU objects: textures",
+    "GPU objects: buffers",
 ];
 
 /// Another program using more than this many cores while recording makes the

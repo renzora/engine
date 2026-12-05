@@ -67,7 +67,22 @@ pub(crate) struct ExtractedInstance {
 #[derive(Resource, Default)]
 pub(crate) struct ExtractedScene {
     instances: Vec<ExtractedInstance>,
-    meshes: HashMap<MeshKey, Arc<RvgMesh>>,
+    /// Every converted mesh in the scene, sorted by key, kept between frames
+    /// and rebuilt only when the set can have changed (see [`extract`]).
+    /// Rebuilding it every frame, hashed, and then sorting and cloning it in
+    /// `prepare` cost about 0.3 ms of the render thread on the bistro with
+    /// nothing in the scene moving.
+    meshes: Vec<(MeshKey, Arc<RvgMesh>)>,
+    /// How many `VirtualGeometry` entities the list was built from; a
+    /// different count means one went.
+    built_from_entities: Option<usize>,
+}
+
+impl ExtractedScene {
+    fn mesh(&self, key: &MeshKey) -> Option<&Arc<RvgMesh>> {
+        let at = self.meshes.binary_search_by_key(key, |(k, _)| *k).ok()?;
+        Some(&self.meshes[at].1)
+    }
 }
 
 #[allow(clippy::type_complexity)]
@@ -75,10 +90,11 @@ pub(crate) fn extract(
     mut out: ResMut<ExtractedScene>,
     settings: Extract<Option<Res<VirtualGeometrySettings>>>,
     files: Extract<Res<Assets<RvgFile>>>,
+    mut file_events: Extract<MessageReader<AssetEvent<RvgFile>>>,
     query: Extract<
         Query<(
             Entity,
-            &VirtualGeometry,
+            Ref<VirtualGeometry>,
             &GlobalTransform,
             &ViewVisibility,
             &VgMaterial,
@@ -91,19 +107,25 @@ pub(crate) fn extract(
     >,
 ) {
     out.instances.clear();
-    out.meshes.clear();
+    // Any file loading, changing or going can change which meshes resolve.
+    let files_changed = file_events.read().count() > 0;
     if !settings.as_ref().is_some_and(|s| s.enabled) {
+        out.meshes.clear();
+        out.built_from_entities = None;
         return;
     }
+    // The mesh list changes only when an entity's `VirtualGeometry` is added
+    // or changed (both show as changed), an entity goes (the count drops, or
+    // stays level with an add, which is changed), or a file changes.
+    let mut entities = 0usize;
+    let mut changed = files_changed;
     for (entity, vg, transform, visibility, material, not_shadow_receiver, layers, skinned, aabb, ray_traced) in &query {
-        let Some(mesh) = files.get(&vg.file).and_then(|f| f.meshes.get(vg.mesh as usize)) else {
+        entities += 1;
+        changed |= vg.is_changed();
+        if files.get(&vg.file).and_then(|f| f.meshes.get(vg.mesh as usize)).is_none() {
             continue;
-        };
-        // Every converted mesh stays uploaded while it is in the scene, on
-        // screen or not: the GPU copy changes only when models load or
-        // unload, never because the camera turned.
+        }
         let key = (vg.file.id(), vg.mesh);
-        out.meshes.entry(key).or_insert_with(|| mesh.clone());
         // Bevy's own CPU frustum test has already run: an entity outside every
         // view is not visible, and skipping it here keeps it out of the cull
         // pass entirely.
@@ -132,6 +154,22 @@ pub(crate) fn extract(
             center: transform.transform_point(aabb.map_or(Vec3::ZERO, |a| Vec3::from(a.center))),
         });
     }
+    if !changed && out.built_from_entities == Some(entities) {
+        return;
+    }
+    // Every converted mesh stays uploaded while it is in the scene, on screen
+    // or not: the GPU copy changes only when models load or unload, never
+    // because the camera turned.
+    let mut meshes: Vec<(MeshKey, Arc<RvgMesh>)> = Vec::with_capacity(out.meshes.len());
+    for (_, vg, ..) in &query {
+        if let Some(mesh) = files.get(&vg.file).and_then(|f| f.meshes.get(vg.mesh as usize)) {
+            meshes.push(((vg.file.id(), vg.mesh), mesh.clone()));
+        }
+    }
+    meshes.sort_unstable_by_key(|(key, _)| *key);
+    meshes.dedup_by_key(|(key, _)| *key);
+    out.meshes = meshes;
+    out.built_from_entities = Some(entities);
 }
 
 /// Matches `VgCluster` in `shaders/types.wesl`.
@@ -519,15 +557,15 @@ impl GpuScene {
     /// appeared and frees the ones that went), rebuild what is laid out per
     /// mesh when that set changed, then load and evict pages within `budget`.
     fn update_geometry(&mut self, scene: &ExtractedScene, budget: u64, device: &RenderDevice, queue: &RenderQueue) {
-        let mut keys: Vec<MeshKey> = scene.meshes.keys().copied().collect();
-        keys.sort_unstable_by_key(|(file, mesh)| (*file, *mesh));
-        let wanted: Vec<(MeshKey, Arc<RvgMesh>)> = keys.iter().map(|k| (*k, scene.meshes[k].clone())).collect();
-        self.streaming.sync(&wanted, device, queue);
+        // Already sorted, and the same list every frame the scene's set of
+        // meshes holds still; both checks below are a walk over keys.
+        let wanted = &scene.meshes;
+        self.streaming.sync(wanted, device, queue);
 
-        if keys != self.meshes_built || self.skin.is_none() {
+        if !self.meshes_built.iter().eq(wanted.iter().map(|(k, _)| k)) || self.skin.is_none() {
             let mut skin: Vec<u32> = Vec::new();
             self.slots.clear();
-            for (key, mesh) in &wanted {
+            for (key, mesh) in wanted {
                 let Some(placement) = self.streaming.placement(key) else {
                     continue;
                 };
@@ -553,7 +591,7 @@ impl GpuScene {
                 contents: if skin.is_empty() { &[0; 16] } else { bytemuck::cast_slice(&skin) },
                 usage: BufferUsages::STORAGE,
             }));
-            self.meshes_built = keys;
+            self.meshes_built = wanted.iter().map(|(k, _)| *k).collect();
             self.generation += 1;
         }
 
@@ -714,7 +752,7 @@ pub(crate) fn prepare(
         if m.determinant().is_sign_positive() {
             flags |= SIGN_DETERMINANT_MODEL_3X3;
         }
-        if scene.meshes[&inst.mesh].attributes.has(Attributes::TANGENT) {
+        if scene.mesh(&inst.mesh).is_some_and(|m| m.attributes.has(Attributes::TANGENT)) {
             flags |= HAS_TANGENTS;
         }
         let mut skinned_base = 0;

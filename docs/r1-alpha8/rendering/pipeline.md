@@ -191,7 +191,7 @@ pub struct SsaoSection {
 }
 ```
 
-Off removes the component outright: unlike the bindings above, SSAO's pipeline key reads the component directly, so toggling it by presence is safe. Values are clamped on the way to Bevy (`slice_count` 1 to 16, `samples_per_slice_side` 1 to 8) so a hand-edited scene cannot produce an empty or enormous pass. A camera with `SolariLit` gets no SSAO whatever the section says, and the section keeps its value for when Solari stops.
+Off removes the component outright: unlike the bindings above, SSAO's pipeline key reads the component directly, so toggling it by presence is safe. Values are clamped on the way to Bevy (`slice_count` 1 to 16, `samples_per_slice_side` 1 to 8) so a hand-edited scene cannot produce an empty or enormous pass. A camera with `SolariLit` or `SsilLit` gets no SSAO whatever the section says (both carry their own occlusion), and the section keeps its value for when they stop.
 
 ## Graphics quality tiers
 

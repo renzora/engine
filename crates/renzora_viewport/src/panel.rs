@@ -132,6 +132,9 @@ fn simulate_border(
     }
 }
 
+/// The panel's fill before its slot has a scene image to show.
+const VIEWPORT_FILL: Color = Color::srgb(0.08, 0.08, 0.10);
+
 fn build_viewport(commands: &mut Commands, fonts: &EmberFonts, index: usize) -> Entity {
     // Persistent content area — carries the `NativeViewport` marker (so the
     // reported viewport rect for gizmos/drops stays valid in every view mode)
@@ -148,7 +151,7 @@ fn build_viewport(commands: &mut Commands, fonts: &EmberFonts, index: usize) -> 
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(Color::srgb(0.08, 0.08, 0.10)),
+            BackgroundColor(VIEWPORT_FILL),
             // Transparent border by default; `simulate_border` paints it green
             // while Simulate mode runs as the in-editor "this is live" indicator.
             BorderColor::all(Color::NONE),
@@ -186,9 +189,19 @@ fn build_viewport(commands: &mut Commands, fonts: &EmberFonts, index: usize) -> 
                 .and_then(|v| v.slots.get(index))
                 .and_then(|s| s.image.clone())
         },
-        |w, e, handle: &Option<Handle<Image>>| {
+        move |w, e, handle: &Option<Handle<Image>>| {
             if let (Some(handle), Some(mut node)) = (handle, w.get_mut::<ImageNode>(e)) {
                 node.image = handle.clone();
+            }
+            // The scene image is opaque and fills the panel, so the dark
+            // fill beneath it was a full panel of fragments nobody saw: an
+            // eighth of the UI pass on the Bistro bench. It is kept only for
+            // the moments before the slot has an image.
+            if let Some(mut bg) = w.get_mut::<BackgroundColor>(content) {
+                let want = if handle.is_some() { Color::NONE } else { VIEWPORT_FILL };
+                if bg.0 != want {
+                    bg.0 = want;
+                }
             }
         },
     );

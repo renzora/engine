@@ -194,6 +194,12 @@ The same variable prints `[ui-bindings]` lines: how many bindings were walked, s
 
 A large `bindings_total` with a near-equal `bindings_skipped` means the gate is working and what remains is the per-binding walk itself, which scales with row count.
 
+### Fill cost: `RENZORA_UI_OVERDRAW`
+
+The GPU's `ui` pass shades every pixel of every quad it is given, covered or not. A background, a border and a box shadow are each a quad over the node's whole rectangle (Bevy's border quad discards its inside, but still shades it), so stacked panel layers multiply the pass's fragment count. The profiler's GPU passes show that count; divide by the window's pixels for the layers per pixel.
+
+Start the editor (or a bench run) with `RENZORA_UI_OVERDRAW=<file>` and every two seconds that file is rewritten with the total layers per pixel, split by kind, and the 40 nodes painting the most, each with its size and the names of its nearest named ancestors. It counts backgrounds, borders, shadows, images and gradients, clipped to the window and to their clip rects; text and `MaterialNode`s are not counted, and a shadow counts only its node's area, so the totals are a lower bound.
+
 ## Measure before migrating
 
 Measured in release, the dependency gate skips about 98% of bindings and saves about 91% of their cost. But 900 typical bindings cost about 0.23 ms a frame to begin with, so the bindings layer is rarely what makes the editor slow. Check `RENZORA_UI_CHURN` and the profiler first: layout churn and rebuild spikes (a panel that respawns its whole content) are far more often the cause. Always measure this in release; a debug build exaggerates the closures and hides the gate's own cost.
