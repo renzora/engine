@@ -76,7 +76,9 @@ pub(crate) enum ConnState {
 }
 
 pub(crate) enum Incoming {
-    Packet(GamePacket),
+    /// Boxed: a packet is hundreds of bytes and the other variants a few, and
+    /// every message on the channel would otherwise be packet-sized.
+    Packet(Box<GamePacket>),
     Failed(String),
     Closed,
 }
@@ -249,7 +251,7 @@ fn open(
                     return;
                 }
                 Ok(Some(hello @ GamePacket::Hello { .. })) => {
-                    let _ = tx.send(Incoming::Packet(hello));
+                    let _ = tx.send(Incoming::Packet(Box::new(hello)));
                 }
                 _ => {
                     let _ = tx.send(Incoming::Failed(
@@ -261,7 +263,7 @@ fn open(
             loop {
                 match GamePacket::read(&mut reader) {
                     Ok(Some(packet)) => {
-                        if tx.send(Incoming::Packet(packet)).is_err() {
+                        if tx.send(Incoming::Packet(Box::new(packet))).is_err() {
                             return;
                         }
                         if let Some(proxy) = &proxy {
@@ -314,16 +316,18 @@ fn pump_connection(
     };
     for incoming in arrived {
         match incoming {
-            Incoming::Packet(GamePacket::Hello { .. }) => {
-                conn.state = ConnState::Connected;
-                // Ask straight away: connecting to a game is asking to see it.
-                let recording = true;
-                conn.recording = recording;
-                if let Some(writer) = conn.writer.as_mut() {
-                    let _ = writer.write_all(&ControlPacket::Record(recording).encode());
+            Incoming::Packet(packet) => match *packet {
+                GamePacket::Hello { .. } => {
+                    conn.state = ConnState::Connected;
+                    // Ask straight away: connecting to a game is asking to see it.
+                    let recording = true;
+                    conn.recording = recording;
+                    if let Some(writer) = conn.writer.as_mut() {
+                        let _ = writer.write_all(&ControlPacket::Record(recording).encode());
+                    }
                 }
-            }
-            Incoming::Packet(packet) => capture.receive(packet),
+                packet => capture.receive(packet),
+            },
             Incoming::Failed(why) => {
                 conn.state = ConnState::Failed(why);
                 conn.writer = None;
