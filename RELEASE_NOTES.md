@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-05 06:33
+- fix(runtime): a 3D game with a render scale below 1 no longer walks its whole scene for 2D draw order every frame
+- feat(bench): `pack_game` packs a project into a game's rpak without the editor, for benching a shipped game
+
 ## 2026-12-05 05:55
 - perf(render): cameras inactive for two seconds give back their render textures instead of keeping them all session
 

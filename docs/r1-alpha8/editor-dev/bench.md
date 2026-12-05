@@ -158,6 +158,18 @@ The Profiler screen's right-hand panel opens with a **Machine** section: small g
 
 Below it are the picture of the window nearest the focused frame, the sampled functions and waits in the timeline's view (zoom onto one system to see what ran inside it), and the log lines in view. A function whose samples carry a file and line is a link: clicking it opens the source around that line, read from disk.
 
+## Benching a shipped game
+
+A game runs the same profiler, so `--bench <dir>` works on an exported binary too, with `--bench-seconds` and `--bench-settle` as the bench passes them. It records once its first frame is up, the settle covering its loading. To compare a game with the editor on one project:
+
+1. Copy the project somewhere under `target/` and make any changes there, not in the real one.
+2. Open the copy once with `cargo renzora bench --project <copy>`, so its Rust scripts compile. The libraries land under `target/bench/work/<copy name>/.renzora/scripts/<stem>/`.
+3. Pack it: `cargo run --profile dist -p renzora_rpak --example pack_game -- <copy> <out>/<name>.rpak`. That runs the export's packing steps (referenced files, editor-only components stripped, compression level 3), without plugins or the Files tab.
+4. Beside the archive, put `dist/<platform>/renzora.exe` renamed to `<name>.exe`, the `*_dylib`, `std-*` and `openxr_loader` libraries from the same folder, and for scripts `scripts/script_<i>.dll` with a `scripts/scripts.index` of `path<TAB>file` lines (see [Rust scripts](/docs/r1-alpha8/scripting/rust-scripts#in-an-exported-game)).
+5. From that folder, `RENZORA_SAMPLE_HZ=0 ./<name>.exe --bench <dir> --bench-seconds 30 --bench-settle 40`, then `renzora-companion --analyze <dir>/capture.rcap --out <dir>/analysis.json --text <dir>/summary.txt` and `--compare <editor run>/analysis.json <dir>/analysis.json --out <file>`.
+
+Match what the two runs draw before comparing them. The bench window is 1920×1080 for both, but the editor renders the scene only into its viewport (about 1437×932 in the default layout) while a game fills the window, so give the copy a `render_scale` that brings the scene to the same pixel count. A game also renders from its scene camera, and the editor from its own orbit camera, so put the scene camera where the editor's starts.
+
 ## Why the window is off-screen and not hidden
 
 A Windows window created hidden still renders and can still be screenshotted, but it measured about a quarter slower than a shown one: presenting to a window the compositor is not showing costs about half a millisecond more a frame. A bench run has to present the way the user's window does, so it uses a shown window placed at (-20000, -20000). The size is fixed so that two runs on one machine compare, whatever the monitor or the project's saved layout would pick. The engine moves the window back if the splash maximizes it or a layout moves it.

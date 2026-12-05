@@ -29,6 +29,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, T
 use bevy::window::{PrimaryWindow, WindowResized};
 
 use renzora_project_api::{AspectMode, StretchMode};
+use renzora_scene_api::HideInHierarchy;
 
 /// Render layer that holds the blit sprite + blit camera. Separated
 /// from the default game world (layer 0) so the game camera doesn't
@@ -277,6 +278,9 @@ fn spawn_blit_pass(commands: &mut Commands, image: &Handle<Image>, size: UVec2) 
         RenderLayers::layer(BLIT_RENDER_LAYER),
         BlitSprite,
         Name::new("Viewport Blit Sprite"),
+        // Engine chrome: kept out of the scene's 2D draw order, which would
+        // otherwise number it with the game's own sprites.
+        HideInHierarchy,
     ));
 
     // Blit camera: renders to window, only sees the blit layer.

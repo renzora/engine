@@ -40,7 +40,7 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, T
 use bevy::ui::IsDefaultUiCamera;
 use bevy::window::{PrimaryWindow, WindowResized};
 
-use renzora_scene_api::CameraRenderResolution;
+use renzora_scene_api::{CameraRenderResolution, HideInHierarchy};
 use renzora_project_api::StretchMode;
 
 /// Render layer for the upscale blit sprite + camera. Distinct from
@@ -278,6 +278,11 @@ fn apply_render_scale(
                 RenderLayers::layer(RS_BLIT_LAYER),
                 RsBlitSprite,
                 Name::new("Render Scale Blit Sprite"),
+                // Engine chrome, not scene content. Without it this sprite
+                // counted as the scene's 2D drawable, and every 3D game with a
+                // render scale below 1 walked its whole hierarchy for 2D draw
+                // order each frame (`renzora_engine::sprite_order`).
+                HideInHierarchy,
             ))
             .id();
         let blit_cam = commands
