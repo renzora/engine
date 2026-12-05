@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-05 14:54
+- fix(sdk): Rust scripts and native plugins link again on hosts without `/lib64` or `/usr/lib64` (NixOS, trimmed containers), because the staged SDK's GNU ld linker scripts are rewritten to resolve through its own `-L native/<n>` path
+
 ## 2026-12-05 10:45
 - fix(inspector): scrolling past a large section such as Terrain no longer makes the inspector jump up and down
 

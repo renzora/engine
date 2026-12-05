@@ -1085,9 +1085,178 @@ fn stage_native(link_search: &BTreeSet<String>, native: &Path) -> std::io::Resul
             let _ = std::fs::remove_dir(&dst);
             continue;
         }
+        sanitize_linker_scripts(&dst)?;
         staged.push(name);
     }
     Ok(staged)
+}
+
+/// Rewrite GNU ld linker scripts that got copied in with hardcoded
+/// `/lib64` / `/usr/lib64` paths.
+///
+/// # Why
+///
+/// A build script that announced `/usr/lib64` (or a Dockerized LLVM install
+/// under it) via `cargo:rustc-link-search=native=…` drags the glibc runtime
+/// aliases in with the real libraries. `libm.so`, `libc.so` and friends on a
+/// RHEL/CentOS-flavoured host are **not** ELF; they are short text files:
+///
+/// ```text
+/// GROUP ( /lib64/libm.so.6  AS_NEEDED ( /usr/lib64/libmvec_nonshared.a /lib64/libmvec.so.1 ) )
+/// ```
+///
+/// [`is_link_input`] keeps them (the `.so` extension matches), and the staging
+/// pass has no way to tell short text from a stripped shared library. On the
+/// machine that cut the SDK those absolute paths resolve; on a user's machine
+/// without `/lib64` and `/usr/lib64` (NixOS was the first report — see
+/// `rust-lld: cannot open /usr/lib64/libmvec_nonshared.a: No such file or
+/// directory`) the plugin and Rust-script link fails, even though the file the
+/// script names is **sitting in this very directory** next to the broken
+/// script. `-L native/<n>` can't rescue it because an absolute path in GROUP()
+/// bypasses the search entirely.
+///
+/// # What this does
+///
+/// For every short `.so` text file in `dir` that opens with a GNU-ld marker:
+///
+/// 1. Strip `/lib64/` and `/usr/lib64/` prefixes, so the script's GROUP members
+///    become bare basenames and the linker resolves them through the `-L
+///    native/<n>` flag that already points at this directory.
+/// 2. If a renamed member (`libm.so.6`, `libmvec.so.1`, `libc.so.6`,
+///    `ld-linux-x86-64.so.2`) isn't in the staged dir but a matching
+///    `libm-*.so` / `ld-*.so` sibling is, create a symlink so the renamed
+///    script can resolve. The SDK ships the files as plain copies with no
+///    symlinks preserved, so `libm.so.6` rarely exists even when
+///    `libm-2.28.so` does.
+///
+/// Only scripts whose text actually changes are rewritten. A real ELF `.so`
+/// fails the text read and passes through, as does a script already written in
+/// terms of basenames.
+fn sanitize_linker_scripts(dir: &Path) -> std::io::Result<()> {
+    let entries: Vec<PathBuf> = match std::fs::read_dir(dir) {
+        Ok(rd) => rd.flatten().map(|e| e.path()).collect(),
+        Err(_) => return Ok(()),
+    };
+
+    // Collect scripts first so a symlink we create for one script isn't
+    // mistaken for an ELF sibling by the next.
+    let scripts: Vec<(PathBuf, String)> = entries
+        .iter()
+        .filter_map(|p| read_linker_script(p).map(|c| (p.clone(), c)))
+        .collect();
+
+    for (path, content) in &scripts {
+        let Some(rewritten) = rewrite_script_paths(content) else {
+            continue;
+        };
+
+        for name in script_member_names(&rewritten) {
+            let target = dir.join(&name);
+            if target.exists() {
+                continue;
+            }
+            let Some(sibling) = find_elf_sibling(&entries, &scripts, &name) else {
+                continue;
+            };
+            let link_name = sibling.file_name().unwrap_or_default();
+            // A relative symlink keeps the SDK self-contained: the target
+            // resolves from the directory the script lives in, so neither
+            // moving nor renaming the SDK breaks it. `link_or_copy` is the
+            // cross-platform fallback — on Windows symlinks need a privilege
+            // most users do not have, and a copy of a 2 MB `.so` costs little.
+            let _ = std::fs::remove_file(&target);
+            #[cfg(unix)]
+            {
+                if std::os::unix::fs::symlink(link_name, &target).is_err() {
+                    link_or_copy(sibling, &target)?;
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = link_name;
+                link_or_copy(sibling, &target)?;
+            }
+        }
+
+        // Replace the script atomically: remove the hardlink the stage put
+        // down first, so the SOURCE copy (still in the build-script's out
+        // directory) is not mutated through it.
+        let _ = std::fs::remove_file(path);
+        std::fs::write(path, rewritten)?;
+    }
+    Ok(())
+}
+
+/// Read a short `.so` whose first non-whitespace line marks it as a GNU ld
+/// script. Returns `None` for ELF files and anything else — the size cap keeps
+/// the check cheap when `dir` holds 70 MB `libclang.so` neighbours.
+fn read_linker_script(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() > 4096 {
+        return None;
+    }
+    let text = std::fs::read_to_string(path).ok()?;
+    let head = text.trim_start();
+    let marker = ["/* GNU ld script", "GROUP", "INPUT", "OUTPUT_FORMAT"]
+        .iter()
+        .any(|m| head.starts_with(m));
+    marker.then_some(text)
+}
+
+/// Drop `/lib64/` and `/usr/lib64/` prefixes from a linker script.
+/// Returns `None` when the script already used basenames.
+fn rewrite_script_paths(text: &str) -> Option<String> {
+    if !text.contains("/lib64/") && !text.contains("/usr/lib64/") {
+        return None;
+    }
+    let rewritten = text.replace("/usr/lib64/", "").replace("/lib64/", "");
+    (rewritten != text).then_some(rewritten)
+}
+
+/// Basenames the script's GROUP/INPUT/AS_NEEDED directives name. Only file
+/// forms (`libm.so.6`, `ld-linux-x86-64.so.2`); `-l<name>` flags are already
+/// resolved through `-L`.
+fn script_member_names(text: &str) -> Vec<String> {
+    text.split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ','))
+        .filter(|tok| !tok.is_empty())
+        .filter(|tok| tok.starts_with("lib") || tok.starts_with("ld-"))
+        .map(str::to_string)
+        .collect()
+}
+
+/// A sibling in the same dir that provides the library a renamed script
+/// member names. The match is by stem: `libm.so.6` and `libm-2.28.so` share
+/// stem `m`, so one fills in for the other. Siblings that are themselves
+/// linker scripts are excluded — pointing one script at another just moves
+/// the problem.
+fn find_elf_sibling<'a>(
+    entries: &'a [PathBuf],
+    scripts: &[(PathBuf, String)],
+    name: &str,
+) -> Option<&'a Path> {
+    let want = library_stem(name);
+    entries.iter().find_map(|p| {
+        let n = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if n == name || library_stem(n) != want {
+            return None;
+        }
+        if scripts.iter().any(|(sp, _)| sp == p) {
+            return None;
+        }
+        Some(p.as_path())
+    })
+}
+
+/// The alphanumeric prefix that identifies a library family, dropping any
+/// `lib` prefix and cutting at the first `.` or `-`. Used only to match a
+/// renamed script member against a sibling file, so the heuristic can afford
+/// to be broad: `libm.so.6` → `m`, `libm-2.28.so` → `m`, `libmvec.so.1` →
+/// `mvec`, `libmvec-2.28.so` → `mvec`, `ld-linux-x86-64.so.2` → `ld` (which
+/// catches `ld-2.28.so`).
+fn library_stem(name: &str) -> &str {
+    let rest = name.strip_prefix("lib").unwrap_or(name);
+    let end = rest.find(|c: char| c == '.' || c == '-').unwrap_or(rest.len());
+    &rest[..end]
 }
 
 /// Can the linker consume this file, or is it a build script's leftovers?
@@ -1522,5 +1691,96 @@ mod unit_tests {
         assert_eq!(unit_dir(f), Some(PathBuf::from("C:/t/dist/build/ash/692dba85265c705e")));
         // An uplifted top-level output belongs to no unit directory.
         assert_eq!(unit_dir(Path::new("C:/t/dist/renzora_dylib.dll")), None);
+    }
+}
+
+#[cfg(test)]
+mod linker_script_tests {
+    use super::{library_stem, read_linker_script, rewrite_script_paths, script_member_names};
+
+    const LIBM_SCRIPT: &str = "/* GNU ld script\n*/\nOUTPUT_FORMAT(elf64-x86-64)\nGROUP ( /lib64/libm.so.6  AS_NEEDED ( /usr/lib64/libmvec_nonshared.a /lib64/libmvec.so.1 ) )\n";
+
+    #[test]
+    fn rewrite_drops_lib64_prefixes_and_leaves_basenames() {
+        let out = rewrite_script_paths(LIBM_SCRIPT).expect("rewrites");
+        assert!(out.contains("libm.so.6"));
+        assert!(out.contains("libmvec_nonshared.a"));
+        assert!(out.contains("libmvec.so.1"));
+        assert!(!out.contains("/lib64"));
+        assert!(!out.contains("/usr/lib64"));
+    }
+
+    #[test]
+    fn rewrite_returns_none_when_already_basenames() {
+        let good = "GROUP ( libm.so.6  AS_NEEDED ( libmvec_nonshared.a libmvec.so.1 ) )\n";
+        assert!(rewrite_script_paths(good).is_none());
+    }
+
+    #[test]
+    fn script_names_pick_up_group_members() {
+        let names = script_member_names(LIBM_SCRIPT);
+        assert!(names.contains(&"libm.so.6".to_string()) || names.contains(&"/lib64/libm.so.6".to_string()));
+        let rewritten = rewrite_script_paths(LIBM_SCRIPT).unwrap();
+        let names = script_member_names(&rewritten);
+        assert!(names.contains(&"libm.so.6".to_string()));
+        assert!(names.contains(&"libmvec_nonshared.a".to_string()));
+        assert!(names.contains(&"libmvec.so.1".to_string()));
+    }
+
+    /// These are the pairs the real NixOS failure hinged on: the staged SDK
+    /// had `libm-2.28.so` + `libmvec-2.28.so` + `ld-2.28.so`, and the script
+    /// named `libm.so.6` + `libmvec.so.1` + `ld-linux-x86-64.so.2`. The
+    /// matcher has to cross the dot/dash variants, which is the point of the
+    /// stem.
+    #[test]
+    fn library_stem_matches_glibc_versioned_and_sonamed_names() {
+        assert_eq!(library_stem("libm.so.6"), "m");
+        assert_eq!(library_stem("libm-2.28.so"), "m");
+        assert_eq!(library_stem("libmvec.so.1"), "mvec");
+        assert_eq!(library_stem("libmvec-2.28.so"), "mvec");
+        assert_eq!(library_stem("libmvec_nonshared.a"), "mvec_nonshared");
+        assert_eq!(library_stem("ld-2.28.so"), "ld");
+        assert_eq!(library_stem("ld-linux-x86-64.so.2"), "ld");
+    }
+
+    #[test]
+    fn read_linker_script_rejects_binaries() {
+        let dir = tempdir();
+        let script = dir.join("libm.so");
+        let elf = dir.join("libm-2.28.so");
+        std::fs::write(&script, LIBM_SCRIPT).unwrap();
+        // ELF magic followed by some bytes is enough to fail the opening-marker
+        // test even though the size would allow it.
+        std::fs::write(&elf, b"\x7fELF\x02\x01\x01\x00").unwrap();
+
+        assert!(read_linker_script(&script).is_some());
+        assert!(read_linker_script(&elf).is_none());
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn read_linker_script_caps_file_size() {
+        let dir = tempdir();
+        let huge = dir.join("libclang.so");
+        // 8 KB of script-looking text still gets skipped: a real linker script
+        // is well under the 4 KB cap, and the cap is what keeps `libclang.so`
+        // and friends from being slurped on every stage.
+        std::fs::write(&huge, "GROUP ( libm.so.6 )\n".repeat(500)).unwrap();
+        assert!(read_linker_script(&huge).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    fn tempdir() -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "renzora-sdk-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
     }
 }
