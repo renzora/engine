@@ -8530,14 +8530,16 @@ name = "renzora_splash"
 version = "0.2.0"
 dependencies = [
  "bevy",
+ "crossbeam-channel",
  "dirs",
+ "image",
  "renzora_ember",
  "renzora_lang_api",
  "renzora_net_api",
  "renzora_platform_api",
  "renzora_project_api",
- "renzora_render_api",
  "renzora_scene_api",
+ "renzora_shader_api",
  "renzora_shell_api",
  "renzora_ui",
  "renzora_viewport_api",

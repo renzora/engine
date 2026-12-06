@@ -1,5 +1,65 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-06 18:23
+- fix(editor): the loading screen's progress and percentage show only the loader's real progress, with no timed creep or smoothing
+
+## 2026-12-06 18:16
+- feat(editor): the loading screen's ribbons fill with light as a project loads, under its name and the current step
+
+## 2026-12-06 16:09
+- feat(editor): the launcher's New project and Open project buttons sit centred under the project tiles
+- feat(editor): the launcher has its own language picker, with larger tiles and a search box
+- feat(editor): the sign-in panel takes the launcher's look when opened from the launcher
+- feat(editor): Templates cards show the template's picture
+- feat(editor): Plugins cards are redesigned, with the creator, price and a compact button
+- feat(editor): the Updates page has titled Settings and Every build cards
+- fix(editor): text boxes on the launcher no longer draw the editor's grey box inside the search pill
+- fix(editor): the Dev mode switch on Updates is round when turned on
+- fix(editor): scrollbars on the launcher stop short of the bottom strip
+
+## 2026-12-06 15:51
+- feat(editor): the launcher shows two rows of equal project tiles, a click opens a project, and the heading follows the tile under the cursor
+
+## 2026-12-06 15:43
+- feat(editor): the launcher's project tiles swell as the cursor nears them
+- feat(editor): the launcher's Projects heading is the selected project's name, with when it was last saved and where it lives above it
+
+## 2026-12-06 15:28
+- feat(editor): the launcher's cards are frosted glass that blurs the animated sky behind them
+
+## 2026-12-06 14:54
+- feat(editor): the launcher's Plugins, Updates and Changelog lists scroll inside their section with a launcher-coloured scrollbar
+- fix(editor): the launcher's changelog notes use the card's full width instead of wrapping one word to a line
+
+## 2026-12-06 14:49
+- feat(editor): launcher sections each fill the window and its links glide between them with no scrolling, and long lists turn pages with arrow buttons
+- feat(editor): the launcher's top bar drops the logo and version and shows the language's name beside the globe
+- feat(editor): the launcher's bottom strip drops the update note and shows the GitHub star count in brackets
+
+## 2026-12-06 14:39
+- feat(editor): the launcher is one scrolling page whose top-bar links scroll to each section, and New project sits beside Open project as its own button
+
+## 2026-12-06 14:05
+- feat(editor): the launcher shows the selected project's picture sharp and clear across the whole window, from a full-size picture saved with the scene
+
+## 2026-12-06 13:57
+- feat(editor): the launcher's projects sit in one row sized to the window, with an All projects tile, arrow-key selection and the selected project's picture behind the page
+
+## 2026-12-06 13:48
+- feat(editor): launcher project tiles wrap onto more rows instead of scrolling sideways, and the launcher's cards and text are darker violet and lavender rather than grey
+
+## 2026-12-06 13:35
+- fix(editor): the launcher's background animates on ultrawide and 4K displays unless Launcher Effects is set to Reduced
+- feat(editor): the launcher's pages, top bar and bottom strip follow the new design, with real font weights, plugin filters and a redrawn Updates page
+- feat(editor): launcher project tiles show a picture of the project's main scene, and colours when it has never been saved
+
+## 2026-12-06 12:40
+- feat(editor): a redesigned launcher with page tabs, a greeting, large project tiles and frosted cards over drifting ribbons of light
+- feat(editor): the loading screen shares the launcher's ribbon backdrop
+
+## 2026-12-06 10:10
+- feat(editor): a redesigned project loading screen, where each texture pops into a mosaic as it decodes beside a live feed of every load step
+
 ## 2026-12-06 09:27
 - docs: an API Reference section with a page for every engine API, every name under `renzora::`, and every script function
 - feat(xtask): `cargo renzora api-docs` regenerates the script function reference from the staged engine

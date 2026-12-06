@@ -1577,6 +1577,14 @@ pub fn scene_thumbnail_path(project_root: &Path, scene_rel: &str) -> PathBuf {
         .join(format!("{rel}.png"))
 }
 
+/// The full-size picture saved beside a scene's thumbnail (as given by
+/// [`scene_thumbnail_path`]): the viewport at its own shape and resolution,
+/// for the launcher to show behind the whole window, where the 256 px square
+/// thumbnail would be a blur.
+pub fn scene_backdrop_path(thumbnail: &Path) -> PathBuf {
+    thumbnail.with_extension("backdrop.png")
+}
+
 /// Runtime resource holding the currently open project
 #[derive(Resource, Clone, Debug)]
 pub struct CurrentProject {

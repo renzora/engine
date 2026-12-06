@@ -1,22 +1,18 @@
-//! The splash **dashboard** — a title bar, a navigation rail, one page at a
-//! time, and a status strip, all floating over the Light Chamber cinematic
-//! (`chamber.rs`).
+//! The splash **dashboard**: a top bar with the page tabs, one page at a time,
+//! and a strip along the bottom, all standing on the wave backdrop
+//! (`waves.rs`).
 //!
-//! It was a launcher: a search field, two buttons and a recents list, centred
-//! over the cinematic. That is now the *Projects* page, one of several, because
-//! everything else a launcher is for — signing in, installing a plugin, reading
-//! what shipped — had no home but the editor, and every one of them is something
-//! you want to do *before* you open a project. Installing a plugin especially:
-//! plugins load from the engine's own `plugins/` directory at startup, so
-//! installing one from inside a project only takes effect on the next launch you
-//! are already standing in.
+//! It was a launcher: a search field, two buttons and a recents list. That is
+//! now the *Projects* page, one of several, because everything else a launcher
+//! is for (signing in, installing a plugin, reading what shipped) had no home
+//! but the editor, and every one of them is something you want to do *before*
+//! you open a project. Installing a plugin especially: plugins load from the
+//! engine's own `plugins/` directory at startup, so installing one from inside
+//! a project only takes effect on the next launch you are already standing in.
 //!
-//! The cinematic still runs behind the whole window and every dashboard surface
-//! is translucent over it. The old layout was readable because the chamber is
-//! *built* to leave the centre column alone — every gate has a clear tunnel down
-//! the view axis, so the light banding stays out at the edges. A full-window
-//! dashboard covers those edges, which is why the surfaces are dark and
-//! translucent rather than opaque: keep them that way.
+//! Pages have no panel of their own: they sit straight on the sky, and only
+//! cards are frosted glass. Keep surfaces translucent, the ribbons are the
+//! theme.
 //!
 //! Renders while in [`SplashState::Splash`].
 //!
@@ -27,9 +23,9 @@
 //! ancestors included. That is what made clicking the ✕ on a recents row both
 //! remove the entry *and* open the project (GH #82). It also used to hand the
 //! press to the whole-window drag handle, because the splash root *was* the drag
-//! handle; the dashboard's drag handle is the title bar alone, so the rail and
-//! the page host block instead — a press on their empty background does nothing,
-//! rather than picking the window up.
+//! handle; the dashboard's drag handle is the top bar alone, so the page host
+//! blocks instead: a press on its empty background does nothing, rather than
+//! picking the window up.
 
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
@@ -46,16 +42,17 @@ use crate::SplashState;
 pub(crate) mod account;
 pub(crate) mod changelog;
 pub(crate) mod chrome;
+pub(crate) mod fields;
+pub(crate) mod language;
+pub(crate) mod pager;
 pub(crate) mod projects;
 pub(crate) mod rust_setup;
 pub(crate) mod sections;
-pub(crate) mod style;
+pub mod style;
 
 pub use sections::{
     register_splash_section, ActiveSection, SectionBuilder, SplashSection, SplashSections,
 };
-
-use style::*;
 
 #[derive(Component)]
 pub(crate) struct SplashRoot;
@@ -116,7 +113,7 @@ pub(crate) fn register(app: &mut App) {
             // nothing they could see; skipping them keeps five idle starts off
             // every editor frame.
             (
-                sections::nav_click,
+                (sections::nav_click, sections::glide_to_section).chain(),
                 chrome::window_btn_click,
                 chrome::drag_handle,
                 chrome::resize_zone_click,
@@ -131,6 +128,9 @@ pub(crate) fn register(app: &mut App) {
 
     projects::systems(app);
     account::systems(app);
+    pager::systems(app);
+    fields::systems(app);
+    language::systems(app);
 }
 
 fn native_splash_poll(mut stats: ResMut<GithubStats>) {
@@ -196,20 +196,14 @@ fn manage_splash(world: &mut World, mut last_rev: Local<u64>, mut seen_once: Loc
         if world.get_resource::<EmberFonts>().is_none() {
             return;
         }
-        // The post camera (created at startup by `post`) must exist before we
-        // can route the background to it.
-        let Some(post_cam) = world.get_resource::<crate::post::SplashPost>().map(|p| p.camera)
-        else {
-            return;
-        };
         let fonts = world.resource::<EmberFonts>().clone();
         // Read out of the page registry here: `spawn_splash` has only `Commands`
         // and cannot see a resource.
-        let rail = sections::rail_entries(world);
+        let tabs = sections::rail_entries(world);
         let mut queue = CommandQueue::default();
         {
             let mut commands = Commands::new(&mut queue, world);
-            spawn_splash(&mut commands, &fonts, post_cam, &rail);
+            spawn_splash(&mut commands, &fonts, &tabs);
         }
         queue.apply(world);
     } else if !want && !existing.is_empty() {
@@ -219,16 +213,10 @@ fn manage_splash(world: &mut World, mut last_rev: Local<u64>, mut seen_once: Loc
     }
 }
 
-fn spawn_splash(
-    commands: &mut Commands,
-    fonts: &EmberFonts,
-    post_cam: Entity,
-    rail: &[sections::RailEntry],
-) {
-    // The root's colour is what shows when the cinematic isn't running
-    // (integrated GPU — see `post::gate_post_camera`), so it has to stand on its
-    // own: a near black with a trace of blue in it, matching the chamber's unlit
-    // air.
+fn spawn_splash(commands: &mut Commands, fonts: &EmberFonts, tabs: &[sections::RailEntry]) {
+    // No background: the backdrop is drawn by the camera underneath all UI
+    // (see `waves.rs`), and anything opaque here would hide it. Nothing else
+    // is behind the launcher; the editor's chrome is built after it closes.
     let root = commands
         .spawn((
             Node {
@@ -240,7 +228,6 @@ fn spawn_splash(
                 flex_direction: FlexDirection::Column,
                 ..default()
             },
-            BackgroundColor(window_bg()),
             GlobalZIndex(500),
             // Blocks so a press on the dashboard cannot reach anything behind it,
             // but carries no drag handle any more — that is the title bar's.
@@ -251,42 +238,23 @@ fn spawn_splash(
         ))
         .id();
 
-    // The cinematic (the Light Chamber render, through its spectral finishing pass)
-    // is drawn into the offscreen post camera via its own UI root, so `post.wesl`
-    // can sample it as a whole frame. It carries `SplashRoot` too, so it's torn down
-    // with the rest of the splash.
-    let bg_host = commands
+    let waves = commands
         .spawn((
             fullscreen_abs(),
             PASS_THROUGH,
-            bevy::ui::UiTargetCamera(post_cam),
-            SplashRoot,
-            Name::new("splash-bg-host"),
-        ))
-        .id();
-    let chamber = commands
-        .spawn((
-            fullscreen_abs(),
-            PASS_THROUGH,
-            crate::chamber::ChamberView,
-            Name::new("splash-chamber"),
-        ))
-        .id();
-    commands.entity(bg_host).add_child(chamber);
-
-    // The post-processed background, shown on the main camera behind the UI.
-    let post_view = commands
-        .spawn((
-            fullscreen_abs(),
-            PASS_THROUGH,
-            crate::post::PostView,
-            Name::new("splash-post"),
+            crate::waves::WaveView,
+            // Drawn by the camera, so the cards can frost it.
+            crate::waves::WaveOnCamera,
+            Name::new("splash-waves"),
         ))
         .id();
 
-    let shell = build_shell(commands, fonts, rail);
+    // The selected project's picture, drawn by the waves under their ribbons.
+    projects::bind_hero(commands, waves);
 
-    commands.entity(root).add_children(&[post_view, shell]);
+    let shell = build_shell(commands, fonts, tabs);
+
+    commands.entity(root).add_children(&[waves, shell]);
     // The OS frame brings its own edges.
     if !renzora_shell_api::EDITOR_OS_FRAME {
         chrome::build_resize_zones(commands, root);
@@ -304,12 +272,8 @@ fn fullscreen_abs() -> Node {
     }
 }
 
-/// Title bar over rail + page over status strip.
-fn build_shell(
-    commands: &mut Commands,
-    fonts: &EmberFonts,
-    rail_entries: &[sections::RailEntry],
-) -> Entity {
+/// Top bar over page over bottom strip.
+fn build_shell(commands: &mut Commands, fonts: &EmberFonts, tabs: &[sections::RailEntry]) -> Entity {
     let shell = commands
         .spawn((
             Node {
@@ -328,9 +292,7 @@ fn build_shell(
         ))
         .id();
 
-    // Under the OS frame the system title bar carries the mark, the name and the
-    // version, so ours would only repeat it.
-    let title_bar = (!renzora_shell_api::EDITOR_OS_FRAME).then(|| chrome::build_title_bar(commands, fonts));
+    let title_bar = chrome::build_title_bar(commands, fonts, tabs);
 
     let body = commands
         .spawn((
@@ -338,25 +300,22 @@ fn build_shell(
                 width: Val::Percent(100.0),
                 flex_grow: 1.0,
                 min_height: Val::Px(0.0),
-                flex_direction: FlexDirection::Row,
+                flex_direction: FlexDirection::Column,
                 ..default()
             },
             PASS_THROUGH,
         ))
         .id();
-    let rail = sections::build_rail(commands, fonts, rail_entries);
+    // The side padding is inside the host's scroll column.
     let host = sections::build_page_host(commands);
-    commands.entity(body).add_children(&[rail, host]);
+    commands.entity(body).add_child(host);
 
     let status = account::build_status_bar(commands, fonts);
-    // Above the rail and the page rather than inside a page, so it is seen
-    // whichever page is open. See `rust_setup`.
+    // Above the page rather than inside it, so it is seen whichever page is
+    // open. See `rust_setup`.
     let rust_strip = rust_setup::build_strip(commands, fonts);
 
-    if let Some(title_bar) = title_bar {
-        commands.entity(shell).add_child(title_bar);
-    }
-    commands.entity(shell).add_children(&[rust_strip, body, status]);
+    commands.entity(shell).add_children(&[title_bar, rust_strip, body, status]);
     shell
 }
 

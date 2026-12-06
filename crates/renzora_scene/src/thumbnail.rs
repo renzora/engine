@@ -98,6 +98,7 @@ pub(crate) fn capture_scene_thumbnail(
             move |trigger: On<ScreenshotCaptured>,
                   mut images: ResMut<Assets<Image>>,
                   mut registry: ResMut<SceneThumbnailRegistry>| {
+                write_backdrop(trigger.image.clone(), renzora_project_api::scene_backdrop_path(&thumb_path));
                 let Some(thumb) = square_thumbnail(&trigger.image) else {
                     warn!(
                         "[scene] viewport capture format {:?} can't be encoded as a thumbnail",
@@ -138,6 +139,43 @@ pub(crate) fn capture_scene_thumbnail(
                 registry.complete(scene_path.clone(), handle);
             },
         );
+}
+
+/// Longest side of the backdrop picture. Enough to fill a 1080p window sharply;
+/// bigger viewports are scaled down so one save cannot leave a 20 MB file.
+const BACKDROP_MAX_SIDE: u32 = 1920;
+
+/// Write the capture at the viewport's own shape, for the launcher to show
+/// behind the whole window (see `renzora_project_api::scene_backdrop_path`).
+///
+/// On the IO pool: a full-size PNG takes a good part of a second to encode, and
+/// this runs on the frame the user pressed Save. A failure only costs the
+/// launcher its sharp picture (it falls back to the thumbnail), so it is
+/// logged and nothing more.
+fn write_backdrop(captured: Image, path: PathBuf) {
+    bevy::tasks::IoTaskPool::get()
+        .spawn(async move {
+            let Ok(dynamic) = captured.try_into_dynamic() else {
+                return;
+            };
+            let mut rgba = dynamic.to_rgba8();
+            let (w, h) = rgba.dimensions();
+            if w == 0 || h == 0 {
+                return;
+            }
+            if w.max(h) > BACKDROP_MAX_SIDE {
+                let scale = BACKDROP_MAX_SIDE as f32 / w.max(h) as f32;
+                let (tw, th) = (((w as f32) * scale) as u32, ((h as f32) * scale) as u32);
+                rgba = image::imageops::resize(&rgba, tw.max(1), th.max(1), image::imageops::FilterType::Triangle);
+            }
+            if let Some(parent) = path.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if let Err(e) = rgba.save(&path) {
+                warn!("[scene] couldn't write backdrop {}: {}", path.display(), e);
+            }
+        })
+        .detach();
 }
 
 /// Convert a viewport readback to a [`THUMB_SIZE`]-square RGBA8 buffer. `None`

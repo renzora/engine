@@ -116,10 +116,11 @@ fn manage_auth_modal(world: &mut World) {
     let existing: Vec<Entity> = q.iter(world).collect();
 
     if want && existing.is_empty() {
+        let skin = Skin::for_world(world);
         let mut queue = CommandQueue::default();
         {
             let mut commands = Commands::new(&mut queue, world);
-            spawn_modal(&mut commands);
+            spawn_modal(&mut commands, &skin);
         }
         queue.apply(world);
     } else if !want && !existing.is_empty() {
@@ -129,7 +130,73 @@ fn manage_auth_modal(world: &mut World) {
     }
 }
 
-fn spawn_modal(commands: &mut Commands) {
+// ── Skin ─────────────────────────────────────────────────────────────────────
+
+/// The modal's colours and type. It opens from two places with two looks: the
+/// editor's Marketplace, in the editor theme, and the launcher's account pill,
+/// over the launcher's violet sky, where the editor's grey panel and blue
+/// button read as a dialog from another program. The layout is the same; only
+/// this changes.
+struct Skin {
+    launcher: bool,
+    backdrop: Color,
+    panel: Color,
+    edge: Color,
+    title: Color,
+    muted: Color,
+    link: Color,
+    rule: Color,
+    glyph: (u8, u8, u8),
+}
+
+impl Skin {
+    /// The launcher's skin while the launcher is what is on screen, the
+    /// editor's otherwise.
+    fn for_world(world: &World) -> Self {
+        let on_launcher = world
+            .get_resource::<State<renzora_project_api::SplashState>>()
+            .is_some_and(|s| *s.get() == renzora_project_api::SplashState::Splash);
+        if on_launcher {
+            use renzora_splash::style as splash;
+            Self {
+                launcher: true,
+                backdrop: splash::ca(6, 2, 18, 170),
+                panel: splash::ca(18, 9, 46, 246),
+                edge: splash::ca(170, 145, 255, 70),
+                title: Color::WHITE,
+                muted: splash::text_muted(),
+                link: splash::rgb(splash::CYAN),
+                rule: splash::ca(170, 145, 255, 40),
+                glyph: splash::CYAN,
+            }
+        } else {
+            Self {
+                launcher: false,
+                backdrop: Color::srgba(0.0, 0.0, 0.0, 0.47),
+                panel: rgb(popup_bg()),
+                edge: rgb(border()),
+                title: rgb(text_primary()),
+                muted: rgb(text_muted()),
+                link: rgb(accent()),
+                rule: rgb(divider()),
+                glyph: accent(),
+            }
+        }
+    }
+
+    /// Text in this skin's face: Inter at its real weights on the launcher,
+    /// ember's UI font in the editor.
+    fn font(&self, fonts: &EmberFonts, size: f32, bold: bool) -> TextFont {
+        if self.launcher {
+            use renzora_splash::style::{self as splash, Face};
+            splash::font(fonts, if bold { Face::SemiBold } else { Face::Regular }, size)
+        } else {
+            ui_font(&fonts.ui, size)
+        }
+    }
+}
+
+fn spawn_modal(commands: &mut Commands, skin: &Skin) {
     let backdrop = commands
         .spawn((
             Node {
@@ -142,7 +209,7 @@ fn spawn_modal(commands: &mut Commands) {
                 justify_content: JustifyContent::Center,
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.47)),
+            BackgroundColor(skin.backdrop),
             GlobalZIndex(9400),
             BLOCK,
             UiInteraction::default(),
@@ -155,19 +222,33 @@ fn spawn_modal(commands: &mut Commands) {
     let panel = commands
         .spawn((
             Node {
-                width: Val::Px(392.0),
+                width: Val::Px(if skin.launcher { 420.0 } else { 392.0 }),
                 flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(28.0)),
+                padding: UiRect::all(Val::Px(if skin.launcher { 34.0 } else { 28.0 })),
                 border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(12.0)),
+                border_radius: BorderRadius::all(Val::Px(if skin.launcher { 26.0 } else { 12.0 })),
                 ..default()
             },
-            BackgroundColor(rgb(popup_bg())),
-            BorderColor::all(rgb(border())),
+            BackgroundColor(skin.panel),
+            BorderColor::all(skin.edge),
             BLOCK,
             Name::new("auth-panel"),
         ))
         .id();
+    if skin.launcher {
+        // A violet wash down the panel, the sky's own colours, so it reads as
+        // a piece of the launcher rather than a flat slab on top of it.
+        use renzora_splash::style as splash;
+        commands.entity(panel).insert(bevy::ui::BackgroundGradient(vec![bevy::ui::Gradient::Linear(
+            bevy::ui::LinearGradient::new(
+                std::f32::consts::PI,
+                vec![
+                    bevy::ui::ColorStop::auto(splash::ca(46, 24, 110, 250)),
+                    bevy::ui::ColorStop::auto(splash::ca(16, 8, 40, 250)),
+                ],
+            ),
+        )]));
+    }
     let content = commands
         .spawn((Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(14.0), ..default() }, AuthContent { sig: None }))
         .id();
@@ -204,13 +285,15 @@ fn rebuild_auth_modal(world: &mut World) {
     }
 
     let existing: Vec<Entity> = world.get::<Children>(container).map(|c| c.iter().collect()).unwrap_or_default();
+    let skin = Skin::for_world(world);
     let mut queue = CommandQueue::default();
     {
         let mut commands = Commands::new(&mut queue, world);
         for ch in existing {
             commands.entity(ch).despawn();
         }
-        build_content(&mut commands, &fonts, container, view, status.as_deref(), error.as_deref(), loading);
+        let state = ViewState { view, status: status.as_deref(), error: error.as_deref(), loading };
+        build_content(&mut commands, &fonts, &skin, container, state);
     }
     queue.apply(world);
     if let Some(mut c) = world.get_mut::<AuthContent>(container) {
@@ -218,10 +301,19 @@ fn rebuild_auth_modal(world: &mut World) {
     }
 }
 
-fn build_content(commands: &mut Commands, fonts: &EmberFonts, container: Entity, view: AuthView, status: Option<&str>, error: Option<&str>, loading: bool) {
+/// What the content is built from: the view and its messages.
+struct ViewState<'a> {
+    view: AuthView,
+    status: Option<&'a str>,
+    error: Option<&'a str>,
+    loading: bool,
+}
+
+fn build_content(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, container: Entity, state: ViewState) {
+    let ViewState { view, status, error, loading } = state;
     // Each view says what it is *and* what it gets you. A modal that only says
     // "Sign In" over two boxes leaves the obvious question unanswered, which is
-    // why anyone is being asked at all — the subtitle is the answer, and it is
+    // why anyone is being asked at all. The subtitle is the answer, and it is
     // also what stops the panel reading as a bare form.
     let (title, subtitle, glyph) = match view {
         AuthView::SignIn => (
@@ -240,18 +332,18 @@ fn build_content(commands: &mut Commands, fonts: &EmberFonts, container: Entity,
             "key",
         ),
     };
-    let mut kids: Vec<Entity> = vec![header(commands, fonts, title, subtitle, glyph)];
+    let mut kids: Vec<Entity> = vec![header(commands, fonts, skin, title, subtitle, glyph)];
 
     if let Some(msg) = status {
-        kids.push(banner(commands, fonts, msg, GREEN));
+        kids.push(banner(commands, fonts, skin, msg, GREEN));
     }
     if let Some(err) = error {
-        kids.push(banner(commands, fonts, err, RED));
+        kids.push(banner(commands, fonts, skin, err, RED));
     }
 
     // The fields as one block with their own tighter rhythm, so the gap between
     // Email and Password reads as smaller than the gap between the block and the
-    // button — the grouping does the work a heavier border would.
+    // button: the grouping does the work a heavier border would.
     let fields = commands
         .spawn(Node {
             width: Val::Percent(100.0),
@@ -265,31 +357,31 @@ fn build_content(commands: &mut Commands, fonts: &EmberFonts, container: Entity,
     let mut footer: Vec<Entity> = Vec::new();
     match view {
         AuthView::SignIn => {
-            field_kids.push(field(commands, fonts, "Email", "you@example.com", g_email, s_email, false, true));
-            field_kids.push(field(commands, fonts, "Password", "Password", g_password, s_password, true, false));
-            field_kids.push(link_row(commands, fonts, None, "Forgot password?", AuthView::ForgotPassword, true));
-            submit = submit_button(commands, fonts, if loading { "Signing in..." } else { "Sign In" }, loading);
-            footer.push(link_row(commands, fonts, Some("Don't have an account?"), "Register", AuthView::Register, false));
+            field_kids.push(field(commands, fonts, skin, "Email", "you@example.com", g_email, s_email, false, true));
+            field_kids.push(field(commands, fonts, skin, "Password", "Password", g_password, s_password, true, false));
+            field_kids.push(link_row(commands, fonts, skin, None, "Forgot password?", AuthView::ForgotPassword, true));
+            submit = submit_button(commands, fonts, skin, if loading { "Signing in..." } else { "Sign In" }, loading);
+            footer.push(link_row(commands, fonts, skin, Some("Don't have an account?"), "Register", AuthView::Register, false));
         }
         AuthView::Register => {
-            field_kids.push(field(commands, fonts, "Username", "Username", g_username, s_username, false, true));
-            field_kids.push(field(commands, fonts, "Email", "you@example.com", g_email, s_email, false, false));
-            field_kids.push(field(commands, fonts, "Password", "Password", g_password, s_password, true, false));
-            field_kids.push(field(commands, fonts, "Confirm Password", "Confirm password", g_confirm, s_confirm, true, false));
-            submit = submit_button(commands, fonts, if loading { "Creating account..." } else { "Create Account" }, loading);
-            footer.push(link_row(commands, fonts, Some("Already have an account?"), "Sign In", AuthView::SignIn, false));
+            field_kids.push(field(commands, fonts, skin, "Username", "Username", g_username, s_username, false, true));
+            field_kids.push(field(commands, fonts, skin, "Email", "you@example.com", g_email, s_email, false, false));
+            field_kids.push(field(commands, fonts, skin, "Password", "Password", g_password, s_password, true, false));
+            field_kids.push(field(commands, fonts, skin, "Confirm Password", "Confirm password", g_confirm, s_confirm, true, false));
+            submit = submit_button(commands, fonts, skin, if loading { "Creating account..." } else { "Create Account" }, loading);
+            footer.push(link_row(commands, fonts, skin, Some("Already have an account?"), "Sign In", AuthView::SignIn, false));
         }
         AuthView::ForgotPassword => {
-            field_kids.push(field(commands, fonts, "Email", "you@example.com", g_email, s_email, false, true));
-            submit = submit_button(commands, fonts, if loading { "Sending..." } else { "Send Reset Link" }, loading);
-            footer.push(link_row(commands, fonts, None, "Back to Sign In", AuthView::SignIn, false));
+            field_kids.push(field(commands, fonts, skin, "Email", "you@example.com", g_email, s_email, false, true));
+            submit = submit_button(commands, fonts, skin, if loading { "Sending..." } else { "Send Reset Link" }, loading);
+            footer.push(link_row(commands, fonts, skin, None, "Back to Sign In", AuthView::SignIn, false));
         }
     }
     commands.entity(fields).add_children(&field_kids);
     kids.push(fields);
     kids.push(submit);
     if !footer.is_empty() {
-        kids.push(rule(commands));
+        kids.push(rule(commands, skin));
         kids.extend(footer);
     }
 
@@ -305,13 +397,13 @@ fn build_content(commands: &mut Commands, fonts: &EmberFonts, container: Entity,
 /// title. It made the header three rows tall for two pieces of information, and
 /// the badge was decoration standing in for a product mark it was not. Inline it
 /// reads as one heading.
-fn header(commands: &mut Commands, fonts: &EmberFonts, title: &str, subtitle: &str, glyph: &str) -> Entity {
+fn header(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, title: &str, subtitle: &str, glyph: &str) -> Entity {
     let col = commands
         .spawn(Node {
             width: Val::Percent(100.0),
             flex_direction: FlexDirection::Column,
-            row_gap: Val::Px(6.0),
-            margin: UiRect::bottom(Val::Px(2.0)),
+            row_gap: Val::Px(if skin.launcher { 8.0 } else { 6.0 }),
+            margin: UiRect::bottom(Val::Px(if skin.launcher { 8.0 } else { 2.0 })),
             ..default()
         })
         .id();
@@ -324,8 +416,14 @@ fn header(commands: &mut Commands, fonts: &EmberFonts, title: &str, subtitle: &s
             ..default()
         })
         .id();
-    let ic = icon_text(commands, &fonts.phosphor, glyph, accent(), 22.0);
-    let t = text_node(commands, fonts, title, 21.0, text_primary());
+    let ic = icon_text(commands, &fonts.phosphor, glyph, skin.glyph, if skin.launcher { 26.0 } else { 22.0 });
+    let t = commands
+        .spawn((
+            Text::new(title.to_string()),
+            skin.font(fonts, if skin.launcher { 26.0 } else { 21.0 }, true),
+            TextColor(skin.title),
+        ))
+        .id();
     let spacer = commands.spawn(Node { flex_grow: 1.0, ..default() }).id();
     // Escape and a backdrop click already close this (`auth_escape`,
     // `auth_backdrop_click`), but neither is visible. A modal with no way out you
@@ -336,8 +434,8 @@ fn header(commands: &mut Commands, fonts: &EmberFonts, title: &str, subtitle: &s
     let s = commands
         .spawn((
             Text::new(subtitle.to_string()),
-            ui_font(&fonts.ui, 12.5),
-            TextColor(rgb(text_muted())),
+            skin.font(fonts, if skin.launcher { 13.5 } else { 12.5 }, false),
+            TextColor(skin.muted),
         ))
         .id();
     commands.entity(col).add_children(&[row, s]);
@@ -345,9 +443,9 @@ fn header(commands: &mut Commands, fonts: &EmberFonts, title: &str, subtitle: &s
 }
 
 /// A status or error message as a tinted, rounded strip rather than a loose line
-/// of coloured text — at this size a bare sentence reads as body copy, and an
+/// of coloured text: at this size a bare sentence reads as body copy, and an
 /// error has to be the thing you see first.
-fn banner(commands: &mut Commands, fonts: &EmberFonts, msg: &str, color: (u8, u8, u8)) -> Entity {
+fn banner(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, msg: &str, color: (u8, u8, u8)) -> Entity {
     let (r, g, b) = color;
     let row = commands
         .spawn((
@@ -355,20 +453,20 @@ fn banner(commands: &mut Commands, fonts: &EmberFonts, msg: &str, color: (u8, u8
                 width: Val::Percent(100.0),
                 padding: UiRect::axes(Val::Px(11.0), Val::Px(9.0)),
                 border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(7.0)),
+                border_radius: BorderRadius::all(Val::Px(if skin.launcher { 12.0 } else { 7.0 })),
                 ..default()
             },
             BackgroundColor(Color::srgba_u8(r, g, b, 30)),
             BorderColor::all(Color::srgba_u8(r, g, b, 90)),
         ))
         .id();
-    let t = text_node(commands, fonts, msg, 12.0, color);
+    let t = text_node(commands, fonts, skin, msg, 12.0, rgb(color));
     commands.entity(row).add_child(t);
     row
 }
 
 /// A hairline between the form and the "switch to the other view" footer.
-fn rule(commands: &mut Commands) -> Entity {
+fn rule(commands: &mut Commands, skin: &Skin) -> Entity {
     commands
         .spawn((
             Node {
@@ -377,19 +475,20 @@ fn rule(commands: &mut Commands) -> Entity {
                 margin: UiRect::vertical(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(rgb(divider())),
+            BackgroundColor(skin.rule),
         ))
         .id()
 }
 
-fn text_node(commands: &mut Commands, fonts: &EmberFonts, text: &str, size: f32, color: (u8, u8, u8)) -> Entity {
-    commands.spawn((Text::new(text.to_string()), ui_font(&fonts.ui, size), TextColor(rgb(color)))).id()
+fn text_node(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, text: &str, size: f32, color: Color) -> Entity {
+    commands.spawn((Text::new(text.to_string()), skin.font(fonts, size, false), TextColor(color))).id()
 }
 
 #[allow(clippy::too_many_arguments)]
 fn field(
     commands: &mut Commands,
     fonts: &EmberFonts,
+    skin: &Skin,
     label: &str,
     placeholder: &str,
     get: fn(&Rx) -> String,
@@ -397,8 +496,8 @@ fn field(
     password: bool,
     first: bool,
 ) -> Entity {
-    let col = commands.spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(5.0), ..default() }).id();
-    let lbl = text_node(commands, fonts, label, 12.0, text_muted());
+    let col = commands.spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() }).id();
+    let lbl = text_node(commands, fonts, skin, label, 12.0, skin.muted);
     let input = if password {
         password_input(commands, &fonts.ui, placeholder, "")
     } else {
@@ -412,13 +511,17 @@ fn field(
     // math measure from that constant rather than from the box's real padding,
     // so widening it here drew the caret to the left of the first character and
     // put every click a couple of characters off.
+    //
+    // On the launcher the field's colours come from the launcher's own pass
+    // (`renzora_splash`'s fields module), which takes every text box there off
+    // the editor theme; only the shape is set here.
     commands.entity(input).insert(Node {
         width: Val::Percent(100.0),
-        height: Val::Px(38.0),
+        height: Val::Px(if skin.launcher { 44.0 } else { 38.0 }),
         align_items: AlignItems::Center,
         padding: UiRect::horizontal(Val::Px(renzora_ember::widgets::PAD_X)),
         border: UiRect::all(Val::Px(1.0)),
-        border_radius: BorderRadius::all(Val::Px(7.0)),
+        border_radius: BorderRadius::all(Val::Px(if skin.launcher { 12.0 } else { 7.0 })),
         overflow: bevy::ui::Overflow::clip(),
         ..default()
     });
@@ -432,7 +535,10 @@ fn field(
 
 /// The primary action. Dimmed while a request is in flight, so "Signing in..."
 /// looks like a button that is busy rather than one you should press again.
-fn submit_button(commands: &mut Commands, fonts: &EmberFonts, text: &str, loading: bool) -> Entity {
+///
+/// On the launcher it is the launcher's accent pill, the cyan-to-violet
+/// gradient with ink text, as New project is: the one action on the panel.
+fn submit_button(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, text: &str, loading: bool) -> Entity {
     let (r, g, b) = accent();
     let fill = if loading {
         Color::srgba_u8(r, g, b, 150)
@@ -443,46 +549,75 @@ fn submit_button(commands: &mut Commands, fonts: &EmberFonts, text: &str, loadin
         .spawn((
             Node {
                 width: Val::Percent(100.0),
-                height: Val::Px(42.0),
+                height: Val::Px(if skin.launcher { 46.0 } else { 42.0 }),
+                margin: UiRect::top(Val::Px(if skin.launcher { 4.0 } else { 0.0 })),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
-                border_radius: BorderRadius::all(Val::Px(8.0)),
+                border_radius: BorderRadius::all(Val::Px(if skin.launcher { 23.0 } else { 8.0 })),
                 ..default()
             },
             BackgroundColor(fill),
             UiInteraction::default(),
+            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             AuthSubmit,
             Name::new("auth-submit"),
         ))
         .id();
-    let t = commands.spawn((Text::new(text.to_string()), ui_font(&fonts.ui, 14.5), TextColor(Color::WHITE), PASS_THROUGH)).id();
+    let mut ink = Color::WHITE;
+    if skin.launcher {
+        use renzora_splash::style as splash;
+        let alpha = if loading { 0.6 } else { 1.0 };
+        commands.entity(btn).insert((
+            BackgroundColor(Color::NONE),
+            bevy::ui::BackgroundGradient(vec![bevy::ui::Gradient::Linear(bevy::ui::LinearGradient::new(
+                std::f32::consts::FRAC_PI_2,
+                vec![
+                    bevy::ui::ColorStop::auto(splash::rgb(splash::CYAN).with_alpha(alpha)),
+                    bevy::ui::ColorStop::auto(splash::rgb(splash::VIOLET).with_alpha(alpha)),
+                ],
+            ))]),
+        ));
+        ink = splash::ink();
+    }
+    let t = commands
+        .spawn((Text::new(text.to_string()), skin.font(fonts, 14.5, true), TextColor(ink), PASS_THROUGH))
+        .id();
     commands.entity(btn).add_child(t);
     btn
 }
 
 /// A row with an optional muted prefix label + a clickable accent link that
 /// switches to `target` view. `right` right-aligns it (the "Forgot password?").
-fn link_row(commands: &mut Commands, fonts: &EmberFonts, prefix: Option<&str>, link: &str, target: AuthView, right: bool) -> Entity {
+fn link_row(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, prefix: Option<&str>, link: &str, target: AuthView, right: bool) -> Entity {
     let row = commands
         .spawn(Node {
             width: Val::Percent(100.0),
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
             column_gap: Val::Px(5.0),
-            justify_content: if right { JustifyContent::FlexEnd } else { JustifyContent::FlexStart },
+            // The footer's switch to the other view sits centred on the
+            // launcher, under the centred submit pill.
+            justify_content: if right {
+                JustifyContent::FlexEnd
+            } else if skin.launcher {
+                JustifyContent::Center
+            } else {
+                JustifyContent::FlexStart
+            },
             ..default()
         })
         .id();
     let mut kids = Vec::new();
     if let Some(p) = prefix {
-        kids.push(text_node(commands, fonts, p, 12.5, text_muted()));
+        kids.push(text_node(commands, fonts, skin, p, 12.5, skin.muted));
     }
     let link_e = commands
         .spawn((
             Text::new(link.to_string()),
-            ui_font(&fonts.ui, 12.5),
-            TextColor(rgb(accent())),
+            skin.font(fonts, 12.5, skin.launcher),
+            TextColor(skin.link),
             UiInteraction::default(),
+            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             AuthLink(target),
             Name::new("auth-link"),
         ))

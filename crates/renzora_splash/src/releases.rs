@@ -36,6 +36,9 @@ pub struct ReleaseEntry {
     pub body: String,
     pub url: String,
     pub prerelease: bool,
+    /// The short hash of the commit the release was cut from, when the API
+    /// names one. Empty when it only names a branch.
+    pub commit: String,
 }
 
 /// The API's shape, kept separate from [`ReleaseEntry`] so the page draws a
@@ -56,6 +59,9 @@ struct ApiRelease {
     prerelease: bool,
     #[serde(default)]
     draft: bool,
+    /// A branch name or a commit hash, whichever the release was made against.
+    #[serde(default)]
+    target_commitish: String,
 }
 
 /// The worker's one-shot answer. `Mutex` because a Bevy resource must be `Sync`
@@ -147,14 +153,31 @@ fn entry(r: ApiRelease) -> ReleaseEntry {
         .published_at
         .and_then(|s| s.split('T').next().map(str::to_string))
         .unwrap_or_default();
+    let body = r.body.unwrap_or_default();
+    let commit = short_hash(&r.target_commitish)
+        .or_else(|| body.split(|c: char| c == '`' || c.is_whitespace()).find_map(short_hash))
+        .unwrap_or_default();
     ReleaseEntry {
         tag: r.tag_name,
         title,
         date,
-        body: r.body.unwrap_or_default(),
+        body,
         url: r.html_url,
         prerelease: r.prerelease,
+        commit,
     }
+}
+
+/// `s` as a seven-character commit hash, if it is one. The nightly workflow
+/// publishes against a branch, so the hash is usually found in the notes
+/// instead, where it is quoted; seven characters is git's own short form.
+#[cfg(not(target_arch = "wasm32"))]
+fn short_hash(s: &str) -> Option<String> {
+    let s = s.trim();
+    let is_hash = (7..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_hexdigit())
+        // A run of digits is a date or a count far more often than a hash.
+        && s.bytes().any(|b| b.is_ascii_alphabetic());
+    is_hash.then(|| s[..7].to_ascii_lowercase())
 }
 
 /// Drain the worker's answer. Runs only while the splash is up — nothing else

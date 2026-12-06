@@ -63,7 +63,7 @@ fn update_modal_live(state: Option<Res<UpdateState>>, roots: Query<(), With<Upda
 struct UpdateRoot;
 /// The one button whose meaning depends on where you are in the update.
 #[derive(Component)]
-struct ActionBtn;
+pub(crate) struct ActionBtn;
 /// The action button's *text* child.
 ///
 /// Marked rather than found by walking the button's children, because that walk
@@ -73,7 +73,7 @@ struct ActionBtn;
 /// blank ligature-component glyphs for `ownload`. The icon binding set the right
 /// glyph and the label sync overwrote it a moment later, every frame.
 #[derive(Component)]
-struct ActionLabel;
+pub(crate) struct ActionLabel;
 /// "Skip This Version" — records the tag so the top bar stops mentioning it.
 #[derive(Component)]
 struct SkipBtn;
@@ -81,9 +81,9 @@ struct SkipBtn;
 struct NotesLinkBtn;
 /// "Browse…" — opens a native folder picker for the install location.
 #[derive(Component)]
-struct BrowseBtn;
+pub(crate) struct BrowseBtn;
 #[derive(Component, Clone, Copy)]
-struct ChannelBtn(&'static str);
+pub(crate) struct ChannelBtn(pub(crate) &'static str);
 #[derive(Component)]
 struct CloseBtn;
 /// The scrollable version list; `sig` is what it was last built from.
@@ -93,7 +93,7 @@ struct VersionList {
 }
 /// One row in that list, carrying the tag it selects.
 #[derive(Component)]
-struct VersionRow(String);
+pub(crate) struct VersionRow(pub(crate) String);
 /// The plugin-updates list; `sig` is what it was last built from.
 #[derive(Component)]
 struct PluginUpdateList {
@@ -182,7 +182,7 @@ fn action_icon(a: Action, checkout: bool) -> &'static str {
 
 /// What the action button does right now.
 #[derive(PartialEq, Eq, Clone, Copy)]
-enum Action {
+pub(crate) enum Action {
     Check,
     Download,
     /// Arm the overwrite confirmation. Only reachable from a source checkout,
@@ -194,7 +194,7 @@ enum Action {
     None,
 }
 
-fn action_for(s: &UpdateState) -> Action {
+pub(crate) fn action_for(s: &UpdateState) -> Action {
     if s.checking || s.downloading() {
         return Action::None;
     }
@@ -311,20 +311,16 @@ fn spawn_modal(commands: &mut Commands, fonts: &EmberFonts) {
 /// The updater itself — headline, channel, version list, install path, progress
 /// and the action button — with no container of its own.
 ///
-/// Split out of [`spawn_modal`] so the splash dashboard's Updates page can host
-/// the same tree (see [`crate::splash_page`]). Same reasoning as the
-/// marketplace's store overlay: there is nothing modal-shaped about an updater,
-/// and a second implementation of the install path, the overwrite confirmation
-/// and the sidecar handoff is the last thing this feature needs two of.
+/// The splash dashboard's Updates page draws its own tree in the launcher's
+/// style, but puts this module's markers on it, so the click systems here
+/// drive both and there is one implementation of what a press does (see
+/// [`crate::splash_page`]).
 ///
-/// `in_modal` drops the **Later** button on a page, where there is no modal to
-/// dismiss and the rail is how you leave.
+/// `in_modal` drops the **Later** button when false, where there is no modal
+/// to dismiss.
 ///
 /// **One instance at a time.** [`rebuild_version_list`] drives the first
 /// `VersionList` it finds, so two live copies would leave one of them frozen.
-/// They cannot coexist today — the splash page never sets `UpdateState::visible`,
-/// so it never raises the modal over itself — and anything that changes that has
-/// to make the version list per-container first.
 pub(crate) fn build_body(commands: &mut Commands, fonts: &EmberFonts, in_modal: bool) -> Entity {
     let body = commands
         .spawn(Node {
@@ -802,7 +798,7 @@ fn channel_chip(
 /// frame is how a reactive UI ends up allocating hundreds of entities a frame
 /// and losing scroll position. The signature covers the tags, which one is
 /// selected, and whether something is staged — everything a row renders.
-fn version_list_sig(s: &UpdateState) -> u64 {
+pub(crate) fn version_list_sig(s: &UpdateState) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;
     let mut feed = |bytes: &[u8]| {
         for b in bytes {

@@ -9,8 +9,9 @@
 //! (with the import pipeline, the audio decoder and `rfd` behind it) down here
 //! to draw one page would put all of it in the shipped game binary.
 //!
-//! So the dependency runs the other way. This module owns the rail, the page
-//! host and nothing else; a crate that *can* depend on splash calls
+//! So the dependency runs the other way. This module owns the top bar's links,
+//! the one scrolling column every page is stacked in, and nothing else; a
+//! crate that *can* depend on splash calls
 //! [`register_splash_section`] from its own `Plugin::build` and hands over a
 //! builder. The built-in pages (Projects, Changelog) register through exactly
 //! the same door, so there is one path and not a privileged one plus a public
@@ -20,12 +21,13 @@ use std::sync::Arc;
 
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
+use bevy::ui::ComputedNode;
 use bevy::window::SystemCursorIcon;
 
 use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
+use renzora_ember::font::EmberFonts;
 use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_bg, bind_text_color};
+use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text_color, bind_with};
 use renzora_ember::reactive::Rx;
 use renzora_ember::UiInteraction;
 
@@ -34,10 +36,14 @@ use super::style::*;
 /// Builds a page body. Handed `Commands` and the loaded fonts, it returns the
 /// root node the host adopts.
 ///
-/// Called when the page is first shown and again every time the user comes back
-/// to it, so anything live inside must be a reactive binding (`bind_*` /
-/// `keyed_list`) rather than a value read at build time — see the recents list
-/// in [`super::projects`] for the pattern.
+/// Called once, when the dashboard is built, so anything live inside must be a
+/// reactive binding (`bind_*` / `keyed_list`) rather than a value read at build
+/// time; see the recents list in [`super::projects`] for the pattern.
+///
+/// Every page is given exactly one screen (the box it is built into has a
+/// definite height), so a page should fill it (`flex_grow: 1.0`,
+/// `min_height: 0`) and put any list that can outgrow it in `style::paged`.
+/// Nothing in the launcher scrolls.
 pub type SectionBuilder = Arc<dyn Fn(&mut Commands, &EmberFonts) -> Entity + Send + Sync>;
 
 /// One page of the splash dashboard.
@@ -99,12 +105,6 @@ impl SplashSections {
     pub fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
-
-    /// The page to show when [`ActiveSection`] names one that isn't registered —
-    /// a plugin that used to provide it is gone, or the id was simply wrong.
-    fn first_id(&self) -> Option<&'static str> {
-        self.0.first().map(|s| s.id)
-    }
 }
 
 /// Register a dashboard page from a plugin's `build`.
@@ -117,7 +117,7 @@ pub fn register_splash_section(app: &mut App, section: SplashSection) {
     app.world_mut().resource_mut::<SplashSections>().add(section);
 }
 
-/// The page currently on screen.
+/// The section on screen, whose link is lit. Set it to glide to a section.
 #[derive(Resource)]
 pub struct ActiveSection(pub String);
 
@@ -127,33 +127,43 @@ impl Default for ActiveSection {
     }
 }
 
-/// The node a page's body is built into. `shown` is the id currently in it, so
-/// the rebuild is a no-op on every frame the selection has not changed.
+/// The window-tall box every section is stacked in, one screen each. It glides
+/// to the [`ActiveSection`] and does nothing else: there is no scrollbar and
+/// the wheel does not move it. `content` is the column the sections go in.
 #[derive(Component)]
 pub(crate) struct SectionHost {
-    shown: Option<String>,
+    content: Entity,
+    built: bool,
 }
 
-/// A rail row; pressing it selects `0`.
+/// Wraps one section in the column, sized to exactly one screen: what a link
+/// glides to.
+#[derive(Component)]
+pub(crate) struct SectionAnchor(&'static str);
+
+/// A top-bar link; pressing it glides to section `0`.
 #[derive(Component, Clone)]
 pub(crate) struct NavRow(String);
 
-// ── Rail ─────────────────────────────────────────────────────────────────────
+/// How quickly the column glides between sections, per second.
+const GLIDE: f32 = 9.0;
 
-/// A rail row's contents, read out of the registry before the spawn begins.
+// ── Tabs ─────────────────────────────────────────────────────────────────────
+
+/// A tab's contents, read out of the registry before the spawn begins.
 ///
 /// `manage_splash` is exclusive and can see the registry; `spawn_splash` has
-/// only `Commands` and cannot. Rather than defer the rows through another queue,
+/// only `Commands` and cannot. Rather than defer the tabs through another queue,
 /// the ids/icons/labels are lifted out first and handed down.
 pub(crate) type RailEntry = (&'static str, &'static str, String);
 
-/// Every registered page as a [`RailEntry`], rail order.
+/// Every registered page as a [`RailEntry`], tab order.
 ///
 /// The label is resolved here, not at registration: a page registers from
 /// `Plugin::build`, which can run before the language packs are loaded and
 /// certainly runs before anyone picks a language. Reading `splash.section.<id>`
-/// on every rail build means the rail re-localizes with the rest of the
-/// dashboard, and a page whose id has no key keeps the label it registered.
+/// on every build means the tabs re-localize with the rest of the dashboard,
+/// and a page whose id has no key keeps the label it registered.
 pub(crate) fn rail_entries(world: &World) -> Vec<RailEntry> {
     world
         .get_resource::<SplashSections>()
@@ -169,87 +179,47 @@ pub(crate) fn rail_entries(world: &World) -> Vec<RailEntry> {
         .unwrap_or_default()
 }
 
-/// The navigation rail: one row per registered page, then the account and
-/// language controls pinned to the bottom.
+/// The page tabs in the top bar: one pill per registered page.
 ///
-/// Rows are built once here rather than through a keyed list, because every
-/// registration happens in `Plugin::build` — the registry cannot change after
+/// Built once here rather than through a keyed list, because every
+/// registration happens in `Plugin::build`: the registry cannot change after
 /// the app has started, so there is nothing for a reactive list to react to.
-pub(crate) fn build_rail(
+pub(crate) fn build_tabs(
     commands: &mut Commands,
     fonts: &EmberFonts,
     entries: &[RailEntry],
 ) -> Entity {
-    let rail = commands
+    let strip = commands
         .spawn((
             Node {
-                width: Val::Px(RAIL_W),
-                height: Val::Percent(100.0),
-                flex_shrink: 0.0,
-                flex_direction: FlexDirection::Column,
-                padding: UiRect::all(Val::Px(10.0)),
-                row_gap: Val::Px(3.0),
-                border: UiRect::right(Val::Px(1.0)),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(4.0),
                 ..default()
             },
-            BackgroundColor(rail_bg()),
-            BorderColor::all(border_soft()),
-            // The rail is a surface, not a drag handle: a press on the gap
-            // between two rows should do nothing, not pick the window up.
-            BLOCK,
-            Name::new("splash-rail"),
-        ))
-        .id();
-
-    let mut rows: Vec<Entity> = Vec::new();
-    rows.push(rail_heading(commands, fonts, &renzora_lang_api::t("splash.dashboard")));
-    for (id, icon, label) in entries {
-        rows.push(nav_row(commands, fonts, id, icon, label));
-    }
-
-    // Pushes everything after it to the bottom of the rail.
-    let spacer = commands
-        .spawn((Node { flex_grow: 1.0, ..default() }, PASS_THROUGH))
-        .id();
-    rows.push(spacer);
-    rows.push(super::account::build_account_row(commands, fonts));
-    rows.push(super::account::build_language_picker(commands, fonts));
-
-    commands.entity(rail).add_children(&rows);
-    rail
-}
-
-fn rail_heading(commands: &mut Commands, fonts: &EmberFonts, label: &str) -> Entity {
-    commands
-        .spawn((
-            Text::new(label.to_uppercase()),
-            ui_font(&fonts.ui, 9.5),
-            TextColor(c(104, 112, 132)),
-            Node { margin: UiRect::new(Val::Px(8.0), Val::Px(0.0), Val::Px(4.0), Val::Px(4.0)), ..default() },
             PASS_THROUGH,
+            Name::new("splash-tabs"),
         ))
-        .id()
+        .id();
+    let tabs: Vec<Entity> =
+        entries.iter().map(|(id, _icon, label)| nav_row(commands, fonts, id, label)).collect();
+    commands.entity(strip).add_children(&tabs);
+    strip
 }
 
-/// One rail row: icon, label, and an accent bar down the left when it is the
-/// active page.
-pub(crate) fn nav_row(
-    commands: &mut Commands,
-    fonts: &EmberFonts,
-    id: &str,
-    icon: &str,
-    label: &str,
-) -> Entity {
+/// One tab: a label in a pill that fills in when its page is open.
+///
+/// The Updates tab carries a cyan dot while the updater says a newer engine is
+/// out, which is the one piece of news worth a glance before opening a project.
+pub(crate) fn nav_row(commands: &mut Commands, fonts: &EmberFonts, id: &str, label: &str) -> Entity {
     let row = commands
         .spawn((
             Node {
-                width: Val::Percent(100.0),
-                height: Val::Px(32.0),
+                height: Val::Px(36.0),
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
-                column_gap: Val::Px(9.0),
-                padding: UiRect::horizontal(Val::Px(9.0)),
-                border_radius: BorderRadius::all(Val::Px(6.0)),
+                padding: UiRect::horizontal(Val::Px(14.0)),
+                border_radius: BorderRadius::all(Val::Px(18.0)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
@@ -257,7 +227,7 @@ pub(crate) fn nav_row(
             BLOCK,
             NavRow(id.to_string()),
             HoverCursor(SystemCursorIcon::Pointer),
-            Name::new("splash-nav-row"),
+            Name::new("splash-tab"),
         ))
         .id();
 
@@ -265,43 +235,63 @@ pub(crate) fn nav_row(
     let active_id = owned.clone();
     bind_bg(commands, row, move |w| {
         if is_active(w, &active_id) {
-            ca(110, 150, 255, 34)
+            glass_strong()
         } else if is_hovered(w, row) {
-            panel_hover()
+            glass()
         } else {
             Color::NONE
         }
     });
 
-    let glyph = icon_text(commands, &fonts.phosphor, icon, ICON_MUTED, 15.0);
-    commands.entity(glyph).insert(PASS_THROUGH);
-    let glyph_id = owned.clone();
-    bind_text_color(commands, glyph, move |w| {
-        if is_active(w, &glyph_id) {
-            accent()
-        } else {
-            text_muted()
-        }
-    });
-
-    let txt = commands
-        .spawn((
-            Text::new(label.to_string()),
-            ui_font(&fonts.ui, 12.5),
-            TextColor(text_muted()),
-            PASS_THROUGH,
-        ))
-        .id();
-    let txt_id = owned;
+    let txt = super::style::label(commands, fonts, label, Face::Regular, 14.0, text_muted());
+    let txt_id = owned.clone();
     bind_text_color(commands, txt, move |w| {
-        if is_active(w, &txt_id) {
+        if is_active(w, &txt_id) || is_hovered(w, row) {
             text()
         } else {
             text_muted()
         }
     });
+    // The open page's tab is a weight heavier, as well as filled.
+    let fonts_for_weight = fonts.clone();
+    bind_with(
+        commands,
+        txt,
+        move |w| is_active(w, &owned),
+        move |w, e, active: &bool| {
+            let face = if *active { Face::SemiBold } else { Face::Regular };
+            if let Some(mut f) = w.get_mut::<TextFont>(e) {
+                *f = font(&fonts_for_weight, face, 14.0);
+            }
+        },
+    );
+    let mut kids = vec![txt];
 
-    commands.entity(row).add_children(&[glyph, txt]);
+    if id == "updates" {
+        // A superscript dot at the label's top right, out of the text's flow so
+        // the tab keeps its width whether or not there is news.
+        let dot = commands
+            .spawn((
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px(8.0),
+                    right: Val::Px(6.0),
+                    width: Val::Px(6.0),
+                    height: Val::Px(6.0),
+                    border_radius: BorderRadius::all(Val::Px(3.0)),
+                    ..default()
+                },
+                BackgroundColor(accent()),
+                PASS_THROUGH,
+            ))
+            .id();
+        bind_display(commands, dot, |w| {
+            w.get_resource::<renzora_project_api::UpdateAvailable>().is_some()
+        });
+        kids.push(dot);
+    }
+
+    commands.entity(row).add_children(&kids);
     row
 }
 
@@ -311,8 +301,14 @@ fn is_active(w: &Rx, id: &str) -> bool {
 
 // ── Page host ────────────────────────────────────────────────────────────────
 
-/// The node a page is built into: everything left of the rail, between the title
-/// bar and the status strip.
+/// The node the sections are built into: everything between the top bar and the
+/// bottom strip. Transparent, so a page stands straight on the sky.
+///
+/// Every section stacked in order, each exactly one screen tall, and the box
+/// gliding down to whichever is active: the dashboard reads as one place you
+/// move through, but it never sits between two sections, and there is no
+/// scrollbar or wheel scrolling to leave it there. A list longer than its
+/// section pages inside it instead (see `pager`).
 ///
 /// **No percentage height, and `min_*: 0` on both axes.** A percentage resolves
 /// against the parent's height, which in a flex row is only definite *after* the
@@ -325,74 +321,92 @@ fn is_active(w: &Rx, id: &str) -> bool {
 /// zeroed minimums are what let flexbox shrink it to that height rather than to
 /// its content.
 pub(crate) fn build_page_host(commands: &mut Commands) -> Entity {
-    commands
+    let content = commands
+        .spawn((
+            Node {
+                width: Val::Percent(100.0),
+                flex_shrink: 0.0,
+                flex_direction: FlexDirection::Column,
+                padding: UiRect::horizontal(Val::Px(PAGE_PAD)),
+                ..default()
+            },
+            PASS_THROUGH,
+            Name::new("splash-sections"),
+        ))
+        .id();
+    let host = commands
         .spawn((
             Node {
                 flex_grow: 1.0,
                 min_width: Val::Px(0.0),
                 min_height: Val::Px(0.0),
                 flex_direction: FlexDirection::Column,
-                overflow: Overflow::clip(),
+                // `scroll_y` only so `ScrollPosition` applies. Nothing reads
+                // the wheel for this box; [`glide_to_section`] alone moves it.
+                overflow: Overflow::scroll_y(),
                 ..default()
             },
-            BackgroundColor(surface()),
+            ScrollPosition::default(),
             // A page's own background is not a drag handle either.
             BLOCK,
-            SectionHost { shown: None },
+            SectionHost { content, built: false },
             Name::new("splash-page-host"),
         ))
-        .id()
+        .id();
+    commands.entity(host).add_child(content);
+    host
 }
 
-/// Swap the host's contents when the selected page changes.
+/// Build every registered section into the host's column, once.
 ///
-/// Exclusive because building a page needs the registry (a `World` resource) and
-/// the fonts, and because tearing the old page down has to happen in the same
-/// pass — two systems would leave a frame with both pages, or neither.
+/// Exclusive because building needs the registry (a `World` resource) and the
+/// fonts. Every registration happens in `Plugin::build`, so the set cannot
+/// change after this has run.
 pub(crate) fn rebuild_section(world: &mut World) {
     let mut q = world.query::<(Entity, &SectionHost)>();
-    let Some((host, shown)) = q.iter(world).map(|(e, h)| (e, h.shown.clone())).next() else {
+    let Some((host, content)) = q.iter(world).find(|(_, h)| !h.built).map(|(e, h)| (e, h.content)) else {
         return;
     };
     let Some(fonts) = world.get_resource::<EmberFonts>().cloned() else { return };
-
-    // An `ActiveSection` naming a page nobody registered falls back to the first
-    // one rather than leaving the dashboard blank.
-    let wanted = {
-        let sections = world.resource::<SplashSections>();
-        let active = world.resource::<ActiveSection>().0.clone();
-        if sections.get(&active).is_some() {
-            Some(active)
-        } else {
-            sections.first_id().map(str::to_string)
-        }
-    };
-    let Some(wanted) = wanted else { return };
-    if shown.as_deref() == Some(wanted.as_str()) {
-        return;
-    }
-    let Some(build) = world.resource::<SplashSections>().get(&wanted).map(|s| s.build.clone())
-    else {
-        return;
-    };
-
-    let existing: Vec<Entity> = world
-        .get::<Children>(host)
-        .map(|c| c.iter().collect())
+    let builds: Vec<(&'static str, SectionBuilder)> = world
+        .get_resource::<SplashSections>()
+        .map(|s| s.iter().map(|s| (s.id, s.build.clone())).collect())
         .unwrap_or_default();
+
     let mut queue = CommandQueue::default();
     {
         let mut commands = Commands::new(&mut queue, world);
-        for child in existing {
-            commands.entity(child).despawn();
-        }
-        let body = build(&mut commands, &fonts);
-        commands.entity(host).add_child(body);
+        let anchors: Vec<Entity> = builds
+            .iter()
+            .map(|(id, build)| {
+                let body = build(&mut commands, &fonts);
+                // Its height is the view's, set by `glide_to_section`; until
+                // then it is the content's. Not clipped: the selected project
+                // tile's ring reaches past the left edge, and the host clips
+                // to the window anyway.
+                let anchor = commands
+                    .spawn((
+                        Node {
+                            width: Val::Percent(100.0),
+                            flex_shrink: 0.0,
+                            flex_direction: FlexDirection::Column,
+                            ..default()
+                        },
+                        SectionAnchor(id),
+                        PASS_THROUGH,
+                        Name::new(format!("splash-section-{id}")),
+                    ))
+                    .id();
+                commands.entity(anchor).add_child(body);
+                anchor
+            })
+            .collect();
+        commands.entity(content).add_children(&anchors);
     }
     queue.apply(world);
 
     if let Some(mut h) = world.get_mut::<SectionHost>(host) {
-        h.shown = Some(wanted);
+        h.built = true;
     }
 }
 
@@ -404,5 +418,66 @@ pub(crate) fn nav_click(
         if *interaction == UiInteraction::Pressed && active.0 != row.0 {
             active.0 = row.0.clone();
         }
+    }
+}
+
+/// Where the column must sit to show section `index` of a view `view` tall:
+/// every section is exactly one view, so the n-th starts n views down.
+fn section_offset(index: usize, view: f32) -> f32 {
+    index as f32 * view
+}
+
+/// Size every section to the view, and glide the column to the active one.
+///
+/// A change of window size snaps instead of gliding: the sections all resize
+/// at once, and easing from the old offset would show a slice of the section
+/// above for a moment on every drag of the window's edge.
+pub(crate) fn glide_to_section(
+    time: Res<Time>,
+    active: Res<ActiveSection>,
+    mut last_view: Local<f32>,
+    mut hosts: Query<(&SectionHost, &ComputedNode, &mut ScrollPosition)>,
+    children: Query<&Children>,
+    mut anchors: Query<(&SectionAnchor, &mut Node)>,
+) {
+    let Some((host, view_node, mut position)) = hosts.iter_mut().find(|(h, _, _)| h.built) else { return };
+    let view = (view_node.size().y * view_node.inverse_scale_factor()).floor();
+    if view <= 0.0 {
+        return;
+    }
+    let mut index = 0;
+    if let Ok(kids) = children.get(host.content) {
+        for (i, kid) in kids.iter().enumerate() {
+            let Ok((anchor, mut node)) = anchors.get_mut(kid) else { continue };
+            if anchor.0 == active.0 {
+                index = i;
+            }
+            let want = Val::Px(view);
+            if node.height != want {
+                node.height = want;
+            }
+        }
+    }
+    let goal = section_offset(index, view);
+    let resized = (*last_view - view).abs() >= 1.0;
+    *last_view = view;
+    let next = if resized || (goal - position.y).abs() < 0.5 {
+        goal
+    } else {
+        position.y + (goal - position.y) * (1.0 - (-time.delta_secs() * GLIDE).exp())
+    };
+    if (position.y - next).abs() > 0.01 {
+        position.y = next;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_section_starts_one_view_below_the_last() {
+        assert_eq!(section_offset(0, 640.0), 0.0);
+        assert_eq!(section_offset(3, 640.0), 1920.0);
     }
 }

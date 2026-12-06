@@ -1,13 +1,13 @@
 pub mod config;
 pub mod github;
-mod chamber;
-mod effects;
+mod hero;
 pub mod launcher;
 pub mod loading;
 mod loading_ui;
-mod post;
 pub mod project;
+mod loading_screen;
 pub mod releases;
+mod waves;
 #[cfg(target_arch = "wasm32")]
 pub mod web_storage;
 
@@ -18,6 +18,9 @@ pub use github::GithubStats;
 pub use launcher::{
     register_splash_section, ActiveSection, SectionBuilder, SplashSection, SplashSections,
 };
+/// The dashboard's palette and shared controls, for pages registered from other
+/// crates: they stand on the same backdrop and have to match it.
+pub use launcher::style;
 pub use releases::{ReleaseEntry, ReleaseFeed};
 pub use loading::{
     EditorLoadingOverlayActive, LoadingBytes, LoadingTask, LoadingTaskHandle, LoadingTasks,
@@ -107,12 +110,14 @@ impl Plugin for SplashPlugin {
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(Startup, apply_project_arg);
 
-        // The launcher + loading screen, the Light Chamber cinematic, and the
-        // post/transition chain that finishes and closes over it.
+        app.add_systems(Startup, launcher::style::load_faces);
+
+        // The launcher, the loading screen, and the wave backdrop both draw on.
         launcher::register(app);
         loading_ui::register(app);
-        chamber::register(app);
-        post::register(app);
+        waves::register(app);
+        hero::register(app);
+        loading_screen::register(app);
     }
 }
 

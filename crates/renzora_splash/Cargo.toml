@@ -11,16 +11,23 @@ renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_lang_api = { path = "../api/renzora_lang_api" }
 bevy = { workspace = true }
 renzora_platform_api = { path = "../api/renzora_platform_api" }
-renzora_render_api = { path = "../api/renzora_render_api" }
 renzora_ember = { path = "../renzora_ember" }
 renzora_ui = { path = "../renzora_ui" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
+crossbeam-channel = "0.5"
+
+[dev-dependencies]
+# Validates the backdrop shader in a test, before anything draws it.
+renzora_shader_api = { path = "../api/renzora_shader_api" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = "0.15"
 dirs = "6"
+# Decodes the full-size backdrop picture behind the Projects page. ember's
+# file-image cache keeps everything at tile size, which would blur it.
+image = { version = "0.25", default-features = false, features = ["png"] }
 renzora_net_api = { path = "../api/renzora_net_api" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]

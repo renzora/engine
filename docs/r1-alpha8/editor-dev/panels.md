@@ -237,7 +237,7 @@ Both are static registries rather than resources because the viewport is built f
 
 ## Launcher pages
 
-The launcher is a dashboard: a rail of pages, one shown at a time. `renzora_splash` owns the rail and its Projects and Changelog pages; other crates add pages:
+The launcher is a dashboard: every page is one window tall, stacked in a column that glides to the page whose link was pressed in the top bar. Nothing scrolls. `renzora_splash` owns the column, the links and its Projects and Changelog pages; other crates add pages:
 
 ```rust
 use renzora_splash::{register_splash_section, SplashSection};
@@ -245,13 +245,19 @@ use renzora_splash::{register_splash_section, SplashSection};
 register_splash_section(app, SplashSection::new("plugins", "puzzle-piece", "Plugins", 40, build_page));
 ```
 
-The arguments are a stable id, a Phosphor icon, the English rail label, the rail order (Projects is 0, Changelog 80) and a builder `Fn(&mut Commands, &EmberFonts) -> Entity`. Registering an id again replaces the earlier page.
+The arguments are a stable id, a Phosphor icon, the English link label, the order down the column (Projects is 0, Changelog 80) and a builder `Fn(&mut Commands, &EmberFonts) -> Entity`. Registering an id again replaces the earlier page.
 
-- The builder runs every time the page is opened, and again when the language changes, so anything live inside it must be a binding.
-- The rail label is translated through `splash.section.<id>`; the string passed in is only the fallback, since `Plugin::build` runs before a language is chosen.
+- The builder runs once, when the launcher is built (and again when the language changes), so anything live inside it must be a binding.
+- A page gets exactly one screen. Give its root `flex_grow: 1.0` and `min_height: Val::Px(0.0)` so it fills that screen, and put any list that can outgrow it in `style::scrolled(commands, list)`, which scrolls it inside the page with a scrollbar in the launcher's colours. It takes the height its parent column has left, so it can sit under a heading in the same column, and it leaves a gap under the scrollbar. `style::paged(commands, fonts, list)` instead shows a screen of whole items at a time with ‹ › buttons, for short items turned through rather than read. Do not use a bare `scroll_view`: its scrollbar takes the editor theme's grey.
+- Setting `renzora_splash::ActiveSection` to a page's id glides the launcher to that page.
+- Put `style::Frosted` on a card to blur the backdrop behind it, as the launcher's own cards do. Give it a translucent fill such as `style::surface()`, or the blur cannot be seen. A card scrolled partly out of its list only blurs the part still showing, and only the first 32 cards on screen are blurred.
+- Text boxes (`renzora_ember::widgets::text_input`) take the launcher's colours on their own while the launcher is up: a dark violet field whose edge brightens on focus. For a box that sits inside a control of its own, such as a search pill, add `style::BareField` and it draws no fill or edge at all. Keep the box's horizontal padding at `renzora_ember::widgets::PAD_X` if you replace its `Node`, since the caret is placed from it.
+- The link label is translated through `splash.section.<id>`; the string passed in is only the fallback, since `Plugin::build` runs before a language is chosen.
+- The page host gives a page its side margins and no background: a page stands on the launcher's animated sky, and only its cards are frosted glass. Pad a page vertically only, starting at `style::PAGE_TOP`.
+- Build the page from `renzora_splash::style` so it matches the others: `page_header` (a caption over the 44px heading, with a slot on the right for one control), `label` and `font` with a `Face` (the launcher ships Inter Light, SemiBold and Bold as well as Regular, since a static font has no weights of its own), `chip`, `pill_button`, `accent_button` (the cyan-to-violet pill for the one action on a page that starts something) and `text_link`.
 - The page's own systems need `run_if(in_state(SplashState::Splash))`. Registering a page schedules nothing.
 - The dependency runs from your crate to `renzora_splash`, never back. `renzora_splash` is linked into the runtime, so a splash that reached for an editor crate would drag it into every shipped game. `renzora_marketplace`'s `splash_plugins` is the worked example.
-- The launcher draws before a project (and so a theme) is loaded, and uses its own fixed palette in `renzora_splash::launcher::style`.
+- The launcher draws before a project (and so a theme) is loaded, and uses its own fixed palette, public as `renzora_splash::style`: `surface()` and `glass()` for cards, `text()`, `text_muted()` and `text_faint()`, the four ribbon colours (`CYAN`, `VIOLET`, `PINK`, `AMBER`), `page_header`, `pill_button` (the white primary pill or an outline one), `diagonal` for a gradient tile and `name_colors` to give an item without a picture its own two colours. Use it rather than copying values, so a page cannot drift from the rest of the window.
 
 ## Panels with a 3D preview
 

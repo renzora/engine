@@ -13,8 +13,9 @@
 //! copy of the store.
 //!
 //! It is deliberately not the store in miniature. There are no categories, no
-//! filters, no pager and no item overlay: one category, one search, and the
-//! single action a listing on this page can have. Anything richer belongs in the
+//! pager and no item overlay: one search, three filters over what was fetched
+//! (all, installed, has an update), and the single action a listing on this
+//! page can have. Anything richer belongs in the
 //! Marketplace, which is a click away once a project is open.
 //!
 //! # Why this lives in this crate rather than in `renzora_splash`
@@ -37,7 +38,7 @@ use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
 use renzora_ember::reactive::tracked::{bind_display, bind_with, keyed_list};
 use renzora_ember::reactive::{KeyedSnapshot, Rx};
 use renzora_ember::theme::rgb;
-use renzora_ember::widgets::{scroll_view, text_input, EmberTextInput};
+use renzora_ember::widgets::{text_input, EmberTextInput};
 use renzora_ember::UiInteraction;
 use renzora_splash::{register_splash_section, SplashSection};
 
@@ -71,23 +72,20 @@ const FIRST_PARTY: &str = "renzora";
 // ── Palette ──────────────────────────────────────────────────────────────────
 //
 // The dashboard is not themed: it draws before a project (and therefore before a
-// theme) is loaded, so it carries its own fixed palette. These match
-// `renzora_splash::launcher::style` — keep them in step by eye; there is nothing
-// to import, because the splash's palette is private to the crate that draws the
-// rest of the window.
+// theme) is loaded, over the splash's wave backdrop. Its palette is
+// `renzora_splash::style`, shared so this page cannot drift from the rest of the
+// window.
 
-const TEXT: (u8, u8, u8) = (224, 228, 240);
-const TEXT_MUTED: (u8, u8, u8) = (150, 158, 178);
-const ACCENT: (u8, u8, u8) = (110, 150, 255);
-const GREEN: (u8, u8, u8) = (74, 200, 130);
-const GOLD: (u8, u8, u8) = (235, 195, 80);
-const RED: (u8, u8, u8) = (239, 68, 68);
+use renzora_splash::style::{self as splash, border_soft, ICON_MUTED as TEXT_MUTED, ICON_TEXT as TEXT};
+
+const GREEN: (u8, u8, u8) = (110, 231, 183);
+const GOLD: (u8, u8, u8) = splash::AMBER;
+const RED: (u8, u8, u8) = (255, 120, 140);
+/// Ink on a light pill.
+const INK: (u8, u8, u8) = (26, 11, 61);
 
 fn card_bg() -> Color {
-    Color::srgba_u8(16, 18, 28, 220)
-}
-fn border_soft() -> Color {
-    Color::srgb_u8(36, 40, 56)
+    splash::surface()
 }
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -139,6 +137,41 @@ struct PluginStore {
     /// A search to type into the field once the page is built: a
     /// `renzora://` link for a plugin lands here (see [`show_from_link`]).
     seed_search: Option<String>,
+    /// Which of the fetched listings the grid shows.
+    filter: Filter,
+}
+
+/// The chips over the grid. Only what this page can know for certain: the
+/// catalogue files every plugin under the one category, so there is nothing
+/// to sort them into kinds by that would not be a guess.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Default)]
+enum Filter {
+    #[default]
+    All,
+    Installed,
+    Updates,
+}
+
+impl Filter {
+    const ALL: [Filter; 3] = [Filter::All, Filter::Installed, Filter::Updates];
+
+    fn label(self) -> String {
+        renzora_lang_api::t(match self {
+            Filter::All => "splash.plugins.filter.all",
+            Filter::Installed => "splash.plugins.filter.installed",
+            Filter::Updates => "splash.plugins.filter.updates",
+        })
+    }
+
+    fn shows(self, action: Action) -> bool {
+        match self {
+            Filter::All => true,
+            Filter::Installed => {
+                matches!(action, Action::UpToDate | Action::Update | Action::NeedsNewerEngine)
+            }
+            Filter::Updates => action == Action::Update,
+        }
+    }
 }
 
 struct Job {
@@ -199,7 +232,7 @@ struct PluginInstallBtn(AssetSummary);
 #[derive(Component)]
 struct PluginSignInBtn;
 #[derive(Component)]
-struct PluginRefreshBtn;
+struct PluginFilterChip(Filter);
 #[derive(Component)]
 struct PluginRestartBtn;
 
@@ -224,7 +257,7 @@ pub(crate) fn register(app: &mut App) {
             request_thumbs,
             install_click,
             sign_in_click,
-            refresh_click,
+            filter_click,
             restart_click,
             poll_installs,
         )
@@ -243,16 +276,14 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .spawn((
             Node {
                 width: Val::Percent(100.0),
-                // Fills the host by growing into it, not by asking for 100% of
-                // it — a percentage height here resolves against a row that has
-                // not been sized yet, and a long list then grows the window's
-                // whole column instead of scrolling inside it. See
-                // `renzora_splash::launcher::sections::build_page_host`.
+                // Fills its one screen of the launcher, so the paged list has
+                // a height to fill (see `renzora_splash::SectionBuilder`).
                 flex_grow: 1.0,
                 min_height: Val::Px(0.0),
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(14.0),
-                padding: UiRect::all(Val::Px(22.0)),
+                row_gap: Val::Px(20.0),
+                // The page host supplies the side margins.
+                padding: UiRect::top(Val::Px(splash::PAGE_TOP)),
                 ..default()
             },
             PASS_THROUGH,
@@ -260,35 +291,30 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         ))
         .id();
 
-    let header = header_block(
+    // The search sits beside the heading: it is how this page reaches past the
+    // first-party shelf, so it belongs with the page's name, not in a toolbar.
+    let (header, right) = splash::page_header(
         commands,
         fonts,
-        "Plugins",
-        "Official plugins, installed before you open a project so they load at startup. Search reaches the whole catalogue.",
+        &renzora_lang_api::t("splash.caption.plugins"),
+        &renzora_lang_api::t("splash.title.plugins"),
     );
+    let search = build_search(commands, fonts);
+    commands.entity(right).add_child(search);
 
-    // Toolbar: search + refresh.
-    let toolbar = commands
+    let chips = commands
         .spawn((
             Node {
-                width: Val::Percent(100.0),
                 flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(10.0),
+                column_gap: Val::Px(8.0),
+                margin: UiRect::top(Val::Px(2.0)),
                 ..default()
             },
             PASS_THROUGH,
         ))
         .id();
-    let search = build_search(commands, fonts);
-    let refresh = icon_pill(commands, fonts, "arrows-clockwise", "Refresh");
-    commands.entity(refresh).insert(PluginRefreshBtn);
-    commands.entity(toolbar).add_children(&[search, refresh]);
-
-    // Signed-out prompt. Free plugins install without an account, so this asks
-    // rather than blocks — it is only paid listings that need the session.
-    let banner = sign_in_banner(commands, fonts);
-    bind_display(commands, banner, |w| !signed_in(w));
+    let chip_list: Vec<Entity> = Filter::ALL.iter().map(|f| filter_chip(commands, fonts, *f)).collect();
+    commands.entity(chips).add_children(&chip_list);
 
     let notice = notice_banner(commands, fonts);
     bind_display(commands, notice, |w| {
@@ -300,85 +326,117 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         w.get_resource::<PluginStore>().is_some_and(|s| s.needs_restart)
     });
 
+    // Four cards across, as equal tracks, so the grid meets both edges of the
+    // page whatever its width.
     let list = commands
         .spawn((
             Node {
                 width: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(9.0),
-                padding: UiRect::right(Val::Px(6.0)),
+                display: Display::Grid,
+                grid_template_columns: vec![bevy::ui::RepeatedGridTrack::flex(4, 1.0)],
+                align_content: AlignContent::FlexStart,
+                row_gap: Val::Px(14.0),
+                column_gap: Val::Px(14.0),
                 ..default()
             },
             PASS_THROUGH,
         ))
         .id();
     keyed_list(commands, list, listings_snapshot);
-    // `scroll_view` returns a viewport that already grows to fill the column and
-    // clips; replacing its `Node` would strip the clip and the relative
-    // positioning its scrollbar track depends on.
-    let scroll = scroll_view(commands, list);
+    let list = splash::scrolled(commands, list);
 
     commands
         .entity(page)
-        .add_children(&[header, toolbar, banner, notice, restart, scroll]);
+        .add_children(&[header, chips, notice, restart, list]);
     page
 }
 
-fn header_block(
-    commands: &mut Commands,
-    fonts: &EmberFonts,
-    title: &str,
-    subtitle: &str,
-) -> Entity {
-    let col = commands
+/// One filter chip: white and bold when it is the one applied, glass otherwise.
+fn filter_chip(commands: &mut Commands, fonts: &EmberFonts, filter: Filter) -> Entity {
+    let chip = commands
         .spawn((
             Node {
-                width: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(3.0),
+                height: Val::Px(34.0),
+                flex_shrink: 0.0,
+                align_items: AlignItems::Center,
+                padding: UiRect::horizontal(Val::Px(16.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(17.0)),
                 ..default()
             },
-            PASS_THROUGH,
+            BackgroundColor(splash::btn_dark()),
+            BorderColor::all(splash::line()),
+            UiInteraction::default(),
+            BLOCK,
+            PluginFilterChip(filter),
+            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
-    let h = text_node(commands, fonts, title, 17.0, TEXT);
-    let s = text_node(commands, fonts, subtitle, 11.5, TEXT_MUTED);
-    commands.entity(col).add_children(&[h, s]);
-    col
+    let text = splash::label(commands, fonts, filter.label(), splash::Face::Regular, 13.0, Color::WHITE);
+    commands.entity(chip).add_child(text);
+    let fonts_for_weight = fonts.clone();
+    bind_with(
+        commands,
+        chip,
+        move |w| w.get_resource::<PluginStore>().is_some_and(|s| s.filter == filter),
+        move |w, e, on: &bool| {
+            if let Some(mut bg) = w.get_mut::<BackgroundColor>(e) {
+                bg.0 = if *on { Color::WHITE } else { splash::btn_dark() };
+            }
+            if let Some(mut b) = w.get_mut::<BorderColor>(e) {
+                *b = BorderColor::all(if *on { Color::NONE } else { splash::line() });
+            }
+            let label = w.get::<Children>(e).and_then(|c| c.first().copied());
+            if let Some(label) = label {
+                if let Some(mut c) = w.get_mut::<TextColor>(label) {
+                    c.0 = if *on { rgb(INK) } else { splash::text_soft() };
+                }
+                if let Some(mut f) = w.get_mut::<TextFont>(label) {
+                    let face = if *on { splash::Face::Bold } else { splash::Face::Regular };
+                    *f = splash::font(&fonts_for_weight, face, 13.0);
+                }
+            }
+        },
+    );
+    chip
 }
 
 fn build_search(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let row = commands
         .spawn((
             Node {
-                flex_grow: 1.0,
-                max_width: Val::Px(340.0),
-                height: Val::Px(34.0),
+                width: Val::Px(300.0),
+                height: Val::Px(44.0),
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
-                column_gap: Val::Px(8.0),
-                padding: UiRect::horizontal(Val::Px(11.0)),
+                column_gap: Val::Px(4.0),
+                padding: UiRect { left: Val::Px(18.0), right: Val::Px(10.0), ..default() },
                 border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
+                border_radius: BorderRadius::all(Val::Px(22.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba_u8(10, 12, 20, 225)),
+            BackgroundColor(splash::surface()),
             BorderColor::all(border_soft()),
+            splash::Frosted,
             BLOCK,
         ))
         .id();
-    let mag = icon_text(commands, &fonts.phosphor, "magnifying-glass", TEXT_MUTED, 14.0);
+    let mag =icon_text(commands, &fonts.phosphor, "magnifying-glass", TEXT_MUTED, 16.0);
     commands.entity(mag).insert(PASS_THROUGH);
-    let input = text_input(commands, &fonts.ui, "Search plugins…", "");
+    let input = text_input(commands, &fonts.ui, &renzora_lang_api::t("splash.plugins.search"), "");
+    // Bare: the pill is the box, so the input draws none of its own. Its
+    // padding stays `PAD_X`, which the caret and click maths measure from.
     commands.entity(input).insert((
         Node {
             flex_grow: 1.0,
+            min_width: Val::Px(0.0),
             height: Val::Percent(100.0),
             align_items: AlignItems::Center,
+            padding: UiRect::horizontal(Val::Px(renzora_ember::widgets::PAD_X)),
+            overflow: Overflow::clip(),
             ..default()
         },
-        BackgroundColor(Color::NONE),
-        BorderColor::all(Color::NONE),
+        splash::BareField,
         PluginSearch,
     ));
     commands.entity(row).add_children(&[mag, input]);
@@ -395,9 +453,9 @@ fn banner_row(commands: &mut Commands, tint: (u8, u8, u8)) -> Entity {
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(10.0),
-                padding: UiRect::axes(Val::Px(12.0), Val::Px(9.0)),
+                padding: UiRect::axes(Val::Px(16.0), Val::Px(10.0)),
                 border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
+                border_radius: BorderRadius::all(Val::Px(16.0)),
                 ..default()
             },
             BackgroundColor(Color::srgba_u8(tint.0, tint.1, tint.2, 26)),
@@ -405,28 +463,6 @@ fn banner_row(commands: &mut Commands, tint: (u8, u8, u8)) -> Entity {
             BLOCK,
         ))
         .id()
-}
-
-fn sign_in_banner(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    let row = banner_row(commands, ACCENT);
-    let icon = icon_text(commands, &fonts.phosphor, "user-circle", ACCENT, 17.0);
-    commands.entity(icon).insert(PASS_THROUGH);
-    let msg = commands
-        .spawn((
-            Text::new(
-                "Free plugins install without an account. Sign in to install ones you have bought."
-                    .to_string(),
-            ),
-            ui_font(&fonts.ui, 11.5),
-            TextColor(rgb(TEXT)),
-            Node { flex_grow: 1.0, ..default() },
-            PASS_THROUGH,
-        ))
-        .id();
-    let btn = pill(commands, fonts, "Sign In", ACCENT, (255, 255, 255));
-    commands.entity(btn).insert(PluginSignInBtn);
-    commands.entity(row).add_children(&[icon, msg, btn]);
-    row
 }
 
 fn notice_banner(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
@@ -491,7 +527,7 @@ fn restart_banner(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             PASS_THROUGH,
         ))
         .id();
-    let btn = pill(commands, fonts, "Restart now", GOLD, (26, 22, 10));
+    let btn = pill(commands, fonts, "Restart now", GOLD, INK);
     commands.entity(btn).insert(PluginRestartBtn);
     commands.entity(row).add_children(&[icon, msg, btn]);
     row
@@ -518,11 +554,16 @@ fn listings_snapshot(world: &Rx) -> KeyedSnapshot {
     }
 
     let signed = signed_in(world);
+    let filter = store.filter;
     let rows: Vec<(AssetSummary, Action)> = store
         .assets
         .iter()
         .map(|a| (a.clone(), store.action_for(a, signed)))
+        .filter(|(_, action)| filter.shows(*action))
         .collect();
+    if rows.is_empty() {
+        return note_snapshot("Nothing here matches that filter.");
+    }
     let items: Vec<(u64, u64)> = rows
         .iter()
         .map(|(a, action)| {
@@ -546,9 +587,14 @@ fn note_snapshot(message: &str) -> KeyedSnapshot {
         build: Box::new(move |c, f, _| {
             c.spawn((
                 Text::new(msg.clone()),
-                ui_font(&f.ui, 12.0),
+                splash::font(f, splash::Face::Regular, 13.0),
                 TextColor(rgb(TEXT_MUTED)),
-                Node { margin: UiRect::top(Val::Px(6.0)), ..default() },
+                Node {
+                    margin: UiRect::top(Val::Px(6.0)),
+                    // Across the whole grid, not squeezed into its first column.
+                    grid_column: bevy::ui::GridPlacement::span(4),
+                    ..default()
+                },
                 PASS_THROUGH,
             ))
             .id()
@@ -566,112 +612,240 @@ fn listing_card(
         .spawn((
             Node {
                 width: Val::Percent(100.0),
-                flex_shrink: 0.0,
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(13.0),
-                padding: UiRect::all(Val::Px(11.0)),
+                // A grid item's automatic minimum is its content's, so a long
+                // name would otherwise widen its whole column.
+                min_width: Val::Px(0.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(14.0),
+                padding: UiRect::all(Val::Px(18.0)),
                 border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(10.0)),
+                border_radius: BorderRadius::all(Val::Px(20.0)),
                 ..default()
             },
             BackgroundColor(card_bg()),
             BorderColor::all(border_soft()),
+            splash::Frosted,
+            UiInteraction::default(),
             BLOCK,
             Name::new("splash-plugin-card"),
         ))
         .id();
+    // The edge lights under the pointer, so the card under the cursor is the
+    // one the eye is on.
+    renzora_ember::reactive::tracked::bind_with(
+        commands,
+        card,
+        move |w| splash::is_hovered(w, card),
+        |w, e, hovered: &bool| {
+            if let Some(mut b) = w.get_mut::<BorderColor>(e) {
+                *b = BorderColor::all(if *hovered { splash::line() } else { border_soft() });
+            }
+        },
+    );
 
-    let thumb = build_thumb(commands, fonts, asset);
-
-    let info = commands
-        .spawn((
-            Node {
-                flex_grow: 1.0,
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(3.0),
-                ..default()
-            },
-            PASS_THROUGH,
-        ))
-        .id();
-
-    let title_row = commands
+    // Icon, then the name over who made it.
+    let head = commands
         .spawn((
             Node {
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
-                column_gap: Val::Px(7.0),
+                column_gap: Val::Px(14.0),
                 ..default()
             },
             PASS_THROUGH,
         ))
         .id();
-    let name = text_node(commands, fonts, &elide(&asset.name, 46), 13.0, TEXT);
-    let version = chip(commands, fonts, &format!("v{}", asset.version), ACCENT);
-    let mut title_kids = vec![name, version];
-    if matches!(action, Action::UpToDate | Action::Update | Action::NeedsNewerEngine) {
-        title_kids.push(chip(commands, fonts, "Installed", GREEN));
-    }
-    commands.entity(title_row).add_children(&title_kids);
-
-    let by = text_node(
-        commands,
-        fonts,
-        &format!("by {}  ·  {} downloads", asset.creator_name, asset.downloads),
-        10.0,
-        TEXT_MUTED,
-    );
-    let desc = text_node(
-        commands,
-        fonts,
-        &elide(first_line(&asset.description), 110),
-        11.0,
-        TEXT_MUTED,
-    );
-    commands.entity(info).add_children(&[title_row, by, desc]);
-
-    let right = commands
+    let thumb = build_thumb(commands, fonts, asset);
+    let titles = commands
         .spawn((
             Node {
-                flex_shrink: 0.0,
                 flex_direction: FlexDirection::Column,
-                align_items: AlignItems::FlexEnd,
-                row_gap: Val::Px(6.0),
+                row_gap: Val::Px(3.0),
+                flex_grow: 1.0,
+                min_width: Val::Px(0.0),
+                overflow: Overflow::clip(),
                 ..default()
             },
             PASS_THROUGH,
         ))
         .id();
-    let price = if asset.price_credits == 0 {
-        text_node(commands, fonts, "Free", 11.0, GREEN)
+    let name = splash::label(commands, fonts, elide(&asset.name, 24), splash::Face::SemiBold, 15.0, Color::WHITE);
+    commands.entity(name).insert(TextLayout::no_wrap());
+    let by = if asset.creator_name.is_empty() {
+        format!("v{}", asset.version)
     } else {
-        text_node(commands, fonts, &crate::auth::billing::usd(asset.price_credits), 11.0, GOLD)
+        format!("{}  ·  v{}", elide(&asset.creator_name, 18), asset.version)
     };
-    let button = action_button(commands, fonts, asset, action);
-    commands.entity(right).add_children(&[price, button]);
+    let by = splash::label(commands, fonts, by, splash::Face::Regular, 12.0, splash::text_muted());
+    commands.entity(by).insert(TextLayout::no_wrap());
+    commands.entity(titles).add_children(&[name, by]);
+    commands.entity(head).add_children(&[thumb, titles]);
 
-    commands.entity(card).add_children(&[thumb, info, right]);
+    // Three lines at a fixed line height, clipped on a line boundary: with the
+    // font's own line height the clip fell partway through the third line and
+    // showed the tops of its letters. Growing, so every card in a row puts its
+    // footer on the same line.
+    let desc_box = commands
+        .spawn((
+            Node {
+                height: Val::Px(DESC_LINE * 3.0),
+                flex_grow: 1.0,
+                flex_shrink: 0.0,
+                overflow: Overflow::clip(),
+                ..default()
+            },
+            PASS_THROUGH,
+        ))
+        .id();
+    let desc = splash::label(
+        commands,
+        fonts,
+        elide(first_line(&asset.description), 110),
+        splash::Face::Regular,
+        13.0,
+        splash::text_soft(),
+    );
+    commands.entity(desc).insert(bevy::text::LineHeight::Px(DESC_LINE));
+    commands.entity(desc_box).add_child(desc);
+
+    // The footer: the price and downloads on the left, the one action on the
+    // right. Paid listings say so here: the price is part of what the listing
+    // is, and the button is about what happens when you press it.
+    let footer = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(10.0),
+                ..default()
+            },
+            PASS_THROUGH,
+        ))
+        .id();
+    let price = if asset.price_credits > 0 {
+        splash::chip(
+            commands,
+            fonts,
+            &crate::auth::billing::usd(asset.price_credits),
+            rgb(GOLD),
+            splash::ca(255, 184, 107, 34),
+        )
+    } else {
+        splash::chip(commands, fonts, &renzora_lang_api::t("splash.free"), rgb(GREEN), splash::ca(110, 231, 183, 30))
+    };
+    let downloads = splash::label(
+        commands,
+        fonts,
+        renzora_lang_api::t("splash.plugins.downloads").replace("{n}", &asset.downloads.to_string()),
+        splash::Face::Regular,
+        11.0,
+        splash::text_faint(),
+    );
+    commands.entity(downloads).insert((TextLayout::no_wrap(), Node { flex_grow: 1.0, min_width: Val::Px(0.0), overflow: Overflow::clip(), ..default() }));
+    let button = action_button(commands, fonts, asset, action);
+    commands.entity(footer).add_children(&[price, downloads, button]);
+
+    commands.entity(card).add_children(&[head, desc_box, footer]);
     card
 }
 
-/// The card's one action. An already-installed listing still gets a button-shaped
-/// node rather than a bare label, so the column does not jump about between rows.
+/// The line height of a card's description, which its clip is a multiple of.
+const DESC_LINE: f32 = 19.0;
+
+/// The card's one action, compact, at the right of its footer. The ribbon
+/// gradient to install or update, an outline to sign in, and for an installed
+/// listing a green tick with no box at all: there is nothing to press, so it
+/// should not look like a button. It used to be a full-width white bar on every
+/// card, which made a page of plugins a page of white bars.
 fn action_button(
     commands: &mut Commands,
     fonts: &EmberFonts,
     asset: &AssetSummary,
     action: Action,
 ) -> Entity {
-    let (label, bg, fg) = match action {
-        Action::Install => ("Install", ACCENT, (255, 255, 255)),
-        Action::Update => ("Update", GREEN, (10, 24, 16)),
-        Action::UpToDate => ("Installed", (40, 44, 58), TEXT_MUTED),
-        Action::NeedsNewerEngine => ("Needs newer engine", (40, 44, 58), TEXT_MUTED),
-        Action::SignIn => ("Sign in", (40, 44, 58), TEXT),
-        Action::Busy => ("Installing…", (40, 44, 58), TEXT_MUTED),
+    let label = match action {
+        Action::Install => "Install",
+        Action::Update => "Update",
+        Action::UpToDate => "Installed",
+        Action::NeedsNewerEngine => "Needs newer engine",
+        Action::SignIn => "Sign in",
+        Action::Busy => "Installing…",
     };
-    let btn = pill(commands, fonts, label, bg, fg);
+    let icon = match action {
+        Action::Install => Some("download-simple"),
+        Action::Update => Some("arrow-circle-up"),
+        Action::UpToDate => Some("check-circle"),
+        Action::SignIn => Some("user-circle"),
+        _ => None,
+    };
+    let pressable = matches!(action, Action::Install | Action::Update | Action::SignIn);
+    let boxed = pressable;
+    let btn = commands
+        .spawn((
+            Node {
+                height: Val::Px(34.0),
+                flex_shrink: 0.0,
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                column_gap: Val::Px(6.0),
+                padding: UiRect::horizontal(Val::Px(if boxed { 16.0 } else { 2.0 })),
+                border: UiRect::all(Val::Px(if action == Action::SignIn { 1.0 } else { 0.0 })),
+                border_radius: BorderRadius::all(Val::Px(17.0)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            BorderColor::all(splash::line()),
+            UiInteraction::default(),
+            BLOCK,
+        ))
+        .id();
+    let fg = match action {
+        Action::Install | Action::Update => {
+            let stops = |lift: f32| {
+                let lighten = |c: Color| c.mix(&Color::WHITE, lift);
+                bevy::ui::BackgroundGradient(vec![bevy::ui::Gradient::Linear(bevy::ui::LinearGradient::new(
+                    std::f32::consts::FRAC_PI_2,
+                    vec![
+                        bevy::ui::ColorStop::auto(lighten(rgb(splash::CYAN))),
+                        bevy::ui::ColorStop::auto(lighten(rgb(splash::VIOLET))),
+                    ],
+                ))])
+            };
+            commands.entity(btn).insert(stops(0.0));
+            renzora_ember::reactive::tracked::bind_with(
+                commands,
+                btn,
+                move |w| splash::is_hovered(w, btn),
+                move |w, e, hov: &bool| {
+                    if let Some(mut g) = w.get_mut::<bevy::ui::BackgroundGradient>(e) {
+                        *g = stops(if *hov { 0.18 } else { 0.0 });
+                    }
+                },
+            );
+            rgb(INK)
+        }
+        Action::SignIn => {
+            commands.entity(btn).insert(BackgroundColor(splash::btn_dark()));
+            Color::WHITE
+        }
+        Action::UpToDate => rgb(GREEN),
+        _ => splash::text_muted(),
+    };
+    if pressable {
+        commands
+            .entity(btn)
+            .insert(renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer));
+    }
+    let face = if pressable { splash::Face::Bold } else { splash::Face::Regular };
+    if let Some(icon) = icon {
+        let ic = icon_text(commands, &fonts.phosphor, icon, (255, 255, 255), 14.0);
+        commands.entity(ic).insert((TextColor(fg), PASS_THROUGH));
+        commands.entity(btn).add_child(ic);
+    }
+    let text = splash::label(commands, fonts, label, face, 12.0, fg);
+    commands.entity(text).insert((TextLayout::no_wrap(), PASS_THROUGH));
+    commands.entity(btn).add_child(text);
     match action {
         Action::Install | Action::Update => {
             commands.entity(btn).insert(PluginInstallBtn(asset.clone()));
@@ -687,6 +861,10 @@ fn action_button(
 }
 
 fn build_thumb(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummary) -> Entity {
+    // A listing without a picture still gets a tile of its own: two ribbon
+    // colours picked from its name, the same way the Projects page colours a
+    // project, so neighbouring cards do not all look alike.
+    let (a, b) = splash::name_colors(&asset.name);
     let frame = commands
         .spawn((
             Node {
@@ -696,10 +874,10 @@ fn build_thumb(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummary
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
                 overflow: Overflow::clip(),
-                border_radius: BorderRadius::all(Val::Px(9.0)),
+                border_radius: BorderRadius::all(Val::Px(15.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba_u8(28, 32, 46, 220)),
+            splash::diagonal(&[a, b]),
             PASS_THROUGH,
         ))
         .id();
@@ -713,7 +891,7 @@ fn build_thumb(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummary
                         width: Val::Percent(100.0),
                         height: Val::Percent(100.0),
                         display: Display::None,
-                        border_radius: BorderRadius::all(Val::Px(9.0)),
+                        border_radius: BorderRadius::all(Val::Px(15.0)),
                         ..default()
                     },
                     PASS_THROUGH,
@@ -736,39 +914,12 @@ fn build_thumb(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummary
             commands.entity(frame).add_child(img);
         }
         None => {
-            let glyph = icon_text(commands, &fonts.phosphor, "puzzle-piece", TEXT_MUTED, 22.0);
+            let glyph = icon_text(commands, &fonts.phosphor, "puzzle-piece", (255, 255, 255), 24.0);
             commands.entity(glyph).insert(PASS_THROUGH);
             commands.entity(frame).add_child(glyph);
         }
     }
     frame
-}
-
-fn chip(commands: &mut Commands, fonts: &EmberFonts, label: &str, tint: (u8, u8, u8)) -> Entity {
-    let chip = commands
-        .spawn((
-            Node {
-                flex_shrink: 0.0,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                padding: UiRect::axes(Val::Px(6.0), Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(4.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba_u8(tint.0, tint.1, tint.2, 34)),
-            PASS_THROUGH,
-        ))
-        .id();
-    let t = commands
-        .spawn((
-            Text::new(label.to_string()),
-            ui_font(&fonts.mono, 9.5),
-            TextColor(rgb(tint)),
-            PASS_THROUGH,
-        ))
-        .id();
-    commands.entity(chip).add_child(t);
-    chip
 }
 
 /// [`crate::util::pill_button`] with the two things every clickable node on the
@@ -784,61 +935,21 @@ fn pill(
 ) -> Entity {
     let btn = crate::util::pill_button(commands, fonts, label, bg, fg);
     commands.entity(btn).insert((
+        // Rounder and roomier than the store's, to match the splash's pills.
+        Node {
+            padding: UiRect::axes(Val::Px(16.0), Val::Px(8.0)),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            border_radius: BorderRadius::all(Val::Px(16.0)),
+            flex_shrink: 0.0,
+            ..default()
+        },
         BLOCK,
         renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
     ));
     btn
 }
 
-fn icon_pill(commands: &mut Commands, fonts: &EmberFonts, icon: &str, label: &str) -> Entity {
-    let btn = commands
-        .spawn((
-            Node {
-                height: Val::Px(34.0),
-                flex_shrink: 0.0,
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(6.0),
-                padding: UiRect::horizontal(Val::Px(12.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba_u8(12, 14, 22, 235)),
-            BorderColor::all(border_soft()),
-            UiInteraction::default(),
-            BLOCK,
-            renzora_ember::widgets::HoverTint::solid(
-                Color::srgba_u8(12, 14, 22, 235),
-                Color::srgba_u8(26, 30, 46, 245),
-                Color::srgba_u8(34, 40, 60, 250),
-            ),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-        ))
-        .id();
-    let ic = icon_text(commands, &fonts.phosphor, icon, TEXT_MUTED, 13.0);
-    commands.entity(ic).insert(PASS_THROUGH);
-    let t = text_node(commands, fonts, label, 11.5, TEXT);
-    commands.entity(btn).add_children(&[ic, t]);
-    btn
-}
-
-fn text_node(
-    commands: &mut Commands,
-    fonts: &EmberFonts,
-    value: &str,
-    size: f32,
-    color: (u8, u8, u8),
-) -> Entity {
-    commands
-        .spawn((
-            Text::new(value.to_string()),
-            ui_font(&fonts.ui, size),
-            TextColor(rgb(color)),
-            PASS_THROUGH,
-        ))
-        .id()
-}
 
 /// The first line of a description — catalogue descriptions are markdown, and a
 /// card has room for the summary a seller opens with, not the document.
@@ -1011,13 +1122,14 @@ fn search_enter(
     store.dirty = true;
 }
 
-fn refresh_click(
-    q: Query<&UiInteraction, (With<PluginRefreshBtn>, Changed<UiInteraction>)>,
+fn filter_click(
+    q: Query<(&UiInteraction, &PluginFilterChip), Changed<UiInteraction>>,
     mut store: ResMut<PluginStore>,
 ) {
-    if q.iter().any(|i| *i == UiInteraction::Pressed) {
-        store.installed = scan_installed();
-        store.dirty = true;
+    for (interaction, chip) in &q {
+        if *interaction == UiInteraction::Pressed && store.filter != chip.0 {
+            store.filter = chip.0;
+        }
     }
 }
 

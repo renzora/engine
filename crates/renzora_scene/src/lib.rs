@@ -813,7 +813,8 @@ fn tick_texture_progress(
         return;
     }
     let Some(mut progress) = progress else { return };
-    let count = count_scene_textures(&asset_server, &images, &std_mats, graph_mats.as_deref(), &std_q, &graph_q);
+    let handles = scene_textures(&std_mats, graph_mats.as_deref(), &std_q, &graph_q);
+    let count = count_textures(&asset_server, &images, &handles);
     progress.loaded = count.loaded;
     progress.total = count.total;
 }
@@ -842,6 +843,17 @@ fn count_scene_textures(
     std_q: &Query<&MeshMaterial3d<StandardMaterial>, (Without<EditorCamera>, Without<HideInHierarchy>)>,
     graph_q: &Query<&MeshMaterial3d<GraphMaterial>, (Without<EditorCamera>, Without<HideInHierarchy>)>,
 ) -> TextureCount {
+    count_textures(asset_server, image_assets, &scene_textures(std_mats, graph_mats, std_q, graph_q))
+}
+
+/// The distinct textures the spawned models' materials use, in the order the
+/// materials are found.
+fn scene_textures(
+    std_mats: &Assets<StandardMaterial>,
+    graph_mats: Option<&Assets<GraphMaterial>>,
+    std_q: &Query<&MeshMaterial3d<StandardMaterial>, (Without<EditorCamera>, Without<HideInHierarchy>)>,
+    graph_q: &Query<&MeshMaterial3d<GraphMaterial>, (Without<EditorCamera>, Without<HideInHierarchy>)>,
+) -> Vec<Handle<Image>> {
     let mut images: Vec<Handle<Image>> = Vec::new();
     for m in std_q {
         if let Some(mat) = std_mats.get(&m.0) {
@@ -860,19 +872,23 @@ fn count_scene_textures(
     }
 
     let mut seen: std::collections::HashSet<bevy::asset::AssetId<Image>> = std::collections::HashSet::new();
+    images.retain(|h| seen.insert(h.id()));
+    images
+}
+
+/// How far each of `images` (already distinct) has got.
+fn count_textures(asset_server: &AssetServer, image_assets: &Assets<Image>, images: &[Handle<Image>]) -> TextureCount {
     let mut count = TextureCount::default();
-    for h in &images {
-        if seen.insert(h.id()) {
-            count.total += 1;
-            match asset_server.get_load_state(h.id()) {
-                Some(bevy::asset::LoadState::Loaded) => count.loaded += 1,
-                Some(bevy::asset::LoadState::Failed(_)) => count.failed += 1,
-                // Made at runtime rather than read from a file, so the asset
-                // server has no load state for it: present means ready. Counted
-                // as pending, one such image kept a load waiting forever.
-                None if image_assets.get(h.id()).is_some() => count.loaded += 1,
-                _ => {}
-            }
+    for h in images {
+        count.total += 1;
+        match asset_server.get_load_state(h.id()) {
+            Some(bevy::asset::LoadState::Loaded) => count.loaded += 1,
+            Some(bevy::asset::LoadState::Failed(_)) => count.failed += 1,
+            // Made at runtime rather than read from a file, so the asset
+            // server has no load state for it: present means ready. Counted
+            // as pending, one such image kept a load waiting forever.
+            None if image_assets.get(h.id()).is_some() => count.loaded += 1,
+            _ => {}
         }
     }
     count

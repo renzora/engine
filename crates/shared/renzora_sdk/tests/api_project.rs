@@ -12,7 +12,7 @@ use renzora::{
 };
 
 // The open project.
-use renzora::{open_project, scene_thumbnail_path, CurrentProject, ProjectConfig, ProjectThemeSources, VirtualFileReader};
+use renzora::{open_project, scene_backdrop_path, scene_thumbnail_path, CurrentProject, ProjectConfig, ProjectThemeSources, VirtualFileReader};
 
 // Config types.
 use renzora::{

@@ -12,7 +12,9 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
 use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
+#[cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))]
+use renzora_ember::font::icon_text;
+use renzora_ember::font::EmberFonts;
 use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
 use renzora_ember::reactive::tracked::bind_bg;
 use renzora_ember::UiInteraction;
@@ -20,13 +22,6 @@ use renzora_ember::UiInteraction;
 // the macOS zoom dot keeps one appearance whatever the window state.
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))]
 use renzora_ember::reactive::tracked::bind_text;
-// The mark is a file beside the executable, which the browser build has no
-// notion of — there it falls back to the glyph, and the on-disk image cache is
-// never named. See `build_mark`.
-#[cfg(not(target_arch = "wasm32"))]
-use renzora_ember::reactive::tracked::bind_with;
-#[cfg(not(target_arch = "wasm32"))]
-use renzora_ember::widgets::{FileImageWanted, FileImages};
 use renzora_ui::window_chrome::{WindowAction, WindowActionQueue};
 
 use super::style::*;
@@ -64,9 +59,18 @@ pub(crate) struct SplashUrl(pub String);
 
 // ── Title bar ────────────────────────────────────────────────────────────────
 
-/// The strip across the top: the product mark on the left, the window controls
-/// on the right, and the whole thing a drag handle in between.
-pub(crate) fn build_title_bar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+/// The bar across the top: the section links on the left; the language, the
+/// account and the window controls on the right;
+/// and the whole bar a drag handle wherever nothing else takes the press.
+///
+/// Built under the OS frame too, because the tabs live here now. There the
+/// window controls are left off (the system bar has its own) and
+/// [`drag_handle`] already ignores the press.
+pub(crate) fn build_title_bar(
+    commands: &mut Commands,
+    fonts: &EmberFonts,
+    tabs: &[super::sections::RailEntry],
+) -> Entity {
     let bar = commands
         .spawn((
             Node {
@@ -75,11 +79,10 @@ pub(crate) fn build_title_bar(commands: &mut Commands, fonts: &EmberFonts) -> En
                 flex_shrink: 0.0,
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
-                justify_content: JustifyContent::SpaceBetween,
-                padding: UiRect::left(Val::Px(16.0)),
+                column_gap: Val::Px(32.0),
+                padding: UiRect::horizontal(Val::Px(BAR_PAD)),
                 ..default()
             },
-            BackgroundColor(rail_bg()),
             // Blocks so the press starts a window drag here rather than falling
             // through to whatever is behind the bar.
             BLOCK,
@@ -89,61 +92,56 @@ pub(crate) fn build_title_bar(commands: &mut Commands, fonts: &EmberFonts) -> En
         ))
         .id();
 
-    let brand = commands
+    // No mark or name: the links lead the bar. The window's own title names
+    // the product, and the version is on the window title too.
+    let tabs = super::sections::build_tabs(commands, fonts, tabs);
+
+    let spacer = commands.spawn((Node { flex_grow: 1.0, ..default() }, PASS_THROUGH)).id();
+
+    let right = commands
         .spawn((
             Node {
+                height: Val::Percent(100.0),
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
-                column_gap: Val::Px(8.0),
+                column_gap: Val::Px(10.0),
                 ..default()
             },
             PASS_THROUGH,
         ))
         .id();
-    let mark = build_mark(commands, fonts);
-    let name = commands
-        .spawn((
-            Text::new("Renzora Engine".to_string()),
-            ui_font(&fonts.ui, 12.5),
-            TextColor(text()),
-            PASS_THROUGH,
-        ))
-        .id();
-    // The version reads as part of the product's name, not as a diagnostic — it
-    // is the first thing anyone is asked for in a bug report, and in the status
-    // strip it sat among frame rate and an ABI hash, which is where numbers go
-    // to be ignored.
-    let dot = commands
-        .spawn((
-            Text::new("·".to_string()),
-            ui_font(&fonts.ui, 12.0),
-            TextColor(text_muted()),
-            PASS_THROUGH,
-        ))
-        .id();
-    let version = commands
-        .spawn((
-            Text::new(renzora_platform_api::version::display()),
-            ui_font(&fonts.mono, 11.0),
-            TextColor(text_muted()),
-            PASS_THROUGH,
-        ))
-        .id();
-    commands.entity(brand).add_children(&[mark, name, dot, version]);
+    let language = super::account::build_language_picker(commands, fonts);
+    let account = super::account::build_account_row(commands, fonts);
+    commands.entity(right).add_children(&[language, account]);
 
     // macOS leads with the window buttons; every other platform trails with
-    // them. The editor's top bar makes the same choice — see
+    // them. The editor's top bar makes the same choice: see
     // `renzora_shell::top_bar::build_traffic_lights`, which is the same three
     // dots for the same reason, drawn there because the two bars share no code.
     #[cfg(all(target_os = "macos", not(target_arch = "wasm32")))]
     {
-        let lights = build_traffic_lights(commands);
-        commands.entity(bar).add_children(&[lights, brand]);
+        if renzora_shell_api::EDITOR_OS_FRAME {
+            commands.entity(bar).add_children(&[tabs, spacer, right]);
+        } else {
+            let lights = build_traffic_lights(commands);
+            commands.entity(bar).add_children(&[lights, tabs, spacer, right]);
+        }
     }
     #[cfg(not(all(target_os = "macos", not(target_arch = "wasm32"))))]
     {
-        let controls = build_window_controls(commands, fonts);
-        commands.entity(bar).add_children(&[brand, controls]);
+        commands.entity(bar).add_children(&[tabs, spacer, right]);
+        if !renzora_shell_api::EDITOR_OS_FRAME {
+            let controls = build_window_controls(commands, fonts);
+            // Pulled toward the edge: the buttons' own width is their padding.
+            commands.entity(controls).insert(Node {
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(2.0),
+                margin: UiRect::right(Val::Px(-12.0)),
+                ..default()
+            });
+            commands.entity(bar).add_child(controls);
+        }
     }
     bar
 }
@@ -215,87 +213,6 @@ fn build_traffic_lights(commands: &mut Commands) -> Entity {
     group
 }
 
-/// The Renzora mark in the title bar: the real icon, with a glyph standing in
-/// where the file is not there.
-///
-/// Loaded through ember's on-disk image cache rather than the `AssetServer`,
-/// because the asset root is the *project*'s and the splash exists precisely
-/// when there is no project. The icon is staged beside the executable as
-/// `resources/icon.png` (see `xtask`'s staging step, which puts it there for the
-/// exporter to fall back on), so it is present in every staged and downloaded
-/// build — and absent from a bare `cargo run`, which is what the glyph is for.
-fn build_mark(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    const MARK: f32 = 20.0;
-
-    let frame = commands
-        .spawn((
-            Node {
-                width: Val::Px(MARK),
-                height: Val::Px(MARK),
-                flex_shrink: 0.0,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                ..default()
-            },
-            PASS_THROUGH,
-            Name::new("splash-brand-mark"),
-        ))
-        .id();
-
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Some(path) = brand_icon_path() {
-        let img = commands
-            .spawn((
-                ImageNode::default(),
-                Node {
-                    width: Val::Percent(100.0),
-                    height: Val::Percent(100.0),
-                    // Revealed by the binding below once the decode lands, so a
-                    // blank `ImageNode` never flashes as a white square.
-                    display: Display::None,
-                    ..default()
-                },
-                PASS_THROUGH,
-                FileImageWanted(path.clone()),
-            ))
-            .id();
-        bind_with(
-            commands,
-            img,
-            move |w| w.get_resource::<FileImages>().and_then(|c| c.get(&path)),
-            |w, e, handle: &Option<Handle<Image>>| {
-                let Some(h) = handle else { return };
-                if let Some(mut n) = w.get_mut::<ImageNode>(e) {
-                    if n.image != *h {
-                        n.image = h.clone();
-                    }
-                }
-                if let Some(mut node) = w.get_mut::<Node>(e) {
-                    node.display = Display::Flex;
-                }
-            },
-        );
-        commands.entity(frame).add_child(img);
-        return frame;
-    }
-
-    let glyph = icon_text(commands, &fonts.phosphor, "cube", ICON_ACCENT, 15.0);
-    commands.entity(glyph).insert(PASS_THROUGH);
-    commands.entity(frame).add_child(glyph);
-    frame
-}
-
-/// Absolute path of the icon staged beside the executable, if this build has one.
-#[cfg(not(target_arch = "wasm32"))]
-fn brand_icon_path() -> Option<std::path::PathBuf> {
-    let path = std::env::current_exe()
-        .ok()?
-        .parent()?
-        .join("resources")
-        .join("icon.png");
-    path.is_file().then_some(path)
-}
-
 // Trailing glyph buttons: every platform except native macOS, which uses the
 // leading dots instead. Still built on wasm, where it yields an empty row.
 #[cfg(not(all(target_os = "macos", not(target_arch = "wasm32"))))]
@@ -337,10 +254,11 @@ fn win_button(
     let btn = commands
         .spawn((
             Node {
-                width: Val::Px(44.0),
-                height: Val::Percent(100.0),
+                width: Val::Px(36.0),
+                height: Val::Px(32.0),
                 align_items: AlignItems::Center,
                 justify_content: JustifyContent::Center,
+                border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
@@ -356,13 +274,13 @@ fn win_button(
             if is_close {
                 c(232, 17, 35)
             } else {
-                ca(255, 255, 255, 34)
+                panel_hover()
             }
         } else {
             Color::NONE
         }
     });
-    let glyph = icon_text(commands, &fonts.phosphor, icon, ICON_TEXT, 14.0);
+    let glyph = icon_text(commands, &fonts.phosphor, icon, ICON_MUTED, 13.0);
     commands.entity(glyph).insert(PASS_THROUGH);
     if matches!(kind, WinBtn::Max) {
         let square = renzora_ember::font::icon_glyph("square").unwrap_or('\u{E4C6}');

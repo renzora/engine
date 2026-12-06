@@ -6,7 +6,7 @@ Stuck? Here is where to look, roughly in the order worth trying.
 
 The Renzora Discord is the quickest way to an answer: **[discord.gg/9UHUGUyDJv](https://discord.gg/9UHUGUyDJv)**. Ask a question, share a screenshot of what you are seeing, or show off what you are making. The people who build the engine are there too.
 
-You can also reach it from the editor through **Menu > Help > Discord**, and from the launcher's status strip.
+You can also reach it from the editor through **Menu > Help > Discord**, and from the strip along the bottom of the launcher.
 
 ## Check the Console
 

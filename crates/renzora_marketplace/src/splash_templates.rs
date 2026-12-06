@@ -14,8 +14,8 @@
 //! # Why it is a page and not a dropdown on Projects
 //!
 //! Because the options are downloaded, the choice is a browse rather than a
-//! menu: it needs thumbnails, descriptions and a search box, none of which fit
-//! in a file dialog. **New Project** stays on the Projects page next to the
+//! menu: it needs a card per template with room to say what it is, which does
+//! not fit in a file dialog. **New Project** stays on the Projects page next to the
 //! button that comes here, so the fast path is still one click and never waits
 //! on the network.
 //!
@@ -29,14 +29,12 @@
 //! mirrors its shape deliberately.
 
 use bevy::prelude::*;
-use bevy::ui::widget::NodeImageMode;
 use crossbeam_channel::{unbounded, Receiver};
 
 use renzora_ember::font::{icon_text, ui_font, EmberFonts};
 use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
 use renzora_ember::reactive::tracked::{bind_display, bind_text, bind_with, keyed_list};
 use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::widgets::{scroll_view, text_input, EmberTextInput};
 use renzora_ember::UiInteraction;
 use renzora_splash::{register_splash_section, SplashSection, TEMPLATES_SECTION_ID};
 
@@ -48,25 +46,20 @@ use crate::util::{hash64, session_clone, signed_in};
 /// The category slug the marketplace files starter templates under.
 const TEMPLATE_CATEGORY: &str = "starters";
 
+// The page stands on the splash's wave backdrop, so its palette is the
+// splash's own (`renzora_splash::style`), shared so it cannot drift.
+use renzora_splash::style::{self as splash, text_muted as muted};
+
 fn card_bg() -> Color {
-    Color::srgba(16.0 / 255.0, 18.0 / 255.0, 28.0 / 255.0, 0.86)
-}
-fn border_soft() -> Color {
-    Color::srgba(1.0, 1.0, 1.0, 0.07)
-}
-fn muted() -> Color {
-    Color::srgb(0.60, 0.63, 0.72)
+    splash::surface()
 }
 
 #[derive(Resource, Default)]
 struct TemplateStore {
-    search: String,
     assets: Vec<AssetSummary>,
     loading: bool,
     error: Option<String>,
     initialized: bool,
-    /// Set by the search field; consumed by [`refetch`].
-    dirty: bool,
     rx: Option<Receiver<Result<MarketplaceListResponse, String>>>,
     /// Ids with a download in flight, so a second click on the same card is a
     /// no-op rather than a second copy landing in the same folder.
@@ -141,11 +134,7 @@ struct CreatedProject {
 // ── Markers ──────────────────────────────────────────────────────────────────
 
 #[derive(Component)]
-struct TemplateSearch;
-#[derive(Component)]
 struct TemplateUseBtn(AssetSummary);
-#[derive(Component)]
-struct TemplateRefreshBtn;
 
 // ── Registration ─────────────────────────────────────────────────────────────
 
@@ -162,11 +151,8 @@ pub(crate) fn register(app: &mut App) {
         (
             init_fetch,
             poll_list,
-            refetch,
-            search_sync,
             request_thumbs,
             use_click,
-            refresh_click,
             poll_jobs,
         )
             .run_if(in_state(renzora_project_api::SplashState::Splash)),
@@ -180,11 +166,14 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .spawn((
             Node {
                 width: Val::Percent(100.0),
+                // Fills its one screen of the launcher, so the paged list has
+                // a height to fill (see `renzora_splash::SectionBuilder`).
                 flex_grow: 1.0,
                 min_height: Val::Px(0.0),
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(14.0),
-                padding: UiRect::all(Val::Px(22.0)),
+                row_gap: Val::Px(30.0),
+                // The page host supplies the side margins.
+                padding: UiRect::top(Val::Px(splash::PAGE_TOP)),
                 ..default()
             },
             PASS_THROUGH,
@@ -192,146 +181,36 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         ))
         .id();
 
-    let title = commands
-        .spawn((
-            Text::new("Templates".to_string()),
-            ui_font(&fonts.ui, 21.0),
-            TextColor(Color::srgb(0.90, 0.92, 0.96)),
-            PASS_THROUGH,
-        ))
-        .id();
-    let sub = commands
-        .spawn((
-            Text::new(
-                "Start a project from a finished one. Pick a template, then choose a folder \
-                 to put it in."
-                    .to_string(),
-            ),
-            ui_font(&fonts.ui, 12.0),
-            TextColor(muted()),
-            PASS_THROUGH,
-        ))
-        .id();
-
-    let toolbar = commands
-        .spawn((
-            Node {
-                width: Val::Percent(100.0),
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(10.0),
-                ..default()
-            },
-            PASS_THROUGH,
-        ))
-        .id();
-    let search = build_search(commands, fonts);
-    let refresh = small_button(commands, fonts, "arrows-clockwise", "Refresh");
-    commands.entity(refresh).insert(TemplateRefreshBtn);
-    commands.entity(toolbar).add_children(&[search, refresh]);
+    // No search: the shelf is a handful of templates, all of them on screen at
+    // once, and a search box over two cards is a control with nothing to do.
+    let (header, _) = splash::page_header(
+        commands,
+        fonts,
+        &renzora_lang_api::t("splash.caption.templates"),
+        &renzora_lang_api::t("splash.title.templates"),
+    );
 
     let notice = notice_banner(commands, fonts);
 
+    // Two wide cards across: a template is chosen by its picture.
     let list = commands
         .spawn((
             Node {
                 width: Val::Percent(100.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(10.0),
-                padding: UiRect::right(Val::Px(6.0)),
+                display: Display::Grid,
+                grid_template_columns: vec![bevy::ui::RepeatedGridTrack::flex(2, 1.0)],
+                align_content: AlignContent::FlexStart,
+                row_gap: Val::Px(24.0),
+                column_gap: Val::Px(24.0),
                 ..default()
             },
             PASS_THROUGH,
         ))
         .id();
     keyed_list(commands, list, listings_snapshot);
-    let scroll = scroll_view(commands, list);
-
-    commands
-        .entity(page)
-        .add_children(&[title, sub, toolbar, notice, scroll]);
+    let list = splash::paged(commands, fonts, list);
+    commands.entity(page).add_children(&[header, notice, list]);
     page
-}
-
-fn build_search(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    let row = commands
-        .spawn((
-            Node {
-                flex_grow: 1.0,
-                max_width: Val::Px(340.0),
-                height: Val::Px(34.0),
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(8.0),
-                padding: UiRect::horizontal(Val::Px(11.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(10.0 / 255.0, 12.0 / 255.0, 20.0 / 255.0, 0.88)),
-            BorderColor::all(border_soft()),
-            BLOCK,
-        ))
-        .id();
-    let mag = icon_text(
-        commands,
-        &fonts.phosphor,
-        "magnifying-glass",
-        (150, 158, 178),
-        14.0,
-    );
-    commands.entity(mag).insert(PASS_THROUGH);
-    let field = text_input(commands, &fonts.ui, "Search templates…", "");
-    commands.entity(field).insert((
-        TemplateSearch,
-        Node {
-            flex_grow: 1.0,
-            height: Val::Percent(100.0),
-            align_items: AlignItems::Center,
-            ..default()
-        },
-        BackgroundColor(Color::NONE),
-        BorderColor::all(Color::NONE),
-    ));
-    commands.entity(row).add_children(&[mag, field]);
-    row
-}
-
-fn small_button(
-    commands: &mut Commands,
-    fonts: &EmberFonts,
-    icon: &str,
-    label: &str,
-) -> Entity {
-    let btn = commands
-        .spawn((
-            Node {
-                height: Val::Px(34.0),
-                flex_shrink: 0.0,
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(7.0),
-                padding: UiRect::horizontal(Val::Px(13.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
-                ..default()
-            },
-            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.06)),
-            UiInteraction::default(),
-            BLOCK,
-        ))
-        .id();
-    let ic = icon_text(commands, &fonts.phosphor, icon, (224, 228, 240), 13.0);
-    commands.entity(ic).insert(PASS_THROUGH);
-    let t = commands
-        .spawn((
-            Text::new(label.to_string()),
-            ui_font(&fonts.ui, 12.0),
-            TextColor(Color::srgb(0.87, 0.89, 0.94)),
-            PASS_THROUGH,
-        ))
-        .id();
-    commands.entity(btn).add_children(&[ic, t]);
-    btn
 }
 
 /// The outcome of the last attempt. Only failures dwell here in practice: a
@@ -344,23 +223,23 @@ fn notice_banner(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(9.0),
-                padding: UiRect::all(Val::Px(11.0)),
+                padding: UiRect::axes(Val::Px(16.0), Val::Px(11.0)),
                 border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
+                border_radius: BorderRadius::all(Val::Px(16.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.55, 0.20, 0.20, 0.20)),
-            BorderColor::all(Color::srgba(1.0, 0.45, 0.45, 0.30)),
+            BackgroundColor(Color::srgba_u8(255, 120, 140, 34)),
+            BorderColor::all(Color::srgba_u8(255, 120, 140, 90)),
             PASS_THROUGH,
         ))
         .id();
-    let ic = icon_text(commands, &fonts.phosphor, "warning", (255, 170, 170), 14.0);
+    let ic = icon_text(commands, &fonts.phosphor, "warning", (255, 170, 185), 14.0);
     commands.entity(ic).insert(PASS_THROUGH);
     let text = commands
         .spawn((
             Text::new(String::new()),
-            ui_font(&fonts.ui, 11.5),
-            TextColor(Color::srgb(1.0, 0.82, 0.82)),
+            ui_font(&fonts.ui, 12.0),
+            TextColor(splash::text()),
             PASS_THROUGH,
         ))
         .id();
@@ -456,67 +335,46 @@ fn listing_card(
         .spawn((
             Node {
                 width: Val::Percent(100.0),
-                flex_shrink: 0.0,
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(14.0),
-                padding: UiRect::all(Val::Px(12.0)),
+                // A grid item's automatic minimum is its content's, so a long
+                // description would otherwise widen its whole column.
+                min_width: Val::Px(0.0),
+                flex_direction: FlexDirection::Column,
                 border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(10.0)),
+                border_radius: BorderRadius::all(Val::Px(24.0)),
+                overflow: Overflow::clip(),
                 ..default()
             },
             BackgroundColor(card_bg()),
-            BorderColor::all(border_soft()),
+            BorderColor::all(splash::border_soft()),
+            splash::Frosted,
             BLOCK,
         ))
         .id();
 
-    let thumb = build_thumb(commands, fonts, asset);
+    let header = build_header(commands, fonts, asset);
 
     let info = commands
         .spawn((
             Node {
                 flex_grow: 1.0,
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(4.0),
+                row_gap: Val::Px(8.0),
+                padding: UiRect::new(Val::Px(26.0), Val::Px(26.0), Val::Px(22.0), Val::Px(26.0)),
                 ..default()
             },
             PASS_THROUGH,
         ))
         .id();
-    let name = commands
-        .spawn((
-            Text::new(asset.name.clone()),
-            ui_font(&fonts.ui, 13.5),
-            TextColor(Color::srgb(0.90, 0.92, 0.96)),
-            PASS_THROUGH,
-        ))
-        .id();
-    let desc = commands
-        .spawn((
-            Text::new(elide(first_line(&asset.description), 220)),
-            ui_font(&fonts.ui, 11.0),
-            TextColor(muted()),
-            PASS_THROUGH,
-        ))
-        .id();
-    let by = commands
-        .spawn((
-            Text::new(format!(
-                "{}  ·  {}",
-                asset.creator_name,
-                if asset.price_credits == 0 {
-                    "Free".to_string()
-                } else {
-                    crate::auth::billing::usd(asset.price_credits)
-                }
-            )),
-            ui_font(&fonts.ui, 10.0),
-            TextColor(Color::srgb(0.45, 0.48, 0.56)),
-            PASS_THROUGH,
-        ))
-        .id();
-    commands.entity(info).add_children(&[name, desc, by]);
+    let name = splash::label(commands, fonts, asset.name.clone(), splash::Face::SemiBold, 22.0, Color::WHITE);
+    let desc = splash::label(
+        commands,
+        fonts,
+        elide(first_line(&asset.description), 180),
+        splash::Face::Regular,
+        13.0,
+        splash::text_soft(),
+    );
+    commands.entity(info).add_children(&[name, desc]);
     if busy {
         let progress = progress_row(commands, fonts, &asset.id);
         commands.entity(info).add_child(progress);
@@ -531,14 +389,37 @@ fn listing_card(
     } else {
         ("Use this template", true)
     };
-    let action = small_button(commands, fonts, "folder-plus", label);
+    // The theme's one solid control, white, when it can be pressed.
+    let label = if enabled { renzora_lang_api::t("splash.templates.use") } else { label.to_string() };
+    let action = splash::pill_button(commands, fonts, None, &label, enabled);
     if enabled {
-        commands
-            .entity(action)
-            .insert(TemplateUseBtn(asset.clone()));
+        commands.entity(action).insert(TemplateUseBtn(asset.clone()));
     }
+    let by = splash::label(
+        commands,
+        fonts,
+        renzora_lang_api::t("splash.templates.by").replace("{author}", &asset.creator_name),
+        splash::Face::Regular,
+        12.0,
+        splash::text_muted(),
+    );
+    let foot = commands
+        .spawn((
+            Node {
+                width: Val::Percent(100.0),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(14.0),
+                margin: UiRect::top(Val::Px(12.0)),
+                ..default()
+            },
+            PASS_THROUGH,
+        ))
+        .id();
+    commands.entity(foot).add_children(&[action, by]);
+    commands.entity(info).add_child(foot);
 
-    commands.entity(card).add_children(&[thumb, info, action]);
+    commands.entity(card).add_children(&[header, info]);
     card
 }
 
@@ -567,7 +448,7 @@ fn progress_row(commands: &mut Commands, fonts: &EmberFonts, asset_id: &str) -> 
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.08)),
+            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.12)),
             PASS_THROUGH,
         ))
         .id();
@@ -579,7 +460,7 @@ fn progress_row(commands: &mut Commands, fonts: &EmberFonts, asset_id: &str) -> 
                 border_radius: BorderRadius::all(Val::Px(3.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgb(0.36, 0.55, 0.95)),
+            BackgroundColor(splash::accent()),
             PASS_THROUGH,
         ))
         .id();
@@ -618,56 +499,99 @@ fn progress_row(commands: &mut Commands, fonts: &EmberFonts, asset_id: &str) -> 
     row
 }
 
-fn build_thumb(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummary) -> Entity {
+/// The card's header: the template's thumbnail, with its price in the upper
+/// right. Until the picture arrives, or for a listing without one, a
+/// three-colour sunrise picked from the template's name with a white glyph
+/// stands in, so a card is never an empty box.
+///
+/// 16:9 rather than a fixed 150px band: the band cropped a screenshot to
+/// mostly sky or mostly floor, which is why the sunrise was used alone before.
+/// At the shape thumbnails are made in, the whole picture shows.
+fn build_header(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummary) -> Entity {
+    type Rgb = (u8, u8, u8);
+    const SUNRISES: [(Rgb, Rgb, Rgb); 4] = [
+        ((255, 95, 126), (255, 138, 61), (255, 210, 122)),
+        ((46, 123, 255), (94, 240, 255), (184, 255, 228)),
+        ((154, 124, 255), (255, 95, 203), (255, 184, 107)),
+        ((31, 166, 184), (125, 240, 168), (230, 255, 190)),
+    ];
+    const GLYPHS: [&str; 4] = ["mountains", "buildings", "tree-evergreen", "planet"];
+    let pick = (hash64(&asset.name) as usize) % SUNRISES.len();
+    let (a, b, c) = SUNRISES[pick];
+
     let frame = commands
         .spawn((
             Node {
-                width: Val::Px(96.0),
-                height: Val::Px(64.0),
+                width: Val::Percent(100.0),
+                aspect_ratio: Some(16.0 / 9.0),
                 flex_shrink: 0.0,
-                align_items: AlignItems::Center,
-                justify_content: JustifyContent::Center,
-                border_radius: BorderRadius::all(Val::Px(7.0)),
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.04)),
+            splash::diagonal(&[splash::rgb(a), splash::rgb(b), splash::rgb(c)]),
             PASS_THROUGH,
         ))
         .id();
-    match &asset.thumbnail_url {
-        Some(url) => {
-            let url = url.clone();
-            let img = commands
-                .spawn((
-                    Node {
-                        width: Val::Percent(100.0),
-                        height: Val::Percent(100.0),
-                        ..default()
-                    },
-                    ImageNode::default().with_mode(NodeImageMode::Stretch),
-                    PASS_THROUGH,
-                ))
-                .id();
-            bind_with(
-                commands,
-                img,
-                move |w| w.get_resource::<HubThumbs>().and_then(|t| t.get(&url)),
-                |w, e, handle: &Option<Handle<Image>>| {
-                    let Some(h) = handle.clone() else { return };
-                    if let Some(mut node) = w.get_mut::<ImageNode>(e) {
-                        node.image = h;
-                    }
+    // The picture covers the sunrise once it has loaded; hidden until then so
+    // an empty image node does not paint a white box.
+    let picture = asset.thumbnail_url.clone().map(|url| {
+        let img = commands
+            .spawn((
+                ImageNode { image_mode: bevy::ui::widget::NodeImageMode::Stretch, ..default() },
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    display: Display::None,
+                    ..default()
                 },
-            );
-            commands.entity(frame).add_child(img);
-        }
-        None => {
-            let ic = icon_text(commands, &fonts.phosphor, "blueprint", (110, 150, 255), 24.0);
-            commands.entity(ic).insert(PASS_THROUGH);
-            commands.entity(frame).add_child(ic);
-        }
-    }
+                PASS_THROUGH,
+            ))
+            .id();
+        bind_with(
+            commands,
+            img,
+            move |w| w.get_resource::<HubThumbs>().and_then(|t| t.get(&url)),
+            |w, e, handle: &Option<Handle<Image>>| {
+                let Some(h) = handle.clone() else { return };
+                if let Some(mut node) = w.get_mut::<ImageNode>(e) {
+                    node.image = h;
+                }
+                if let Some(mut n) = w.get_mut::<Node>(e) {
+                    n.display = Display::Flex;
+                }
+            },
+        );
+        img
+    });
+    let glyph = icon_text(commands, &fonts.phosphor, GLYPHS[pick], (255, 255, 255), 64.0);
+    commands.entity(glyph).insert((
+        Node {
+            position_type: PositionType::Absolute,
+            left: Val::Px(24.0),
+            bottom: Val::Px(14.0),
+            ..default()
+        },
+        PASS_THROUGH,
+    ));
+    let price = if asset.price_credits == 0 {
+        renzora_lang_api::t("splash.free")
+    } else {
+        crate::auth::billing::usd(asset.price_credits)
+    };
+    let tag = splash::chip(commands, fonts, &price, Color::WHITE, Color::srgba_u8(26, 11, 61, 140));
+    commands.entity(tag).insert(Node {
+        position_type: PositionType::Absolute,
+        right: Val::Px(18.0),
+        top: Val::Px(18.0),
+        padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
+        border_radius: BorderRadius::all(Val::Px(12.0)),
+        ..default()
+    });
+    let mut kids = vec![glyph];
+    kids.extend(picture);
+    kids.push(tag);
+    commands.entity(frame).add_children(&kids);
     frame
 }
 
@@ -693,23 +617,15 @@ fn init_fetch(mut store: ResMut<TemplateStore>) {
     fetch(&mut store);
 }
 
-fn refetch(mut store: ResMut<TemplateStore>) {
-    if store.dirty {
-        store.dirty = false;
-        fetch(&mut store);
-    }
-}
-
 #[cfg(not(target_arch = "wasm32"))]
 fn fetch(store: &mut TemplateStore) {
-    let query = (!store.search.trim().is_empty()).then(|| store.search.trim().to_string());
     let (tx, rx) = unbounded();
     store.rx = Some(rx);
     store.loading = true;
     store.error = None;
     std::thread::spawn(move || {
         let result = crate::auth::marketplace::list_assets(
-            query.as_deref(),
+            None,
             Some(TEMPLATE_CATEGORY),
             Some("popular"),
             1,
@@ -746,32 +662,14 @@ fn poll_list(mut store: ResMut<TemplateStore>) {
     }
 }
 
-fn request_thumbs(store: Res<TemplateStore>, mut thumbs: ResMut<HubThumbs>) {
+/// Ask the shared thumbnail cache for every listed template's picture. The
+/// cache allocates only on a URL's first request, so asking each frame is cheap.
+fn request_thumbs(store: Res<TemplateStore>, thumbs: Option<ResMut<HubThumbs>>) {
+    let Some(mut thumbs) = thumbs else { return };
     for a in &store.assets {
         if let Some(url) = &a.thumbnail_url {
             thumbs.request(url);
         }
-    }
-}
-
-fn search_sync(
-    inputs: Query<&EmberTextInput, With<TemplateSearch>>,
-    mut store: ResMut<TemplateStore>,
-) {
-    for input in &inputs {
-        if input.value != store.search {
-            store.search = input.value.clone();
-            store.dirty = true;
-        }
-    }
-}
-
-fn refresh_click(
-    q: Query<&UiInteraction, (With<TemplateRefreshBtn>, Changed<UiInteraction>)>,
-    mut store: ResMut<TemplateStore>,
-) {
-    if q.iter().any(|i| *i == UiInteraction::Pressed) {
-        store.dirty = true;
     }
 }
 

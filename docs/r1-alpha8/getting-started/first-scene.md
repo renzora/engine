@@ -137,7 +137,7 @@ Scripts only run while the game is playing, which is why the cube sits still in 
 
 Press `Ctrl+S`, or click the floppy disk in the top bar. The status bar at the bottom left says **Saved**.
 
-Your scene is stored in your project folder as `scenes/main.bsn`. Next time you open the project from the launcher, it is all there, and its card shows a picture of it.
+Your scene is stored in your project folder as `scenes/main.bsn`. Next time you open the project from the launcher, it is all there, and its tile shows a picture of it.
 
 ## What you learned
 

@@ -14,6 +14,7 @@ Every module of this layer is also reachable by name, so `renzora::session::Edit
 | `renzora::ProjectConfig` | struct | The `project.toml` model. Each section is described under "project.toml, section by section" below |
 | `renzora::open_project` | fn | `open_project(&Path) -> Result<CurrentProject, _>`: reads a `project.toml` and returns the project, with the per-user editor state (last scene, open tabs) laid over it |
 | `renzora::scene_thumbnail_path` | fn | `scene_thumbnail_path(root, scene_rel) -> PathBuf`: where a scene's save-time picture is cached, `<root>/.cache/thumbnails/scenes/<scene_rel>.png`. A leading `assets/` is dropped and the extension is appended, not replaced |
+| `renzora::scene_backdrop_path` | fn | `scene_backdrop_path(thumbnail) -> PathBuf`: the full-size picture saved beside that thumbnail, `<scene_rel>.backdrop.png`, at the viewport's own shape. The launcher shows it behind the window |
 | `renzora::VirtualFileReader` | resource | Reads a file to a string from disk or from the game's archive. `read_string(path)`, `is_disk()`; the runtime swaps in an archive-backed reader with `VirtualFileReader::new(f)` in an exported game |
 | `renzora::ProjectThemeSources` | resource | `files: Vec<(String, String)>`: every theme file `(archive key, contents)` in a game read from an archive, which has no `themes/` folder to list. Empty when the game runs from a project folder |
 
