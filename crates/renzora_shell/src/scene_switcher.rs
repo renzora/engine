@@ -105,6 +105,11 @@ pub(crate) fn build_scene_switcher(
     commands.entity(caret).insert(PASS_THROUGH);
 
     commands.entity(btn).add_children(&[icon, doc, caret]);
+    // The last thing the top bar's left zone gives up: the name goes, the type
+    // icon and caret stay, so the menu of open documents is still one click.
+    commands
+        .entity(btn)
+        .insert(renzora_ember::widgets::Collapsible::compact_only(doc, 40));
     btn
 }
 

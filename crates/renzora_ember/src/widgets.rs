@@ -125,6 +125,8 @@ mod tooltip;
 mod chart;
 #[cfg_attr(not(feature = "code_editor"), allow(dead_code, unused_imports))]
 mod code_editor;
+mod breakpoint;
+mod collapse_row;
 mod collapsible;
 mod context_menu;
 mod drag_window;
@@ -244,6 +246,8 @@ pub use popover::*;
 pub use tooltip::*;
 
 pub use chart::*;
+pub use breakpoint::WidthBreakpoint;
+pub use collapse_row::{CollapseRow, CollapseSpacer, Collapsible};
 pub use collapsible::collapsible;
 pub use code_editor::*;
 pub use context_menu::*;
@@ -572,6 +576,16 @@ impl Plugin for WidgetsPlugin {
                     // is nothing for the next frame to disagree with.
                     overflow_row::hide_empty_group_grips
                         .run_if(any_with_component::<overflow_row::RowHolder>),
+                    // Same timing as the strip fold: last frame's layout in,
+                    // this frame's layout out. Every frame while a row exists,
+                    // since a live readout in it can change width on any frame.
+                    collapse_row::collapse_fit
+                        .after(crate::reactive::run_keyed_lists)
+                        .run_if(any_with_component::<collapse_row::CollapseRow>),
+                    breakpoint::width_breakpoints.run_if(any_match_filter::<(
+                        With<breakpoint::WidthBreakpoint>,
+                        Changed<bevy::ui::ComputedNode>,
+                    )>),
                 ),
                 (
                     (

@@ -168,6 +168,39 @@ pub fn inspector_row_with_label(commands: &mut Commands, lbl: Entity, control: E
     row
 }
 
+/// Row width under which [`stack_when_narrow`] puts the label above the
+/// controls. Three axis fields, the reset button and a "Position"-length label
+/// stop fitting side by side at about this width.
+pub const INSPECTOR_STACK_BELOW: f32 = 260.0;
+
+/// Let an [`inspector_row`] with several controls (a vector's X/Y/Z) move its
+/// label onto a line of its own when the panel is narrow, so the controls get
+/// the whole width instead of being squeezed until their numbers overlap.
+///
+/// Only for rows that need it: a row with a single toggle or field reads fine
+/// side by side at any width an inspector is usable at, and stacking it would
+/// double the panel's height for nothing.
+pub fn stack_when_narrow(commands: &mut Commands, row: Entity) {
+    commands
+        .entity(row)
+        .insert(crate::widgets::WidthBreakpoint::new(INSPECTOR_STACK_BELOW, stack_row));
+}
+
+/// The two layouts [`stack_when_narrow`] switches between.
+fn stack_row(node: &mut Node, narrow: bool) {
+    if narrow {
+        node.flex_direction = FlexDirection::Column;
+        // Stretch, not centre: a column centres its children by default, which
+        // would shrink the controls to their content and float them mid-panel.
+        node.align_items = AlignItems::Stretch;
+        node.row_gap = Val::Px(2.0);
+    } else {
+        node.flex_direction = FlexDirection::Row;
+        node.align_items = AlignItems::Center;
+        node.row_gap = Val::ZERO;
+    }
+}
+
 /// An [`inspector_row`]'s label column, and the text inside it.
 #[derive(Component)]
 pub struct InspectorLabelCol {

@@ -70,6 +70,14 @@ pub struct ShellStatusSegment {
     /// top-bar button sends (see [`ShellActionInvoked`]). `None` leaves it
     /// plain text.
     pub action: Option<&'static str>,
+    /// How long the segment stays on screen when the status bar is too narrow
+    /// for everything: lower is hidden sooner. `0` by default; among segments
+    /// on the same side with the same priority, later ones go first, so on
+    /// the right the outermost goes first. A live reading someone watches
+    /// (frame rate) wants a positive number, a fact that never changes (the
+    /// GPU's name) a negative one. Segments in place of "Ready" are never
+    /// hidden.
+    pub priority: i32,
 }
 
 impl ShellStatusSegment {
@@ -80,7 +88,15 @@ impl ShellStatusSegment {
             color,
             bar: None,
             action: None,
+            priority: 0,
         }
+    }
+
+    /// Set how long the segment survives a narrow status bar; see the
+    /// `priority` field.
+    pub fn priority(mut self, priority: i32) -> Self {
+        self.priority = priority;
+        self
     }
 
     /// Draw a progress bar after the text.

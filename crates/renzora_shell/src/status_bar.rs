@@ -10,8 +10,23 @@ use bevy::prelude::*;
 use renzora_ember::font::{icon_text, ui_font, EmberFonts};
 use renzora_ember::reactive::Rx;
 use renzora_ember::theme::{divider, rgb, text_muted, window_bg};
-use renzora_ember::widgets::{menu_item, scroll_area_keyed, Popup};
+use renzora_ember::widgets::{menu_item, scroll_area_keyed, CollapseRow, CollapseSpacer, Collapsible, Popup};
 use renzora_ember::UiInteraction;
+
+/// The order the status bar gives things up in when it is too narrow, lowest
+/// first. See [`build_status_bar`].
+mod collapse {
+    pub(super) const LANGUAGE_LABEL: i32 = 10;
+    pub(super) const THEME_LABEL: i32 = 11;
+    pub(super) const VERSION: i32 = 20;
+    /// Right-hand readouts start here; a segment's own priority moves it by
+    /// [`PRIORITY_STEP`] per point, and later segments go before earlier ones.
+    pub(super) const RIGHT: i32 = 100;
+    pub(super) const LANGUAGE: i32 = 250;
+    pub(super) const THEME: i32 = 251;
+    pub(super) const LEFT: i32 = 300;
+    pub(super) const PRIORITY_STEP: i32 = 100;
+}
 
 /// A status segment that invokes a shell action when clicked; see
 /// [`renzora_shell_api::ShellStatusSegment::action`].
@@ -122,36 +137,53 @@ pub(crate) fn build_status_bar(
             renzora_ember::widgets::ThemeShaderSurface {
                 surface: renzora_ember::widgets::ThemeSurface::StatusBar,
             },
+            // Too narrow for everything, the bar drops what matters least
+            // rather than drawing its items over each other. In order: the
+            // language and theme pickers lose their words, the version goes,
+            // then the right-hand readouts from the outer end inward, then the
+            // pickers, then the left-hand items. "Ready" and the saved badge
+            // always stay.
+            CollapseRow::default(),
             Name::new("status-bar"),
         ))
         .id();
 
-    // Left items (Ready, the scene's saved state, then left-aligned status) fill
-    // the bar, pushing the theme picker + right-aligned metrics to the right.
+    // Left items (Ready, the scene's saved state, then left-aligned status),
+    // then a spacer that pushes the theme picker + right-aligned metrics to the
+    // right. The spacer is the only thing that grows: a growing *content* block
+    // measures the free space rather than its contents, which is what let it
+    // shrink to nothing and draw "Ready" over the language picker.
     // Ready and the plugin items are two keyed lists either side of the badge,
     // since a keyed list owns all of its parent's children.
-    let row = |commands: &mut Commands, name: &'static str, grow: f32| {
+    let row = |commands: &mut Commands, name: &'static str| {
         commands
             .spawn((
                 Node {
-                    flex_grow: grow,
+                    flex_shrink: 0.0,
                     flex_direction: FlexDirection::Row,
                     align_items: AlignItems::Center,
                     column_gap: Val::Px(14.0),
-                    min_width: Val::Px(0.0),
                     ..default()
                 },
                 Name::new(name),
             ))
             .id()
     };
-    let left_content = row(commands, "status-left", 1.0);
-    let ready = row(commands, "status-ready", 0.0);
+    let left_content = row(commands, "status-left");
+    let ready = row(commands, "status-ready");
     renzora_ember::reactive::tracked::keyed_list(commands, ready, status_snapshot_ready);
     let saved = crate::scene_switcher::build_saved_badge(commands, &fonts.ui);
-    let left_items = row(commands, "status-left-items", 1.0);
+    let left_items = row(commands, "status-left-items");
     renzora_ember::reactive::tracked::keyed_list(commands, left_items, status_snapshot_left);
     commands.entity(left_content).add_children(&[ready, saved, left_items]);
+    let spacer = commands
+        .spawn((
+            Node { flex_grow: 1.0, min_width: Val::Px(0.0), ..default() },
+            CollapseSpacer,
+            renzora_ember::interaction::PASS_THROUGH,
+            Name::new("status-spacer"),
+        ))
+        .id();
 
     // The language button and theme dropup: fixed elements on the right, before
     // metrics.
@@ -188,7 +220,7 @@ pub(crate) fn build_status_bar(
     // too. The web has no title bar, so it keeps this one.
     commands
         .entity(bar)
-        .add_children(&[left_content, lang_picker, dropup, right_content]);
+        .add_children(&[left_content, spacer, lang_picker, dropup, right_content]);
     if !renzora_shell_api::EDITOR_OS_FRAME || cfg!(target_arch = "wasm32") {
         let version = commands
             .spawn((
@@ -197,6 +229,7 @@ pub(crate) fn build_status_bar(
                 TextColor(rgb(text_muted())),
                 bevy::text::TextLayout::no_wrap(),
                 Node { flex_shrink: 0.0, ..default() },
+                Collapsible::hide(collapse::VERSION),
                 renzora_ember::widgets::HoverTooltip::new(renzora_platform_api::version::display()),
                 Name::new("status-version"),
             ))
@@ -292,6 +325,7 @@ fn theme_dropup(
             UiInteraction::default(),
             Popup { panel, open },
             ThemeDropup,
+            Collapsible::hide(collapse::THEME).compact(label, collapse::THEME_LABEL),
             renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("theme-dropup"),
         ))
@@ -349,6 +383,7 @@ fn language_button(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
             renzora_ember::widgets::LanguageOverlayTrigger,
+            Collapsible::hide(collapse::LANGUAGE).compact(label, collapse::LANGUAGE_LABEL),
             renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("language-button"),
         ))
@@ -493,7 +528,9 @@ fn rows_snapshot(
                             (2u8, (f.clamp(0.0, 1.0) * 100.0) as u8)
                         }
                     };
-                    (1u8, s.icon.is_empty(), bar, s.action).hash(&mut h)
+                    // The priority is baked into the row's collapse rule at
+                    // build time, so a change to it has to rebuild the row.
+                    (1u8, s.icon.is_empty(), bar, s.action, s.priority).hash(&mut h)
                 }
             }
             (k.finish(), h.finish())
@@ -599,6 +636,17 @@ fn status_row(
                     ..default()
                 })
                 .id();
+            // Busy work in place of "Ready" never goes: it is the bar's answer
+            // to "is the editor doing something".
+            let base = match source.map(|(a, _)| a) {
+                Some(renzora_shell_api::ShellStatusAlign::Right) => Some(collapse::RIGHT),
+                Some(renzora_shell_api::ShellStatusAlign::Left) => Some(collapse::LEFT),
+                _ => None,
+            };
+            if let (Some(base), Some((_, index))) = (base, source) {
+                let at = base + s.priority.saturating_mul(collapse::PRIORITY_STEP) - index as i32;
+                commands.entity(r).insert(Collapsible::hide(at));
+            }
             if let Some(action) = s.action {
                 commands.entity(r).insert((
                     UiInteraction::default(),

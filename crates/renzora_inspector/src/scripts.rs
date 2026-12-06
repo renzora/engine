@@ -737,7 +737,11 @@ fn build_var_row(
             )
         }
     };
-    inspector_row(commands, &fonts.ui, &var.display, control)
+    let row = inspector_row(commands, &fonts.ui, &var.display, control);
+    if matches!(var.value, ScriptValue::Vec2(_) | ScriptValue::Vec3(_)) {
+        renzora_ember::inspector::stack_when_narrow(commands, row);
+    }
+    row
 }
 
 fn vec_axes(

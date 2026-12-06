@@ -58,6 +58,12 @@ pub enum OverflowBudget {
     /// folds while the container still has room, which a constant cap can't
     /// promise — it either folds early on a wide window or overflows a narrow one.
     Fill { measure: Entity, reserve: f32 },
+    /// [`Fill`](Self::Fill), but never more than `max`. For a strip that sits
+    /// between two other things in a bar it does not own the whole of (the
+    /// title bar's workspace ribbon): `measure` is the whole bar, `reserve` is
+    /// what the neighbours need at the least, and `max` keeps a wide window
+    /// from handing the strip all of it.
+    FillUpTo { measure: Entity, reserve: f32, max: f32 },
 }
 
 /// The items container of an [`overflow_strip`]: its children are folded from
@@ -263,6 +269,7 @@ pub fn overflow_strip_gap(
                 max_width: match budget {
                     OverflowBudget::Fixed(cap) => Val::Px(cap),
                     OverflowBudget::Fill { .. } => Val::Auto,
+                    OverflowBudget::FillUpTo { max, .. } => Val::Px(max),
                 },
                 // Belt and braces: the fold keeps the content inside the budget,
                 // but a single item wider than the whole of it would still spill.
@@ -319,6 +326,10 @@ pub(crate) fn overflow_fit(
             OverflowBudget::Fill { measure, reserve } => match measured(measure) {
                 w if w <= 0.0 => f32::MAX,
                 w => (w - reserve).max(0.0),
+            },
+            OverflowBudget::FillUpTo { measure, reserve, max } => match measured(measure) {
+                w if w <= 0.0 => max,
+                w => (w - reserve).clamp(0.0, max),
             },
         };
 

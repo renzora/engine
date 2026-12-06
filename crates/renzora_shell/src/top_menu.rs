@@ -126,6 +126,11 @@ pub(crate) fn hamburger_menu_item(commands: &mut Commands, font: &bevy::text::Fo
         ))
         .id();
     commands.entity(item).add_children(&[icon, label]);
+    // On a narrow window the word goes and the glyph stays: the menu is the
+    // one thing in the bar that must always be reachable.
+    commands
+        .entity(item)
+        .insert(renzora_ember::widgets::Collapsible::compact_only(label, 15));
     item
 }
 
@@ -307,6 +312,10 @@ pub(crate) fn build_update_chip(commands: &mut Commands, font: &bevy::text::Font
         }
     });
     commands.entity(chip).add_children(&[ic, label]);
+    // First to lose its words in the right zone, last of the chips to go.
+    commands
+        .entity(chip)
+        .insert(renzora_ember::widgets::Collapsible::hide(60).compact(label, 10));
     chip
 }
 

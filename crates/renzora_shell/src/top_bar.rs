@@ -14,8 +14,20 @@ use renzora_ember::UiCursor;
 use renzora_ember::font::{glyph, ui_font, EmberFonts};
 use renzora_ember::interaction::PASS_THROUGH;
 use renzora_ember::theme::{rgb, text_muted, text_primary, window_bg};
-use renzora_ember::widgets::{chip_border, chip_gradient, CHIP_RADIUS};
+use renzora_ember::widgets::{chip_border, chip_gradient, CollapseRow, Collapsible, CHIP_RADIUS};
 use renzora_ember::UiInteraction;
+
+/// The least a side zone of the top bar must hold, in logical px: the mark,
+/// the menu glyph and the document icon on the left, Play and the three window
+/// buttons on the right. The ribbon is budgeted so that each side keeps this.
+const SIDE_MIN: f32 = 220.0;
+
+/// [`SIDE_MIN`] under the OS frame, which draws the window buttons itself.
+const SIDE_MIN_NO_WINDOW_BUTTONS: f32 = 130.0;
+
+/// The centre zone's other contents (the search glyph and the `+`), plus the
+/// bar's own padding.
+const CENTER_EXTRAS: f32 = 70.0;
 
 use renzora_ui::window_chrome::WindowAction;
 
@@ -86,6 +98,10 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
     // lived here and could be arbitrarily wide; what's left is a fixed handful
     // of buttons that will never reach half the window.
     let left = zone(commands, "top-left", JustifyContent::FlexStart, 2.0, 1.0, false);
+    // Each side zone is half of what the ribbon leaves, so on a narrow window
+    // its buttons shed their labels and then themselves rather than spilling
+    // over the ribbon (the left zone cannot clip; see above).
+    commands.entity(left).insert(CollapseRow::default());
     // Everything that acts on the *session* rather than on a panel: the
     // hamburger, Settings, save, and Play. All of them used to be
     // somewhere in the viewport's tool strip or its menus, which meant they were
@@ -105,12 +121,18 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
     if !os_title_bar {
         lead.push(brand_mark(commands, fonts));
     }
+    // What a narrow window gives up first, lowest first: the plugin tools, the
+    // menu's "Menu" word, the session icons, the gear, then the document's
+    // name (its icon and caret stay). The mark and the menu glyph never go.
     let hamburger = hamburger_menu_item(commands, font);
     let session = renzora_viewport::toolbar::build_session_actions(commands, fonts);
+    commands.entity(session).insert(Collapsible::hide(20));
     let settings = settings_button(commands);
+    commands.entity(settings).insert(Collapsible::hide(30));
     // Plugin tools (the companion's spanner) sit right after the gear, as more
     // of the same small glyphs.
     let tools = build_shell_actions(commands, true);
+    commands.entity(tools).insert(Collapsible::hide(10));
     // The document you are in, where Play used to be. Play moved to the right
     // zone beside the Marketplace: the left end now says what you are
     // editing, and the right end holds the things that run or ship it.
@@ -144,9 +166,19 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
     // Reactive ribbon — one button per workspace in `ShellLayouts`. Capped the
     // same way the document tabs are, so a project with a dozen workspaces folds
     // the tail into a `»` menu instead of crowding out the bar's two ends.
+    //
+    // The budget follows the bar: up to `RIBBON_W`, but never so much that the
+    // two side zones (each half of what is left) cannot hold the controls they
+    // never give up. A fixed budget kept the ribbon at full width on a narrow
+    // window and squeezed the side zones until their contents overlapped it.
+    let side_min = if os_title_bar { SIDE_MIN_NO_WINDOW_BUTTONS } else { SIDE_MIN };
     let (ribbon_strip, ribbon) = renzora_ember::widgets::overflow_strip(
         commands,
-        renzora_ember::widgets::OverflowBudget::Fixed(RIBBON_W),
+        renzora_ember::widgets::OverflowBudget::FillUpTo {
+            measure: bar,
+            reserve: 2.0 * side_min + CENTER_EXTRAS,
+            max: RIBBON_W,
+        },
         "ribbon",
     );
     commands
@@ -180,6 +212,9 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
     // The right zone: Play, the plugin buttons (the Marketplace first), the
     // update chip and the window controls.
     let right = zone(commands, "top-right", JustifyContent::FlexEnd, 8.0, 1.0, true);
+    // The labelled chips lose their words, then the plugin chips go, then the
+    // update chip. Play and the window buttons always stay.
+    commands.entity(right).insert(CollapseRow::default());
 
     // Window controls: a fixed-size button with the glyph as a *child* so
     // `align_items`/`justify_content: Center` truly center it (text placed
@@ -430,7 +465,21 @@ pub(crate) fn build_shell_actions(commands: &mut Commands, tools: bool) -> Entit
             let mut commands = Commands::new(&mut queue, world);
             let kids: Vec<Entity> = items
                 .into_iter()
-                .map(|item| shell_action_button(&mut commands, &fonts, item.id, item.icon, item.label, item.color, item.tooltip))
+                .enumerate()
+                .map(|(i, item)| {
+                    let (btn, label) = shell_action_button(&mut commands, &fonts, item.id, item.icon, item.label, item.color, item.tooltip);
+                    // The tools row is hidden as one; a labelled chip first
+                    // drops its word, then goes, before the update chip does.
+                    if !tools {
+                        let rank = i as i32;
+                        let collapse = match label {
+                            Some(label) => Collapsible::hide(50 + rank).compact(label, 20 + rank),
+                            None => Collapsible::hide(50 + rank),
+                        };
+                        commands.entity(btn).insert(collapse);
+                    }
+                    btn
+                })
                 .collect();
             commands.entity(row).add_children(&kids);
         }
@@ -455,7 +504,7 @@ fn shell_action_button(
     label: Option<String>,
     color: Option<[u8; 3]>,
     tooltip: String,
-) -> Entity {
+) -> (Entity, Option<Entity>) {
     let hue = color.map(|c| (c[0], c[1], c[2]));
     let btn = commands
         .spawn((
@@ -507,21 +556,20 @@ fn shell_action_button(
     );
     commands.entity(ic).insert(PASS_THROUGH);
     let mut kids = vec![ic];
-    if let Some(label) = label {
-        kids.push(
-            commands
-                .spawn((
-                    Text::new(label),
-                    ui_font(&fonts.ui, 11.0),
-                    TextColor(rgb(text_primary())),
-                    PASS_THROUGH,
-                    bevy::text::TextLayout::no_wrap(),
-                ))
-                .id(),
-        );
-    }
+    let label = label.map(|label| {
+        commands
+            .spawn((
+                Text::new(label),
+                ui_font(&fonts.ui, 11.0),
+                TextColor(rgb(text_primary())),
+                PASS_THROUGH,
+                bevy::text::TextLayout::no_wrap(),
+            ))
+            .id()
+    });
+    kids.extend(label);
     commands.entity(btn).add_children(&kids);
-    btn
+    (btn, label)
 }
 
 /// The hue a tinted plugin action paints its chip with.

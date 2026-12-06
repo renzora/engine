@@ -19,7 +19,7 @@ The shell items and the editor events are flat at the root (`renzora::RenzoraShe
 | `renzora::NativePanelIds` | resource | The ids registered that way |
 | `renzora::ShellStatusItem` | struct | A status-bar item: `id`, `align`, `order`, `render: fn(&World) -> Vec<ShellStatusSegment>` (run every frame, so it shows live values) |
 | `renzora::ShellStatusAlign` | enum | `Left`, `Right`, or `Ready` (in place of the "Ready" label while the item returns segments; return none when idle) |
-| `renzora::ShellStatusSegment` | struct | One piece of a status item: `icon`, `text`, `color`, `bar`, `action`. `ShellStatusSegment::new(icon, text, color)`, then `.bar(..)` and `.action(id)` (a click invokes that shell action) |
+| `renzora::ShellStatusSegment` | struct | One piece of a status item: `icon`, `text`, `color`, `bar`, `action`, `priority`. `ShellStatusSegment::new(icon, text, color)`, then `.bar(..)`, `.action(id)` (a click invokes that shell action) and `.priority(n)` (lower is hidden sooner on a narrow status bar; default `0`) |
 | `renzora::ShellStatusBar` | enum | A progress bar after the text: `Busy` (no known total, animated) or `Fraction(0.0..=1.0)` |
 | `renzora::ShellStatusRegistry` | resource | `items` |
 | `renzora::ShellActionItem` | struct | A top-bar button: `id`, `icon`, `label: Option<fn() -> String>`, `color: Option<[u8; 3]>`, `tooltip: fn() -> String`, `order`. Label and tooltip are functions so they follow a language change |

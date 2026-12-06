@@ -619,6 +619,9 @@ fn detail_snapshot(rx: &Rx) -> KeyedSnapshot {
             let field = &fields[i];
             let control = build_control(commands, fonts, (entity, cid), type_path, field);
             let row = inspector_row(commands, &fonts.ui, field.label, control);
+            if matches!(field.field_type, FieldType::Vec3 { .. }) {
+                renzora_ember::inspector::stack_when_narrow(commands, row);
+            }
             commands
                 .entity(row)
                 .insert(BackgroundColor(inspector_stripe(i)));

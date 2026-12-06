@@ -1,5 +1,10 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-06 19:43
+- fix(editor): the title bar and status bar drop their least important items on a narrow window instead of drawing them over each other
+- feat(editor): vector fields in the inspector move their label above the X/Y/Z boxes when the panel is narrow
+- feat(plugin): a status-bar segment can set a priority for how long it stays on a narrow status bar
+
 ## 2026-12-06 18:37
 - fix(editor): text boxes on the launcher take clicks and typing again, with the caret beside the text
 - fix(editor): the language picker fills all three columns

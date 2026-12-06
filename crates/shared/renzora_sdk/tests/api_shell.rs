@@ -64,7 +64,7 @@ struct Enemies(usize);
 
 fn enemy_status(world: &World) -> Vec<ShellStatusSegment> {
     let count = world.get_resource::<Enemies>().map_or(0, |e| e.0);
-    vec![ShellStatusSegment::new("skull", format!("{count} enemies"), [220, 220, 220]).action("my_plugin.open")]
+    vec![ShellStatusSegment::new("skull", format!("{count} enemies"), [220, 220, 220]).action("my_plugin.open").priority(1)]
 }
 
 fn status_and_actions(app: &mut App) {

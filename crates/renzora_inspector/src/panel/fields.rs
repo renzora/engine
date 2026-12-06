@@ -117,6 +117,11 @@ pub(super) fn build_field_row_with_label(
             renzora_ember::inspector::inspector_row(commands, &fonts.ui, &label, value)
         }
     };
+    // Three axis fields beside a label run out of room first: on a narrow
+    // panel the label moves above them.
+    if matches!(field.kind, FieldKind::Vec3 { .. }) {
+        renzora_ember::inspector::stack_when_narrow(commands, row);
+    }
     // A field whose value reads as `None` is not applicable right now, and
     // `collect` leaves it out of a section it builds. One that stops applying
     // after the section is built (Solari's DLSS Mode, once the denoiser is

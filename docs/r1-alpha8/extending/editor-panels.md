@@ -276,6 +276,7 @@ app.register_shell_status_item(ShellStatusItem {
 
 - `.bar(ShellStatusBar::Fraction(f))` draws a determinate progress fill; `ShellStatusBar::Busy` draws a sweeping block. Use `Busy` whenever you do not genuinely know the total, and put the real numbers in the text.
 - `.action(id)` makes the segment clickable: a click sends a `ShellActionInvoked` with that id, the same message a top-bar button sends.
+- `.priority(n)` decides how long the segment stays when the status bar is too narrow for everything: lower is hidden sooner, `0` is the default, and among equal priorities on one side the later segment goes first. Give a reading people watch (frame rate) a positive number and a fact that never changes (a GPU name) a negative one. Segments aligned `Ready` are never hidden.
 - `ShellReadyStatus` replaces the status bar's left-hand "Ready" text: set `label` to `Some(text)` for a transient message and back to `None` to restore it.
 
 ### A top-bar button

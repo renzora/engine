@@ -180,7 +180,7 @@ commands.entity(tab).insert(OverflowEntry::new("file", name, move |w| activate(w
 commands.entity(active_tab).insert(OverflowKeep); // never folds
 ```
 
-`OverflowBudget::Fill { measure, reserve }` takes the width `measure` was laid out to, less `reserve`; `OverflowBudget::Fixed(px)` is a constant cap for a strip with no container to measure. The fold is decided from each item's last width measured while visible, cached on the item and by `OverflowEntry::label`, because a hidden node measures zero and deciding from live layout would oscillate. A new item is spawned absolutely positioned and hidden so it can be measured without pushing its neighbours. `OverflowEntry::on_drag` makes the folded row draggable back out of the menu, and `icon_color` keeps an item's icon colour in the menu.
+`OverflowBudget::Fill { measure, reserve }` takes the width `measure` was laid out to, less `reserve`; `OverflowBudget::FillUpTo { measure, reserve, max }` is the same capped at `max`, for a strip that shares a bar with other things (the title bar's workspace ribbon measures the whole bar and reserves what the side zones must keep); `OverflowBudget::Fixed(px)` is a constant cap for a strip with no container to measure. The fold is decided from each item's last width measured while visible, cached on the item and by `OverflowEntry::label`, because a hidden node measures zero and deciding from live layout would oscillate. A new item is spawned absolutely positioned and hidden so it can be measured without pushing its neighbours. `OverflowEntry::on_drag` makes the folded row draggable back out of the menu, and `icon_color` keeps an item's icon colour in the menu.
 
 ### Wrapping toolbars: `arrange_row`
 
@@ -192,6 +192,24 @@ let holders = arrange_row_items(commands, fonts, bar, &[(tools, "tools"), (snaps
 ```
 
 Each group gets a holder with a grip, so a group moves and wraps whole; pass clusters, not single buttons. The row publishes its order as `ArrangeOrder(Vec<String>)` after every drop; write a saved list back to restore it. Two rules it depends on: the dragged holder stays parented (orphaning a live node mid-frame panics taffy), and nothing above it may clip.
+
+### One-line bars that shed items: `CollapseRow`
+
+A bar that must stay one line tall (the title bar, the status bar) cannot wrap. Insert `CollapseRow::default()` on it and give each item that may go a `Collapsible`; when the content is wider than the row, items are compacted and then hidden, lowest priority first, until it fits.
+
+```rust
+commands.entity(bar).insert(CollapseRow::default());
+commands.entity(tools).insert(Collapsible::hide(10));                       // hidden at 10
+commands.entity(chip).insert(Collapsible::hide(60).compact(label, 20));     // label dropped at 20, chip hidden at 60
+commands.entity(menu).insert(Collapsible::compact_only(label, 15));         // label dropped, never hidden
+let spacer = commands.spawn((Node { flex_grow: 1.0, ..default() }, CollapseSpacer)).id();
+```
+
+A `Collapsible` can sit anywhere under the row, not only as a direct child. The row measures its content as the sum of its direct children, so lay them out without shrinking and put free space in a `CollapseSpacer` rather than in a growing content block (which would measure the free space, not its contents). The decision is made against each item's last width measured while fully shown, plus whatever is currently taken away, so it does not oscillate; a small dead band keeps a live readout that changes width every frame from toggling an item at the edge. An item hidden by someone else (a `bind_display`) is left alone, and a new item stays shown until it has been measured once.
+
+### Layout by width: `WidthBreakpoint`
+
+`WidthBreakpoint::new(below, apply)` calls `apply(&mut Node, narrow)` when the node's own width crosses `below` logical pixels, with a 12 px dead band on the way back out. It keys on the node, not the window, because panels resize independently. `renzora_ember::inspector::stack_when_narrow(commands, row)` uses it to move an inspector row's label above its controls below `INSPECTOR_STACK_BELOW` (260 px); vector rows use it, single-control rows do not need it.
 
 ## Pickers and editors
 
