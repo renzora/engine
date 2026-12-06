@@ -48,6 +48,11 @@ on:
         type: string
         required: false
         default: ""
+      platforms:
+        description: 'JSON list of platforms to build for, or "all"'
+        type: string
+        required: false
+        default: '"all"'
   workflow_dispatch:
     inputs:
       tag:
@@ -59,6 +64,11 @@ on:
         type: string
         required: false
         default: ""
+      platforms:
+        description: 'JSON list of platforms, e.g. ["macos-x64"] (or "all")'
+        type: string
+        required: false
+        default: '"all"'
 
 permissions: {}
 
@@ -78,6 +88,8 @@ jobs:
     outputs:
       any: ${{ steps.list.outputs.any }}
       matrix: ${{ steps.list.outputs.matrix }}
+      sdk_matrix: ${{ steps.list.outputs.sdk_matrix }}
+      platforms: ${{ steps.list.outputs.platforms }}
       engine_version: ${{ steps.list.outputs.engine_version }}
     steps:
       - name: List and fetch the plugins
@@ -86,6 +98,7 @@ jobs:
           TOKEN: ${{ secrets.RENZORA_MARKETPLACE_TOKEN }}
           TAG: ${{ inputs.tag }}
           ONLY: ${{ inputs.asset_id }}
+          PLATFORMS: ${{ inputs.platforms }}
         run: |
           set -euo pipefail
           # `r1-alpha8-nightly-20nov26` and `r1-alpha8` are both engine r1-alpha8.
@@ -124,13 +137,33 @@ jobs:
 
           # One job per plugin per platform, for the reason at the top. GitHub
           # caps a matrix at 256 jobs, 42 plugins on 6 platforms.
-          platforms='[
+          #
+          # Narrowed by `platforms` when the engine run is a re-run that added
+          # one platform (the others were built for already), or a nightly
+          # that went out without one (no SDK exists to build against).
+          #
+          # Linux in the same AlmaLinux 8 container the engine's Linux lanes
+          # build in (build-engine.yml, `slice`): the tools built in `sdk` run
+          # in the `build` job's container, and a plugin linked against a
+          # newer glibc than the editor's floor would not load where the
+          # editor runs.
+          platforms=$(jq -c --argjson want "$PLATFORMS" '
+            map(select(.platform as $p | $want == "all" or ($want | index($p) != null)))' <<'JSON'
+          [
             {"platform":"linux-x64","runner":"ubuntu-24.04","container":"almalinux:8"},
             {"platform":"linux-arm64","runner":"ubuntu-24.04-arm","container":"almalinux:8"},
             {"platform":"windows-x64","runner":"windows-latest"},
             {"platform":"windows-arm64","runner":"windows-11-arm"},
             {"platform":"macos-x64","runner":"macos-26-intel"},
-            {"platform":"macos-arm64","runner":"macos-latest"}]'
+            {"platform":"macos-arm64","runner":"macos-latest"}]
+          JSON
+          )
+          if [ "$(jq length <<<"$platforms")" -eq 0 ]; then
+            echo "::notice::no platforms to build for"
+            echo "any=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "sdk_matrix=$(jq -c '{include: map(. + {asset: (.platform + ".zip")})}' <<<"$platforms")" >> "$GITHUB_OUTPUT"
+          echo "platforms=$(jq -r 'map(.platform) | join(" ")' <<<"$platforms")" >> "$GITHUB_OUTPUT"
           matrix=$(jq -c --argjson p "$platforms" \
             '{include: [ .[] as $a | $p[] | {asset_id: $a.asset_id, marketplace_id: $a.marketplace_id} + . ]}' expect.json)
           if [ "$(echo "$matrix" | jq '.include | length')" -gt 256 ]; then
@@ -157,18 +190,8 @@ jobs:
     if: needs.list.outputs.any == 'true'
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          # Linux in the same AlmaLinux 8 container the engine's Linux lanes
-          # build in (build-engine.yml, `slice`): the tools built here run in
-          # the `build` job's container, and a plugin linked against a newer
-          # glibc than the editor's floor would not load where the editor runs.
-          - { platform: linux-x64, runner: ubuntu-24.04, container: "almalinux:8", asset: linux-x64.zip }
-          - { platform: linux-arm64, runner: ubuntu-24.04-arm, container: "almalinux:8", asset: linux-arm64.zip }
-          - { platform: windows-x64, runner: windows-latest, asset: windows-x64.zip }
-          - { platform: windows-arm64, runner: windows-11-arm, asset: windows-arm64.zip }
-          - { platform: macos-x64, runner: macos-26-intel, asset: macos-x64.zip }
-          - { platform: macos-arm64, runner: macos-latest, asset: macos-arm64.zip }
+      # From `list`, so it covers the same platforms as the build matrix.
+      matrix: ${{ fromJSON(needs.list.outputs.sdk_matrix) }}
     runs-on: ${{ matrix.runner }}
     # Empty, so no container, everywhere but Linux.
     container: ${{ matrix.container }}
@@ -443,6 +466,7 @@ jobs:
           TOKEN: ${{ secrets.RENZORA_MARKETPLACE_TOKEN }}
           TAG: ${{ inputs.tag }}
           VERSION: ${{ needs.list.outputs.engine_version }}
+          PLATFORMS: ${{ needs.list.outputs.platforms }}
         run: |
           set -uo pipefail
           api=https://renzora.com/api/prebuilt-plugins
@@ -452,7 +476,9 @@ jobs:
           echo "### Third-party plugins on \`$TAG\`" >> "$GITHUB_STEP_SUMMARY"
           echo "| Plugin | Platform | Result |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
-          for platform in linux-x64 linux-arm64 windows-x64 windows-arm64 macos-x64 macos-arm64; do
+          # Only the platforms `list` built for: recording the others would
+          # mark every plugin failed there for want of an SDK nobody fetched.
+          for platform in $PLATFORMS; do
             stamp=$(tr -d '\r\n' < "stamps/tp-stamp-$platform/stamp.txt" 2>/dev/null || echo "")
             # Trusted facts: what the marketplace listed, never what a build wrote.
             while IFS=$'\t' read -r asset id version; do

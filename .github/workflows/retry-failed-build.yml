@@ -1,0 +1,35 @@
+# Re-runs the failed jobs of a Build Engine run, once.
+#
+# Most lane failures are the runner, not the code: a notarytool crash, a lost
+# runner, a network blip in a download. A second attempt of just that lane
+# usually passes, and nobody has to notice and click "Re-run failed jobs".
+#
+# It has to be a separate workflow: a run cannot re-run its own jobs while it
+# is still in progress, and it is in progress until its last job finishes.
+#
+# Once only (`run_attempt == 1`): a failure that survives a retry is real and
+# wants a person. Re-running the failed lane also re-runs `publish` and what
+# follows it, so a nightly that went out without that platform is replaced by
+# the complete one under the same tag.
+name: Retry Failed Build
+
+on:
+  workflow_run:
+    workflows: ["Build Engine"]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.run_attempt == 1
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run the failed jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: |
+          echo "::notice::re-running the failed jobs of run $RUN_ID"
+          gh run rerun "$RUN_ID" --failed --repo "$GITHUB_REPOSITORY"

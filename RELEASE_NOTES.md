@@ -1,5 +1,10 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-06 06:07
+- fix(release): a nightly is published for every platform that built, instead of being held back when one platform fails
+- fix(release): macOS notarization retries when Apple's notarytool crashes while waiting
+- feat(release): a failed engine build re-runs its failed jobs once automatically, uploading plugins and notifying the website only for what the first attempt missed
+
 ## 2026-12-05 14:54
 - fix(sdk): Rust scripts and native plugins link again on hosts without `/lib64` or `/usr/lib64` (NixOS, trimmed containers), because the staged SDK's GNU ld linker scripts are rewritten to resolve through its own `-L native/<n>` path
 

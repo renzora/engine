@@ -1223,12 +1223,50 @@ jobs:
           # signature was computed over.
           printf '%s' "$APPLE_NOTARY_KEY_P8" | base64 --decode > "$RUNNER_TEMP/notary.p8"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/notarize.zip"
-          xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" \
-            --key "$RUNNER_TEMP/notary.p8" \
-            --key-id "$APPLE_NOTARY_KEY_ID" \
-            --issuer "$APPLE_NOTARY_ISSUER_ID" \
-            --wait --timeout 60m
-          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/notarize.zip"
+          auth=(--key "$RUNNER_TEMP/notary.p8" --key-id "$APPLE_NOTARY_KEY_ID" \
+                --issuer "$APPLE_NOTARY_ISSUER_ID")
+
+          # Submit and wait are separate calls, and the wait is retried. On
+          # r1-alpha8-nightly-05dec26 `notarytool submit --wait` uploaded fine,
+          # got its submission id, then died with `Bus error: 10` while polling
+          # on the Intel runner, failing the lane over a crash in Apple's client
+          # rather than anything Apple decided. The submission lives on Apple's
+          # side, so a crashed wait loses nothing: the next attempt asks about
+          # the same id instead of uploading again.
+          submission=""
+          for attempt in 1 2 3; do
+            if xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" "${auth[@]}" \
+                 --output-format json > "$RUNNER_TEMP/submit.json"; then
+              submission=$(plutil -extract id raw "$RUNNER_TEMP/submit.json" 2>/dev/null || true)
+              [ -n "$submission" ] && break
+            fi
+            echo "::warning::notarytool submit failed (attempt $attempt), retrying"
+            sleep 30
+          done
+          if [ -z "$submission" ]; then
+            echo "::error::could not submit for notarization"
+            exit 1
+          fi
+          echo "submission id: $submission"
+
+          # `wait` only says the submission finished, not how, so the verdict
+          # is read with `info` afterwards: a crashed wait and a rejection
+          # must not look alike.
+          for attempt in 1 2 3; do
+            xcrun notarytool wait "$submission" "${auth[@]}" --timeout 60m && break
+            echo "::warning::notarytool wait failed (attempt $attempt), retrying"
+            sleep 30
+          done
+          xcrun notarytool info "$submission" "${auth[@]}" \
+            --output-format json > "$RUNNER_TEMP/info.json"
+          status=$(plutil -extract status raw "$RUNNER_TEMP/info.json")
+          if [ "$status" != "Accepted" ]; then
+            echo "::error::notarization ended as '$status'"
+            xcrun notarytool log "$submission" "${auth[@]}" || true
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/notarize.zip" \
+            "$RUNNER_TEMP/submit.json" "$RUNNER_TEMP/info.json"
 
           # Staple the ticket INTO the bundle. This is what lets a machine with
           # no network clear Gatekeeper, and it is why the ticket survives the
@@ -1453,13 +1491,19 @@ jobs:
           retention-days: 7
 
   # ── Publish ─────────────────────────────────────────────────────────────────
-  # Nothing is published unless every platform built. This used to ship
-  # whichever slices arrived, so one lost runner put out a release with a
-  # platform missing (and deleted the good nightly it replaced), which then had
-  # to be found and removed by hand hours later. A failed lane now stops the
-  # run before anything public changes; "Re-run failed jobs" rebuilds only that
-  # lane, and this job then publishes from the artifacts the others already
-  # uploaded.
+  # A stable release is published only if every platform built: it is the
+  # build people stay on, and one with a platform missing has to be found and
+  # pulled by hand.
+  #
+  # A nightly (or dev build) is published with whatever built. Holding every
+  # platform back because one lane failed meant nobody got that day's build
+  # (r1-alpha8-nightly-05dec26 was lost to a notarytool crash on the Intel Mac
+  # lane alone). A missing platform is safe for its users: the updater only
+  # lists releases carrying this host's asset, so they stay where they are.
+  # `retry-failed-build.yml` then re-runs the failed lane once; a re-run
+  # re-runs this job too, and the same-day replacement below swaps in the
+  # complete nightly. If nothing built at all, `package-release.sh` finds no
+  # platform and fails here, so an empty release cannot go out.
   #
   # `!cancelled()` rather than plain success because `build` and `desktop`
   # report `skipped` on a narrowed run (only wasm goes through a container, and
@@ -1467,12 +1511,19 @@ jobs:
   # outcome; failed is not.
   publish:
     needs: [setup, build, desktop]
-    if: "!cancelled() && needs.setup.outputs.publish != 'none' && needs.setup.outputs.publish != 'web' && needs.setup.outputs.skip != 'true' && needs.build.result != 'failure' && needs.desktop.result != 'failure'"
+    if: "!cancelled() && needs.setup.outputs.publish != 'none' && needs.setup.outputs.publish != 'web' && needs.setup.outputs.skip != 'true' && (needs.setup.outputs.publish != 'release' || (needs.build.result != 'failure' && needs.desktop.result != 'failure'))"
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      # `promote-dev` downloads the dev run's packaged assets.
+      # `promote-dev` downloads the dev run's packaged assets, and `fresh`
+      # reads the jobs of this run's earlier attempts.
       actions: read
+    # What this attempt adds that an earlier attempt of the run has not already
+    # announced. See the `fresh` step.
+    outputs:
+      first: ${{ steps.fresh.outputs.first }}
+      web_done: ${{ steps.fresh.outputs.web_done }}
+      platforms: ${{ steps.fresh.outputs.platforms }}
     steps:
       # At the commit the build was compiled from: on a promotion, the dev run's
       # rather than whatever `main` is now, so the release notes, the commit
@@ -1480,6 +1531,10 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.setup.outputs.sha }}
+
+      - name: Note a partial nightly
+        if: needs.build.result == 'failure' || needs.desktop.result == 'failure'
+        run: echo "::warning::a build lane failed, so this ${{ needs.setup.outputs.publish }} ships without that platform; the failed lane is re-run once automatically"
 
       # Only the build outputs. `package-release.sh` takes the first directory
       # it finds for each platform, and `prebuilts-<platform>` sorts ahead of
@@ -1501,6 +1556,59 @@ jobs:
           path: release-assets
           run-id: ${{ needs.setup.outputs.source_run }}
           github-token: ${{ github.token }}
+
+      # ── What is new in this attempt ────────────────────────────────────────
+      # Re-running a failed lane re-runs this job and every job after it, and
+      # those jobs announce and upload rather than build: tell renzora/plugins
+      # to publish, tell the website about the wasm build, upload prebuilt
+      # plugins. An earlier attempt that published has already done all of that
+      # for the platforms it had, so this works out what is left:
+      #
+      #   first     no earlier attempt published, so `plugins` runs
+      #   web_done  an earlier attempt published with the wasm build, so
+      #             `website` has nothing new to say
+      #   platforms the desktop platforms built in this run that no earlier
+      #             publishing attempt had, as a JSON list (or "all" on a
+      #             promotion), for `prebuilts` and `third-party`
+      #
+      # Earlier attempts are read from the API, because a job's outputs are
+      # all a re-run carries over and an output cannot say "I already ran".
+      - name: Work out what an earlier attempt already announced
+        id: fresh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ATTEMPT: ${{ github.run_attempt }}
+          PROMOTION: ${{ needs.setup.outputs.source_run }}
+        run: |
+          set -euo pipefail
+          first=true; web_done=false; done_platforms=()
+          for k in $(seq 1 $((ATTEMPT - 1))); do
+            jobs=$(gh api --paginate \
+              "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$k/jobs" \
+              --jq '.jobs[] | [.name, (.conclusion // "")] | @tsv')
+            # Only an attempt that published announced anything.
+            grep -qP '^publish\tsuccess$' <<<"$jobs" || continue
+            first=false
+            grep -qP '^build \(wasm\b.*\tsuccess$' <<<"$jobs" && web_done=true
+            while IFS= read -r p; do done_platforms+=("$p"); done < <(
+              grep -P '^desktop \(.*\tsuccess$' <<<"$jobs" | sed -E 's/^desktop \(([^,]+),.*/\1/')
+          done
+
+          if [ -n "$PROMOTION" ]; then
+            platforms='"all"'
+          else
+            # Built = a desktop slice this job downloaded, from any attempt.
+            platforms=$(for d in artifacts/renzora-*/; do
+                [ -d "$d" ] || continue
+                p=$(basename "$d"); p="${p#renzora-}"
+                case "$p" in web-*|wasm*) continue ;; esac
+                printf '%s\n' "${done_platforms[@]+"${done_platforms[@]}"}" | grep -qxF "$p" || echo "$p"
+              done | jq -R . | jq -cs .)
+          fi
+          echo "first=$first" >> "$GITHUB_OUTPUT"
+          echo "web_done=$web_done" >> "$GITHUB_OUTPUT"
+          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
+          echo "attempt $ATTEMPT: first=$first web_done=$web_done new platforms=$platforms"
 
       # Executables ship exactly as they were built. There used to be a UPX pass
       # here that packed every non-macOS slice — it saved ~83% on the runtime,
@@ -1830,9 +1938,12 @@ jobs:
   #
   # After `plugins`, which waits for renzora/plugins to finish publishing: that
   # run creates the listing a first-published plugin's prebuilts are filed under.
+  #
+  # On a re-run, only the platforms no earlier attempt uploaded (`publish`'s
+  # `platforms`): the rest are already on the marketplace.
   prebuilts:
     needs: [setup, desktop, publish, plugins]
-    if: always() && needs.publish.result == 'success' && needs.setup.outputs.publish != 'none' && needs.setup.outputs.publish != 'dev'
+    if: always() && needs.publish.result == 'success' && needs.setup.outputs.publish != 'none' && needs.setup.outputs.publish != 'dev' && needs.publish.outputs.platforms != '[]'
     runs-on: ubuntu-latest
     permissions:
       # `promote-dev` reads the prebuilts from the dev run.
@@ -1857,12 +1968,14 @@ jobs:
           TOKEN: ${{ secrets.RENZORA_MARKETPLACE_TOKEN }}
           TAG: ${{ needs.setup.outputs.tag }}
           VERSION: ${{ needs.setup.outputs.version }}
+          PLATFORMS: ${{ needs.publish.outputs.platforms }}
         run: |
           set -uo pipefail
           if [ -z "${TOKEN:-}" ]; then
             echo "::warning::RENZORA_MARKETPLACE_TOKEN is not set on this repository; prebuilt plugins were not published"
             exit 0
           fi
+          wanted() { [ "$PLATFORMS" = '"all"' ] || jq -e --arg p "$1" 'index($p) != null' <<<"$PLATFORMS" >/dev/null; }
           if [ ! -d prebuilts ]; then
             echo "::notice::no prebuilt plugins were emitted"
             exit 0
@@ -1870,6 +1983,7 @@ jobs:
           ok=0; failed=0
           # `<platform>/<marketplace_id>/prebuilt.json` beside its library.
           while IFS= read -r -d '' statement; do
+            wanted "$(jq -r .platform "$statement")" || continue
             dir=$(dirname "$statement")
             lib="$dir/$(jq -r .file_name "$statement")"
             label="$(jq -r '.platform + " " + .id' "$statement")"
@@ -1913,14 +2027,19 @@ jobs:
   # each one that compiles, and a recorded failure (with the compiler's output)
   # for each one that does not. See `third-party-plugins.yml` for how untrusted
   # code is built without access to any secret.
+  #
+  # Only for the platforms this release has that no earlier attempt built for
+  # (`publish`'s `platforms`). A platform the release lacks would otherwise
+  # be recorded against every plugin as "the SDK could not be prepared".
   third-party:
     needs: [setup, publish]
-    if: always() && needs.publish.result == 'success' && needs.setup.outputs.publish != 'none' && needs.setup.outputs.publish != 'dev'
+    if: always() && needs.publish.result == 'success' && needs.setup.outputs.publish != 'none' && needs.setup.outputs.publish != 'dev' && needs.publish.outputs.platforms != '[]'
     permissions:
       contents: read
     uses: ./.github/workflows/third-party-plugins.yml
     with:
       tag: ${{ needs.setup.outputs.tag }}
+      platforms: ${{ needs.publish.outputs.platforms }}
     secrets: inherit
 
   # ── First-party plugins ───────────────────────────────────────────────────
@@ -1934,9 +2053,12 @@ jobs:
   # `PLUGINS_DISPATCH_TOKEN`, a fine-grained token with Contents read and write
   # on renzora/plugins. Never fatal: the release is already out, and the plugins
   # can be published by hand from that repository's Actions tab.
+  #
+  # Once per run (`publish`'s `first`): the dispatch names the tag, not a
+  # platform, so a re-run that adds one has nothing new to tell it.
   plugins:
     needs: [setup, publish]
-    if: always() && needs.publish.result == 'success' && needs.setup.outputs.publish != 'none' && needs.setup.outputs.publish != 'dev'
+    if: always() && needs.publish.result == 'success' && needs.setup.outputs.publish != 'none' && needs.setup.outputs.publish != 'dev' && needs.publish.outputs.first == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Tell renzora/plugins to publish for ${{ needs.setup.outputs.tag }}
@@ -2002,6 +2124,7 @@ jobs:
       && (needs.publish.result == 'success' || needs.publish-web.result == 'success')
       && needs.setup.outputs.has_web == 'true'
       && (needs.build.result == 'success' || needs.setup.outputs.source_run != '')
+      && needs.publish.outputs.web_done != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Tell renzora/website about ${{ needs.setup.outputs.tag }}
