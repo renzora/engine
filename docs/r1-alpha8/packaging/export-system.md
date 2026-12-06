@@ -243,6 +243,8 @@ unsupported-targets = ["wasm32"]
 
 Before compiling, `editor_code_outside_editor_module` checks each plugin: editor-contract names may appear only in `src/editor.rs` or `src/editor/`, and `lib.rs` must not declare `mod editor` itself (the `plugin!` macro does, behind the right gate). Code inside `editor! { }` blocks is ignored. A plugin that breaks this fails the export with the file named, instead of failing deep inside the compiler.
 
+Each linked plugin can also bring back a capability the project scan turned off. The scan reads the project's scenes and scripts, never a plugin, so `capabilities_used_by_library` reads the plugin's built library instead: a capability is kept when one of its Bevy crates (its `bevy_features`, such as `bevy_gizmos`) appears in the library's symbol names, which carry the defining crate even for a type used through the prelude. The export log says which crate kept which capability. The library includes the plugin's editor half, so a crate only its editor panels use is kept too.
+
 `stage_static_plugins` then:
 
 1. Copies each plugin into `<workspace>/plugins/<dir>`.

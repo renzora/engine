@@ -1653,6 +1653,66 @@ pub fn disabled_runtime_features(state: &HashMap<String, bool>) -> Vec<String> {
     collect_disabled(&state, |c| c.runtime_features)
 }
 
+/// The capabilities a built plugin library uses, each with the Bevy crate that
+/// gave it away.
+///
+/// The project scan reads scenes and scripts, never a plugin, whose source
+/// lives beside the editor. So a plugin drawing debug lines had `gizmos`
+/// stripped from under it and a lean export failed minutes in with "could not
+/// find `gizmos` in `bevy`" inside the plugin.
+///
+/// Read from the library the editor already compiled, not the source: Rust
+/// symbol names carry the crate that defines each item, so `bevy_gizmos`
+/// appears in a plugin that only ever wrote `Gizmos` from the prelude. No list
+/// of what to look for is kept here; the needles are the crate names each
+/// capability strips (its `bevy_features`), so a capability added to the table
+/// is covered without touching this.
+///
+/// It reads the whole library, editor half included, so a crate only the
+/// plugin's editor panels use is kept too. That costs size, never a build.
+pub fn capabilities_used_by_library(lib: &std::path::Path) -> Vec<(&'static str, &'static str)> {
+    let Ok(bytes) = std::fs::read(lib) else {
+        return Vec::new();
+    };
+    let words = library_words(&bytes);
+    CAPABILITIES
+        .iter()
+        .filter_map(|c| {
+            c.bevy_features
+                .iter()
+                .find(|f| words.contains(f.as_bytes()))
+                .map(|f| (c.id, *f))
+        })
+        .collect()
+}
+
+/// Every run of letters and underscores in a library, as a set.
+///
+/// Digits end a word, because mangled symbols put a length on both sides of
+/// each path segment (`11bevy_gizmos6config`); an underscore does not, so
+/// `bevy_ui` is not found inside `bevy_ui_render`. One pass, then a lookup
+/// per crate name, rather than a search of a 20 MB library per name.
+fn library_words(bytes: &[u8]) -> std::collections::HashSet<&[u8]> {
+    bytes
+        .split(|b| !(b.is_ascii_alphabetic() || *b == b'_'))
+        .filter(|w| w.len() > 2)
+        .collect()
+}
+
+/// Take `id` back out of the stripped Bevy and runtime feature lists, for a
+/// capability something being compiled in needs whatever the dialog said (see
+/// [`capabilities_used_by_library`]). Returns whether anything was stripped,
+/// so the caller only reports a capability it actually brought back.
+pub fn keep_capability(id: &str, bevy_off: &mut Vec<String>, runtime_off: &mut Vec<String>) -> bool {
+    let Some(cap) = CAPABILITIES.iter().find(|c| c.id == id) else {
+        return false;
+    };
+    let before = bevy_off.len() + runtime_off.len();
+    bevy_off.retain(|f| !cap.bevy_features.contains(&f.as_str()));
+    runtime_off.retain(|f| !cap.runtime_features.contains(&f.as_str()));
+    bevy_off.len() + runtime_off.len() != before
+}
+
 /// Capabilities that cannot survive `render_3d` being off, because what they are
 /// built out of is `bevy_pbr`.
 ///
@@ -2369,6 +2429,33 @@ mod tests {
             ],
         );
         assert!(packs.state()["localization"]);
+    }
+
+    /// A built plugin is read for the Bevy crates in its symbol names, which is
+    /// how a plugin that only wrote `Gizmos` keeps gizmos in a lean export.
+    #[test]
+    fn a_built_plugin_keeps_the_crates_its_symbols_name() {
+        let dir = std::env::temp_dir().join(format!("renzora_cap_lib_{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lib = dir.join("plugin.dll");
+        // A legacy-mangled gizmo symbol, and a name that only starts with a
+        // capability's crate, which must not count as that crate.
+        std::fs::write(&lib, b"\0_ZN11bevy_gizmos6config11GizmoConfig\0bevy_solari_extras\0").unwrap();
+        let found: Vec<_> = capabilities_used_by_library(&lib).into_iter().map(|(c, _)| c).collect();
+        std::fs::remove_dir_all(&dir).ok();
+        assert!(found.contains(&"gizmos"), "{found:?}");
+        assert!(!found.contains(&"solari"), "bevy_solari_extras is not bevy_solari: {found:?}");
+    }
+
+    /// Keeping a capability takes exactly its features out of the stripped lists.
+    #[test]
+    fn keeping_a_capability_unstrips_its_features() {
+        let mut bevy = vec!["bevy_gizmos".to_string(), "bevy_gizmos_render".to_string(), "bevy_solari".to_string()];
+        let mut runtime = vec!["gizmos".to_string(), "solari".to_string()];
+        assert!(keep_capability("gizmos", &mut bevy, &mut runtime));
+        assert_eq!(bevy, ["bevy_solari"]);
+        assert_eq!(runtime, ["solari"]);
+        assert!(!keep_capability("gizmos", &mut bevy, &mut runtime), "nothing left to bring back");
     }
 
     /// Every id named by the detection tables must be a real capability, or the

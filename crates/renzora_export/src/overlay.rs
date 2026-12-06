@@ -1624,6 +1624,9 @@ pub(crate) fn export_worker(
         // refusing the whole export over one would be a poor trade.
         let mut linked = Vec::new();
         let mut dropped = Vec::new();
+        // A linked plugin can bring back a capability the project scan stripped.
+        let mut disabled_bevy_features = disabled_bevy_features.clone();
+        let mut disabled_runtime_features = disabled_runtime_features.clone();
         let statics = if link_plugins_in {
             let wanted: Vec<(String, bool)> = selected_plugins
                 .iter()
@@ -1682,6 +1685,24 @@ pub(crate) fn export_worker(
                          leaves out of a game build. Untick it, or ship with Binary + .rpak.",
                         p.id
                     ));
+                }
+                // The project scan never reads a plugin, so a plugin that
+                // draws gizmos had them stripped and failed to compile. Its
+                // built library says which Bevy crates it uses.
+                let Some(built) = selected_plugins
+                    .iter()
+                    .find(|s| s.lib.file_stem().is_some_and(|stem| stem.to_string_lossy() == p.library_stem))
+                else {
+                    continue;
+                };
+                for (capability, krate) in crate::capabilities::capabilities_used_by_library(&built.lib) {
+                    if crate::capabilities::keep_capability(
+                        capability,
+                        &mut disabled_bevy_features,
+                        &mut disabled_runtime_features,
+                    ) {
+                        progress(format!("Keeping {capability} for {}: it uses {krate}", p.id));
+                    }
                 }
             }
             // Keyed on the library stem, which is what the selection below
