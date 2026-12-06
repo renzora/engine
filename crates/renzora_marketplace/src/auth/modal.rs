@@ -428,7 +428,11 @@ fn header(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, title: &str,
     // Escape and a backdrop click already close this (`auth_escape`,
     // `auth_backdrop_click`), but neither is visible. A modal with no way out you
     // can see reads as one you are stuck in.
-    let close = renzora_ember::widgets::close_button(commands, fonts);
+    let close = if skin.launcher {
+        launcher_close(commands, fonts)
+    } else {
+        renzora_ember::widgets::close_button(commands, fonts)
+    };
     commands.entity(close).insert((AuthClose, Name::new("auth-close")));
     commands.entity(row).add_children(&[ic, t, spacer, close]);
     let s = commands
@@ -484,6 +488,46 @@ fn text_node(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, text: &st
     commands.spawn((Text::new(text.to_string()), skin.font(fonts, size, false), TextColor(color))).id()
 }
 
+/// The launcher's close button: a 34px round glass button, the size of the
+/// launcher's other icon buttons. The editor's 22px square one was sized for a
+/// dense dialog title bar and was a speck beside the 26px heading.
+fn launcher_close(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    use renzora_splash::style as splash;
+    let close = commands
+        .spawn((
+            Node {
+                width: Val::Px(34.0),
+                height: Val::Px(34.0),
+                flex_shrink: 0.0,
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(17.0)),
+                ..default()
+            },
+            BackgroundColor(splash::glass()),
+            BorderColor::all(splash::line()),
+            UiInteraction::default(),
+            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+        ))
+        .id();
+    renzora_ember::reactive::tracked::bind_bg(commands, close, move |w| {
+        if matches!(w.get::<UiInteraction>(close), Some(UiInteraction::Hovered | UiInteraction::Pressed)) {
+            splash::glass_strong()
+        } else {
+            splash::glass()
+        }
+    });
+    let icon = icon_text(commands, &fonts.phosphor, "x", splash::ICON_MUTED, 16.0);
+    commands.entity(icon).insert(renzora_ember::interaction::PASS_THROUGH);
+    commands.entity(close).add_child(icon);
+    close
+}
+
+/// How much further in than `PAD_X` a launcher field's text starts, to clear
+/// the 12px corner radius.
+const LAUNCHER_FIELD_LEAD: f32 = 8.0;
+
 #[allow(clippy::too_many_arguments)]
 fn field(
     commands: &mut Commands,
@@ -515,11 +559,27 @@ fn field(
     // On the launcher the field's colours come from the launcher's own pass
     // (`renzora_splash`'s fields module), which takes every text box there off
     // the editor theme; only the shape is set here.
+    //
+    // A wider inset on the launcher's rounder box goes through the input's
+    // `lead`, which the caret and click math add to `PAD_X`, so the text moves
+    // in without leaving the caret behind.
+    let lead = if skin.launcher { LAUNCHER_FIELD_LEAD } else { 0.0 };
+    if lead > 0.0 {
+        commands.entity(input).queue(move |mut e: EntityWorldMut| {
+            if let Some(mut inp) = e.get_mut::<EmberTextInput>() {
+                inp.lead = lead;
+            }
+        });
+    }
     commands.entity(input).insert(Node {
         width: Val::Percent(100.0),
         height: Val::Px(if skin.launcher { 44.0 } else { 38.0 }),
         align_items: AlignItems::Center,
-        padding: UiRect::horizontal(Val::Px(renzora_ember::widgets::PAD_X)),
+        padding: UiRect {
+            left: Val::Px(renzora_ember::widgets::PAD_X + lead),
+            right: Val::Px(renzora_ember::widgets::PAD_X + lead),
+            ..default()
+        },
         border: UiRect::all(Val::Px(1.0)),
         border_radius: BorderRadius::all(Val::Px(if skin.launcher { 12.0 } else { 7.0 })),
         overflow: bevy::ui::Overflow::clip(),

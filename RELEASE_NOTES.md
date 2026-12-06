@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-06 18:37
+- fix(editor): text boxes on the launcher take clicks and typing again, with the caret beside the text
+- fix(editor): the language picker fills all three columns
+- feat(editor): the launcher lists plugins and builds one per row, and templates three across in a scrolling list
+- feat(editor): the loading screen shows a larger percentage with the megabytes read beside the current step
+
 ## 2026-12-06 18:23
 - fix(editor): the loading screen's progress and percentage show only the loader's real progress, with no timed creep or smoothing
 

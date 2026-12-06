@@ -729,13 +729,12 @@ fn build_versions(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
 
     let grid = commands
         .spawn((
+            // One build per row. Two columns left each half too narrow for a
+            // nightly's tag and its note, which then drew over each other.
             Node {
                 width: Val::Percent(100.0),
-                display: Display::Grid,
-                grid_template_columns: vec![bevy::ui::RepeatedGridTrack::flex(2, 1.0)],
-                row_gap: Val::Px(8.0),
-                column_gap: Val::Px(8.0),
-                align_content: AlignContent::FlexStart,
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(4.0),
                 ..default()
             },
             VersionGrid { sig: 0 },
@@ -805,7 +804,8 @@ fn version_row(
     let row = commands
         .spawn((
             Node {
-                height: Val::Px(38.0),
+                height: Val::Px(40.0),
+                flex_shrink: 0.0,
                 min_width: Val::Px(0.0),
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
@@ -840,12 +840,19 @@ fn version_row(
         ))
         .id();
     let text_color = if selected { Color::WHITE } else { splash::text_soft() };
-    let label = splash::label(commands, fonts, tag.to_string(), Face::Mono, 12.0, text_color);
-    commands.entity(label).insert((
-        TextLayout::no_wrap(),
-        Node { flex_grow: 1.0, min_width: Val::Px(0.0), overflow: Overflow::clip(), ..default() },
-    ));
-    let mut kids = vec![dot, label];
+    let label = splash::label(commands, fonts, tag.to_string(), Face::Mono, 13.0, text_color);
+    commands.entity(label).insert(TextLayout::no_wrap());
+    // The tag rides in its own clipping box: a text node measures its whole
+    // line however narrow its `Node` is, so clipping the text itself still
+    // let a long tag draw over the note beside it.
+    let tag_box = commands
+        .spawn((
+            Node { flex_grow: 1.0, min_width: Val::Px(0.0), overflow: Overflow::clip(), ..default() },
+            PASS_THROUGH,
+        ))
+        .id();
+    commands.entity(tag_box).add_child(label);
+    let mut kids = vec![dot, tag_box];
     // "Running" outranks "Latest": on the newest build already, what matters
     // is that there is nothing to do.
     let note = if is_current {
@@ -856,8 +863,8 @@ fn version_row(
         None
     };
     if let Some((text, color)) = note {
-        let n = splash::label(commands, fonts, text, Face::Regular, 11.0, color);
-        commands.entity(n).insert(TextLayout::no_wrap());
+        let n = splash::label(commands, fonts, text, Face::Regular, 12.0, color);
+        commands.entity(n).insert((TextLayout::no_wrap(), Node { flex_shrink: 0.0, ..default() }));
         kids.push(n);
     }
     commands.entity(row).add_children(&kids);

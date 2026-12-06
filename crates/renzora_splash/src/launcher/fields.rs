@@ -8,7 +8,8 @@
 //! change, so setting a colour once at spawn does not hold.
 //!
 //! So while the launcher is up, every text input on screen is taken off the
-//! theme and painted here instead: a dark violet field with a lavender edge
+//! theme and painted here instead (ember's focus handling does not need the
+//! theme component, so a field taken off it still takes clicks and typing): a dark violet field with a lavender edge
 //! that brightens on focus, or nothing at all for a [`BareField`]. Nothing but
 //! the launcher and its own overlays (sign in, language) is on screen then,
 //! since the editor is not built until a project opens, so this cannot reach an
@@ -24,6 +25,9 @@ use super::style::{ca, text, text_faint};
 /// has no box: no fill and no edge, only its text.
 #[derive(Component, Default)]
 pub struct BareField;
+
+/// The text size in a boxed launcher field.
+const FIELD_PX: f32 = 14.0;
 
 pub(crate) fn systems(app: &mut App) {
     app.add_systems(
@@ -44,8 +48,12 @@ fn adopt_fields(fields: Query<Entity, (With<EmberTextInput>, With<Styled>)>, mut
 /// so an idle field is not flagged as changed every frame.
 fn paint_fields(
     mut fields: Query<(&EmberTextInput, &mut BackgroundColor, Option<&mut BorderColor>, Has<BareField>)>,
-    mut texts: Query<&mut TextColor>,
+    mut texts: Query<(&mut TextColor, &mut TextFont)>,
 ) {
+    // The editor's inputs set 12px for a dense inspector row; a form box on
+    // the launcher is 44px tall and 12px sat lost in it. The caret sizes
+    // itself from this, so it stays as tall as the text.
+    let size = bevy::text::FontSize::Px(FIELD_PX * renzora_ember::font::ui_font_scale());
     for (input, mut bg, border, bare) in &mut fields {
         let (fill, edge) = if bare {
             (Color::NONE, Color::NONE)
@@ -65,9 +73,12 @@ fn paint_fields(
         }
         // The placeholder is the faint lavender, a typed value white.
         let ink = if input.value.is_empty() { text_faint() } else { text() };
-        if let Ok(mut color) = texts.get_mut(input.text_entity) {
+        if let Ok((mut color, mut font)) = texts.get_mut(input.text_entity) {
             if color.0 != ink {
                 color.0 = ink;
+            }
+            if font.font_size != size {
+                font.font_size = size.clone();
             }
         }
     }

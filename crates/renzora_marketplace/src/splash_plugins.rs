@@ -326,17 +326,16 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         w.get_resource::<PluginStore>().is_some_and(|s| s.needs_restart)
     });
 
-    // Four cards across, as equal tracks, so the grid meets both edges of the
-    // page whatever its width.
+    // One plugin per row. It was a grid of four cards, which at a launcher's
+    // width left each card too narrow for its own footer: the download count
+    // ran under the button and the description wrapped to three short lines.
+    // A row has room for every part side by side.
     let list = commands
         .spawn((
             Node {
                 width: Val::Percent(100.0),
-                display: Display::Grid,
-                grid_template_columns: vec![bevy::ui::RepeatedGridTrack::flex(4, 1.0)],
-                align_content: AlignContent::FlexStart,
-                row_gap: Val::Px(14.0),
-                column_gap: Val::Px(14.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(10.0),
                 ..default()
             },
             PASS_THROUGH,
@@ -589,12 +588,7 @@ fn note_snapshot(message: &str) -> KeyedSnapshot {
                 Text::new(msg.clone()),
                 splash::font(f, splash::Face::Regular, 13.0),
                 TextColor(rgb(TEXT_MUTED)),
-                Node {
-                    margin: UiRect::top(Val::Px(6.0)),
-                    // Across the whole grid, not squeezed into its first column.
-                    grid_column: bevy::ui::GridPlacement::span(4),
-                    ..default()
-                },
+                Node { margin: UiRect::top(Val::Px(6.0)), ..default() },
                 PASS_THROUGH,
             ))
             .id()
@@ -612,14 +606,14 @@ fn listing_card(
         .spawn((
             Node {
                 width: Val::Percent(100.0),
-                // A grid item's automatic minimum is its content's, so a long
-                // name would otherwise widen its whole column.
                 min_width: Val::Px(0.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(14.0),
-                padding: UiRect::all(Val::Px(18.0)),
+                flex_shrink: 0.0,
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(18.0),
+                padding: UiRect::axes(Val::Px(16.0), Val::Px(14.0)),
                 border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(20.0)),
+                border_radius: BorderRadius::all(Val::Px(18.0)),
                 ..default()
             },
             BackgroundColor(card_bg()),
@@ -643,25 +637,17 @@ fn listing_card(
         },
     );
 
-    // Icon, then the name over who made it.
-    let head = commands
-        .spawn((
-            Node {
-                flex_direction: FlexDirection::Row,
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(14.0),
-                ..default()
-            },
-            PASS_THROUGH,
-        ))
-        .id();
+    // Icon; then the name, who made it and the version on one line, and the
+    // description on the line under it; then the price and downloads; then
+    // the one action at the right edge.
     let thumb = build_thumb(commands, fonts, asset);
     let titles = commands
         .spawn((
             Node {
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(3.0),
+                row_gap: Val::Px(5.0),
                 flex_grow: 1.0,
+                flex_basis: Val::Px(0.0),
                 min_width: Val::Px(0.0),
                 overflow: Overflow::clip(),
                 ..default()
@@ -669,7 +655,13 @@ fn listing_card(
             PASS_THROUGH,
         ))
         .id();
-    let name = splash::label(commands, fonts, elide(&asset.name, 24), splash::Face::SemiBold, 15.0, Color::WHITE);
+    let name_line = commands
+        .spawn((
+            Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Baseline, column_gap: Val::Px(10.0), ..default() },
+            PASS_THROUGH,
+        ))
+        .id();
+    let name = splash::label(commands, fonts, elide(&asset.name, 32), splash::Face::SemiBold, 15.0, Color::WHITE);
     commands.entity(name).insert(TextLayout::no_wrap());
     let by = if asset.creator_name.is_empty() {
         format!("v{}", asset.version)
@@ -678,45 +670,30 @@ fn listing_card(
     };
     let by = splash::label(commands, fonts, by, splash::Face::Regular, 12.0, splash::text_muted());
     commands.entity(by).insert(TextLayout::no_wrap());
-    commands.entity(titles).add_children(&[name, by]);
-    commands.entity(head).add_children(&[thumb, titles]);
-
-    // Three lines at a fixed line height, clipped on a line boundary: with the
-    // font's own line height the clip fell partway through the third line and
-    // showed the tops of its letters. Growing, so every card in a row puts its
-    // footer on the same line.
-    let desc_box = commands
-        .spawn((
-            Node {
-                height: Val::Px(DESC_LINE * 3.0),
-                flex_grow: 1.0,
-                flex_shrink: 0.0,
-                overflow: Overflow::clip(),
-                ..default()
-            },
-            PASS_THROUGH,
-        ))
-        .id();
+    commands.entity(name_line).add_children(&[name, by]);
+    // One line, clipped by the column: the row is wide enough that the first
+    // sentence of a description nearly always fits.
     let desc = splash::label(
         commands,
         fonts,
-        elide(first_line(&asset.description), 110),
+        elide(first_line(&asset.description), 160),
         splash::Face::Regular,
         13.0,
         splash::text_soft(),
     );
-    commands.entity(desc).insert(bevy::text::LineHeight::Px(DESC_LINE));
-    commands.entity(desc_box).add_child(desc);
+    commands.entity(desc).insert(TextLayout::no_wrap());
+    commands.entity(titles).add_children(&[name_line, desc]);
 
-    // The footer: the price and downloads on the left, the one action on the
-    // right. Paid listings say so here: the price is part of what the listing
-    // is, and the button is about what happens when you press it.
+    // The price and the download count, then the action. Paid listings say so
+    // here: the price is part of what the listing is, and the button is about
+    // what happens when you press it.
     let footer = commands
         .spawn((
             Node {
                 flex_direction: FlexDirection::Row,
+                flex_shrink: 0.0,
                 align_items: AlignItems::Center,
-                column_gap: Val::Px(10.0),
+                column_gap: Val::Px(14.0),
                 ..default()
             },
             PASS_THROUGH,
@@ -741,16 +718,23 @@ fn listing_card(
         11.0,
         splash::text_faint(),
     );
-    commands.entity(downloads).insert((TextLayout::no_wrap(), Node { flex_grow: 1.0, min_width: Val::Px(0.0), overflow: Overflow::clip(), ..default() }));
+    // A fixed width, so the buttons of every row line up in one column
+    // whatever the counts.
+    commands.entity(downloads).insert((TextLayout::no_wrap(), Node { width: Val::Px(110.0), ..default() }));
     let button = action_button(commands, fonts, asset, action);
-    commands.entity(footer).add_children(&[price, downloads, button]);
+    // Same for the button's slot, right-aligned within it.
+    let slot = commands
+        .spawn((
+            Node { width: Val::Px(150.0), flex_shrink: 0.0, justify_content: JustifyContent::FlexEnd, ..default() },
+            PASS_THROUGH,
+        ))
+        .id();
+    commands.entity(slot).add_child(button);
+    commands.entity(footer).add_children(&[price, downloads, slot]);
 
-    commands.entity(card).add_children(&[head, desc_box, footer]);
+    commands.entity(card).add_children(&[thumb, titles, footer]);
     card
 }
-
-/// The line height of a card's description, which its clip is a multiple of.
-const DESC_LINE: f32 = 19.0;
 
 /// The card's one action, compact, at the right of its footer. The ribbon
 /// gradient to install or update, an outline to sign in, and for an installed

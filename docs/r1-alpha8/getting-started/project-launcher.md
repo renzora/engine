@@ -35,13 +35,13 @@ To start from a finished project instead of an empty one, go to **Templates**.
 
 A template is a whole project, already made. Pick one, pick an empty folder, and the template is copied there as your own project and opened. From then on it is no different from a project you started yourself.
 
-Templates come from the Marketplace. Each card shows the template's picture (a colour band stands in until it has downloaded, or when the template has none) and says what the template is, who made it and whether it is free, and **Use this template** starts it. Free templates need no account; a paid one needs you signed in. While one downloads, its card shows how many megabytes have arrived.
+Templates come from the Marketplace, three across in a list that scrolls. Each card shows the template's picture (a colour band stands in until it has downloaded, or when the template has none) and says what the template is, who made it and whether it is free, and **Use this template** starts it. Free templates need no account; a paid one needs you signed in. While one downloads, its card shows how many megabytes have arrived.
 
 ## Plugins
 
 Plugins add features to the editor: new tools, new panels, new kinds of content. This page lists the official plugins, and the search box beside the heading reaches the whole Marketplace catalogue. The chips under the heading narrow the list to **All**, **Installed**, or installed plugins with an **Update**.
 
-Each card shows the plugin's icon, its name, who made it and its version, a short description, its price (or **Free**) and how many times it has been downloaded. In its corner is one button:
+The plugins are a list, one per row. Each row shows the plugin's icon, its name, who made it and its version, a short description, its price (or **Free**) and how many times it has been downloaded. At its right end is one button:
 
 | Button | Meaning |
 |---|---|
@@ -57,7 +57,7 @@ You can also browse and install plugins from inside the editor, through the **Ma
 
 ## Updates
 
-The same updater as **Help > Check for Updates** in the editor, as a page. The banner shows the version you have beside the one on offer, with the button that downloads it and then installs it. Below it, the **Settings** card is where you pick the channel, turn on **Dev mode** (which adds the Nightly channel) and choose where Renzora is installed. The **Every build** card beside it lists each version the channel offers, with how many there are; pick one to install it, older ones included, which is how you roll back. Updating restarts Renzora, which is why it is done here, before a project is open. See [Keeping it up to date](/docs/r1-alpha8/getting-started/installation#keeping-it-up-to-date).
+The same updater as **Help > Check for Updates** in the editor, as a page. The banner shows the version you have beside the one on offer, with the button that downloads it and then installs it. Below it, the **Settings** card is where you pick the channel, turn on **Dev mode** (which adds the Nightly channel) and choose where Renzora is installed. The **Every build** card beside it lists each version the channel offers, one per row, with how many there are; pick one to install it, older ones included, which is how you roll back. Updating restarts Renzora, which is why it is done here, before a project is open. See [Keeping it up to date](/docs/r1-alpha8/getting-started/installation#keeping-it-up-to-date).
 
 ## Changelog
 
@@ -79,7 +79,7 @@ If Rust is not installed on your computer, a strip across the top of the launche
 
 ## Opening a project
 
-While a project loads, the launcher's ribbons become the progress bar: they light up in their colours from left to right as the load goes on, still dim lavender ahead of it, with a soft glow where the two meet. Above them is the project's name; below, the percentage and the step the editor is on (reading the scene, loading textures, processing models), with the file it is working on. The bottom corners show how much has been read and the Renzora version.
+While a project loads, the launcher's ribbons become the progress bar: they light up in their colours from left to right as the load goes on, still dim lavender ahead of it, with a soft glow where the two meet. Above them is the project's name; below, the percentage and the step the editor is on (reading the scene, loading textures, processing models), followed by how many megabytes have been read and the file it is working on.
 
 Everything on this screen is the loader's real progress. The fill and the percentage are the share of the loading work that is finished, counted in the same steps that decide when the editor opens, so 100% and the editor appearing are the same moment. Nothing is timed or estimated: if one step takes a while, the bar holds still for that while.
 

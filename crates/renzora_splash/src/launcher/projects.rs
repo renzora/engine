@@ -595,6 +595,10 @@ fn build_all_tile(commands: &mut Commands, fonts: &EmberFonts, showing_all: bool
 /// with the arrow keys) wears a ring, bound to the focus rather than built in:
 /// the focus follows the cursor, and rebuilding two tiles on every move would
 /// reset their swell and flicker their pictures.
+/// The strip along a tile's bottom kept for its name, which the glyph centres
+/// above.
+const GLYPH_FOOT: f32 = 30.0;
+
 fn build_tile(commands: &mut Commands, fonts: &EmberFonts, row: &RowData) -> Entity {
     let inset = 16.0;
     let (a, _) = name_colors(&row.name);
@@ -652,18 +656,27 @@ fn build_tile(commands: &mut Commands, fonts: &EmberFonts, row: &RowData) -> Ent
     );
 
     let glyph_color = if row.exists { a } else { error_color() };
-    // Above ember's size ladder, which lets it through as given.
-    let glyph = icon_text(commands, &fonts.phosphor, if row.exists { "cube" } else { "warning" }, ICON_TEXT, 34.0);
-    commands.entity(glyph).insert((
-        TextColor(glyph_color),
-        Node {
-            position_type: PositionType::Absolute,
-            left: Val::Px(inset - 2.0),
-            top: Val::Px(inset - 4.0),
-            ..default()
-        },
-        PASS_THROUGH,
-    ));
+    // Above ember's size ladder, which lets it through as given. Centred in
+    // the space over the name, large: on a tile with no picture it is the
+    // picture, and tucked in the corner it read as a stray badge.
+    let icon = icon_text(commands, &fonts.phosphor, if row.exists { "cube" } else { "warning" }, ICON_TEXT, 56.0);
+    commands.entity(icon).insert((TextColor(glyph_color), PASS_THROUGH));
+    let glyph = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(0.0),
+                right: Val::Px(0.0),
+                top: Val::Px(0.0),
+                bottom: Val::Px(GLYPH_FOOT),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            PASS_THROUGH,
+        ))
+        .id();
+    commands.entity(glyph).add_child(icon);
 
     let name = label(
         commands,

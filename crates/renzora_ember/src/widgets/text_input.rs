@@ -401,7 +401,10 @@ pub(crate) fn text_input_focus(
         Entity,
         &UiInteraction,
         &mut EmberTextInput,
-        &mut Styled,
+        // Optional: a screen that paints its own fields (the launcher) takes
+        // them off the theme, and a field without `Styled` must still focus.
+        // Requiring it here once made every such field unclickable.
+        Option<&mut Styled>,
         &ComputedNode,
         Option<&UiCursor>,
     )>,
@@ -427,15 +430,17 @@ pub(crate) fn text_input_focus(
     );
     *last_click = clicked.map(|e| (e, now));
 
-    for (e, _, mut inp, mut styled, cn, rcp) in &mut inputs {
+    for (e, _, mut inp, styled, cn, rcp) in &mut inputs {
         let focus = Some(e) == clicked;
         if inp.focused != focus {
             inp.focused = focus;
-            styled.state = if focus {
-                WidgetState::Active
-            } else {
-                WidgetState::Normal
-            };
+            if let Some(mut styled) = styled {
+                styled.state = if focus {
+                    WidgetState::Active
+                } else {
+                    WidgetState::Normal
+                };
+            }
         }
         if !focus {
             if inp.sel_anchor.is_some() {
@@ -485,6 +490,21 @@ fn wipe_selection(inp: &mut EmberTextInput, range: Option<(usize, usize)>, idx: 
 
 /// Char index under the cursor, from the box's [`UiCursor`] and
 /// the measured advance — the same hit-test `text_input_focus` uses for clicks.
+/// The caret's (and selection's) top and height in the box: as tall as the
+/// text's font, centred on the box's height. Before the box is laid out it
+/// falls back to the fixed offsets sized for the default 28px box.
+fn caret_band(cn: &ComputedNode, font: Option<&TextFont>) -> (Val, Val) {
+    let height = match font.map(|f| &f.font_size) {
+        Some(bevy::text::FontSize::Px(px)) => (px * 1.2).round(),
+        _ => CARET_H,
+    };
+    let box_h = cn.size().y * cn.inverse_scale_factor();
+    if box_h <= 0.0 {
+        return (Val::Px(CARET_TOP), Val::Px(height));
+    }
+    (Val::Px(((box_h - height) * 0.5).round()), Val::Px(height))
+}
+
 /// Clamped to `0..=len`, including while the cursor is dragged outside the box
 /// (normalized keeps extrapolating, which is what lets a drag select to the
 /// ends).
@@ -572,11 +592,17 @@ pub(crate) fn text_input_drag_select(
 /// single-line fields only); hidden otherwise.
 pub(crate) fn text_input_selection_pos(
     comp: Res<ImeComposition>,
-    inputs: Query<&EmberTextInput, With<SingleLineInput>>,
+    inputs: Query<(&EmberTextInput, &ComputedNode), With<SingleLineInput>>,
+    fonts: Query<&TextFont>,
     mut bars: Query<(&SelectionHighlight, &mut Node)>,
 ) {
     for (bar, mut n) in &mut bars {
-        let Ok(inp) = inputs.get(bar.0) else { continue };
+        let Ok((inp, cn)) = inputs.get(bar.0) else { continue };
+        let (top, height) = caret_band(cn, fonts.get(inp.text_entity).ok());
+        if n.top != top || n.height != height {
+            n.top = top;
+            n.height = height;
+        }
         // A composition draws over the selection it will replace.
         let shown = inp.focused && !comp.is_composing(bar.0);
         match (shown, inp.selection_range()) {
@@ -1060,12 +1086,24 @@ pub(crate) fn text_input_measure(
 
 /// Position the absolute caret at `PAD_X +` the measured boundary x of
 /// `caret_index` (see [`EmberTextInput::caret_x`]).
+///
+/// Vertically the caret is centred on the box and as tall as the text's font
+/// ([`caret_band`]), so a caller that makes the box taller or the text larger
+/// (a sign-in form) gets a caret beside its text and not pinned to the top.
 pub(crate) fn text_input_caret_pos(
     comp: Res<ImeComposition>,
-    inputs: Query<(Entity, &EmberTextInput), With<SingleLineInput>>,
+    inputs: Query<(Entity, &EmberTextInput, &ComputedNode), With<SingleLineInput>>,
+    fonts: Query<&TextFont>,
     mut nodes: Query<&mut Node>,
 ) {
-    for (e, inp) in &inputs {
+    for (e, inp, cn) in &inputs {
+        let (top, height) = caret_band(cn, fonts.get(inp.text_entity).ok());
+        if let Ok(mut n) = nodes.get_mut(inp.caret) {
+            if n.top != top || n.height != height {
+                n.top = top;
+                n.height = height;
+            }
+        }
         // While composing, the caret follows the IME's caret inside the preedit.
         let idx = if comp.is_composing(e) {
             composed_caret(&comp, compose(inp, true, &comp.text).1)
@@ -1122,13 +1160,15 @@ pub(crate) fn caret_needs_drive(
 }
 
 /// Run condition for [`text_input_caret_pos`] and [`text_input_selection_pos`].
-/// Both place a node from the input's own fields and the IME composition
-/// alone, so when neither changed they would write what is already there.
+/// Both place a node from the input's own fields, the IME composition and the
+/// box's laid-out height (the caret is centred on it), so when none of those
+/// changed they would write what is already there.
 pub(crate) fn text_input_view_changed(
     comp: Res<ImeComposition>,
     changed: Query<(), Changed<EmberTextInput>>,
+    resized: Query<(), (With<SingleLineInput>, Changed<ComputedNode>)>,
 ) -> bool {
-    comp.is_changed() || !changed.is_empty()
+    comp.is_changed() || !changed.is_empty() || !resized.is_empty()
 }
 
 /// Show the caret while its input is focused, blinking.

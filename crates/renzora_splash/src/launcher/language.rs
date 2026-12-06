@@ -70,7 +70,8 @@ pub(crate) fn systems(app: &mut App) {
     );
 }
 
-/// Tile size: three across the panel.
+/// Tile size the panel is sized for, three across. The grid shares out the
+/// width that is really there, so a tile ends up a little narrower than this.
 const TILE_W: f32 = 236.0;
 const TILE_H: f32 = 72.0;
 const GAP: f32 = 12.0;
@@ -148,10 +149,14 @@ fn spawn_picker(commands: &mut Commands, fonts: &EmberFonts) {
 
     let grid = commands
         .spawn((
+            // Three equal tracks that share whatever width the scroll view
+            // leaves. Fixed-width tiles in a wrapping row added up to a few
+            // pixels more than that once the scrollbar took its share, so the
+            // third column wrapped and left a hole down the right.
             Node {
                 width: Val::Percent(100.0),
-                flex_direction: FlexDirection::Row,
-                flex_wrap: FlexWrap::Wrap,
+                display: Display::Grid,
+                grid_template_columns: vec![bevy::ui::RepeatedGridTrack::flex(3, 1.0)],
                 align_content: AlignContent::FlexStart,
                 column_gap: Val::Px(GAP),
                 row_gap: Val::Px(GAP),
@@ -300,9 +305,9 @@ fn build_choice(
     let tile = commands
         .spawn((
             Node {
-                width: Val::Px(TILE_W),
+                width: Val::Percent(100.0),
+                min_width: Val::Px(0.0),
                 height: Val::Px(TILE_H),
-                flex_shrink: 0.0,
                 flex_direction: FlexDirection::Row,
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(14.0),

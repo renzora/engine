@@ -5,7 +5,8 @@
 //! their full colours, right of it they are a dim lavender, and a soft glow
 //! marks where the two meet (`waves.wesl`, driven by [`fill_ribbons`]). Over
 //! them there is only the project's name above, and below the percentage and
-//! the one step the loader is on, with the file it is working on.
+//! the one step the loader is on, with how much it has read and the file it
+//! is working on.
 //!
 //! **Every number on it is the loader's own.** The fill and the percentage are
 //! the units of work the loading tasks have finished over the units they
@@ -84,32 +85,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts, project_name: &
     let head = build_head(commands, fonts, project_name);
     let foot = build_foot(commands, fonts);
 
-    // The amount read so far in the bottom-left corner, and the build in the
-    // bottom-right, small, as the launcher's strip has its links.
-    let bytes = style::label(commands, fonts, String::new(), Face::Mono, 11.0, style::text_faint());
-    commands.entity(bytes).insert(Node {
-        position_type: PositionType::Absolute,
-        left: Val::Px(48.0),
-        bottom: Val::Px(40.0),
-        ..default()
-    });
-    bind_text(commands, bytes, bytes_text);
-    let version = style::label(
-        commands,
-        fonts,
-        renzora_platform_api::version::display(),
-        Face::Regular,
-        12.0,
-        style::text_faint(),
-    );
-    commands.entity(version).insert(Node {
-        position_type: PositionType::Absolute,
-        right: Val::Px(48.0),
-        bottom: Val::Px(40.0),
-        ..default()
-    });
-
-    commands.entity(screen).add_children(&[waves, head, foot, bytes, version]);
+    commands.entity(screen).add_children(&[waves, head, foot]);
     screen
 }
 
@@ -182,14 +158,14 @@ fn build_foot(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let pct = commands
         .spawn((
             Text::new("0"),
-            style::font(fonts, Face::Light, 40.0),
+            style::font(fonts, Face::Light, 72.0),
             TextColor(style::text()),
             TextLayout::no_wrap(),
             PASS_THROUGH,
         ))
         .id();
     let sign = commands
-        .spawn((TextSpan::new("%"), style::font(fonts, Face::Light, 18.0), TextColor(style::text_muted())))
+        .spawn((TextSpan::new("%"), style::font(fonts, Face::Light, 30.0), TextColor(style::text_muted())))
         .id();
     commands.entity(pct).add_child(sign);
     bind_text(commands, pct, |w| {
@@ -231,7 +207,13 @@ fn build_foot(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     commands.entity(file).insert(TextLayout::no_wrap());
     bind_text(commands, file, |w| current_step(w).1);
     bind_display(commands, file, |w| !current_step(w).1.is_empty());
-    commands.entity(step).add_children(&[dot, label, file]);
+    // How much has been read, after the step, so the line reads as one
+    // sentence: "Loading  41.2 of 82.7 MB".
+    let bytes = style::label(commands, fonts, String::new(), Face::Mono, 12.0, style::text_faint());
+    commands.entity(bytes).insert(TextLayout::no_wrap());
+    bind_text(commands, bytes, bytes_text);
+    bind_display(commands, bytes, |w| !bytes_text(w).is_empty());
+    commands.entity(step).add_children(&[dot, label, bytes, file]);
 
     commands.entity(foot).add_children(&[pct, step]);
     foot

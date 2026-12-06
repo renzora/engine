@@ -192,23 +192,25 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
 
     let notice = notice_banner(commands, fonts);
 
-    // Two wide cards across: a template is chosen by its picture.
+    // Three cards across, in a list that scrolls. Two across behind ‹ › page
+    // buttons made each card most of a screen tall, so a page showed two
+    // pictures and cut their buttons off at the bottom.
     let list = commands
         .spawn((
             Node {
                 width: Val::Percent(100.0),
                 display: Display::Grid,
-                grid_template_columns: vec![bevy::ui::RepeatedGridTrack::flex(2, 1.0)],
+                grid_template_columns: vec![bevy::ui::RepeatedGridTrack::flex(3, 1.0)],
                 align_content: AlignContent::FlexStart,
-                row_gap: Val::Px(24.0),
-                column_gap: Val::Px(24.0),
+                row_gap: Val::Px(18.0),
+                column_gap: Val::Px(18.0),
                 ..default()
             },
             PASS_THROUGH,
         ))
         .id();
     keyed_list(commands, list, listings_snapshot);
-    let list = splash::paged(commands, fonts, list);
+    let list = splash::scrolled(commands, list);
     commands.entity(page).add_children(&[header, notice, list]);
     page
 }
@@ -358,23 +360,26 @@ fn listing_card(
             Node {
                 flex_grow: 1.0,
                 flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(8.0),
-                padding: UiRect::new(Val::Px(26.0), Val::Px(26.0), Val::Px(22.0), Val::Px(26.0)),
+                row_gap: Val::Px(6.0),
+                padding: UiRect::new(Val::Px(20.0), Val::Px(20.0), Val::Px(16.0), Val::Px(20.0)),
                 ..default()
             },
             PASS_THROUGH,
         ))
         .id();
-    let name = splash::label(commands, fonts, asset.name.clone(), splash::Face::SemiBold, 22.0, Color::WHITE);
+    let name = splash::label(commands, fonts, asset.name.clone(), splash::Face::SemiBold, 18.0, Color::WHITE);
     let desc = splash::label(
         commands,
         fonts,
-        elide(first_line(&asset.description), 180),
+        elide(first_line(&asset.description), 120),
         splash::Face::Regular,
         13.0,
         splash::text_soft(),
     );
-    commands.entity(info).add_children(&[name, desc]);
+    // Takes up the slack, so the buttons of a row of cards sit on one line
+    // however long each description runs.
+    let spacer = commands.spawn((Node { flex_grow: 1.0, ..default() }, PASS_THROUGH)).id();
+    commands.entity(info).add_children(&[name, desc, spacer]);
     if busy {
         let progress = progress_row(commands, fonts, &asset.id);
         commands.entity(info).add_child(progress);
