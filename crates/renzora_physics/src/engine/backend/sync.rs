@@ -520,7 +520,7 @@ pub(crate) fn step<D: Dim>(
     mut transforms: Query<(&mut Transform, Option<&ChildOf>)>,
     globals: Query<&GlobalTransform>,
 ) {
-    if settings.paused {
+    if !settings.is_running() {
         return;
     }
     let sim = physics.sim_mut(D::DIM);

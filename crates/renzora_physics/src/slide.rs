@@ -7,7 +7,7 @@
 //! own spatial queries without linking this crate.
 
 use bevy::prelude::*;
-use renzora_physics_api::physics::{Cast, CastBatch, CastShape, PhysicsBackends, PhysicsDim, ResolvedCollider};
+use renzora_physics_api::physics::{Cast, CastBatch, CastShape, PhysicsBackends, PhysicsDim, PhysicsSettings, ResolvedCollider};
 pub use renzora_physics_api::slide::{collide_and_slide, SlideResult, SweepHit};
 
 use crate::data::RuntimePhysics2d;
@@ -37,6 +37,14 @@ pub fn run_kinematic_slides(world: &mut World) {
         Some(mut queue) if !queue.0.is_empty() => std::mem::take(&mut queue.0),
         _ => return,
     };
+    // While a freshly loaded scene is held the world is still (see
+    // `PhysicsSettings::loading`), and a character a script moves must wait
+    // too, or it falls through a level whose collider is not built yet. The
+    // moves are dropped rather than kept: kept, a second of them would all
+    // land in the first frame after the hold.
+    if world.get_resource::<PhysicsSettings>().is_some_and(|s| s.loading) {
+        return;
+    }
     let mut batch = CastBatch::default();
     for slide in slides {
         let Ok(entity) = world.get_entity(slide.entity) else {

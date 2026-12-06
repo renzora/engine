@@ -7903,6 +7903,7 @@ dependencies = [
  "rayon",
  "renzora_log_api",
  "renzora_physics_api",
+ "renzora_platform_api",
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_scripting",

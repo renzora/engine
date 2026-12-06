@@ -19,9 +19,24 @@ use bevy::prelude::*;
 #[derive(Resource, Debug, Clone, Default)]
 pub struct SceneLoadWork {
     pending: HashMap<&'static str, u32>,
+    /// Whether a freshly loaded scene is still being held, written by the
+    /// progress tracker that reads the counts. Owners do not set it.
+    holding: bool,
 }
 
 impl SceneLoadWork {
+    /// Whether a scene that just loaded is still filling in: its counted work
+    /// is not done, or things are still arriving. Physics stays still while it
+    /// is, so nothing falls through ground that has not been built yet.
+    pub fn holding(&self) -> bool {
+        self.holding
+    }
+
+    /// Record whether the load is being held. For the progress tracker only.
+    pub fn set_holding(&mut self, holding: bool) {
+        self.holding = holding;
+    }
+
     /// Set `id`'s count of things still to do. Zero removes it.
     pub fn set(&mut self, id: &'static str, pending: u32) {
         if pending == 0 {

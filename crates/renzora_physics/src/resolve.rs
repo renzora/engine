@@ -218,6 +218,7 @@ pub fn resolve_model_colliders(
     roots: Query<ModelRoot, ModelRootFilter>,
     hierarchy: HierarchyParts,
     mut states: Local<HashMap<Entity, ModelColliderState>>,
+    work: Option<ResMut<renzora_platform_api::SceneLoadWork>>,
 ) {
     let Some(meshes) = meshes else { return };
     states.retain(|entity, _| {
@@ -225,6 +226,11 @@ pub fn resolve_model_colliders(
             .get(*entity)
             .is_ok_and(|(_, shape, ..)| shape.shape_type == CollisionShapeType::Mesh)
     });
+    // Colliders still to build, reported so a scene that just loaded is held
+    // (physics still) until its ground exists. Counted before this frame's
+    // builds, so the count reaches zero a frame after the last one, which is
+    // before the hold's own quiet spell ends.
+    let mut unbuilt = 0u32;
     for (entity, shape, pending, resolved) in &roots {
         if shape.shape_type != CollisionShapeType::Mesh {
             continue;
@@ -256,6 +262,16 @@ pub fn resolve_model_colliders(
                 );
             }
         }
+        // Still to build: nothing built yet, or some of its meshes have not
+        // arrived. Given up on with the stall warning, so a model whose meshes
+        // never all load cannot hold a scene for ever.
+        let incomplete = state.built != Some(tally) || tally.1 < tally.0;
+        if incomplete && state.waited <= STALL_FRAMES {
+            unbuilt += 1;
+            if state.built.is_some() {
+                state.waited = state.waited.saturating_add(1);
+            }
+        }
         if loaded.is_empty() || state.held < SETTLE_FRAMES || state.built == Some(tally) {
             continue;
         }
@@ -277,6 +293,26 @@ pub fn resolve_model_colliders(
         );
         insert_trimesh(&mut commands, entity, shape, trimesh);
     }
+    if let Some(mut work) = work {
+        if work.get(MODEL_COLLIDER_WORK) != unbuilt {
+            work.set(MODEL_COLLIDER_WORK, unbuilt);
+        }
+    }
+}
+
+/// The id model colliders report their unbuilt count under in
+/// [`SceneLoadWork`](renzora_platform_api::SceneLoadWork).
+pub(crate) const MODEL_COLLIDER_WORK: &str = "model_colliders";
+
+/// Run condition for [`resolve_model_colliders`]: there is a model root to
+/// resolve, or a count left over from one that has gone, which the next run
+/// clears. Without the second half, deleting the last level mid-load would
+/// leave its count behind and hold the next scene's load for ever.
+pub(crate) fn model_colliders_may_change(
+    roots: Query<(), ModelRootFilter>,
+    work: Option<Res<renzora_platform_api::SceneLoadWork>>,
+) -> bool {
+    !roots.is_empty() || work.is_some_and(|w| w.get(MODEL_COLLIDER_WORK) != 0)
 }
 
 /// The hierarchy queries a model-wide mesh collider walks.

@@ -985,6 +985,26 @@ pub struct PhysicsSettings {
     pub time_scale: f32,
     pub substeps: u32,
     pub paused: bool,
+    /// The scene that just loaded is still filling in, so nothing moves yet.
+    ///
+    /// Separate from `paused` because the two have different owners: `paused`
+    /// is the editor's (stopped until Simulate) and the game's own pause, and
+    /// a load ending must not clear either. Written every frame from the load
+    /// hold by `renzora_physics`.
+    ///
+    /// A level's collider is built from its meshes after they load, a couple of
+    /// seconds in for a large one, and a character that started falling on the
+    /// first frame was far below the street by the time there was a street.
+    pub loading: bool,
+}
+
+impl PhysicsSettings {
+    /// Whether the world should move this frame. Anything that moves bodies
+    /// itself, such as a character controller, checks this too, so it stands
+    /// still whenever the simulation does.
+    pub fn is_running(&self) -> bool {
+        !self.paused && !self.loading
+    }
 }
 
 impl Default for PhysicsSettings {
@@ -994,6 +1014,7 @@ impl Default for PhysicsSettings {
             time_scale: 1.0,
             substeps: 6,
             paused: false,
+            loading: false,
         }
     }
 }

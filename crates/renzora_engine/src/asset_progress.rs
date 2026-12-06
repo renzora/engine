@@ -119,7 +119,7 @@ pub struct LoadHold {
 #[derive(bevy::ecs::system::SystemParam)]
 pub struct SceneSettling<'w, 's> {
     scene: Option<Res<'w, crate::scene_io::SceneLoadState>>,
-    work: Option<Res<'w, renzora_platform_api::SceneLoadWork>>,
+    work: Option<ResMut<'w, renzora_platform_api::SceneLoadWork>>,
     unresolved_materials: Query<'w, 's, (), (With<renzora_material_api::MaterialRef>, Without<renzora_material_api::MaterialResolved>)>,
     // Optional, not `MessageReader`s: a headless server registers neither
     // asset type, and a reader of an unregistered message panics.
@@ -162,6 +162,7 @@ impl SceneSettling<'_, '_> {
                 .count();
         }
         if !hold.active {
+            self.publish(false);
             return false;
         }
         let pending = self.work.as_ref().map_or(0, |w| w.total()) + self.unresolved_materials.iter().count() as u32;
@@ -182,7 +183,19 @@ impl SceneSettling<'_, '_> {
                 self.unresolved_materials.iter().count()
             );
         }
+        self.publish(hold.active);
         hold.active
+    }
+
+    /// Tell [`SceneLoadWork`](renzora_platform_api::SceneLoadWork) readers
+    /// (physics) whether the load is still held. Only written on a change, so
+    /// a reader's change detection means something.
+    fn publish(&mut self, holding: bool) {
+        if let Some(work) = self.work.as_mut() {
+            if work.holding() != holding {
+                work.set_holding(holding);
+            }
+        }
     }
 }
 
@@ -416,6 +429,27 @@ mod tests {
             app.update();
         }
         assert_eq!(state(&app), LoadProgressState::Done);
+    }
+
+    /// The hold is published on `SceneLoadWork`, which physics follows to keep
+    /// the world still until the level's collider is built.
+    #[test]
+    fn the_hold_is_published_for_physics() {
+        let holding = |app: &App| app.world().resource::<renzora_platform_api::SceneLoadWork>().holding();
+        let mut app = app();
+        assert!(!holding(&app), "nothing loaded yet");
+        app.world_mut().resource_mut::<renzora_platform_api::SceneLoadWork>().set("model_colliders", 1);
+        load_scene(&mut app);
+        for _ in 0..20 {
+            app.update();
+        }
+        assert!(holding(&app), "collider still building");
+
+        app.world_mut().resource_mut::<renzora_platform_api::SceneLoadWork>().set("model_colliders", 0);
+        for _ in 0..10 {
+            app.update();
+        }
+        assert!(!holding(&app), "released once the work is done and things are quiet");
     }
 
     /// Work reported mid-game, terrain streaming in as the player drives,

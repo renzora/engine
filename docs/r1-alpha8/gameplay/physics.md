@@ -34,6 +34,14 @@ A body needs at least one collider to do anything. Adding a **Physics Body** fro
 - **Stamp** gives every mesh under it a static mesh collider, a batch at a time, with a progress bar in the Hierarchy. Use it to make a level you imported solid in one click.
 - **Strip** removes every body and collider underneath again.
 
+You can also give the model's root itself a **Static Body** and a **Mesh** collision shape. Every mesh under it then collides as one shape, built once the model has loaded.
+
+### When a game starts
+
+A large level's collider takes a moment to build after the level loads: a couple of seconds for a big town. Until the level is ready, physics waits. Bodies stay where the scene put them, and a character controller (or a script moving a character with `move_controller`) stands still instead of falling through ground that is not there yet.
+
+Scripts keep running while it waits, so a loading screen script can read `asset_progress()` and draw itself.
+
 ## The Physics Body section
 
 | Field | Default | What it does |

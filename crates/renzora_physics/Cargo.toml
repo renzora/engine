@@ -29,6 +29,9 @@ bevy = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 renzora_scripting_api = { path = "../api/renzora_scripting_api" }
 renzora_physics_api = { path = "../api/renzora_physics_api" }
+# `SceneLoadWork`: model colliders count as load work, and the world stays
+# still while a freshly loaded scene is held.
+renzora_platform_api = { path = "../api/renzora_platform_api" }
 renzora_scripting = { path = "../renzora_scripting", default-features = false, optional = true }
 glam = { version = "0.34", default-features = false, features = ["std"] }
 # The physics worker threads (`engine::pool`): started once instead of every

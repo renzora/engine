@@ -167,7 +167,7 @@ impl Plugin for PhysicsPlugin {
                     // Its `Local` is per-root settle bookkeeping, pruned to the
                     // live roots on every run, so pausing it with no root
                     // anywhere loses nothing.
-                    resolve::resolve_model_colliders.run_if(any_match_filter::<resolve::ModelRootFilter>),
+                    resolve::resolve_model_colliders.run_if(resolve::model_colliders_may_change),
                 ),
                 read_state::auto_init_physics_read_state.run_if(
                     any_match_filter::<(
@@ -220,6 +220,13 @@ impl Plugin for PhysicsPlugin {
                     .run_if(not_editing)
                     .before(bevy::transform::TransformSystems::Propagate),
             ),
+        );
+
+        // In `PreUpdate`, before the fixed-step loop, for the reason
+        // `PhysicsSettings` gives: the hold must stop the very next step.
+        app.add_systems(
+            PreUpdate,
+            follow_scene_load_hold.run_if(resource_exists_and_changed::<renzora_platform_api::SceneLoadWork>),
         );
 
         // Listen for editor pause/unpause events (decoupled from renzora_editor_framework)
@@ -533,6 +540,18 @@ fn apply_property_commands(
                 state.substeps = defaults.substeps;
             }
         }
+    }
+}
+
+/// Keep the world still while a scene that just loaded is filling in.
+///
+/// Only the simulation waits. Scripts keep running, so a loading screen can
+/// still read `asset_progress()` and draw itself; a character controller that
+/// moves its own body checks [`PhysicsSettings::is_running`] and waits too.
+fn follow_scene_load_hold(work: Res<renzora_platform_api::SceneLoadWork>, mut settings: ResMut<PhysicsSettings>) {
+    let holding = work.holding();
+    if settings.loading != holding {
+        settings.loading = holding;
     }
 }
 
