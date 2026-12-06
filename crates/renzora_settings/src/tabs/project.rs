@@ -289,6 +289,25 @@ pub(crate) fn tab_project(
     settings_row(commands, fonts, body, 5, &tr("settings.row.editor_hidden_in_game"), t);
     note_row(commands, fonts, body, &tr("settings.hint.editor_hidden_in_game"));
 
+    // Whether a scene is drawn while it loads (`show_scene_while_loading`).
+    // Off hides everything but global scenes until the load hold ends.
+    let t = ctl_toggle(
+        commands,
+        false,
+        |w| {
+            w.get_resource::<CurrentProject>()
+                .is_some_and(|c| c.config.show_scene_while_loading)
+        },
+        |w, &on| {
+            if let Some(mut cp) = w.get_resource_mut::<CurrentProject>() {
+                cp.config.show_scene_while_loading = on;
+            }
+            save_project(w);
+        },
+    );
+    settings_row(commands, fonts, body, 6, &tr("settings.row.show_scene_while_loading"), t);
+    note_row(commands, fonts, body, &tr("settings.hint.show_scene_while_loading"));
+
     // Global scenes — the `autoload` list. Each scene toggled on here loads
     // before the boot scene and every entity it spawns is tagged `Persistent`,
     // so subsequent scene loads skip it. That's how a project keeps one UI

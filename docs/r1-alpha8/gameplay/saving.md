@@ -166,3 +166,21 @@ A path ending in `/` stands for every asset in that folder. A file that fails to
 A request takes effect at the start of the next frame, so a group's progress changes one frame after you ask.
 
 The current scene's entities, and their scripts, are removed when the new scene arrives. A loading screen that must survive the switch and hear the `ScriptHook::SceneLoaded` event belongs in a scene that stays loaded the whole game. See [Rust scripts (engine)](/docs/r1-alpha8/scripting/rust-scripts) for the full list of hooks.
+
+### What is drawn while a scene loads
+
+Until a scene has finished loading (its models, materials and level collider), the game draws only global scenes over a black window. The level never appears half-built, and your loading screen is the only thing on screen from the very first frame. This needs the loading screen in a global scene: one in the scene being loaded is hidden with the rest of it.
+
+To show the level arriving behind a see-through loading screen instead, turn on **Settings > Project > Show Scene While Loading**, or change it from a script at any time, even in the middle of a load:
+
+```rust
+// Rust: scripts have the world, so write the setting directly.
+if let Some(mut project) = ctx.get_resource_mut::<renzora::CurrentProject>() {
+    project.config.show_scene_while_loading = true;
+}
+```
+
+```lua
+-- Lua: the generic settings function.
+set_setting("show_scene_while_loading", "true")
+```

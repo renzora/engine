@@ -350,6 +350,20 @@ mod tests {
         assert_eq!(p.config.window.max_fps, 60);
     }
 
+    /// A loading screen script can let the level show through while it loads
+    /// (`load_cover` reads this every frame).
+    #[test]
+    fn a_script_can_show_the_scene_while_it_loads() {
+        let (mut p, mut s, mut i) = (project(), GameUiScale::default(), InputMap::default());
+        assert_eq!(
+            apply_setting(targets(&mut p, &mut s, &mut i), "show_scene_while_loading", Value::String("true".into())),
+            Ok(true)
+        );
+        assert!(p.config.show_scene_while_loading);
+        let state = build_read_state(Some(&p), None, None);
+        assert_eq!(state.flags.get("show_scene_while_loading"), Some(&true));
+    }
+
     #[test]
     fn bad_values_are_refused_and_nothing_changes() {
         let (mut p, mut s, mut i) = (project(), GameUiScale::default(), InputMap::default());

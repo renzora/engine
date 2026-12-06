@@ -167,6 +167,20 @@ fn main() {
     #[cfg(not(target_arch = "wasm32"))]
     renzora_platform_api::dlss_runtime::point_env_at_install();
 
+    // `cargo renzora api-docs`: write the script function reference and exit.
+    // Before everything below, which is about running a session; this only
+    // assembles the engine to read what it declares.
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(out) = renzora_runtime::script_api_doc::requested() {
+        return match renzora_runtime::script_api_doc::write(&out) {
+            Ok(()) => println!("[script-api] wrote {}", out.display()),
+            Err(e) => {
+                eprintln!("[script-api] could not write {}: {e}", out.display());
+                std::process::exit(1);
+            }
+        };
+    }
+
     // `cargo renzora` runs this straight after staging, so a source checkout
     // compiles its installed plugins in the build's own terminal. Without it the
     // editor found them stale on launch, opened the setup window to compile

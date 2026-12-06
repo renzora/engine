@@ -1479,6 +1479,13 @@ pub struct ProjectConfig {
     /// it runs.
     #[serde(default, skip_serializing_if = "is_false")]
     pub editor_hidden_in_game: bool,
+    /// Whether a scene is drawn while it loads. Off by default: until the hold
+    /// on a freshly loaded scene ends, only global (autoload) scenes are drawn,
+    /// so a loading screen covers a black window rather than models popping in.
+    /// On for a see-through loading screen that shows the level arriving. Read
+    /// by the runtime (`renzora_runtime::load_cover`) every frame.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub show_scene_while_loading: bool,
     /// Set by an export with "Allow profiling" on: the editor's pairing key.
     /// The game then announces itself on the network and accepts the editor's
     /// companion. `None` in every normal build, which never opens a port.
@@ -1533,6 +1540,7 @@ impl Default for ProjectConfig {
             physics: PhysicsProjectConfig::default(),
             console_logging: false,
             editor_hidden_in_game: false,
+            show_scene_while_loading: false,
             profiling_key: None,
             ui_font: None,
             ui_theme: None,
@@ -1756,6 +1764,7 @@ mod tests {
             physics: PhysicsProjectConfig::default(),
             console_logging: false,
             editor_hidden_in_game: true,
+            show_scene_while_loading: false,
             profiling_key: None,
             network: None,
             audio: AudioConfig {

@@ -22,6 +22,7 @@ These are saved with your project and shape the game you export.
 | Game Language | The language your game starts in |
 | Game UI Theme | The default look of your game's UI |
 | Hidden Objects Stay Hidden in Game | When on, objects you hid with the Hierarchy's eye stay hidden in the game too |
+| Show Scene While Loading | Off (the default): while a scene loads, only global scenes are drawn, so models never pop in. On: the level shows as it arrives, for a see-through loading screen |
 
 ### Window
 

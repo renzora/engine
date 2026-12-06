@@ -76,6 +76,7 @@ fn hold(
                 commands
                     .spawn((
                         Name::new("script_hold_cover"),
+                        crate::load_cover::LoadCoverExempt,
                         Node {
                             position_type: PositionType::Absolute,
                             width: Val::Percent(100.0),

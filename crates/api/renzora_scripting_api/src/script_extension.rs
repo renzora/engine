@@ -210,6 +210,9 @@ pub trait ScriptExtension: Send + Sync + 'static {
 pub struct ScriptExtensions {
     names: Vec<String>,
     bindings: Vec<Binding>,
+    /// For each binding, the index in `names` of the extension that declared
+    /// it, so the generated reference can group functions by subject.
+    owners: Vec<usize>,
     generation: u64,
 }
 
@@ -233,6 +236,7 @@ impl ScriptExtensions {
                 continue;
             }
             self.bindings.push(b);
+            self.owners.push(self.names.len());
             added += 1;
         }
         info!("[scripting] extension `{name}` declared {added} function(s)");
@@ -257,6 +261,17 @@ impl ScriptExtensions {
     /// Names of the registered extensions, for diagnostics.
     pub fn extension_names(&self) -> &[String] {
         &self.names
+    }
+
+    /// Every extension with the functions it declared, in registration order.
+    /// An extension whose every function collided is left out.
+    pub fn by_extension(&self) -> Vec<(&str, Vec<&Binding>)> {
+        let mut groups: Vec<(&str, Vec<&Binding>)> = self.names.iter().map(|n| (n.as_str(), Vec::new())).collect();
+        for (binding, &owner) in self.bindings.iter().zip(&self.owners) {
+            groups[owner].1.push(binding);
+        }
+        groups.retain(|(_, b)| !b.is_empty());
+        groups
     }
 }
 
@@ -346,6 +361,20 @@ mod tests {
             },
             "the first registration must win, so behaviour does not depend on load order"
         );
+    }
+
+    #[test]
+    fn functions_are_grouped_by_the_extension_that_declared_them() {
+        let mut exts = ScriptExtensions::default();
+        exts.register(Ext("physics", vec![Bind::action("apply_force", "f").build(), Bind::action("jump", "j").build()]));
+        exts.register(Ext("dupe", vec![Bind::action("jump", "x").build()]));
+        exts.register(Ext("nav", vec![Bind::action("nav_stop", "n").build()]));
+        let groups: Vec<(&str, Vec<&str>)> = exts
+            .by_extension()
+            .into_iter()
+            .map(|(n, b)| (n, b.iter().map(|b| b.name.as_str()).collect()))
+            .collect();
+        assert_eq!(groups, [("physics", vec!["apply_force", "jump"]), ("nav", vec!["nav_stop"])]);
     }
 
     #[test]

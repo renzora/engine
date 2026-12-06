@@ -77,12 +77,19 @@ pub mod server;
 mod plugins;
 mod render_scale;
 pub mod script_hold;
+/// While a scene loads only global (`Persistent`) content is drawn.
+pub mod load_cover;
 /// Retarget a camera so Bevy recomputes its size; see the module doc.
 mod camera_target;
 /// `set_setting` / `get_setting` for scripts: the generic route into the
 /// runtime's game settings.
 #[cfg(feature = "scripting")]
 mod settings_actions;
+/// `--script-api <file>`: write the script function reference and exit.
+/// Ungated, so `main` can call it in every build; a build without scripting
+/// writes a page saying no functions are declared.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod script_api_doc;
 /// Which graphics backend this process asks wgpu for: the editor's preference
 /// in the editor, the project's `[rendering] backend` in a game.
 #[cfg(all(not(target_os = "android"), not(target_arch = "wasm32")))]
@@ -891,6 +898,7 @@ pub fn add_default_rendering(app: &mut App, is_editor: bool) {
         window_config::register(app);
         embed::register(app);
         script_hold::register(app);
+        load_cover::register(app);
         app.add_systems(Update, apply_window_icon);
         // The game's frame-rate limit, here so it covers the shipped game and
         // the Play child and never the editor's own window.
