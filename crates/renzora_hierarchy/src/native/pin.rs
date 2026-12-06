@@ -317,7 +317,9 @@ fn build_pinned_row(commands: &mut Commands, fonts: &EmberFonts, p: &PinnedRow) 
             .get_resource::<EditorSelection>()
             .is_some_and(|sel| sel.is_selected(ent))
         {
-            Color::WHITE
+            // Primary text, not white, so it reads on a light theme's pale
+            // selection (see the matching row label).
+            rgb(text_primary())
         } else {
             label_color
         }

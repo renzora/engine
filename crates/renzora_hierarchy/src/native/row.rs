@@ -603,7 +603,9 @@ pub(crate) fn build_row(
                 .get_resource::<EditorSelection>()
                 .is_some_and(|sel| sel.is_selected(ent))
             {
-                Color::WHITE
+                // The theme's own primary text, not white: on a light theme
+                // the selection tint is pale and white text vanished into it.
+                rgb(text_primary())
             } else {
                 label_color
             }

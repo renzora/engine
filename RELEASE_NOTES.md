@@ -5,6 +5,10 @@
 - feat(editor): vector fields in the inspector move their label above the X/Y/Z boxes when the panel is narrow
 - feat(plugin): a status-bar segment can set a priority for how long it stays on a narrow status bar
 
+## 2026-12-06 19:20
+- feat(editor): the Light theme is now a warm paper palette with a clay accent
+- fix(editor): a selected hierarchy row's name is readable on the Light theme
+
 ## 2026-12-06 18:37
 - fix(editor): text boxes on the launcher take clicks and typing again, with the caret beside the text
 - fix(editor): the language picker fills all three columns
