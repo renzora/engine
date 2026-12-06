@@ -623,7 +623,15 @@ interpreter itself is not in this repository — see the note on plugins in §3.
 
    See `renzora_animation`, `renzora_physics`, `renzora_navmesh`,
    `renzora_ragdoll`, `renzora_lang` for real examples.
-4. **Update `docs/r1-alpha8/` for the new function** (see §4).
+4. **Update `docs/r1-alpha8/` for the new function** (see §4). The function
+   list itself, `docs/r1-alpha8/api/script-functions.md`, is generated: give
+   the binding a `.doc(...)`, then `cargo renzora dist` and
+   `cargo renzora api-docs`. Never edit that page by hand. A name moved or
+   added under `renzora::` goes on `api/namespace.md`, whose every path
+   `crates/shared/renzora_sdk/tests/namespace.rs` compiles. Every
+   `crates/api/renzora_<x>_api` crate has its own page, `api/<x>.md`, with a
+   matching `renzora_sdk/tests/api_<x>.rs` that compiles its paths and
+   examples: a public item added to a layer goes on its page too.
 
 Core/engine-wide primitives (`set_position`, `play_sound`, `spawn_entity`, the
 reflection `set`/`get`/`set_on`, …) live in the language plugin's

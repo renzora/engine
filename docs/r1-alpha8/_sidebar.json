@@ -73,6 +73,38 @@
           ]
         },
         {
+          "category": "API Reference",
+          "pages": [
+            { "slug": "api/namespace", "title": "Overview: the renzora Namespace" },
+            { "slug": "api/script-functions", "title": "Script Functions" },
+            { "slug": "api/scripting", "title": "Scripting API" },
+            { "slug": "api/scene", "title": "Scene API" },
+            { "slug": "api/project", "title": "Project API" },
+            { "slug": "api/asset", "title": "Asset Loading API" },
+            { "slug": "api/save", "title": "Saved Games API" },
+            { "slug": "api/physics", "title": "Physics API" },
+            { "slug": "api/animation", "title": "Animation API" },
+            { "slug": "api/particles", "title": "Particles API" },
+            { "slug": "api/audio", "title": "Audio API" },
+            { "slug": "api/world", "title": "World API" },
+            { "slug": "api/render", "title": "Render API" },
+            { "slug": "api/material", "title": "Material API" },
+            { "slug": "api/shader", "title": "Shader API" },
+            { "slug": "api/solari", "title": "Solari API" },
+            { "slug": "api/viewport", "title": "Viewport API" },
+            { "slug": "api/network", "title": "Multiplayer API" },
+            { "slug": "api/net", "title": "HTTP API" },
+            { "slug": "api/bus", "title": "Plugin Bus API" },
+            { "slug": "api/lang", "title": "Localization API" },
+            { "slug": "api/log", "title": "Console Log API" },
+            { "slug": "api/diagnostics", "title": "Diagnostics API" },
+            { "slug": "api/crash", "title": "Recoverable Panics API" },
+            { "slug": "api/platform", "title": "Platform API" },
+            { "slug": "api/editor", "title": "Editor API" },
+            { "slug": "api/shell", "title": "Shell API" }
+          ]
+        },
+        {
           "category": "Shipping Your Game",
           "pages": [
             { "slug": "shipping/exporting", "title": "Exporting Your Game" },

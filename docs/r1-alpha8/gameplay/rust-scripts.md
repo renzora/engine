@@ -125,6 +125,8 @@ A **component** is one piece of data on an entity: its `Transform` (position, ro
 
 `ctx.world()` hands you Bevy's full `World`. Spawning, searching and loading assets all go through it. Nothing is off limits: anything Bevy can do, a script can do.
 
+Everything the engine offers is imported from `renzora`. [The renzora Namespace](/docs/r1-alpha8/api/namespace) lists what lives where, such as `renzora::physics::PhysicsContacts` or `renzora::CurrentProject`.
+
 Multiply movement by `ctx.delta()` so it runs at the same speed whatever the frame rate.
 
 ## Recipes

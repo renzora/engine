@@ -24,7 +24,7 @@ You also need a Vulkan driver for your GPU: Mesa for AMD and Intel, the propriet
 
 ## Install
 
-1. Download `linux-x64.zip` (or `linux-arm64.zip`) from [renzora.com/download](https://renzora.com/download) and extract it.
+1. Download `linux-x64.zip` (or `linux-arm64.zip`) from [renzora.com](https://renzora.com/#download) and extract it.
 2. Make the AppImage executable and run it:
 
    ```sh

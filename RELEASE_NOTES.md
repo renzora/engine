@@ -1,5 +1,19 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-06 09:27
+- docs: an API Reference section with a page for every engine API, every name under `renzora::`, and every script function
+- feat(xtask): `cargo renzora api-docs` regenerates the script function reference from the staged engine
+
+## 2026-12-06 09:11
+- fix(runtime): a loading scene is no longer drawn for a frame before the loading screen; only global scenes show until it has loaded
+- feat(runtime): Show Scene While Loading, a project setting scripts can also change, lets a see-through loading screen show the level arriving
+
+## 2026-12-06 08:21
+- fix(export): a lean export keeps the Bevy features a linked plugin uses, so plugins that draw gizmos (such as Parkour) compile into the game again
+
+## 2026-12-06 07:13
+- fix(physics): characters no longer fall through a large level at the start of a game, because physics waits until the level's mesh collider is built while scripts keep running
+
 ## 2026-12-06 06:07
 - fix(release): a nightly is published for every platform that built, instead of being held back when one platform fails
 - fix(release): macOS notarization retries when Apple's notarytool crashes while waiting

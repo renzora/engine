@@ -62,6 +62,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
+mod api_docs;
 mod bench;
 mod bevy_source;
 mod bundle;
@@ -307,6 +308,9 @@ fn main() -> ExitCode {
             let argv: Vec<String> = std::env::args().skip(2).collect();
             bench::run(&repo, &plat, &argv)
         }
+        // Regenerate the script function reference from the staged engine.
+        // See `api_docs.rs`.
+        "api-docs" => api_docs::run(&repo, &plat),
         // Fail if anything built on Bevy comes from crates.io instead of
         // `bevy/` or `vendor/`. Runs before every build; standalone for CI.
         // See `bevy_source.rs`.
@@ -325,7 +329,7 @@ fn main() -> ExitCode {
                 "[xtask] unknown command '{other}' \
                  (expected: run | xr | dist | sdk | wasm [--no-opt] [--no-serve] | profile | \
                  coverage [--check|--bless] | sync [--check] | check-bevy | remove <crate-name> | \
-                 bench --project <dir>)"
+                 bench --project <dir> | api-docs)"
             );
             ExitCode::from(2)
         }

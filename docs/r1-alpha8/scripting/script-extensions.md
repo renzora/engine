@@ -171,7 +171,18 @@ A map entry is `["key"]` in a reflect path; `.key` is a field access. A placehol
 
 - **The first declaration of a name wins.** A second extension declaring the same function name has that binding refused with a warning, rather than shadowing it, because "which crate won" would otherwise depend on plugin order.
 - **`ScriptExtensions::generation()`** changes on every `register` call, even one that added nothing. A backend compares it with what it last built and rebuilds its function table only on a change.
-- `bindings()` returns every declared function; `extension_names()` the registered extensions, for diagnostics.
+- `bindings()` returns every declared function; `extension_names()` the registered extensions, for diagnostics; `by_extension()` both together, grouped.
+
+## The reference page
+
+[Script Functions](/docs/r1-alpha8/api/script-functions) is generated from these declarations, so the `.doc(...)` you give a binding is what users read there. After adding or changing a function, rebuild and regenerate it:
+
+```sh
+cargo renzora dist
+cargo renzora api-docs
+```
+
+`api-docs` runs the staged engine with `--script-api <file>`: it assembles the engine without a window, reads `ScriptExtensions`, writes the page into the current docs version and exits. Plugins installed in `plugins/` are not loaded, so the page lists the engine's own functions only.
 
 ## What a Rust script sees
 

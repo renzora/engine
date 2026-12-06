@@ -14,7 +14,7 @@ Download Renzora, unzip it, run it. There is no installer.
 
 ## Download
 
-Get the build for your computer from [renzora.com/download](https://renzora.com/download), or from the [releases page on GitHub](https://github.com/renzora/engine/releases). Each release has one zip per platform, named after it: `windows-x64.zip`, `macos-arm64.zip`, `linux-x64.zip` and so on.
+Get the build for your computer from [renzora.com](https://renzora.com/#download), or from the [releases page on GitHub](https://github.com/renzora/engine/releases). Each release has one zip per platform, named after it: `windows-x64.zip`, `macos-arm64.zip`, `linux-x64.zip` and so on.
 
 **Windows.** Extract the zip anywhere you like and run `renzora.exe`.
 
