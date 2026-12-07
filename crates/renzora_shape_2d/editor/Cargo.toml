@@ -1,0 +1,29 @@
+[package]
+name = "renzora_shape_2d_editor"
+version = "0.1.0"
+edition = "2021"
+description = "Editor-only half of renzora_shape_2d: the Shape 2D entries in Add Entity, the Shape 2D inspector card, and a shape's points and size handles in the 2D view. Declared as an Editor-scope plugin in this manifest and linked only by the editor bundle."
+
+[dependencies]
+renzora_editor_api = { path = "../../api/renzora_editor_api" }
+renzora_viewport_api = { path = "../../api/renzora_viewport_api" }
+renzora_scene_api = { path = "../../api/renzora_scene_api" }
+renzora_project_api = { path = "../../api/renzora_project_api" }
+# The "Collider from Shape" button writes a polygon collider.
+renzora_physics_api = { path = "../../api/renzora_physics_api" }
+# `ColliderEditMode`: while a collider is being edited, its handles own the
+# pointer and the shape's points stand down, the way the 2D picker does.
+renzora_physics = { path = "../../renzora_physics" }
+renzora_shape_2d = { path = ".." }
+renzora_undo = { path = "../../renzora_undo" }
+bevy = { workspace = true }
+
+[lints]
+workspace = true
+
+# The plugins this crate declares. Read by `cargo renzora sync`, which
+# links the crate into the engine and installs each one from the generated
+# plugin lists; nothing in the crate's own code is involved.
+[[package.metadata.renzora.plugin]]
+type = "Shape2dEditorPlugin"
+scope = "Editor"

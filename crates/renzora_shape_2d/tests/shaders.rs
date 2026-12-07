@@ -1,0 +1,63 @@
+//! Compile the shape shader without a GPU.
+//!
+//! A WESL mistake only surfaces when the pipeline is built, as shapes that
+//! silently never draw and one log line. This compiles it the way the 2D
+//! material pipeline does, against Bevy's own shader libraries, under each
+//! output define the pipeline can set. Same approach as `renzora_particles`'
+//! shader test.
+
+use bevy::prelude::*;
+use bevy::shader::Shader;
+use renzora_shader::material::validate::{library_count, ShaderValidator};
+
+const SHADER: &str = include_str!("../src/shape2d.wesl");
+
+const REQUIRED_LIBRARIES: [&str; 4] = [
+    "bevy_sprite_render::mesh2d::vertex_output",
+    "bevy_sprite_render::mesh2d::view_bindings",
+    "bevy_core_pipeline::tonemapping",
+    "bevy_render::color_operations",
+];
+
+fn validator() -> ShaderValidator {
+    let mut app = renzora_test_harness::headless_app();
+    // Settled means the library count has held for some frames and some wall
+    // time: the libraries arrive on the IO pool, not per frame.
+    const SETTLE: std::time::Duration = std::time::Duration::from_millis(300);
+    let mut last = 0;
+    let mut stable = 0;
+    let mut since = std::time::Instant::now();
+    for _ in 0..5000 {
+        app.update();
+        let n = library_count(app.world().resource::<Assets<Shader>>());
+        if n != last {
+            last = n;
+            stable = 0;
+            since = std::time::Instant::now();
+            continue;
+        }
+        stable += 1;
+        if stable >= 3 && since.elapsed() >= SETTLE {
+            let v = ShaderValidator::new(app.world().resource::<Assets<Shader>>());
+            if REQUIRED_LIBRARIES.iter().all(|m| v.has_module(m)) {
+                return v;
+            }
+        }
+    }
+    let v = ShaderValidator::new(app.world().resource::<Assets<Shader>>());
+    let missing: Vec<&str> = REQUIRED_LIBRARIES.iter().copied().filter(|m| !v.has_module(m)).collect();
+    panic!("Bevy's shader libraries never all arrived; missing {missing:?}");
+}
+
+#[test]
+fn the_shape_shader_compiles() {
+    let validator = validator();
+    let mut failures = Vec::new();
+    for flags in [&[][..], &["TONEMAP_IN_SHADER"], &["SRGB_OUTPUT"], &["OKLAB_OUTPUT"], &["TONEMAP_IN_SHADER", "SRGB_OUTPUT"]] {
+        // `MATERIAL_BIND_GROUP` comes from the validator, as from the pipeline.
+        if let Err(error) = validator.check_module("renzora_shape_2d::shape2d", SHADER, flags, &[]) {
+            failures.push(format!("{flags:?}:\n{error}"));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+}

@@ -21,6 +21,8 @@
 use bevy::prelude::*;
 use bevy::sprite::Sprite;
 use bevy::text::FontSource;
+use bevy::math::Affine2;
+use bevy::ui::{ComputedNode, UiGlobalTransform};
 use bevy::window::PrimaryWindow;
 
 use renzora_viewport_api::{
@@ -31,10 +33,18 @@ use renzora_project_api::PlayModeState;
 use renzora_editor_framework::EditorSelection;
 use renzora_ember::font::{ui_font, EmberFonts};
 
-/// Marker on every node the 2D overlay spawns, so the whole thing can be
-/// cleared in one query each frame before it's rebuilt.
+/// Marker on every top-level node the 2D overlay spawns, so the whole thing
+/// can be cleared in one query each frame before it's rebuilt. Holds the
+/// viewport slot it was drawn for (see [`follow_panel_layout`]).
 #[derive(Component)]
-struct Overlay2dPart;
+struct Overlay2dPart(usize);
+
+/// The panel rect, logical px `(top-left, size)`, each slot's chrome was built
+/// against this frame. That rect comes from the previous frame's layout (the
+/// panel reports what it was laid out to), so [`follow_panel_layout`] compares
+/// it with this frame's and moves the chrome across.
+#[derive(Resource, Default)]
+struct OverlayBuiltRects([Option<(Vec2, Vec2)>; VIEWPORT_COUNT]);
 
 /// The cursor's 2D world coordinates, published for the status bar. `None`
 /// whenever there's nothing meaningful to show (not in 2D view, pointer off
@@ -197,7 +207,22 @@ pub(crate) fn register(app: &mut App) {
     // `render_overlay_2d`), which the controller has already written.
     app.add_systems(
         Update,
-        (publish_zoom_2d, render_overlay_2d.after(renzora_viewport_api::Camera2dControlSystems))
+        (
+            publish_zoom_2d,
+            render_overlay_2d
+                .after(renzora_viewport_api::Camera2dControlSystems)
+                // This frame's image size (see the projection in
+                // `render_overlay_2d`).
+                .after(crate::resolve_viewport_slots),
+        )
+            .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
+    );
+    app.init_resource::<OverlayBuiltRects>().add_systems(
+        PostUpdate,
+        follow_panel_layout
+            .after(bevy::ui::UiSystems::Layout)
+            .before(bevy::ui::UiSystems::Clipping)
+            .before(bevy::ui::UiSystems::Stack)
             .run_if(in_state(renzora_editor_framework::SplashState::Editor)),
     );
     // Cursor world coordinates live in the status bar's left side (next to
@@ -248,6 +273,68 @@ fn world_to_window(
     let ndc = camera.world_to_ndc(cam_gt, world.extend(0.0))?;
     let p = Vec2::new((ndc.x + 1.0) * 0.5 * panel.screen_size.x, (1.0 - ndc.y) * 0.5 * panel.screen_size.y);
     Some(p + panel.screen_position)
+}
+
+/// Put each viewport's chrome on the panel where this frame laid it out.
+///
+/// The chrome is built in `Update` from the panel rect the viewport reported,
+/// and the viewport can only report the rect it was laid out to last frame.
+/// While the window or a dock divider is being dragged the panel moves on
+/// every frame, and its picture (stretched to fill the panel) moved with this
+/// frame's layout while the rulers and the selection outline stayed on last
+/// frame's rect: the grid slid off the ruler ticks and the outline off the
+/// object, then both snapped back when the resize stopped.
+///
+/// Building the chrome after layout is not possible (a node spawned then is not
+/// laid out until the next frame, and the overlay is rebuilt every frame), so
+/// this runs straight after layout instead and maps everything drawn for the
+/// old rect onto the new one: the same stretch the picture got. It is a no-op
+/// on every frame the panel has not moved.
+fn follow_panel_layout(
+    built: Res<OverlayBuiltRects>,
+    panels: Query<(&ComputedNode, &UiGlobalTransform, &crate::panel::NativeViewport)>,
+    parts: Query<(Entity, &Overlay2dPart)>,
+    children: Query<&Children>,
+    mut transforms: Query<&mut UiGlobalTransform, Without<crate::panel::NativeViewport>>,
+) {
+    let mut maps: [Option<Affine2>; VIEWPORT_COUNT] = [None; VIEWPORT_COUNT];
+    for (node, ugt, vp) in &panels {
+        let (Some(Some((old_min, old_size))), Some(map)) = (built.0.get(vp.0), maps.get_mut(vp.0)) else {
+            continue;
+        };
+        // Both rects in physical px, the space `UiGlobalTransform` is in.
+        let scale = 1.0 / node.inverse_scale_factor();
+        let new_size = node.size();
+        let new_min = ugt.translation - new_size * 0.5;
+        let (old_min, old_size) = (*old_min * scale, *old_size * scale);
+        if new_size.x < 1.0 || old_size.x < 1.0 || new_size.y < 1.0 || old_size.y < 1.0 {
+            continue;
+        }
+        if (new_min - old_min).abs().max_element() < 0.01 && (new_size - old_size).abs().max_element() < 0.01 {
+            continue;
+        }
+        *map = Some(
+            Affine2::from_translation(new_min)
+                * Affine2::from_scale(new_size / old_size)
+                * Affine2::from_translation(-old_min),
+        );
+    }
+    if maps.iter().all(Option::is_none) {
+        return;
+    }
+    let mut stack = Vec::new();
+    for (root, part) in &parts {
+        let Some(Some(map)) = maps.get(part.0) else { continue };
+        stack.push(root);
+        while let Some(e) = stack.pop() {
+            if let Ok(mut t) = transforms.get_mut(e) {
+                *t = UiGlobalTransform::from(*map * t.affine());
+            }
+            if let Ok(kids) = children.get(e) {
+                stack.extend(kids.iter());
+            }
+        }
+    }
 }
 
 /// Inverse of [`world_to_window`]: window pixels → 2D world space.
@@ -342,7 +429,7 @@ fn render_overlay_2d(
     windows: Query<&Window, With<PrimaryWindow>>,
     cameras_2d: Query<(&ViewportCamera2d, &Camera, &Transform, &Projection)>,
     sprites: Query<(&GlobalTransform, &Sprite)>,
-    node2ds: Query<(&GlobalTransform, Option<&PickBounds2d>), With<Node2d>>,
+    node2ds: Query<(&GlobalTransform, Option<&PickBounds2d>, Option<&renzora_scene_api::PickOutline2d>), With<Node2d>>,
     // Tupled: the system sits at bevy's 16-param cap, so the collider-edit and
     // y-sort chrome inputs share one slot, as do the stacking-base lookups.
     (collider_edit, shapes, ysorts, vp_nodes, parents, depths): (
@@ -353,7 +440,11 @@ fn render_overlay_2d(
         Query<&ChildOf>,
         Query<&GlobalZIndex, Without<Overlay2dPart>>,
     ),
-    (outlines, mouse): (Res<renzora_viewport_api::outline::SpriteOutlines>, Res<ButtonInput<MouseButton>>),
+    (outlines, mouse, mut built): (
+        Res<renzora_viewport_api::outline::SpriteOutlines>,
+        Res<ButtonInput<MouseButton>>,
+        ResMut<OverlayBuiltRects>,
+    ),
 ) {
     // Clear last frame's overlay first — unconditionally, so switching away from
     // 2D (or entering play) removes the rulers/handles instead of leaving them
@@ -365,6 +456,9 @@ fn render_overlay_2d(
     if readout.0.is_some() {
         readout.0 = None;
     }
+    // Filled in below for each slot drawn, so a slot drawn nothing this frame
+    // is not moved by `follow_panel_layout`.
+    built.0 = [None; VIEWPORT_COUNT];
 
     // Selection outline/handles follow the cursor's viewport by default; the
     // "gizmos in all viewports" setting draws them in every view at once (matching
@@ -413,11 +507,19 @@ fn render_overlay_2d(
     // chrome was projected with the previous zoom for one frame and visibly
     // jumped. A copy of the camera with the matrix rebuilt from this frame's
     // `Projection` is projected through instead.
+    //
+    // And the size it is rebuilt for is the slot's image, not the camera's
+    // own idea of its target. `resolve_viewport_slots` resizes the image
+    // earlier this frame, while the camera learns the new size only in
+    // `PostUpdate`; the frame is rendered at the new size, so projecting at the
+    // old one put the selection outline a little off for one frame on every
+    // step of a window or panel resize, and it jiggled round the object.
     let mut cams: [Option<(Camera, GlobalTransform)>; VIEWPORT_COUNT] = Default::default();
     for (vc, camera, transform, projection) in cameras_2d.iter() {
         if vc.0 < VIEWPORT_COUNT {
             let mut camera = camera.clone();
-            if let Some(size) = camera.physical_viewport_size() {
+            let image_size = viewports.slots.get(vc.0).map(|s| s.current_size).filter(|s| s.x > 0 && s.y > 0);
+            if let Some(size) = image_size.or_else(|| camera.physical_viewport_size()) {
                 let mut projection = projection.clone();
                 projection.update(size.x as f32, size.y as f32);
                 camera.computed.clip_from_view = projection.get_clip_from_view();
@@ -451,10 +553,12 @@ fn render_overlay_2d(
         // No toolbar offset: the bar is above the scene now, not over it.
         let top_offset = 0.0;
         let z_base = viewport_z_base(i, &vp_nodes, &parents, &depths);
+        built.0[i] = Some((origin, size));
 
         if show_rulers {
             draw_rulers(
                 &mut commands,
+                i,
                 camera,
                 cam_gt,
                 &panel,
@@ -480,6 +584,7 @@ fn render_overlay_2d(
                     if show_rulers {
                         spawn_tick(
                             &mut commands,
+                            i,
                             cursor.x - 0.5,
                             origin.y + top_offset,
                             1.0,
@@ -489,6 +594,7 @@ fn render_overlay_2d(
                         );
                         spawn_tick(
                             &mut commands,
+                            i,
                             origin.x,
                             cursor.y - 0.5,
                             RULER,
@@ -570,7 +676,7 @@ fn render_overlay_2d(
                 // See the ruler spawns below: named chrome is saved unless it
                 // opts out.
                 renzora_scene_api::HideInHierarchy,
-                Overlay2dPart,
+                Overlay2dPart(i),
                 Name::new("selection-chrome-2d"),
             ))
             .id();
@@ -622,6 +728,9 @@ fn render_overlay_2d(
         // On an isometric grid, the cube pixel art is framed by, in its local
         // space; its corners are the handles (`picker_2d` hit-tests the same).
         let mut cube: Option<renzora_viewport_api::outline::IsoCube> = None;
+        // A filled 2D shape: framed by its own outline, with no box handles
+        // (see below).
+        let mut shape_outline = false;
         let (center, half, angle) = if let Ok((gt, sprite)) = sprites.get(entity) {
             pixel_art = renzora_viewport_api::sprite_pick::is_pixel_art(sprite, &images);
             let Some(s) = sprite_size(sprite, &images) else {
@@ -643,7 +752,7 @@ fn render_overlay_2d(
                 }
             }
             (gt.translation().truncate(), s * 0.5, angle)
-        } else if let Ok((gt, bounds)) = node2ds.get(entity) {
+        } else if let Ok((gt, bounds, outline)) = node2ds.get(entity) {
             let angle = gt.rotation().to_euler(EulerRot::XYZ).2;
             // Known footprint (particle travel envelope) beats the fixed box,
             // so the frame matches what's on screen and the picker's hit area.
@@ -653,6 +762,15 @@ fn render_overlay_2d(
                 .map(|b| (b.half_extents, b.offset))
                 .unwrap_or((Vec2::splat(20.0), Vec2::ZERO));
             let center = gt.translation().truncate() + Rot2::radians(angle) * offset;
+            // A shape is outlined round what it draws, the way a sprite's
+            // traced picture is, rather than by the box round it. The points
+            // are local to the entity, so they are scaled and moved to be
+            // relative to the box centre the outline is drawn from.
+            if let Some(outline) = outline {
+                let scale = gt.scale().truncate();
+                traced = Some(vec![outline.0.iter().map(|p| *p * scale - offset).collect()]);
+                shape_outline = true;
+            }
             (center, half, angle)
         } else {
             continue;
@@ -793,6 +911,12 @@ fn render_overlay_2d(
         }
 
         if primary != Some(entity) || multi {
+            continue;
+        }
+        // A shape's handles are its own points and size dots
+        // (`renzora_shape_2d_editor`); the box handles here only resize a
+        // sprite, so on a shape they did nothing and sat over its points.
+        if shape_outline {
             continue;
         }
 
@@ -1270,6 +1394,7 @@ fn draw_collider_chrome_2d(
 #[allow(clippy::too_many_arguments)]
 fn draw_rulers(
     commands: &mut Commands,
+    slot: usize,
     camera: &Camera,
     cam_gt: &GlobalTransform,
     panel: &Panel2d,
@@ -1301,7 +1426,7 @@ fn draw_rulers(
         // the file — the loader prunes them again on the way in, so nothing
         // looks wrong until you open the `.bsn`.
         renzora_scene_api::HideInHierarchy,
-        Overlay2dPart,
+        Overlay2dPart(slot),
         Name::new("ruler-top"),
     ));
     // Left ruler bar.
@@ -1317,7 +1442,7 @@ fn draw_rulers(
         // the file — the loader prunes them again on the way in, so nothing
         // looks wrong until you open the `.bsn`.
         renzora_scene_api::HideInHierarchy,
-        Overlay2dPart,
+        Overlay2dPart(slot),
         Name::new("ruler-left"),
     ));
 
@@ -1347,10 +1472,10 @@ fn draw_rulers(
         guard += 1;
         if let Some(win) = world_to_window(camera, cam_gt, panel, Vec2::new(x, world_top)) {
             if win.x >= origin.x + RULER {
-                spawn_tick(commands, win.x - 0.5, bar_top, 1.0, RULER, tick_col, z_base);
+                spawn_tick(commands, slot, win.x - 0.5, bar_top, 1.0, RULER, tick_col, z_base);
                 // Likewise a label runs right of its tick, past the right edge.
                 if let Some(f) = font.filter(|_| win.x + LABEL_W <= origin.x + size.x) {
-                    spawn_label(commands, f, &fmt_coord(x, step_x), win.x + 2.0, bar_top + 2.0, z_base);
+                    spawn_label(commands, slot, f, &fmt_coord(x, step_x), win.x + 2.0, bar_top + 2.0, z_base);
                 }
             }
         }
@@ -1364,11 +1489,11 @@ fn draw_rulers(
         guard += 1;
         if let Some(win) = world_to_window(camera, cam_gt, panel, Vec2::new(world_left, y)) {
             if win.y >= bar_top + RULER {
-                spawn_tick(commands, origin.x, win.y - 0.5, RULER, 1.0, tick_col, z_base);
+                spawn_tick(commands, slot, origin.x, win.y - 0.5, RULER, 1.0, tick_col, z_base);
                 // A label hangs below its tick, so the last one could reach past
                 // the view's bottom edge onto the panel tabs under it.
                 if let Some(f) = font.filter(|_| win.y + LABEL_H <= origin.y + size.y) {
-                    spawn_label(commands, f, &fmt_coord(y, step_y), origin.x + 2.0, win.y, z_base);
+                    spawn_label(commands, slot, f, &fmt_coord(y, step_y), origin.x + 2.0, win.y, z_base);
                 }
             }
         }
@@ -1397,8 +1522,10 @@ fn overlay_node(left: f32, top: f32, width: f32, height: f32) -> Node {
 }
 
 /// Spawn a thin tick line (used for ruler ticks and the cursor marker).
+#[allow(clippy::too_many_arguments)]
 fn spawn_tick(
     commands: &mut Commands,
+    slot: usize,
     left: f32,
     top: f32,
     width: f32,
@@ -1418,7 +1545,7 @@ fn spawn_tick(
         // the file — the loader prunes them again on the way in, so nothing
         // looks wrong until you open the `.bsn`.
         renzora_scene_api::HideInHierarchy,
-        Overlay2dPart,
+        Overlay2dPart(slot),
         Name::new("ruler-tick"),
     ));
 }
@@ -1432,6 +1559,7 @@ const LABEL_W: f32 = 28.0;
 
 fn spawn_label(
     commands: &mut Commands,
+    slot: usize,
     font: &FontSource,
     text: &str,
     left: f32,
@@ -1452,7 +1580,7 @@ fn spawn_label(
         // the file — the loader prunes them again on the way in, so nothing
         // looks wrong until you open the `.bsn`.
         renzora_scene_api::HideInHierarchy,
-        Overlay2dPart,
+        Overlay2dPart(slot),
         Name::new("ruler-label"),
     ));
 }

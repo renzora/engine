@@ -1,0 +1,27 @@
+[package]
+name = "renzora_shape_2d"
+version = "0.1.0"
+edition = "2021"
+description = "Filled 2D shapes: rectangles, ellipses, regular polygons and free polygons drawn as 2D meshes, in a solid colour or a repeating texture. Runtime half; the Add Entity entries, the inspector card and the in-view point editing are in the nested renzora_shape_2d_editor crate."
+
+[dependencies]
+renzora_project_api = { path = "../api/renzora_project_api" }
+# Node2d (what makes a shape a 2D node) and the pick outline the 2D picker reads.
+renzora_scene_api = { path = "../api/renzora_scene_api" }
+bevy = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+# tests/shaders.rs compiles shape2d.wesl against Bevy's own shader libraries
+# with the material validator's compiler (editor-gated).
+renzora_shader = { path = "../renzora_shader", features = ["editor"] }
+renzora_test_harness = { path = "../renzora_test_harness" }
+
+[lints]
+workspace = true
+
+# The plugins this crate declares. Read by `cargo renzora sync`, which
+# links the crate into the engine and installs each one from the generated
+# plugin lists; nothing in the crate's own code is involved.
+[[package.metadata.renzora.plugin]]
+type = "Shape2dPlugin"

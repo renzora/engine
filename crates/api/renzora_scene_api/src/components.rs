@@ -155,6 +155,22 @@ pub struct PickBounds2d {
     pub offset: Vec2,
 }
 
+/// The filled outline a spriteless 2D entity draws, in its LOCAL frame, so the
+/// 2D picker can hit it the way it hits a sprite's visible pixels.
+///
+/// [`PickBounds2d`] is an envelope: a particle column covers a lot of screen
+/// and must not steal clicks from the sprites inside it, so it loses to them
+/// and is hit by its box. A 2D shape (a ground polygon, a filled circle) is
+/// solid art. A click on it should pick it, ordered against sprites by
+/// [`DrawOrder2d`] like any other drawn thing, and a click in the empty corner
+/// of its box should fall through to what is behind. An entity with this is
+/// hit by point-in-polygon on the outline and sorted as a drawable; its
+/// `PickBounds2d` still sizes the selection frame and the box select.
+///
+/// Derived from whatever draws the entity and rebuilt with it, so never saved.
+#[derive(Component, Clone, Debug, Default, PartialEq)]
+pub struct PickOutline2d(pub Vec<Vec2>);
+
 /// Asset-relative path of the image bound to a `Sprite`.
 ///
 /// Mirror of `UiImagePath` for sprites. Bevy's `Sprite.image` holds a

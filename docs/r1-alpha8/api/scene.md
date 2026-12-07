@@ -138,6 +138,7 @@ Bevy's `Sprite` is not saved, so each part of it a user can change has a saved m
 | `renzora::YSort` | component | Sorts this sprite among its siblings by height on screen, so lower sprites draw in front. `offset` moves the sort point (negative for a tall sprite's base). `z_base` no longer affects drawing |
 | `renzora::DrawOrder2d` | component | The computed back-to-front order (`f32`) the 2D renderer and picker use. Worked out every frame from the hierarchy; not saved |
 | `renzora::PickBounds2d` | component | Pick box (`half_extents`, `offset`) for a 2D entity with no sprite. Not saved |
+| `renzora::PickOutline2d` | component | Filled outline, in the entity's local frame, that the 2D picker hits like a sprite's pixels and orders by draw order. Not saved |
 | `renzora::PaintedTile` | component | Marks a sprite the tilemap painter owns. Not saved |
 
 ## 2D grid maths

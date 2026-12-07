@@ -194,12 +194,41 @@ pub struct Guides2d {
 pub struct GuideHover2d(pub bool);
 
 /// Whether a 2D overlay other than the guides has the pointer: a handle a
-/// press there would drag, such as a camera's limits edge. The 2D picker leaves
-/// such a press alone, as it does for a guide. Separate from [`GuideHover2d`]
-/// because each owner writes its flag every frame and they would overwrite
-/// each other.
+/// press there would drag, such as a camera's limits edge or a shape's point.
+/// The 2D picker leaves such a press alone, as it does for a guide.
+///
+/// Kept per owner, by name, because each owner sets its own state every frame:
+/// with one shared bool, the camera limits writing "not mine" every frame
+/// cleared the shape editor's "mine" whenever it ran second, and a press on a
+/// shape's point also started a box select. Separate from [`GuideHover2d`] for
+/// the same reason.
 #[derive(Resource, Default)]
-pub struct OverlayHover2d(pub bool);
+pub struct OverlayHover2d {
+    owners: Vec<&'static str>,
+}
+
+impl OverlayHover2d {
+    /// Say whether `owner`'s handles have the pointer this frame.
+    pub fn set(&mut self, owner: &'static str, hot: bool) {
+        match (self.owners.iter().position(|o| *o == owner), hot) {
+            (None, true) => self.owners.push(owner),
+            (Some(i), false) => {
+                self.owners.swap_remove(i);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether `owner` said its handles have the pointer.
+    pub fn has(&self, owner: &'static str) -> bool {
+        self.owners.contains(&owner)
+    }
+
+    /// Whether any overlay has the pointer.
+    pub fn any(&self) -> bool {
+        !self.owners.is_empty()
+    }
+}
 
 /// The systems that pan and zoom the 2D editor cameras. Chrome drawn through
 /// those cameras (the 2D overlay) runs after it, so it never draws with the

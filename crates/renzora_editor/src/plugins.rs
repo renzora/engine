@@ -67,6 +67,7 @@ pub(crate) fn add_editor_plugins(app: &mut App) {
     app.add_plugins(renzora_scripting_editor::ScriptingEditorPlugin::default());
     app.add_plugins(renzora_settings::SettingsPlugin::default());
     app.add_plugins(renzora_shader_editor::ShaderEditorPlugin::default());
+    app.add_plugins(renzora_shape_2d_editor::Shape2dEditorPlugin::default());
     app.add_plugins(renzora_shape_library::ShapeLibraryPlugin::default());
     app.add_plugins(renzora_shell::ShellPlugin::default());
     app.add_plugins(renzora_skybox_editor::SkyboxEditorPlugin::default());

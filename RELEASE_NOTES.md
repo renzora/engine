@@ -1,5 +1,14 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-07 08:12
+- fix(editor): the 2D rulers and selection outline stay on the grid and the object while the window or a panel is resized
+- feat(2d): a selected shape is outlined round its own edge instead of a box
+
+## 2026-12-07 07:43
+- feat(2d): Rectangle 2D, Circle 2D and Polygon 2D shapes, filled with a colour or a repeating texture
+- feat(2d): a polygon's points are dragged, added and removed in the 2D view, and its outline becomes a collider in one click
+- feat(plugin): `OverlayHover2d` is kept per owner, so several 2D overlays can claim the pointer without overwriting each other
+
 ## 2026-12-06 21:16
 - fix(editor): selecting many entities at once logs a short summary instead of every id
 - fix(editor): Add Entity no longer lists the Environment category twice

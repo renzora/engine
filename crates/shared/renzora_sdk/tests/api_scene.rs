@@ -33,7 +33,7 @@ use renzora::{
 
 // 2D.
 use renzora::{
-    DrawOrder2d, Node2d, PaintedTile, PickBounds2d, SpriteAtlasRegion, SpriteCustomSize, SpriteDrawMode,
+    DrawOrder2d, Node2d, PaintedTile, PickBounds2d, PickOutline2d, SpriteAtlasRegion, SpriteCustomSize, SpriteDrawMode,
     SpriteImagePath, SpriteLook, SpriteSheet, YSort,
 };
 use renzora::grid::{GridShape, TileGrid};

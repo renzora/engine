@@ -80,6 +80,8 @@ pub(crate) fn add_runtime_plugins(app: &mut App) {
     app.add_plugins(renzora_shader::ShaderPlugin::default());
     #[cfg(feature = "shader_graph")]
     app.add_plugins(renzora_shader::material::MaterialPlugin::default());
+    #[cfg(feature = "render_2d")]
+    app.add_plugins(renzora_shape_2d::Shape2dPlugin::default());
     #[cfg(feature = "skybox")]
     app.add_plugins(renzora_skybox::SkyboxPlugin::default());
     #[cfg(feature = "solari")]

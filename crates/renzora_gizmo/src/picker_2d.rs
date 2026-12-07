@@ -42,7 +42,7 @@ use renzora_viewport_api::{
 // origin on a layer the viewport does not draw) were clickable, so a click in
 // an empty-looking spot selected editor chrome that could then be moved or
 // deleted.
-use renzora_scene_api::{HideInHierarchy, Node2d, PickBounds2d};
+use renzora_scene_api::{HideInHierarchy, Node2d, PickBounds2d, PickOutline2d};
 use renzora_project_api::PlayModeState;
 use renzora_editor_framework::EditorSelection;
 
@@ -781,7 +781,13 @@ pub fn pick_2d_system(
     cameras_2d: Query<(&Camera, &GlobalTransform), With<renzora_scene_api::EditorCamera2d>>,
     sprites: Query<(Entity, &Sprite, &GlobalTransform, Option<&renzora_scene_api::DrawOrder2d>), Without<HideInHierarchy>>,
     nodes_2d: Query<
-        (Entity, &GlobalTransform, Option<&PickBounds2d>),
+        (
+            Entity,
+            &GlobalTransform,
+            Option<&PickBounds2d>,
+            Option<&PickOutline2d>,
+            Option<&renzora_scene_api::DrawOrder2d>,
+        ),
         (With<Node2d>, Without<Sprite>, Without<HideInHierarchy>),
     >,
     transforms: Query<&Transform>,
@@ -822,7 +828,7 @@ pub fn pick_2d_system(
     // not also select or move.
     if settings.as_ref().is_some_and(|s| s.measure_2d || s.eyedropper_2d)
         || guide_hover.is_some_and(|g| g.0)
-        || overlay_hover.is_some_and(|g| g.0)
+        || overlay_hover.is_some_and(|g| g.any())
     {
         return;
     }
@@ -963,8 +969,23 @@ pub fn pick_2d_system(
     // clicking it means grabbing IT; a travel envelope can cover large areas (a
     // snow column), so it must not steal clicks from sprites inside it, and
     // wins only where no sprite was hit.
-    for (entity, gt, bounds) in &nodes_2d {
+    for (entity, gt, bounds, outline, draw) in &nodes_2d {
         if resolver.is_locked(entity) {
+            continue;
+        }
+        // A filled shape is solid art, not a marker or an envelope: hit where
+        // it is drawn, and in front of or behind sprites by draw order, as a
+        // sprite would be (see `PickOutline2d`).
+        if let Some(outline) = outline {
+            let pos = gt.translation();
+            let local = gt.affine().inverse().transform_point3(cursor_world.extend(pos.z)).truncate();
+            if !point_in_polygon(local, &outline.0) {
+                continue;
+            }
+            let front = draw.map_or(pos.z, |d| d.0);
+            if best.is_none_or(|(_, f, _)| front > f) {
+                best = Some((entity, front, pos.truncate()));
+            }
             continue;
         }
         let (half, offset) = bounds

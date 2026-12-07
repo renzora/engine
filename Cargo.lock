@@ -7049,6 +7049,7 @@ dependencies = [
  "renzora_scripting_editor",
  "renzora_settings",
  "renzora_shader_editor",
+ "renzora_shape_2d_editor",
  "renzora_shape_library",
  "renzora_shell",
  "renzora_skybox",
@@ -8170,6 +8171,7 @@ dependencies = [
  "renzora_scripting",
  "renzora_scripting_api",
  "renzora_shader",
+ "renzora_shape_2d",
  "renzora_shell_api",
  "renzora_skybox",
  "renzora_solari",
@@ -8408,6 +8410,33 @@ dependencies = [
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_shader",
+ "renzora_viewport_api",
+]
+
+[[package]]
+name = "renzora_shape_2d"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "renzora_project_api",
+ "renzora_scene_api",
+ "renzora_shader",
+ "renzora_test_harness",
+ "serde",
+]
+
+[[package]]
+name = "renzora_shape_2d_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "renzora_editor_api",
+ "renzora_physics",
+ "renzora_physics_api",
+ "renzora_project_api",
+ "renzora_scene_api",
+ "renzora_shape_2d",
+ "renzora_undo",
  "renzora_viewport_api",
 ]
 

@@ -156,8 +156,9 @@ fn limits_overlay(
     gizmos.rect_2d(Isometry2d::from_translation((min + max) * 0.5), max - min, if hot { LIMITS_HOT } else { LIMITS });
 }
 
-fn set(hover: &mut OverlayHover2d, v: bool) {
-    if hover.0 != v {
-        hover.0 = v;
+fn set(hover: &mut ResMut<OverlayHover2d>, v: bool) {
+    // Compared first so an unchanged frame does not mark the resource changed.
+    if hover.has("camera_limits") != v {
+        hover.set("camera_limits", v);
     }
 }

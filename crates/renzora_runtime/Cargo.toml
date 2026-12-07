@@ -115,7 +115,7 @@ shader_graph = ["dep:renzora_shader", "renzora_engine/shader_graph", "render_3d"
 # meta-feature is NOT strippable yet — the window-blit present path
 # (viewport_stretch.rs in THIS crate) draws with a bevy `Sprite` in every
 # export — so this only gates renzora_engine's sprite systems for now.
-render_2d = ["renzora_engine/render_2d", "renzora_particles?/render_2d", "dep:renzora_camera_2d"]
+render_2d = ["renzora_engine/render_2d", "renzora_particles?/render_2d", "dep:renzora_camera_2d", "dep:renzora_shape_2d"]
 # Bevy's LUT-based tone curves. Paired with the root `bevy/tonemapping_luts`
 # feature by the exporter; `renzora_tonemapping` swaps in `AcesFitted` when this
 # is off, because Bevy renders magenta rather than falling back.
@@ -331,6 +331,9 @@ renzora_virtual_geometry = { path = "../renzora_virtual_geometry", optional = tr
 # The 2D camera follow. Ships with 2D rendering: without it there is no 2D
 # camera to follow anything.
 renzora_camera_2d = { path = "../renzora_camera_2d", optional = true }
+# Filled 2D shapes (rectangles, ellipses, free polygons). 2D art, so it ships
+# with 2D rendering like the camera follow.
+renzora_shape_2d = { path = "../renzora_shape_2d", optional = true }
 renzora_forward_decal = { path = "../renzora_forward_decal", optional = true }
 # IK, constraints and spring bones. Optional under `animation` (see there); the
 # generator reads that gate back and emits the matching `#[cfg]` in `plugins.rs`.

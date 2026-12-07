@@ -980,6 +980,8 @@ fn detection_types(id: &str) -> &'static [&'static str] {
             "SpriteCustomSize",
             "YSort",
             "bevy_sprite::",
+            // Filled 2D shapes ship with 2D rendering (`renzora_shape_2d`).
+            "renzora_shape_2d::",
         ],
 
         // ── 2D subsystems ────────────────────────────────────────────────────
