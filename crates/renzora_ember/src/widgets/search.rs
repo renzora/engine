@@ -201,6 +201,15 @@ pub fn search_overlay_focused(
 #[derive(Component)]
 pub(crate) struct SearchInput;
 
+/// An item count beside a category, in its header or its sidebar entry.
+/// [`search_list_visibility`] rewrites it to the number of the category's items
+/// the search still shows, so the numbers agree with the list under them.
+#[derive(Component)]
+pub(crate) struct SearchCount {
+    input: Entity,
+    category: String,
+}
+
 /// A category section header (clickable to collapse/expand).
 #[derive(Component)]
 pub(crate) struct SearchCat {
@@ -304,17 +313,7 @@ fn search_list_impl(
     entries: Vec<SearchEntry>,
     tiles: bool,
 ) -> (Entity, Entity) {
-    // Group entries by first-seen category order.
-    let mut order: Vec<String> = Vec::new();
-    let mut groups: Vec<Vec<SearchEntry>> = Vec::new();
-    for entry in entries {
-        if let Some(idx) = order.iter().position(|c| c == &entry.category) {
-            groups[idx].push(entry);
-        } else {
-            order.push(entry.category.clone());
-            groups.push(vec![entry]);
-        }
-    }
+    let (order, groups) = group_by_category(entries);
 
     let col = commands
         .spawn((
@@ -433,6 +432,7 @@ fn search_list_impl(
                 TextColor(rgb(MUTED)),
                 Node { margin: UiRect::left(Val::Auto), ..default() },
                 PASS_THROUGH,
+                SearchCount { input, category: cat.clone() },
             ))
             .id();
         commands.entity(sb).add_child(n);
@@ -777,17 +777,7 @@ pub fn search_grid(
     entries: Vec<SearchEntry>,
     columns: usize,
 ) -> Entity {
-    // Group by first-seen category order.
-    let mut order: Vec<String> = Vec::new();
-    let mut groups: Vec<Vec<SearchEntry>> = Vec::new();
-    for entry in entries {
-        if let Some(idx) = order.iter().position(|c| c == &entry.category) {
-            groups[idx].push(entry);
-        } else {
-            order.push(entry.category.clone());
-            groups.push(vec![entry]);
-        }
-    }
+    let (order, groups) = group_by_category(entries);
 
     let col = commands
         .spawn((
@@ -888,6 +878,29 @@ pub fn search_grid(
 
     commands.entity(col).add_children(&[search_bar, scroll]);
     col
+}
+
+/// Group entries by category, in the order each category is first seen.
+///
+/// Categories match without regard to case, and every entry takes the first
+/// spelling seen. Callers gather entries from several registries that spell
+/// the same category differently: Add Entity's presets say "environment" and
+/// its components say "Environment", and since a category is shown capitalised
+/// the two became two sections that both read "Environment".
+fn group_by_category(entries: Vec<SearchEntry>) -> (Vec<String>, Vec<Vec<SearchEntry>>) {
+    let mut order: Vec<String> = Vec::new();
+    let mut groups: Vec<Vec<SearchEntry>> = Vec::new();
+    for mut entry in entries {
+        let key = entry.category.to_lowercase();
+        if let Some(idx) = order.iter().position(|c| c.to_lowercase() == key) {
+            entry.category = order[idx].clone();
+            groups[idx].push(entry);
+        } else {
+            order.push(entry.category.clone());
+            groups.push(vec![entry]);
+        }
+    }
+    (order, groups)
 }
 
 /// A sidebar entry: a dot in the category's hue, then its name. `accent` is
@@ -1050,6 +1063,7 @@ fn category_header_styled(
             ui_font(&fonts.ui, 10.0),
             TextColor(rgb(MUTED)),
             PASS_THROUGH,
+            SearchCount { input, category: cat.to_string() },
         ))
         .id();
     kids.push(count);
@@ -1276,7 +1290,8 @@ pub(crate) fn search_list_focus(mut q: Query<&mut EmberTextInput, Added<SearchIn
 }
 
 /// Filter rows by search text, hide the headers and sections of categories
-/// with no match, and keep carets in sync.
+/// with no match, keep carets in sync, and set every category's count to the
+/// items still showing.
 ///
 /// Collapse is not handled here: a collapsed section keeps its rows and
 /// [`search_section_slide`] shuts the section around them. Hiding the rows
@@ -1286,7 +1301,8 @@ pub(crate) fn search_list_visibility(
     mut rows: Query<(&SearchRow, &mut Node), (Without<SearchCat>, Without<SearchSection>)>,
     mut sections: Query<(&SearchSection, &mut Node), (Without<SearchCat>, Without<SearchRow>)>,
     mut cat_nodes: Query<(&SearchCat, &mut Node), (Without<SearchRow>, Without<SearchSection>)>,
-    mut texts: Query<&mut Text>,
+    mut texts: Query<&mut Text, Without<SearchCount>>,
+    mut counts: Query<(&SearchCount, &mut Text)>,
 ) {
     if inputs.is_empty() {
         return;
@@ -1296,7 +1312,9 @@ pub(crate) fn search_list_visibility(
         .map(|(e, i)| (e, i.value.to_lowercase()))
         .collect();
 
-    let mut has_match: HashSet<(Entity, String)> = HashSet::new();
+    // How many of each category's items the search leaves showing. A category
+    // that is absent here has no match at all.
+    let mut matching: HashMap<(Entity, &str), usize> = HashMap::new();
     for (row, mut node) in &mut rows {
         let q = queries.get(&row.input);
         let matches = q.map(|q| q.is_empty() || row.label_lc.contains(q)).unwrap_or(true);
@@ -1305,12 +1323,20 @@ pub(crate) fn search_list_visibility(
             node.display = want;
         }
         if matches {
-            has_match.insert((row.input, row.category.clone()));
+            *matching.entry((row.input, row.category.as_str())).or_default() += 1;
+        }
+    }
+    let has_match = |input: Entity, category: &str| matching.contains_key(&(input, category));
+    for (count, mut text) in &mut counts {
+        let n = matching.get(&(count.input, count.category.as_str())).copied().unwrap_or(0);
+        let s = n.to_string();
+        if text.0 != s {
+            text.0 = s;
         }
     }
     // A section with nothing left in it would still show its content's padding.
     for (section, mut node) in &mut sections {
-        let want = if has_match.contains(&(section.input, section.category.clone())) {
+        let want = if has_match(section.input, &section.category) {
             Display::Flex
         } else {
             Display::None
@@ -1321,7 +1347,7 @@ pub(crate) fn search_list_visibility(
     }
     // Headers: visible if their category has any matching row; caret reflects state.
     for (cat, mut node) in &mut cat_nodes {
-        let want = if has_match.contains(&(cat.input, cat.category.clone())) {
+        let want = if has_match(cat.input, &cat.category) {
             Display::Flex
         } else {
             Display::None
@@ -1506,7 +1532,15 @@ pub(crate) fn search_scroll_spy(
             tops.iter().any(|t| t.1 == c && on_screen(t.2))
         });
         // Once the clicked section has scrolled away it stops claiming the mark.
-        if pane.jump == Jump::Idle && !clicked_visible && pane.clicked.is_some() {
+        // Not while the view is still easing toward it: the jump settles the
+        // frame it is aimed, long before the smoothed scroll arrives, and
+        // clearing it then marked whatever section the list was passing (a
+        // click on "2D" near the bottom lit up "Debug").
+        if pane.jump == Jump::Idle
+            && !clicked_visible
+            && pane.clicked.is_some()
+            && !scroll.is_moving(y)
+        {
             pane.clicked = None;
         }
         let selected = if clicked_visible {
@@ -1672,5 +1706,28 @@ fn run_and_close(
             Ok(c) => cur = c.parent(),
             Err(_) => break,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(label: &str, category: &str) -> SearchEntry {
+        SearchEntry::new("cube", label, category, |_: &mut World| {})
+    }
+
+    #[test]
+    fn categories_spelled_with_different_case_are_one_group() {
+        let (order, groups) = group_by_category(vec![
+            entry("Sky", "environment"),
+            entry("Sun", "Lighting"),
+            entry("Fog", "Environment"),
+        ]);
+        assert_eq!(order, ["environment", "Lighting"]);
+        assert_eq!(groups[0].len(), 2);
+        // Every entry carries the group's spelling, which is what its row is
+        // filtered and counted under.
+        assert!(groups[0].iter().all(|e| e.category == "environment"));
     }
 }

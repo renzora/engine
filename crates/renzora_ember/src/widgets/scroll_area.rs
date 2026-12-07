@@ -79,6 +79,14 @@ impl EmberScroll {
         self.stick = false;
     }
 
+    /// Whether the view is still easing toward where it was asked to go, given
+    /// its current `ScrollPosition.y`. A caller that reads what is on screen
+    /// after a [`scroll_to`](Self::scroll_to) has to wait for this to go false,
+    /// because the scroll is smoothed over several frames.
+    pub fn is_moving(&self, y: f32) -> bool {
+        (self.target - y).abs() >= 0.5
+    }
+
     /// Nudge the smooth-scroll target by `delta` px (negative = up). `scroll_update`
     /// clamps it to the scrollable range each frame, so callers needn't clamp.
     /// Used for edge-autoscroll while drag-selecting. Cancels bottom-stick.

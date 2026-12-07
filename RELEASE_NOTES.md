@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-06 21:16
+- fix(editor): selecting many entities at once logs a short summary instead of every id
+- fix(editor): Add Entity no longer lists the Environment category twice
+- fix(editor): category counts in Add Entity and Add Panel follow the search
+- fix(editor): clicking a category near the bottom of a picker's sidebar highlights that category
+
 ## 2026-12-06 19:43
 - fix(editor): the title bar and status bar drop their least important items on a narrow window instead of drawing them over each other
 - feat(editor): vector fields in the inspector move their label above the X/Y/Z boxes when the panel is narrow

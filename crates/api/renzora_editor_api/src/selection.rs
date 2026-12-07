@@ -76,10 +76,7 @@ impl EditorSelection {
 
     /// Set multiple selected entities.
     pub fn set_multiple(&self, entities: Vec<Entity>) {
-        renzora_log_api::console_info(
-            "Selection",
-            format!("Multi-select: {} entities {:?}", entities.len(), entities),
-        );
+        renzora_log_api::console_info("Selection", multi_select_message(&entities));
         *self.selected.write().unwrap() = entities;
         self.bump();
     }
@@ -130,12 +127,48 @@ impl EditorSelection {
     }
 }
 
+/// How many ids a multi-select console line lists before it summarises.
+const LOGGED_SELECTION_IDS: usize = 8;
+
+/// The console line for a multi-select. Select All in a large scene picks tens
+/// of thousands of entities, and listing every id made one line of over
+/// 200,000 characters that the Console had to lay out; a handful of ids is
+/// enough to click through to, and the count says the rest.
+fn multi_select_message(entities: &[Entity]) -> String {
+    let shown = &entities[..entities.len().min(LOGGED_SELECTION_IDS)];
+    let hidden = entities.len() - shown.len();
+    if hidden == 0 {
+        format!("Multi-select: {} entities {:?}", entities.len(), shown)
+    } else {
+        format!(
+            "Multi-select: {} entities {:?} and {hidden} more",
+            entities.len(),
+            shown
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn entities(n: u32) -> Vec<Entity> {
         (0..n).map(Entity::from_raw_u32).map(Option::unwrap).collect()
+    }
+
+    #[test]
+    fn a_small_multi_select_lists_every_id() {
+        let message = multi_select_message(&entities(3));
+        assert!(message.starts_with("Multi-select: 3 entities ["));
+        assert!(!message.contains("more"));
+    }
+
+    #[test]
+    fn a_large_multi_select_lists_a_few_ids_and_counts_the_rest() {
+        let message = multi_select_message(&entities(30_000));
+        assert!(message.starts_with("Multi-select: 30000 entities ["));
+        assert!(message.ends_with(&format!("and {} more", 30_000 - LOGGED_SELECTION_IDS)));
+        assert!(message.len() < 200, "{message}");
     }
 
     #[test]
