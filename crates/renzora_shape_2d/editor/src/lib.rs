@@ -7,6 +7,8 @@
 //! - **Handles in the 2D view** ([`edit`]): a free polygon's points drag, and
 //!   the dot halfway along each edge drags out a new one; a rectangle, ellipse
 //!   or regular polygon gets eight size handles instead.
+//! - **The viewport toolbar** ([`toolbar`]): the point tools (Edit, Add Point,
+//!   Curve, Delete Point), while a shape is selected.
 //!
 //! A crate of its own so `renzora_shape_2d` compiles lean, without the editor
 //! contract a game build does not carry.
@@ -14,6 +16,7 @@
 mod edit;
 mod inspector;
 mod presets;
+mod toolbar;
 
 use bevy::prelude::*;
 use renzora_editor_api::AppEditorExt;
@@ -36,5 +39,6 @@ impl Plugin for Shape2dEditorPlugin {
         });
         presets::register(app);
         edit::register(app);
+        toolbar::register(app);
     }
 }

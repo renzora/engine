@@ -1,9 +1,12 @@
-//! The Shape 2D card.
+//! The Shape 2D card: what the shape is, its fill, and its gradient, stroke,
+//! glow and drop shadow, each a group whose rows show only while it is on.
 
 use bevy::prelude::*;
 use renzora_editor_api::{FieldDef, FieldType, FieldValue, InspectorEntry};
 use renzora_physics_api::physics::{CollisionShapeData, CollisionShapeType};
-use renzora_shape_2d::{Shape2d, Shape2dKind};
+use renzora_shape_2d::{GradientKind, PointMode, Shape2d, Shape2dKind, StrokeAlign};
+
+use crate::edit::ShapePointSelection;
 
 const KINDS: &[&str] = &["Rectangle", "Ellipse", "Regular Polygon", "Polygon"];
 
@@ -61,6 +64,190 @@ macro_rules! float {
     };
 }
 
+/// One colour of the shape. `$show` hides the row while its effect is off, so
+/// an unused effect is one checkbox on the card and nothing else.
+macro_rules! color {
+    ($name:literal, |$f:ident| $show:expr, $get:expr, |$g:ident, $v:ident| $set:expr) => {
+        FieldDef {
+            name: $name,
+            field_type: FieldType::ColorRgba,
+            get_fn: |world, entity| {
+                let $f = world.get::<Shape2d>(entity)?;
+                ($show).then(|| FieldValue::ColorRgba($get))
+            },
+            set_fn: |world, entity, val| {
+                if let (FieldValue::ColorRgba($v), Some(mut $g)) = (val, world.get_mut::<Shape2d>(entity)) {
+                    $set;
+                }
+            },
+        }
+    };
+}
+
+/// An effect's on switch.
+macro_rules! toggle {
+    ($name:literal, $get:expr, |$g:ident, $v:ident| $set:expr) => {
+        FieldDef {
+            name: $name,
+            field_type: FieldType::Bool,
+            get_fn: |world, entity| world.get::<Shape2d>(entity).map(|s| FieldValue::Bool($get(s))),
+            set_fn: |world, entity, val| {
+                if let (FieldValue::Bool($v), Some(mut $g)) = (val, world.get_mut::<Shape2d>(entity)) {
+                    $set;
+                }
+            },
+        }
+    };
+}
+
+const GRADIENTS: &[&str] = &["None", "Linear", "Radial"];
+const ALIGNS: &[&str] = &["Inside", "Center", "Outside"];
+
+fn gradient_label(kind: GradientKind) -> &'static str {
+    match kind {
+        GradientKind::None => "None",
+        GradientKind::Linear => "Linear",
+        GradientKind::Radial => "Radial",
+    }
+}
+
+fn align_label(align: StrokeAlign) -> &'static str {
+    match align {
+        StrokeAlign::Inside => "Inside",
+        StrokeAlign::Center => "Center",
+        StrokeAlign::Outside => "Outside",
+    }
+}
+
+/// The rows for a shape's fill gradient, stroke, glow and drop shadow.
+fn effect_rows() -> Vec<FieldDef> {
+    vec![
+        FieldDef::group(
+            "Gradient",
+            vec![
+                FieldDef {
+                    name: "Type",
+                    field_type: FieldType::Enum { options: GRADIENTS },
+                    get_fn: |world, entity| {
+                        world.get::<Shape2d>(entity).map(|s| FieldValue::Enum(gradient_label(s.gradient.kind).into()))
+                    },
+                    set_fn: |world, entity, val| {
+                        if let (FieldValue::Enum(label), Some(mut s)) = (val, world.get_mut::<Shape2d>(entity)) {
+                            s.gradient.kind = match label.as_str() {
+                                "Linear" => GradientKind::Linear,
+                                "Radial" => GradientKind::Radial,
+                                _ => GradientKind::None,
+                            };
+                        }
+                    },
+                },
+                color!("End Color", |s| s.gradient.kind != GradientKind::None, s.gradient.end_color, |s, c| s.gradient.end_color = c),
+                float!("Angle", 1.0, -360.0, 360.0, |s| s.gradient.kind == GradientKind::Linear, s.gradient.angle, |s, v| s.gradient.angle = v),
+            ],
+        ),
+        FieldDef::group(
+            "Stroke",
+            vec![
+                toggle!("Enabled", |s: &Shape2d| s.stroke.enabled, |s, v| s.stroke.enabled = v),
+                float!("Width", 0.25, 0.0, 10_000.0, |s| s.stroke.enabled, s.stroke.width, |s, v| s.stroke.width = v.max(0.0)),
+                color!("Color", |s| s.stroke.enabled, s.stroke.color, |s, c| s.stroke.color = c),
+                FieldDef {
+                    name: "Align",
+                    field_type: FieldType::Enum { options: ALIGNS },
+                    get_fn: |world, entity| {
+                        let s = world.get::<Shape2d>(entity)?;
+                        s.stroke.enabled.then(|| FieldValue::Enum(align_label(s.stroke.align).into()))
+                    },
+                    set_fn: |world, entity, val| {
+                        if let (FieldValue::Enum(label), Some(mut s)) = (val, world.get_mut::<Shape2d>(entity)) {
+                            s.stroke.align = match label.as_str() {
+                                "Inside" => StrokeAlign::Inside,
+                                "Outside" => StrokeAlign::Outside,
+                                _ => StrokeAlign::Center,
+                            };
+                        }
+                    },
+                },
+            ],
+        ),
+        FieldDef::group(
+            "Glow",
+            vec![
+                toggle!("Enabled", |s: &Shape2d| s.glow.enabled, |s, v| s.glow.enabled = v),
+                float!("Size", 0.5, 0.0, 10_000.0, |s| s.glow.enabled, s.glow.size, |s, v| s.glow.size = v.max(0.0)),
+                color!("Color", |s| s.glow.enabled, s.glow.color, |s, c| s.glow.color = c),
+            ],
+        ),
+        FieldDef::group(
+            "Shadow",
+            vec![
+                toggle!("Enabled", |s: &Shape2d| s.shadow.enabled, |s, v| s.shadow.enabled = v),
+                float!("Offset X", 0.5, f32::MIN, f32::MAX, |s| s.shadow.enabled, s.shadow.offset.x, |s, v| s.shadow.offset.x = v),
+                float!("Offset Y", 0.5, f32::MIN, f32::MAX, |s| s.shadow.enabled, s.shadow.offset.y, |s, v| s.shadow.offset.y = v),
+                float!("Blur", 0.5, 0.0, 10_000.0, |s| s.shadow.enabled, s.shadow.blur, |s, v| s.shadow.blur = v.max(0.0)),
+                color!("Color", |s| s.shadow.enabled, s.shadow.color, |s, c| s.shadow.color = c),
+            ],
+        ),
+    ]
+}
+
+const POINT_MODES: &[&str] = &["Sharp", "Auto", "Smooth", "Corner"];
+
+fn mode_label(mode: PointMode) -> &'static str {
+    match mode {
+        PointMode::Sharp => "Sharp",
+        PointMode::Auto => "Auto",
+        PointMode::Smooth => "Smooth",
+        PointMode::Corner => "Corner",
+    }
+}
+
+fn mode_from_label(label: &str) -> PointMode {
+    match label {
+        "Auto" => PointMode::Auto,
+        "Smooth" => PointMode::Smooth,
+        "Corner" => PointMode::Corner,
+        _ => PointMode::Sharp,
+    }
+}
+
+/// The index of the point picked on `entity` in the view, if it still exists.
+fn picked_index(world: &World, entity: Entity) -> Option<usize> {
+    let i = world.get_resource::<ShapePointSelection>()?.point_of(entity)?;
+    let s = world.get::<Shape2d>(entity)?;
+    (s.kind == Shape2dKind::Polygon && i < s.points.len()).then_some(i)
+}
+
+/// The shape and the index of its picked point.
+fn picked_point(world: &World, entity: Entity) -> Option<(&Shape2d, usize)> {
+    let i = picked_index(world, entity)?;
+    Some((world.get::<Shape2d>(entity)?, i))
+}
+
+/// One coordinate of the picked point. The row is there only while a point is
+/// picked, so it reads as that point's and never as the shape's.
+macro_rules! point_float {
+    ($name:literal, |$p:ident| $get:expr, |$q:ident, $v:ident| $set:expr) => {
+        FieldDef {
+            name: $name,
+            field_type: FieldType::Float { speed: 0.5, min: f32::MIN, max: f32::MAX },
+            get_fn: |world, entity| {
+                let (s, i) = picked_point(world, entity)?;
+                let $p = s.points[i];
+                Some(FieldValue::Float($get))
+            },
+            set_fn: |world, entity, val| {
+                let FieldValue::Float($v) = val else { return };
+                let Some(i) = picked_index(world, entity) else { return };
+                if let Some(mut s) = world.get_mut::<Shape2d>(entity) {
+                    let $q = &mut s.points[i];
+                    $set;
+                }
+            },
+        }
+    };
+}
+
 /// The texture's own size in pixels, once it has loaded.
 fn texture_pixels(world: &World, path: &str) -> Option<Vec2> {
     let handle = world.get_resource::<AssetServer>()?.get_handle::<Image>(path.to_owned())?;
@@ -108,6 +295,15 @@ pub(crate) fn entry() -> InspectorEntry {
                     }
                 },
             },
+            float!(
+                "Corner Radius",
+                0.5,
+                0.0,
+                100_000.0,
+                |s| matches!(s.kind, Shape2dKind::Rectangle | Shape2dKind::RegularPolygon),
+                s.corner_radius,
+                |s, v| s.corner_radius = v.max(0.0)
+            ),
             // A polygon is shaped in the view, not here; say so where its width
             // and height would be.
             FieldDef {
@@ -119,6 +315,50 @@ pub(crate) fn entry() -> InspectorEntry {
                         .then(|| FieldValue::ReadOnly(format!("{}, dragged in the 2D view", s.points.len())))
                 },
                 set_fn: |_, _, _| {},
+            },
+            // Every point at once; one point is double-clicked in the view.
+            // Ticked only when none is sharp, so a shape with some corners
+            // shows unticked and one click rounds the rest. Ticking leaves a
+            // point that already has handles alone; unticking sharpens all.
+            FieldDef {
+                name: "Smooth",
+                field_type: FieldType::Bool,
+                get_fn: |world, entity| {
+                    let s = world.get::<Shape2d>(entity)?;
+                    (s.kind == Shape2dKind::Polygon).then(|| {
+                        FieldValue::Bool((0..s.points.len()).all(|i| s.curve(i).mode != PointMode::Sharp))
+                    })
+                },
+                set_fn: |world, entity, val| {
+                    if let (FieldValue::Bool(on), Some(mut s)) = (val, world.get_mut::<Shape2d>(entity)) {
+                        for i in 0..s.points.len() {
+                            match (on, s.curve(i).mode) {
+                                (true, PointMode::Sharp) => s.set_mode(i, PointMode::Auto),
+                                (false, _) => s.set_mode(i, PointMode::Sharp),
+                                _ => {}
+                            }
+                        }
+                    }
+                },
+            },
+            // The point picked in the view (see `edit::ShapePointSelection`),
+            // to place exactly or retype.
+            point_float!("Point X", |p| p.x, |p, v| p.x = v),
+            point_float!("Point Y", |p| p.y, |p, v| p.y = v),
+            FieldDef {
+                name: "Point Type",
+                field_type: FieldType::Enum { options: POINT_MODES },
+                get_fn: |world, entity| {
+                    let (s, i) = picked_point(world, entity)?;
+                    Some(FieldValue::Enum(mode_label(s.curve(i).mode).into()))
+                },
+                set_fn: |world, entity, val| {
+                    let FieldValue::Enum(label) = val else { return };
+                    let Some(i) = picked_index(world, entity) else { return };
+                    if let Some(mut s) = world.get_mut::<Shape2d>(entity) {
+                        s.set_mode(i, mode_from_label(&label));
+                    }
+                },
             },
             FieldDef {
                 name: "Edit Points",
@@ -146,6 +386,7 @@ pub(crate) fn entry() -> InspectorEntry {
                     }
                 },
             },
+            float!("Opacity", 0.01, 0.0, 1.0, |s| true, s.opacity, |s, v| s.opacity = v.clamp(0.0, 1.0)),
             FieldDef {
                 name: "Texture",
                 field_type: FieldType::Asset {
@@ -190,6 +431,10 @@ pub(crate) fn entry() -> InspectorEntry {
                     },
                 ],
             ),
+        ]
+        .into_iter()
+        .chain(effect_rows())
+        .chain([
             // Solid ground in one click: the collider takes the shape's outline,
             // concave included (the physics splits it into convex pieces).
             FieldDef {
@@ -214,7 +459,8 @@ pub(crate) fn entry() -> InspectorEntry {
                     renzora_undo::record_component_change(world, entity, before, "Collider from shape", None);
                 },
             },
-        ],
+        ])
+        .collect(),
     }
 }
 

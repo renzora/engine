@@ -53,7 +53,15 @@ fn validator() -> ShaderValidator {
 fn the_shape_shader_compiles() {
     let validator = validator();
     let mut failures = Vec::new();
-    for flags in [&[][..], &["TONEMAP_IN_SHADER"], &["SRGB_OUTPUT"], &["OKLAB_OUTPUT"], &["TONEMAP_IN_SHADER", "SRGB_OUTPUT"]] {
+    // A shape's mesh always carries vertex colours (its layer data), so the
+    // pipeline always sets `VERTEX_COLORS`.
+    for flags in [
+        &["VERTEX_COLORS"][..],
+        &["VERTEX_COLORS", "TONEMAP_IN_SHADER"],
+        &["VERTEX_COLORS", "SRGB_OUTPUT"],
+        &["VERTEX_COLORS", "OKLAB_OUTPUT"],
+        &["VERTEX_COLORS", "TONEMAP_IN_SHADER", "SRGB_OUTPUT"],
+    ] {
         // `MATERIAL_BIND_GROUP` comes from the validator, as from the pipeline.
         if let Err(error) = validator.check_module("renzora_shape_2d::shape2d", SHADER, flags, &[]) {
             failures.push(format!("{flags:?}:\n{error}"));

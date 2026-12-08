@@ -202,16 +202,20 @@ pub struct GuideHover2d(pub bool);
 /// cleared the shape editor's "mine" whenever it ran second, and a press on a
 /// shape's point also started a box select. Separate from [`GuideHover2d`] for
 /// the same reason.
+///
+/// An owner may also name the cursor its handle wants, which the 2D picker's
+/// cursor system shows in place of its own. The picker otherwise shows Move
+/// over the selected body, and that covers the handles sitting on it.
 #[derive(Resource, Default)]
 pub struct OverlayHover2d {
-    owners: Vec<&'static str>,
+    owners: Vec<(&'static str, Option<bevy::window::SystemCursorIcon>)>,
 }
 
 impl OverlayHover2d {
     /// Say whether `owner`'s handles have the pointer this frame.
     pub fn set(&mut self, owner: &'static str, hot: bool) {
-        match (self.owners.iter().position(|o| *o == owner), hot) {
-            (None, true) => self.owners.push(owner),
+        match (self.owners.iter().position(|o| o.0 == owner), hot) {
+            (None, true) => self.owners.push((owner, None)),
             (Some(i), false) => {
                 self.owners.swap_remove(i);
             }
@@ -219,9 +223,28 @@ impl OverlayHover2d {
         }
     }
 
+    /// Set the cursor `owner` wants while it has the pointer. Ignored for an
+    /// owner that does not have it, so a cursor never outlives the claim.
+    pub fn set_cursor(&mut self, owner: &'static str, cursor: Option<bevy::window::SystemCursorIcon>) {
+        if let Some(o) = self.owners.iter_mut().find(|o| o.0 == owner) {
+            o.1 = cursor;
+        }
+    }
+
     /// Whether `owner` said its handles have the pointer.
     pub fn has(&self, owner: &'static str) -> bool {
-        self.owners.contains(&owner)
+        self.owners.iter().any(|o| o.0 == owner)
+    }
+
+    /// The cursor `owner` asked for, if it has the pointer.
+    pub fn cursor_of(&self, owner: &'static str) -> Option<bevy::window::SystemCursorIcon> {
+        self.owners.iter().find(|o| o.0 == owner).and_then(|o| o.1)
+    }
+
+    /// The cursor the overlays holding the pointer ask for (the first that
+    /// names one).
+    pub fn cursor(&self) -> Option<bevy::window::SystemCursorIcon> {
+        self.owners.iter().find_map(|o| o.1)
     }
 
     /// Whether any overlay has the pointer.

@@ -110,7 +110,13 @@ pub(super) struct SectionBodySpec {
 /// What a section's rows depend on besides its own fields' values: its enable
 /// switch, and its world-dependent fields (enum options and warnings, whether a
 /// group shows). When this changes, that section's rows are built again.
-fn body_signature(world: &World, spec: &SectionBodySpec) -> u64 {
+///
+/// `rows_shown` is whether the body holds (or is about to hold) its rows.
+/// Only then is which rows apply folded in: a collapsed or culled body
+/// collects its rows afresh when it fills, so it has nothing to go stale, and
+/// skipping it keeps every closed card from reading each of its fields every
+/// frame.
+fn body_signature(world: &World, spec: &SectionBodySpec, rows_shown: bool) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     if let Some(read) = &spec.enabled {
@@ -121,8 +127,34 @@ fn body_signature(world: &World, spec: &SectionBodySpec) -> u64 {
         .and_then(|reg| reg.iter().find(|entry| entry.type_id == spec.type_id))
     {
         super::rebuild::hash_world_dependent_fields(world, spec.entity, &entry.fields, &mut h);
+        if rows_shown {
+            hash_rows_shown(world, spec.entity, &entry.fields, &mut h);
+        }
     }
     h.finish()
+}
+
+/// Which of `fields` have a row, by the same rule `collect` builds them with:
+/// a field reading `None` has none, and a button reading `false` has none.
+///
+/// A row that applies only to some values of another field (a shape's Width
+/// and Height, gone once it is a Polygon; its Edit Points button, gone once it
+/// has points) otherwise stayed as it was built: the card kept showing the
+/// rows for the old value until the entity was selected again.
+fn hash_rows_shown(world: &World, e: Entity, fields: &[renzora_editor_framework::FieldDef], h: &mut impl std::hash::Hasher) {
+    use renzora_editor_framework::{FieldType, FieldValue};
+    use std::hash::Hash;
+    for field in fields {
+        let value = (field.get_fn)(world, e);
+        let shown = match field.field_type {
+            FieldType::Button { .. } => !matches!(value, Some(FieldValue::Bool(false))),
+            _ => value.is_some(),
+        };
+        shown.hash(h);
+        if let FieldType::Group { fields } = &field.field_type {
+            hash_rows_shown(world, e, fields, h);
+        }
+    }
 }
 
 /// Build the declarative field rows for a section body (shared by the initial
@@ -224,7 +256,7 @@ pub(super) fn reconcile_section_bodies(
         let want = sec.is_open() && !culled;
         if let Some(spec) = world.get::<SectionBodySpec>(body) {
             if world.get_entity(spec.entity).is_ok() {
-                let sig = body_signature(world, spec);
+                let sig = body_signature(world, spec, want);
                 if spec.rows_sig != Some(sig) {
                     let was_recorded = spec.rows_sig.is_some();
                     resigned.push((body, sig, was_recorded));

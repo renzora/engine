@@ -1805,6 +1805,7 @@ pub fn update_cursor_2d(
     transforms: Query<&Transform>,
     collider_edit: Option<Res<renzora_physics::ColliderEditMode>>,
     outlines: Option<Res<renzora_viewport_api::outline::SpriteOutlines>>,
+    overlay_hover: Option<Res<renzora_viewport_api::OverlayHover2d>>,
 ) {
     // Collider edit mode publishes its own cursor (`collider_edit_2d`); two
     // writers would fight over the request, so this one stands down entirely —
@@ -1826,6 +1827,13 @@ pub fn update_cursor_2d(
         }
         let Some(vs) = viewport else { break 'resolve };
         if !vs.hovered {
+            break 'resolve;
+        }
+        // An overlay holding the pointer (a shape's point, a camera's limits
+        // edge) leaves the press alone here, so its cursor is the right one,
+        // not this system's Move over the body under it.
+        if let Some(icon) = overlay_hover.as_ref().and_then(|o| o.cursor()) {
+            cursor_icon = Some(icon);
             break 'resolve;
         }
 

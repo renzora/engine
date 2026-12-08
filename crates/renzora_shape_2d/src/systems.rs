@@ -1,15 +1,13 @@
 //! Turn each [`Shape2d`] into the mesh and material that draw it.
 
-use bevy::asset::RenderAssetUsages;
 use bevy::image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
-use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 use bevy::sprite_render::MeshMaterial2d;
 use renzora_project_api::{CurrentProject, TextureFilter};
 use renzora_scene_api::{PickBounds2d, PickOutline2d};
 
-use crate::material::{ShapeMaterial, ShapeParams};
-use crate::outline::triangulate;
+use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
+use crate::mesh::shape_mesh;
 use crate::Shape2d;
 
 /// The mesh and material this entity's shape owns.
@@ -49,7 +47,8 @@ fn build_shapes(
         let outline = shape.outline();
         let mesh = shape_mesh(shape, &outline);
         let material = ShapeMaterial {
-            params: ShapeParams { color: Color::srgba(shape.color[0], shape.color[1], shape.color[2], shape.color[3]).to_linear().to_vec4() },
+            params: ShapeParams::of(shape),
+            outline: ShapeOutline::of(&outline),
             texture: (!shape.texture.is_empty()).then(|| load_texture(&asset_server, &shape.texture, filter)),
         };
 
@@ -85,28 +84,6 @@ fn build_shapes(
         }
         ec.insert(PickOutline2d(outline));
     }
-}
-
-/// The triangle mesh for `shape`'s `outline`: flat in XY, facing +Z, with UVs
-/// that count copies of the texture in world units.
-fn shape_mesh(shape: &Shape2d, outline: &[Vec2]) -> Mesh {
-    let tile = shape.texture_size.abs().max(Vec2::splat(0.001));
-    let positions: Vec<[f32; 3]> = outline.iter().map(|p| [p.x, p.y, 0.0]).collect();
-    // Image rows run down and world Y runs up, so V is negated: the texture
-    // shows the right way up.
-    let uvs: Vec<[f32; 2]> = outline
-        .iter()
-        .map(|p| {
-            let at = *p + shape.texture_offset;
-            [at.x / tile.x, -at.y / tile.y]
-        })
-        .collect();
-    let normals = vec![[0.0, 0.0, 1.0]; outline.len()];
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-        .with_inserted_indices(Indices::U32(triangulate(outline)))
 }
 
 /// Load a shape's texture with the project's 2D filter, the way a sprite's is

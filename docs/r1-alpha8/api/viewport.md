@@ -150,7 +150,7 @@ Small resources several editor tools share. Most are rewritten every frame by th
 | `renzora::viewport_types::ViewportBoxSelect2d` | resource | The 2D rubber band in window pixels, `Option<(start, current)>` |
 | `renzora::viewport_types::Guides2d` | resource | 2D guide lines in world units: `vertical` (x values) and `horizontal` (y values). Saved per project |
 | `renzora::viewport_types::GuideHover2d` | resource | The pointer is on a ruler or guide |
-| `renzora::viewport_types::OverlayHover2d` | resource | The pointer is on another 2D overlay handle. Each overlay sets its own state with `set(owner, hot)`; `any()` says whether one has it |
+| `renzora::viewport_types::OverlayHover2d` | resource | The pointer is on another 2D overlay handle. Each overlay sets its own state with `set(owner, hot)`; `any()` says whether one has it. `set_cursor(owner, icon)` names the cursor its handle wants, which the 2D picker shows in place of its own |
 | `renzora::viewport_types::Camera2dControlSystems` | system set | The systems that pan and zoom the 2D editor cameras. Run 2D overlays after it |
 | `renzora::viewport_types::Zoom2dRequest` | resource | A one-shot zoom for the focused 2D view: `Option<Zoom2dAction>` |
 | `renzora::viewport_types::Zoom2dAction` | enum | `Percent(f32)` (100 is one world unit per render pixel) or `Frame(Rect)` |

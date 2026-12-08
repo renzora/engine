@@ -1,5 +1,23 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-08 07:01
+- feat(2d): shapes get a gradient fill, stroke, glow, drop shadow, opacity and rounded corners
+
+## 2026-12-08 06:49
+- fix(2d): clicking a shape point to pick it no longer nudges it onto the grid
+
+## 2026-12-08 06:36
+- feat(2d): shape tools on the viewport toolbar: Edit, Add Point anywhere on the outline, Curve and Delete Point
+
+## 2026-12-07 09:26
+- feat(2d): shape points curve like vector paths, with Sharp, Auto, Smooth and Corner points and handles dragged in the 2D view
+- feat(2d): the selected shape point's position and type are on the Shape 2D card
+- fix(editor): inspector rows that apply only to some values appear and disappear as soon as that value changes
+
+## 2026-12-07 08:46
+- feat(2d): the cursor turns to a resize arrow over a shape's points and size handles, and a copy arrow over the dots that add a point
+- feat(plugin): a 2D overlay holding the pointer can set the cursor through `OverlayHover2d::set_cursor`
+
 ## 2026-12-07 08:12
 - fix(editor): the 2D rulers and selection outline stay on the grid and the object while the window or a panel is resized
 - feat(2d): a selected shape is outlined round its own edge instead of a box

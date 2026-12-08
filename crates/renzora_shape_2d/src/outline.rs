@@ -36,18 +36,23 @@ fn ring(size: Vec2, count: u32) -> Vec<Vec2> {
 impl Shape2d {
     /// The outline in the entity's local frame, counter-clockwise.
     ///
-    /// A free polygon is returned as authored apart from its winding: points
-    /// added in either direction draw the same shape, and the triangulation
-    /// below expects one winding.
+    /// A free polygon is returned as authored apart from its winding (and its
+    /// curved edges, traced as short straight pieces, see [`crate::curve`]):
+    /// points added in either
+    /// direction draw the same shape, and the triangulation below expects one
+    /// winding.
     pub fn outline(&self) -> Vec<Vec2> {
         let mut points = match self.kind {
             Shape2dKind::Rectangle => {
                 let h = self.size * 0.5;
-                vec![Vec2::new(-h.x, -h.y), Vec2::new(h.x, -h.y), Vec2::new(h.x, h.y), Vec2::new(-h.x, h.y)]
+                round_corners(
+                    vec![Vec2::new(-h.x, -h.y), Vec2::new(h.x, -h.y), Vec2::new(h.x, h.y), Vec2::new(-h.x, h.y)],
+                    self.corner_radius,
+                )
             }
             Shape2dKind::Ellipse => ring(self.size, ellipse_segments(self.size)),
-            Shape2dKind::RegularPolygon => ring(self.size, self.sides.clamp(3, 64)),
-            Shape2dKind::Polygon => self.points.clone(),
+            Shape2dKind::RegularPolygon => round_corners(ring(self.size, self.sides.clamp(3, 64)), self.corner_radius),
+            Shape2dKind::Polygon => self.traced_points(),
         };
         if signed_area(&points) < 0.0 {
             points.reverse();
@@ -61,6 +66,42 @@ impl Shape2d {
         let first = *outline.first()?;
         Some(outline.iter().fold((first, first), |(lo, hi), p| (lo.min(*p), hi.max(*p))))
     }
+}
+
+/// Replace each corner of a closed outline with a circular arc of `radius`.
+///
+/// The arc meets both edges at a tangent, so the edge runs straight into it.
+/// A corner whose edges are too short for the whole radius rounds as far as
+/// half of the shorter edge allows, so turning the radius up past the shape's
+/// size gives a capsule or a circle rather than loops.
+pub fn round_corners(points: Vec<Vec2>, radius: f32) -> Vec<Vec2> {
+    let n = points.len();
+    if radius <= 0.0 || n < 3 {
+        return points;
+    }
+    let mut out = Vec::with_capacity(n * 8);
+    for i in 0..n {
+        let (prev, cur, next) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+        let (to_prev, to_next) = (prev - cur, next - cur);
+        let (a, c) = (to_prev.normalize_or_zero(), to_next.normalize_or_zero());
+        // Half the angle between the two edges at the corner.
+        let half = a.dot(c).clamp(-1.0, 1.0).acos() * 0.5;
+        if a == Vec2::ZERO || c == Vec2::ZERO || half < 1e-3 || half > std::f32::consts::FRAC_PI_2 - 1e-3 {
+            // A point with no corner to round (straight on, or doubled back).
+            out.push(cur);
+            continue;
+        }
+        let along = (radius / half.tan()).min(to_prev.length().min(to_next.length()) * 0.5);
+        let r = along * half.tan();
+        let (start, end) = (cur + a * along, cur + c * along);
+        let center = cur + (a + c).normalize() * (r / half.sin());
+        let (from, to) = (start - center, end - center);
+        let sweep = from.perp_dot(to).atan2(from.dot(to));
+        // About one point per 10 degrees of arc, so a large radius stays round.
+        let steps = ((sweep.abs() / 10f32.to_radians()).ceil() as usize).max(2);
+        out.extend((0..=steps).map(|k| center + Vec2::from_angle(sweep * k as f32 / steps as f32).rotate(from)));
+    }
+    out
 }
 
 /// Twice the area enclosed by `points`, positive when they run
@@ -207,6 +248,22 @@ mod tests {
         let small = Shape2d { kind: Shape2dKind::Ellipse, size: Vec2::splat(16.0), ..default() }.outline().len();
         let big = Shape2d { kind: Shape2dKind::Ellipse, size: Vec2::splat(400.0), ..default() }.outline().len();
         assert!(small >= 24 && big > small && big <= 128);
+    }
+
+    #[test]
+    fn rounded_corners_stay_inside_and_meet_the_edges() {
+        let square = Shape2d { size: Vec2::splat(10.0), corner_radius: 2.0, ..default() };
+        let outline = square.outline();
+        assert!(outline.len() > 4 * 3);
+        // Within the square, touching its sides, and never reaching a corner.
+        assert!(outline.iter().all(|p| p.x.abs() <= 5.0 + 1e-4 && p.y.abs() <= 5.0 + 1e-4));
+        assert!(outline.iter().any(|p| (p.x - 5.0).abs() < 1e-4 && p.y.abs() < 3.0 + 1e-4));
+        assert!(!outline.iter().any(|p| p.x > 4.0 && p.y > 4.0 && (p.x - 5.0).abs() < 0.1 && (p.y - 5.0).abs() < 0.1));
+        // A corner of radius 2 cuts the corner away: (5, 5) is outside now.
+        assert!(!contains(&outline, Vec2::new(4.9, 4.9)));
+        // Past the shape's size it becomes a circle, not a tangle.
+        let circle = Shape2d { size: Vec2::splat(10.0), corner_radius: 100.0, ..default() }.outline();
+        assert!(circle.iter().all(|p| (p.length() - 5.0).abs() < 0.05), "{:?}", circle.iter().map(|p| p.length()).collect::<Vec<_>>());
     }
 
     #[test]
