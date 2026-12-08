@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-08 07:56
+- fix(editor): number fields with only a lower or upper limit drag by small steps everywhere instead of jumping by huge amounts
+
+## 2026-12-08 07:53
+- fix(2d): dragging a shape's sizes, offsets, stroke, glow, blur and tiling fields moves by small steps instead of racing to huge values
+
 ## 2026-12-08 07:01
 - feat(2d): shapes get a gradient fill, stroke, glow, drop shadow, opacity and rounded corners
 

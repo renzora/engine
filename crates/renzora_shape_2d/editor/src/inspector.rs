@@ -46,7 +46,16 @@ fn set_kind(shape: &mut Shape2d, label: &str) {
 
 /// One number of the shape, by a getter and setter. `$show` hides the row for
 /// the kinds it means nothing to (a polygon has no width to type in).
+///
+/// Without a range the row scrubs `$speed` per pixel, which is what a size or
+/// an offset wants. A range turns the row into a slider whose whole width is
+/// that range, so it is only for a genuinely bounded value like opacity: given
+/// 0 to 10000 a slider moves tens of units a pixel, and given f32::MIN to MAX
+/// it jumps straight to infinity. Lower limits live in the setter instead.
 macro_rules! float {
+    ($name:literal, $speed:expr, |$f:ident| $show:expr, $get:expr, |$g:ident, $v:ident| $set:expr) => {
+        float!($name, $speed, 0.0, 0.0, |$f| $show, $get, |$g, $v| $set)
+    };
     ($name:literal, $speed:expr, $min:expr, $max:expr, |$f:ident| $show:expr, $get:expr, |$g:ident, $v:ident| $set:expr) => {
         FieldDef {
             name: $name,
@@ -142,14 +151,14 @@ fn effect_rows() -> Vec<FieldDef> {
                     },
                 },
                 color!("End Color", |s| s.gradient.kind != GradientKind::None, s.gradient.end_color, |s, c| s.gradient.end_color = c),
-                float!("Angle", 1.0, -360.0, 360.0, |s| s.gradient.kind == GradientKind::Linear, s.gradient.angle, |s, v| s.gradient.angle = v),
+                float!("Angle", 1.0, |s| s.gradient.kind == GradientKind::Linear, s.gradient.angle, |s, v| s.gradient.angle = v),
             ],
         ),
         FieldDef::group(
             "Stroke",
             vec![
                 toggle!("Enabled", |s: &Shape2d| s.stroke.enabled, |s, v| s.stroke.enabled = v),
-                float!("Width", 0.25, 0.0, 10_000.0, |s| s.stroke.enabled, s.stroke.width, |s, v| s.stroke.width = v.max(0.0)),
+                float!("Width", 0.25, |s| s.stroke.enabled, s.stroke.width, |s, v| s.stroke.width = v.max(0.0)),
                 color!("Color", |s| s.stroke.enabled, s.stroke.color, |s, c| s.stroke.color = c),
                 FieldDef {
                     name: "Align",
@@ -174,7 +183,7 @@ fn effect_rows() -> Vec<FieldDef> {
             "Glow",
             vec![
                 toggle!("Enabled", |s: &Shape2d| s.glow.enabled, |s, v| s.glow.enabled = v),
-                float!("Size", 0.5, 0.0, 10_000.0, |s| s.glow.enabled, s.glow.size, |s, v| s.glow.size = v.max(0.0)),
+                float!("Size", 0.5, |s| s.glow.enabled, s.glow.size, |s, v| s.glow.size = v.max(0.0)),
                 color!("Color", |s| s.glow.enabled, s.glow.color, |s, c| s.glow.color = c),
             ],
         ),
@@ -182,9 +191,9 @@ fn effect_rows() -> Vec<FieldDef> {
             "Shadow",
             vec![
                 toggle!("Enabled", |s: &Shape2d| s.shadow.enabled, |s, v| s.shadow.enabled = v),
-                float!("Offset X", 0.5, f32::MIN, f32::MAX, |s| s.shadow.enabled, s.shadow.offset.x, |s, v| s.shadow.offset.x = v),
-                float!("Offset Y", 0.5, f32::MIN, f32::MAX, |s| s.shadow.enabled, s.shadow.offset.y, |s, v| s.shadow.offset.y = v),
-                float!("Blur", 0.5, 0.0, 10_000.0, |s| s.shadow.enabled, s.shadow.blur, |s, v| s.shadow.blur = v.max(0.0)),
+                float!("Offset X", 0.5, |s| s.shadow.enabled, s.shadow.offset.x, |s, v| s.shadow.offset.x = v),
+                float!("Offset Y", 0.5, |s| s.shadow.enabled, s.shadow.offset.y, |s, v| s.shadow.offset.y = v),
+                float!("Blur", 0.5, |s| s.shadow.enabled, s.shadow.blur, |s, v| s.shadow.blur = v.max(0.0)),
                 color!("Color", |s| s.shadow.enabled, s.shadow.color, |s, c| s.shadow.color = c),
             ],
         ),
@@ -230,7 +239,8 @@ macro_rules! point_float {
     ($name:literal, |$p:ident| $get:expr, |$q:ident, $v:ident| $set:expr) => {
         FieldDef {
             name: $name,
-            field_type: FieldType::Float { speed: 0.5, min: f32::MIN, max: f32::MAX },
+            // Unranged: see `float!`.
+            field_type: FieldType::Float { speed: 0.5, min: 0.0, max: 0.0 },
             get_fn: |world, entity| {
                 let (s, i) = picked_point(world, entity)?;
                 let $p = s.points[i];
@@ -280,8 +290,8 @@ pub(crate) fn entry() -> InspectorEntry {
                     }
                 },
             },
-            float!("Width", 1.0, 1.0, 100_000.0, |s| s.kind != Shape2dKind::Polygon, s.size.x, |s, v| s.size.x = v.max(1.0)),
-            float!("Height", 1.0, 1.0, 100_000.0, |s| s.kind != Shape2dKind::Polygon, s.size.y, |s, v| s.size.y = v.max(1.0)),
+            float!("Width", 1.0, |s| s.kind != Shape2dKind::Polygon, s.size.x, |s, v| s.size.x = v.max(1.0)),
+            float!("Height", 1.0, |s| s.kind != Shape2dKind::Polygon, s.size.y, |s, v| s.size.y = v.max(1.0)),
             FieldDef {
                 name: "Sides",
                 field_type: FieldType::Int { min: 3.0, max: 64.0 },
@@ -298,8 +308,6 @@ pub(crate) fn entry() -> InspectorEntry {
             float!(
                 "Corner Radius",
                 0.5,
-                0.0,
-                100_000.0,
                 |s| matches!(s.kind, Shape2dKind::Rectangle | Shape2dKind::RegularPolygon),
                 s.corner_radius,
                 |s, v| s.corner_radius = v.max(0.0)
@@ -406,10 +414,10 @@ pub(crate) fn entry() -> InspectorEntry {
             FieldDef::group(
                 "Texture Tiling",
                 vec![
-                    float!("Tile Width", 1.0, 0.01, 100_000.0, |s| true, s.texture_size.x, |s, v| s.texture_size.x = v.max(0.01)),
-                    float!("Tile Height", 1.0, 0.01, 100_000.0, |s| true, s.texture_size.y, |s, v| s.texture_size.y = v.max(0.01)),
-                    float!("Offset X", 0.5, f32::MIN, f32::MAX, |s| true, s.texture_offset.x, |s, v| s.texture_offset.x = v),
-                    float!("Offset Y", 0.5, f32::MIN, f32::MAX, |s| true, s.texture_offset.y, |s, v| s.texture_offset.y = v),
+                    float!("Tile Width", 1.0, |s| true, s.texture_size.x, |s, v| s.texture_size.x = v.max(0.01)),
+                    float!("Tile Height", 1.0, |s| true, s.texture_size.y, |s, v| s.texture_size.y = v.max(0.01)),
+                    float!("Offset X", 0.5, |s| true, s.texture_offset.x, |s, v| s.texture_offset.x = v),
+                    float!("Offset Y", 0.5, |s| true, s.texture_offset.y, |s, v| s.texture_offset.y = v),
                     // One texture pixel per world unit, so a pixel-art texture
                     // tiles at the size it was drawn, matching the sprites
                     // beside it.

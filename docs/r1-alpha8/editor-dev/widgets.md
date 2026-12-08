@@ -246,7 +246,7 @@ Enter in a single-line input writes `UiInteraction::Pressed` on `submit` in `Pre
 
 ### Numeric fields
 
-- A `drag_value` with a `DragRange` draws a fill bar and maps its own width to the range, so one pixel of drag is one pixel of bar. Shift scrubs at a tenth of the rate.
+- A `drag_value` with a `DragRange` always clamps to it. When the range spans at most 2000 of the field's steps (opacity `0..1` at `0.01`, say) it is a slider: it draws a fill bar and maps its own width to the range, so one pixel of drag is one pixel of bar. A wider range, such as `0.0..f32::MAX` to keep a size positive, is only a limit: no bar, and the drag moves the field's own step per pixel. Shift scrubs at a tenth of the rate.
 - Clicking a field selects the whole value; the first keystroke replaces it.
 - A plain mouse wheel always scrolls the enclosing scroll area. Only Shift+wheel scrubs the value, so scrolling a panel never silently changes a number under the pointer.
 

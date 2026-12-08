@@ -71,12 +71,33 @@ pub(crate) struct EmberDragValue {
 }
 
 /// Optional inclusive clamp for a [`drag_value`]. Insert alongside the widget
-/// to bound its scrub range (matches egui's `DragValue::range`). When present it
-/// also fills the field to show where the value sits in that range.
+/// to bound its scrub range (matches egui's `DragValue::range`). When the range
+/// is a slider's (see [`slider`]) it also fills the field to show where the
+/// value sits in it.
 #[derive(Component, Clone, Copy)]
 pub struct DragRange {
     pub min: f32,
     pub max: f32,
+}
+
+/// The most of the field's own steps a range may span and still be drawn and
+/// dragged as a slider.
+const SLIDER_MAX_STEPS: f32 = 2000.0;
+
+/// `range`, if it is one to treat as a slider: the fill bar, the rail sweep,
+/// a scrub that maps the field's width to the whole range, and a wheel notch
+/// of 1% of it.
+///
+/// A range that is only a floor or a ceiling is not. Fields everywhere bound a
+/// size to `0.0..f32::MAX` or `0.0..10_000.0` just to keep it positive, and as
+/// a slider each pixel of drag moved tens of units (or straight to infinity),
+/// so a shadow offset or a dead zone could not be dragged at all. Those keep
+/// the clamp and scrub at the field's own step.
+fn slider(range: Option<&DragRange>, step: f32) -> Option<&DragRange> {
+    range.filter(|r| {
+        let span = r.max - r.min;
+        span.is_finite() && span > 0.0 && span <= SLIDER_MAX_STEPS * step.max(1e-6)
+    })
 }
 
 /// Optional model quantization for a [`drag_value`]: every write into
@@ -173,7 +194,7 @@ fn scrub_step(
     fine: bool,
 ) -> f32 {
     let mut step = dv.step;
-    if let (Some(r), true) = (range, dv.fill.is_some()) {
+    if let (Some(r), true) = (slider(range, dv.step), dv.fill.is_some()) {
         // The well the bar travels in, not the box: that is the span a full bar
         // actually covers.
         let w = computed.size().x * computed.inverse_scale_factor() - 2.0 * FILL_INSET_X;
@@ -517,10 +538,10 @@ fn parse_commit(buffer: &str, range: Option<&DragRange>) -> Option<f32> {
     Some(v)
 }
 
-/// Value change per wheel notch: 1% of the range for a bounded field, else a
-/// step scaled off the drag speed (so the notch is always perceptible).
+/// Value change per wheel notch: 1% of the range for a slider, else a step
+/// scaled off the drag speed (so the notch is always perceptible).
 fn wheel_step(step: f32, range: Option<&DragRange>) -> f32 {
-    match range {
+    match slider(range, step) {
         Some(r) => ((r.max - r.min) / 100.0).max(1e-4),
         None => (step * 10.0).max(0.001),
     }
@@ -663,7 +684,7 @@ pub(crate) fn drag_value_drag(
                     // `fill.is_some()` is the boxed-variant test: the flat field
                     // has no fill and no rail band.
                     if rail_enabled && dv.fill.is_some() {
-                        if let (Some(r), Some(norm)) = (range, rel.normalized) {
+                        if let (Some(r), Some(norm)) = (slider(range, dv.step), rel.normalized) {
                             let h = computed.size().y * computed.inverse_scale_factor();
                             if (1.0 - norm.y) * h <= RAIL_PX {
                                 dv.rail_drag = true;
@@ -930,7 +951,7 @@ fn sync_edit_chrome(
         }
     };
     if let Some(f) = dv.fill {
-        set(f, !dv.editing && range.is_some_and(|r| fill_fraction(value, r) > 0.0));
+        set(f, !dv.editing && slider(range, dv.step).is_some_and(|r| fill_fraction(value, r) > 0.0));
     }
     set(dv.highlight, dv.editing && dv.select_all);
     set(dv.caret, dv.editing && !dv.select_all);
@@ -1018,7 +1039,7 @@ pub(crate) fn drag_value_apply(
         let Ok(mut n) = nodes.get_mut(fill) else {
             continue;
         };
-        match range {
+        match slider(range, dv.step) {
             Some(r) => {
                 let f = fill_fraction(b.0, r);
                 n.display = if f > 0.0 { Display::Flex } else { Display::None };
@@ -1026,6 +1047,25 @@ pub(crate) fn drag_value_apply(
             }
             None => n.display = Display::None,
         }
+    }
+}
+
+#[cfg(test)]
+mod slider_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_range_a_few_thousand_steps_wide_is_a_slider() {
+        let r = |min, max| DragRange { min, max };
+        assert!(slider(Some(&r(0.0, 1.0)), 0.01).is_some());
+        assert!(slider(Some(&r(3.0, 64.0)), 0.25).is_some());
+        // A floor or a ceiling, not a slider: these scrub at their own step.
+        assert!(slider(Some(&r(0.0, 10_000.0)), 0.5).is_none());
+        assert!(slider(Some(&r(0.0, f32::MAX)), 1.0).is_none());
+        assert!(slider(Some(&r(f32::MIN, f32::MAX)), 0.5).is_none());
+        assert!(slider(None, 1.0).is_none());
+        // And so their wheel notch is the step's, not 1% of a huge range.
+        assert_eq!(wheel_step(0.5, Some(&r(0.0, 10_000.0))), 5.0);
     }
 }
 
