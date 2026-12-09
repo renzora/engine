@@ -210,18 +210,11 @@ pub(crate) fn tab_interface(
     settings_row(commands, fonts, body, 1, &tr("settings.row.rail_sweep"), t);
     note_row(commands, fonts, body, &tr("settings.hint.rail_sweep"));
 
-    // UI Workspace — one toggle, so it lives here as a section of Interface
-    // rather than as its own sidebar row. It decides whether the game viewport
-    // renders behind the UI canvas when the game-UI workspace is entered.
-    let (sec, body) = section(commands, fonts, "desktop", &tr("settings.cat.workspace"), A_BLUE);
+    // General: what new files start with, and the bottom panel after a drag.
+    // This was the UI Workspace section, whose own toggle (the scene behind
+    // the UI Editor's canvas) went with that panel.
+    let (sec, body) = section(commands, fonts, "desktop", &tr("settings.tab.general"), A_BLUE);
     commands.entity(col).add_child(sec);
-    let t = ctl_toggle(
-        commands,
-        true,
-        |w| w.resource::<EditorSettings>().ui_preview_by_default,
-        |w, &v| w.resource_mut::<EditorSettings>().ui_preview_by_default = v,
-    );
-    settings_row(commands, fonts, body, 0, &tr("common.preview"), t);
     // New scripts and UI templates: a commented starter that shows the hooks and
     // a laid-out panel, or the bare minimum that works. Off is *minimal*, not
     // empty — a `.rs` without `renzora::script!` exports no entry point and a
@@ -237,7 +230,7 @@ pub(crate) fn tab_interface(
         commands,
         fonts,
         body,
-        1,
+        0,
         &renzora_lang_api::t_or("settings.new_file_boilerplate", "Boilerplate in new files"),
         t,
     );
@@ -260,7 +253,7 @@ pub(crate) fn tab_interface(
             w.resource_mut::<EditorSettings>().bottom_panel_reopen_after_drag = i == 0;
         },
     );
-    settings_row(commands, fonts, body, 0, &tr("settings.row.bottom_drag"), dd);
+    settings_row(commands, fonts, body, 1, &tr("settings.row.bottom_drag"), dd);
     note_row(commands, fonts, body, &tr("settings.hint.bottom_drag"));
 }
 

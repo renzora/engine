@@ -1,26 +1,34 @@
-//! The one mesh a shape draws with: its fill and every effect round it.
+//! The one mesh a shape draws with.
 //!
-//! The layers are drawn in this order, and a blended draw keeps triangle order
-//! within a mesh, so each sits over the one before:
+//! **Almost always a single quad.** It covers the shape and everything it
+//! draws round it (glow, outside stroke, shadows) plus a little margin for the
+//! smoothed edge, and the shader shades every pixel of it from that pixel's
+//! signed distance to the outline (see `shape2d.wesl`). One distance gives the
+//! fill a smooth edge at any zoom, places the stroke, and fades the glow and
+//! the shadows, so they all agree on where the edge is, and the edge is the
+//! exact outline the picker and the point handles use.
 //!
-//! 1. the drop shadow, a rectangle over the moved shape and its blur;
+//! **A layered mesh for outlines too long for the shader** (more than
+//! `MAX_OUTLINE_POINTS`, a large hand-drawn hill). Drawn in this order, and a
+//! blended draw keeps triangle order within a mesh, so each sits over the one
+//! before:
+//!
+//! 1. the shadows, each a rectangle over the moved shape and its blur;
 //! 2. the glow, a rectangle over the shape and its size;
-//! 3. the fill;
+//! 3. the fill, triangulated, its edge as sharp as the triangles;
 //! 4. the stroke, a ring of its width along the outline.
 //!
-//! The shadow and glow are only where they can reach: the shader shapes them
-//! by each pixel's distance from the outline (see `ShapeOutline`).
-//!
-//! Every vertex says which layer it is in through its vertex colour, which the
-//! shader reads as data rather than colour: `x, y` its position in the shape's
-//! own frame (where a gradient and the distances are worked out) and `z` the
-//! layer. Bevy's 2D mesh pipeline has no second UV set to carry this in; it
-//! does pass a vertex colour through untouched.
+//! Every vertex says what it is through its vertex colour, which the shader
+//! reads as data rather than colour: `x, y` its position in the shape's own
+//! frame, `z` the layer, `w` which shadow. Bevy's 2D mesh pipeline has no
+//! second UV set to carry this in; it does pass a vertex colour through
+//! untouched.
 
 use bevy::asset::RenderAssetUsages;
 use bevy::mesh::{Indices, PrimitiveTopology};
 use bevy::prelude::*;
 
+use crate::material::MAX_OUTLINE_POINTS;
 use crate::outline::triangulate;
 use crate::style::StrokeAlign;
 use crate::Shape2d;
@@ -30,6 +38,12 @@ pub(crate) const FILL: f32 = 0.0;
 pub(crate) const STROKE: f32 = 1.0;
 pub(crate) const GLOW: f32 = 2.0;
 pub(crate) const SHADOW: f32 = 3.0;
+/// The whole shape, worked out per pixel from the outline.
+pub(crate) const WHOLE: f32 = 4.0;
+
+/// How far past everything it draws the quad reaches, in world units: room
+/// for the outer half of the smoothed edge.
+const EDGE_MARGIN: f32 = 2.0;
 
 /// The sharpest a mitred stroke corner may get before it is cut short: four
 /// times the stroke's width, past which a spike would shoot far off a thin
@@ -44,9 +58,9 @@ struct Builder {
 }
 
 impl Builder {
-    fn vertex(&mut self, at: Vec2, layer: f32) -> u32 {
+    fn vertex(&mut self, at: Vec2, layer: f32, extra: f32) -> u32 {
         self.positions.push([at.x, at.y, 0.0]);
-        self.data.push([at.x, at.y, layer, 0.0]);
+        self.data.push([at.x, at.y, layer, extra]);
         (self.positions.len() - 1) as u32
     }
 
@@ -54,16 +68,16 @@ impl Builder {
     fn fill(&mut self, outline: &[Vec2], layer: f32) {
         let base = self.positions.len() as u32;
         for p in outline {
-            self.vertex(*p, layer);
+            self.vertex(*p, layer, 0.0);
         }
         self.indices.extend(triangulate(outline).into_iter().map(|i| base + i));
     }
 
     /// A rectangle from `lo` to `hi`, as one layer.
-    fn rect(&mut self, lo: Vec2, hi: Vec2, layer: f32) {
+    fn rect(&mut self, lo: Vec2, hi: Vec2, layer: f32, extra: f32) {
         let base = self.positions.len() as u32;
         for p in [lo, Vec2::new(hi.x, lo.y), hi, Vec2::new(lo.x, hi.y)] {
-            self.vertex(p, layer);
+            self.vertex(p, layer, extra);
         }
         self.indices.extend([0, 1, 2, 0, 2, 3].map(|i| base + i));
     }
@@ -78,8 +92,8 @@ impl Builder {
         }
         let base = self.positions.len() as u32;
         for (at, dir) in &samples {
-            self.vertex(*at + *dir * inner, layer);
-            self.vertex(*at + *dir * outer, layer);
+            self.vertex(*at + *dir * inner, layer, 0.0);
+            self.vertex(*at + *dir * outer, layer, 0.0);
         }
         let n = samples.len() as u32;
         for k in 0..n {
@@ -147,18 +161,29 @@ fn ring_samples(outline: &[Vec2]) -> Vec<(Vec2, Vec2)> {
         .collect()
 }
 
+/// Whether `outline` is drawn as the one per-pixel quad.
+pub(crate) fn drawn_whole(outline: &[Vec2]) -> bool {
+    (3..=MAX_OUTLINE_POINTS).contains(&outline.len())
+}
+
 /// The mesh for `shape`, whose fill is `outline` (counter-clockwise).
 pub(crate) fn shape_mesh(shape: &Shape2d, outline: &[Vec2]) -> Mesh {
     let mut b = Builder::default();
     let (lo, hi) = bounds(outline);
-    let shadow = &shape.shadow;
-    if shadow.enabled {
+    if drawn_whole(outline) {
+        let pad = shape.reach() + Vec2::splat(EDGE_MARGIN);
+        b.rect(lo - pad, hi + pad, WHOLE, 0.0);
+        return b.into_mesh(shape);
+    }
+    // Drawn last first, so the first shadow ends up on top, as CSS stacks them.
+    let shadows: Vec<_> = shape.shadows().collect();
+    for (i, shadow) in shadows.iter().enumerate().rev() {
         let reach = Vec2::splat(shadow.blur.max(0.0) + 1.0);
-        b.rect(lo + shadow.offset - reach, hi + shadow.offset + reach, SHADOW);
+        b.rect(lo + shadow.offset - reach, hi + shadow.offset + reach, SHADOW, i as f32);
     }
     if shape.glow.enabled && shape.glow.size > 0.0 {
         let reach = Vec2::splat(shape.glow.size + 1.0);
-        b.rect(lo - reach, hi + reach, GLOW);
+        b.rect(lo - reach, hi + reach, GLOW, 0.0);
     }
     b.fill(outline, FILL);
     let stroke = &shape.stroke;
@@ -194,51 +219,60 @@ mod tests {
         Shape2d { size: Vec2::splat(10.0), ..default() }
     }
 
+    /// A hill outline too long for the shader, so the layered mesh is used.
+    fn long_hill() -> Shape2d {
+        let mut points: Vec<Vec2> = (0..=400).map(|i| Vec2::new(i as f32, 20.0 + (i as f32 * 0.1).sin() * 5.0)).collect();
+        points.push(Vec2::new(400.0, 0.0));
+        points.push(Vec2::new(0.0, 0.0));
+        Shape2d::polygon(points)
+    }
+
     #[test]
-    fn a_plain_shape_is_only_its_fill() {
-        let s = square();
+    fn a_shape_is_one_quad_padded_for_its_edge_and_effects() {
+        let mut s = square();
         let mesh = shape_mesh(&s, &s.outline());
         assert_eq!(mesh.count_vertices(), 4);
+        let d = data(&mesh);
+        assert!(d.iter().all(|v| v[2] == WHOLE));
+        assert!(d.iter().all(|v| v[0].abs() == 5.0 + EDGE_MARGIN));
+
+        s.glow.enabled = true;
+        s.glow.size = 8.0;
+        let d = data(&shape_mesh(&s, &s.outline()));
+        assert!(d.iter().all(|v| v[0].abs() == 5.0 + 8.0 + EDGE_MARGIN));
+    }
+
+    #[test]
+    fn a_long_outline_keeps_the_layered_mesh() {
+        let s = long_hill();
+        let outline = s.outline();
+        assert!(!drawn_whole(&outline));
+        let mesh = shape_mesh(&s, &outline);
         assert!(data(&mesh).iter().all(|d| d[2] == FILL));
     }
 
     #[test]
-    fn a_centred_stroke_straddles_the_outline_with_square_corners() {
-        let mut s = square();
-        s.stroke.enabled = true;
-        s.stroke.width = 2.0;
-        let mesh = shape_mesh(&s, &s.outline());
-        let stroke: Vec<Vec2> = data(&mesh).iter().filter(|d| d[2] == STROKE).map(|d| Vec2::new(d[0], d[1])).collect();
-        // Mitred: the outer corner is the corner of a 12 x 12 square.
-        assert!(stroke.iter().any(|p| (p.x - 6.0).abs() < 1e-4 && (p.y - 6.0).abs() < 1e-4));
-        assert!(stroke.iter().any(|p| (p.x - 4.0).abs() < 1e-4 && (p.y - 4.0).abs() < 1e-4));
-    }
-
-    #[test]
-    fn the_glow_covers_everywhere_it_can_reach() {
-        let mut s = square();
-        s.glow.enabled = true;
-        s.glow.size = 3.0;
-        let mesh = shape_mesh(&s, &s.outline());
-        let glow: Vec<Vec2> = data(&mesh).into_iter().filter(|d| d[2] == GLOW).map(|d| Vec2::new(d[0], d[1])).collect();
-        assert_eq!(glow.len(), 4);
-        assert!(glow.iter().all(|p| p.x.abs() >= 8.0 && p.y.abs() >= 8.0));
-    }
-
-    #[test]
-    fn the_shadow_is_drawn_first_and_the_stroke_last() {
-        let mut s = square();
+    fn layered_shadows_are_drawn_first_the_first_on_top_and_the_stroke_last() {
+        let mut s = long_hill();
         s.shadow.enabled = true;
+        s.more_shadows = vec![crate::ShapeShadow { enabled: true, ..default() }];
         s.stroke.enabled = true;
         let mesh = shape_mesh(&s, &s.outline());
         let d = data(&mesh);
         let Some(Indices::U32(indices)) = mesh.indices() else { panic!() };
-        let layers: Vec<f32> = indices.chunks(3).map(|t| d[t[0] as usize][2]).collect();
-        assert_eq!(layers.first(), Some(&SHADOW));
-        assert_eq!(layers.last(), Some(&STROKE));
-        assert!(layers.windows(2).all(|w| w[0] == w[1] || [SHADOW, GLOW, FILL, STROKE].iter().position(|l| *l == w[0]) < [SHADOW, GLOW, FILL, STROKE].iter().position(|l| *l == w[1])));
-        // The shadow covers the moved shape and its blur.
-        let bottom = d.iter().filter(|v| v[2] == SHADOW).fold(f32::MAX, |m, v| m.min(v[1]));
-        assert!(bottom <= -5.0 + s.shadow.offset.y - s.shadow.blur);
+        let layers: Vec<(f32, f32)> = indices.chunks(3).map(|t| (d[t[0] as usize][2], d[t[0] as usize][3])).collect();
+        assert_eq!(layers.first(), Some(&(SHADOW, 1.0)), "the second shadow is drawn under the first");
+        assert_eq!(layers.last().map(|l| l.0), Some(STROKE));
+    }
+
+    #[test]
+    fn a_centred_stroke_ring_straddles_the_outline_with_square_corners() {
+        let mut b = Builder::default();
+        let s = square();
+        b.ring(&s.outline(), -1.0, 1.0, STROKE);
+        let ring: Vec<Vec2> = b.data.iter().map(|d| Vec2::new(d[0], d[1])).collect();
+        // Mitred: the outer corner is the corner of a 12 x 12 square.
+        assert!(ring.iter().any(|p| (p.x - 6.0).abs() < 1e-4 && (p.y - 6.0).abs() < 1e-4));
+        assert!(ring.iter().any(|p| (p.x - 4.0).abs() < 1e-4 && (p.y - 4.0).abs() < 1e-4));
     }
 }

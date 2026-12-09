@@ -5,11 +5,12 @@ edition = "2021"
 description = "Filled 2D shapes: rectangles, ellipses, regular polygons and free polygons drawn as 2D meshes, in a solid colour or a repeating texture. Runtime half; the Add Entity entries, the inspector card and the in-view point editing are in the nested renzora_shape_2d_editor crate."
 
 [dependencies]
+# The shape's data and outline geometry; this crate is only its renderer.
+renzora_shape_api = { path = "../api/renzora_shape_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 # Node2d (what makes a shape a 2D node) and the pick outline the 2D picker reads.
 renzora_scene_api = { path = "../api/renzora_scene_api" }
 bevy = { workspace = true }
-serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]
 # tests/shaders.rs compiles shape2d.wesl against Bevy's own shader libraries

@@ -1,0 +1,146 @@
+//! Game UI drawn as 2D: its boxes as [`Shape2d`]s, its text as glyph sprites,
+//! under a 2D camera of its own laid over the camera the UI belongs to.
+//!
+//! # Why
+//!
+//! Drawn by bevy_ui, a game UI box can only be what bevy_ui draws: a rounded
+//! rectangle, an image, a line of text. Game UI wants more: a button that is a
+//! shape you can edit point by point, a panel masked to an outline, sparks
+//! coming off a button, a video behind the menu. Those are what the 2D renderer
+//! already does for level art, so the UI is drawn by it, in a 2D pass of its
+//! own, and anything a 2D scene can hold can live in the UI.
+//!
+//! # How
+//!
+//! bevy_ui still does the layout and the hit testing; only its drawing is
+//! replaced. A canvas drawn this way is pointed at a *layout camera*
+//! (`cameras`): a plain [`Camera`] with the same target and viewport as the
+//! camera the UI belongs to, never switched on and neither `Camera2d` nor
+//! `Camera3d`, so bevy_ui lays the tree out and tests the pointer against it
+//! but draws none of it. Beside it a *draw camera*, a `Camera2d` drawing one
+//! render layer over the same target, shows what `paint` and `text` put on
+//! that layer:
+//!
+//! - `paint` gives each box hidden 2D entities that copy its look from the
+//!   components bevy_ui would have drawn (background, border, shadow,
+//!   gradients, image, outline, markup's `shape`). Copying from those, rather
+//!   than from the markup, is what keeps hover colours, fades and every widget
+//!   built from plain boxes working without each one knowing about this.
+//! - `text` hands bevy_ui's own laid-out glyphs to the sprite renderer, so the
+//!   text is the very same glyphs in the very same places.
+//!
+//! The world is in the target's physical pixels, x right and y up, with the
+//! viewport's top-left corner at the origin, so a box's place is its
+//! [`UiGlobalTransform`](bevy::ui::UiGlobalTransform) with y turned over. Depth
+//! is the box's place in bevy_ui's stacking order, so the 2D pass sorts boxes
+//! exactly as bevy_ui would have.
+//!
+//! # When it does not
+//!
+//! A canvas that holds something this cannot draw yet stays on bevy_ui, whole
+//! (`classify`): a widget with a shader of its own (colour pickers, gauges,
+//! charts, the script canvas), a text field, a sliced or tiled image. So does
+//! every canvas when no 2D shape renderer is installed (a dedicated server, an
+//! export without 2D), and a world-space canvas, which renders through a
+//! camera of its own.
+
+mod cameras;
+mod classify;
+mod paint;
+mod text;
+
+use bevy::prelude::*;
+
+pub use cameras::{GameUiLayoutCameras, GameUiWorldView, InGameWindow};
+
+/// On a canvas drawn as 2D, with the index of the layer it is drawn on (from
+/// [`renzora_viewport_api::GAME_UI_DRAW_LAYER_BASE`]). Written by `cameras`;
+/// not saved.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DrawnAs2d {
+    pub layer: usize,
+}
+
+impl DrawnAs2d {
+    pub fn render_layers(self) -> bevy::camera::visibility::RenderLayers {
+        bevy::camera::visibility::RenderLayers::layer(renzora_viewport_api::GAME_UI_DRAW_LAYER_BASE + self.layer)
+    }
+}
+
+/// Where the 2D copies of game UI are brought up to date: after bevy_ui's
+/// layout and text.
+///
+/// That is necessarily after transforms propagate and shapes are built,
+/// because bevy_ui's whole chain runs after camera updates, which run after
+/// propagation. Ordering this before either is a schedule cycle, and a cycle
+/// in `PostUpdate` takes the whole app down. So the copies write their own
+/// `GlobalTransform` (they are roots with no children, so propagation has
+/// nothing to add), and a changed look is built into a shape the next frame.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GameUiDrawSet;
+
+pub(crate) fn register(app: &mut App) {
+    app.configure_sets(PostUpdate, GameUiDrawSet.after(bevy::ui::UiSystems::PostLayout));
+    classify::register(app);
+    cameras::register(app);
+    paint::register(app);
+    text::register(app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The ordering here sits among bevy_ui's, the camera update and transform
+    /// propagation. A cycle among them fails only when `PostUpdate` is first
+    /// built, and in the editor that took every system in it down (the
+    /// window came up blank), so it is built here.
+    #[test]
+    fn post_update_has_no_ordering_cycle() {
+        assert_eq!(build_post_update(|_| {}), Ok(()));
+        // The ordering that once took the editor down, to show this would
+        // have caught it.
+        let old = build_post_update(|app| {
+            app.configure_sets(PostUpdate, GameUiDrawSet.before(TransformSystems::Propagate));
+        });
+        assert!(old.is_err());
+    }
+
+    /// Build `PostUpdate` with bevy_ui and this module, without running it.
+    fn build_post_update(extra: impl FnOnce(&mut App)) -> Result<(), String> {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin::default(),
+            bevy::window::WindowPlugin { primary_window: None, ..default() },
+            bevy::input::InputPlugin,
+            TransformPlugin,
+            bevy::camera::CameraPlugin,
+            bevy::text::TextPlugin,
+            bevy::ui::UiPlugin,
+        ));
+        app.init_asset::<Image>();
+        app.init_resource::<renzora_shape_api::ShapeRenderer>();
+        app.configure_sets(PostUpdate, renzora_shape_api::ShapeBuildSet.before(TransformSystems::Propagate));
+        // What `renzora_planar_reflection` adds, which puts transform
+        // propagation ahead of the camera update and so of all of bevy_ui.
+        // Bevy alone leaves them unordered, which is why the cycle never
+        // showed outside the full engine.
+        #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+        struct BetweenPropagateAndCameras;
+        app.configure_sets(
+            PostUpdate,
+            BetweenPropagateAndCameras
+                .after(TransformSystems::Propagate)
+                .before(bevy::camera::CameraUpdateSystems),
+        );
+        app.add_systems(PostUpdate, (|| {}).in_set(BetweenPropagateAndCameras));
+        register(&mut app);
+        extra(&mut app);
+        let world = app.world_mut();
+        world.resource_scope(|world, mut schedules: Mut<bevy::ecs::schedule::Schedules>| {
+            let schedule = schedules.get_mut(PostUpdate).ok_or_else(|| "no PostUpdate".to_string())?;
+            schedule.initialize(world).map(|_| ()).map_err(|e| format!("{e:?}"))
+        })
+    }
+}

@@ -182,6 +182,8 @@ pub(crate) fn header_groups(
     commands.entity(iso_grid_2d).insert(TwoDOnly);
     let zoom_2d = camera::build_zoom_2d_menu(commands, fonts);
     commands.entity(zoom_2d).insert(TwoDOnly);
+    // In both views, one switch for both.
+    let game_ui = snap::game_ui_toggle(commands, fonts);
 
     let gap5 = gap(commands, 6.0);
     let cam_speed = snap::cam_speed_widget(commands, fonts);
@@ -240,6 +242,7 @@ pub(crate) fn header_groups(
         (group(commands, "hdr-snaps", 2.0, &[translate, rotate, scale, pixel_snap_2d, smart_snap_2d, grid_2d, iso_grid_2d]), "snaps"),
         (group(commands, "hdr-display", 2.0, &[options_dd]), "display"),
         (group(commands, "hdr-overlay-2d", 2.0, &[overlay_2d_dd, zoom_2d]), "overlay_2d"),
+        (group(commands, "hdr-game-ui", 2.0, &[game_ui]), "game_ui"),
     ]
 }
 

@@ -62,6 +62,8 @@ pub enum EditorAction {
     ToggleWireframe,
     ToggleLighting,
     ToggleGrid,
+    /// Show or hide the game's UI over the viewport, in 2D and 3D alike.
+    ToggleGameUi,
     /// Reset the editor UI scale (DPI) back to 100%.
     ResetUiScale,
 
@@ -158,6 +160,7 @@ impl EditorAction {
             EditorAction::ToggleWireframe => "Toggle Wireframe",
             EditorAction::ToggleLighting => "Toggle Lighting",
             EditorAction::ToggleGrid => "Toggle Grid",
+            EditorAction::ToggleGameUi => "Toggle Game UI",
             EditorAction::ResetUiScale => "Reset UI Scale",
             EditorAction::PlayStop => "Play/Stop",
             EditorAction::ViewFront => "View Front",
@@ -261,6 +264,7 @@ impl EditorAction {
             | EditorAction::ToggleWireframe
             | EditorAction::ToggleLighting
             | EditorAction::ToggleGrid
+            | EditorAction::ToggleGameUi
             | EditorAction::ResetUiScale
             | EditorAction::ViewFront
             | EditorAction::ViewBack
@@ -341,6 +345,7 @@ impl EditorAction {
             EditorAction::ToggleWireframe,
             EditorAction::ToggleLighting,
             EditorAction::ToggleGrid,
+            EditorAction::ToggleGameUi,
             EditorAction::ResetUiScale,
             EditorAction::ViewFront,
             EditorAction::ViewBack,
@@ -574,6 +579,7 @@ impl Default for KeyBindings {
             EditorAction::ToggleGrid,
             KeyBinding::new(KeyCode::KeyG).ctrl(),
         );
+        bindings.insert(EditorAction::ToggleGameUi, KeyBinding::new(KeyCode::KeyU).ctrl());
         bindings.insert(
             EditorAction::ResetUiScale,
             KeyBinding::new(KeyCode::Digit0).ctrl(),

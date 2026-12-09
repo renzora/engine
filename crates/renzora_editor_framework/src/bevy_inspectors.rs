@@ -1864,6 +1864,18 @@ fn ambient_light_entry() -> InspectorEntry {
     }
 }
 
+/// Whether the entity is a scene UI node, built from its `UiMarkup`.
+///
+/// Its text components are rebuilt from the markup and are not saved, so the
+/// generic text sections, which edit those components, would make changes that
+/// look applied and are gone after a save. Ember's own sections edit the markup
+/// and stand in for them.
+fn is_scene_ui_node(world: &World, entity: Entity) -> bool {
+    world
+        .get::<renzora_ember::game_ui::components::UiMarkup>(entity)
+        .is_some()
+}
+
 /// Bevy `TextFont` (the per-entity font of any text component). The fields are
 /// empty — a native drawer (`renzora_inspector`, `type_id = "text_font"`) renders
 /// the font picker (bound to the shared `FontRegistry`) + size.
@@ -1873,7 +1885,7 @@ fn text_font_entry() -> InspectorEntry {
         display_name: "Text Font",
         icon: "text-aa",
         category: "rendering",
-        has_fn: |world, entity| world.get::<TextFont>(entity).is_some(),
+        has_fn: |world, entity| world.get::<TextFont>(entity).is_some() && !is_scene_ui_node(world, entity),
         add_fn: Some(|world, entity| {
             world.entity_mut(entity).insert(TextFont::default());
         }),
@@ -1897,7 +1909,8 @@ fn text_rich_entry() -> InspectorEntry {
         icon: "text-t",
         category: "rendering",
         has_fn: |world, entity| {
-            world.get::<Text>(entity).is_some() || world.get::<Text2d>(entity).is_some()
+            (world.get::<Text>(entity).is_some() || world.get::<Text2d>(entity).is_some())
+                && !is_scene_ui_node(world, entity)
         },
         add_fn: None,
         remove_fn: None,

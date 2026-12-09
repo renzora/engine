@@ -1,4 +1,5 @@
-//! Inspector entries for bevy_ui style components, gated on [`MarkupSource`].
+//! Inspector entries for bevy_ui style components, gated on [`MarkupSource`]
+//! or, for a scene UI node, [`UiMarkup`].
 //!
 //! Every `set_fn` does two things:
 //!
@@ -19,8 +20,9 @@ use bevy::ui::{
 };
 use renzora_editor_api::{AppEditorExt, FieldDef, FieldType, FieldValue, InspectorEntry};
 
+use renzora_ember::game_ui::components::UiMarkup;
 use renzora_ember::markup::provenance::{MarkupImage, MarkupSource};
-use renzora_ember::markup::writeback::write_attr_to_markup;
+use renzora_ember::markup::writeback::{write_attr_to_markup, write_content_to_markup};
 
 /// Build a `FieldDef` for a `Val`-typed `Node` field. Macro instead of a
 /// helper fn because `FieldDef::set_fn` is a `fn` pointer and so cannot
@@ -94,10 +96,58 @@ impl Plugin for HuiInspectorPlugin {
         app.register_inspector(text_color_entry())
             .inspector_reads::<MarkupSource>("hui_text_color")
             .inspector_reads::<TextColor>("hui_text_color");
+        app.register_inspector(text_content_entry())
+            .inspector_reads::<UiMarkup>("hui_text_content")
+            .inspector_reads::<Text>("hui_text_content");
         // The Source field shows a constant empty slot, so only `has_fn` reads.
         app.register_inspector(image_node_entry())
             .inspector_reads::<MarkupSource>("hui_image_node")
             .inspector_reads::<MarkupImage>("hui_image_node");
+        crate::style_inspector::register(app);
+    }
+}
+
+/// What a text element says. The only other place to change it was the generic
+/// Rich Text section, which edits the live `Text` and not the markup.
+///
+/// A scene node shows its markup's text, not the rendered one, so a binding
+/// such as `{{ Name }}` reads as written rather than as whatever it happens to
+/// resolve to in the editor.
+fn text_content_entry() -> InspectorEntry {
+    InspectorEntry {
+        type_id: "hui_text_content",
+        display_name: "Text",
+        icon: "text-t",
+        category: "ui",
+        has_fn: |world, entity| has_markup_source(world, entity) && world.get::<Text>(entity).is_some(),
+        add_fn: None,
+        remove_fn: None,
+        is_enabled_fn: None,
+        set_enabled_fn: None,
+        fields: vec![FieldDef {
+            name: "Content",
+            field_type: FieldType::String,
+            get_fn: |world, entity| {
+                let text = match world.get::<UiMarkup>(entity) {
+                    Some(markup) => markup.text.clone(),
+                    None => world.get::<Text>(entity)?.0.clone(),
+                };
+                Some(FieldValue::String(text))
+            },
+            set_fn: |world, entity, val| {
+                if let FieldValue::String(s) = val {
+                    // A scene node is rebuilt from its markup, which resolves a
+                    // binding; writing the raw text into `Text` as well would
+                    // show `{{ ... }}` until then.
+                    if world.get::<UiMarkup>(entity).is_none() {
+                        if let Some(mut t) = world.get_mut::<Text>(entity) {
+                            t.0 = s.clone();
+                        }
+                    }
+                    write_content_to_markup(world, entity, &s);
+                }
+            },
+        }],
     }
 }
 
@@ -105,8 +155,13 @@ impl Plugin for HuiInspectorPlugin {
 
 /// Only show the HUI inspectors on entities that came from markup. Legacy
 /// `UiWidget` spawns keep their existing inspectors so we don't double up.
+///
+/// A scene UI node ([`UiMarkup`]) counts. It has no `MarkupSource`, so it was
+/// shown only the generic sections, which write the live components and not
+/// the markup: an edit there looked applied and was gone after a save, since a
+/// save keeps the markup and drops what was built from it.
 fn has_markup_source(world: &World, entity: Entity) -> bool {
-    world.get::<MarkupSource>(entity).is_some()
+    world.get::<MarkupSource>(entity).is_some() || world.get::<UiMarkup>(entity).is_some()
 }
 
 /// `[r, g, b]` (sRGB linear floats, alpha-less) → `"#RRGGBB"` — the form
@@ -220,6 +275,8 @@ fn ui_rect_to_string(rect: UiRect) -> String {
     if t == r && r == b && b == l {
         t
     } else if t == b && l == r {
+        // Vertical first, as CSS and the markup parser read it; this text is
+        // what gets written back into the markup.
         format!("{} {}", t, l)
     } else {
         format!("{} {} {} {}", t, r, b, l)
@@ -230,6 +287,8 @@ fn string_to_ui_rect(s: &str) -> Option<UiRect> {
     let parts: Vec<Val> = s.split_whitespace().filter_map(string_to_val).collect();
     match parts.as_slice() {
         [all] => Some(UiRect::all(*all)),
+        // The parser's order (see `ui_rect_to_string`), so the box set here
+        // and the text written into the markup mean the same thing.
         [v, h] => Some(UiRect::axes(*h, *v)),
         [t, r, b, l] => Some(UiRect {
             top: *t,
@@ -822,5 +881,21 @@ fn image_node_entry() -> InspectorEntry {
                 }
             },
         }],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The two-value form means what the markup parser makes of it
+    /// (`vertical horizontal`, as in CSS, pinned in bevy_hui's own
+    /// `parse_ui_rect` tests), so typing it in the Inspector and rebuilding
+    /// from the markup agree.
+    #[test]
+    fn two_value_rect_matches_the_parser() {
+        let rect = string_to_ui_rect("14px 18px").expect("parses");
+        assert_eq!(rect, UiRect::axes(Val::Px(18.0), Val::Px(14.0)));
+        assert_eq!(ui_rect_to_string(rect), "14px 18px");
     }
 }

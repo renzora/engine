@@ -1,88 +1,134 @@
 //! The material a shape is drawn with: its fill (a colour or gradient, times a
-//! texture repeated in world units) and the colours of its stroke, glow and
-//! shadow. See `shape2d.wesl` for how the layers are told apart, and why the
-//! repeat is in the shader.
+//! texture repeated in world units), its stroke, glow and shadows. See
+//! `shape2d.wesl` for how they are drawn, and why the repeat is in the shader.
 
 use bevy::prelude::*;
 use bevy::render::render_resource::{AsBindGroup, ShaderType};
 use bevy::shader::ShaderRef;
 use bevy::sprite_render::{AlphaMode2d, Material2d};
 
-use crate::style::GradientKind;
+use crate::style::{GradientKind, ShapeGradient, StrokeAlign, MAX_GRADIENT_STOPS, MAX_SHADOWS};
 use crate::Shape2d;
 
 pub const SHADER: &str = "embedded://renzora_shape_2d/shape2d.wesl";
 
+/// One gradient, packed for the shader.
+#[derive(Clone, Copy, Debug, Default, ShaderType)]
+pub struct GradientParams {
+    /// The stops' colours, sRGB, alpha straight: a gradient is blended in
+    /// sRGB, as drawing programs blend one, so its middle is not washed out;
+    /// the shader turns the result linear.
+    pub colors: [Vec4; MAX_GRADIENT_STOPS],
+    /// The stops' positions, four to a slot.
+    pub positions: [Vec4; MAX_GRADIENT_STOPS / 4],
+    /// In the shape's own frame: a linear gradient's start and end points
+    /// (`xy`, `zw`), a radial one's centre (`xy`) and radius (`z`), or a
+    /// conic one's centre (`xy`) and starting angle in radians (`z`).
+    pub geometry: Vec4,
+    /// `x`: the kind (0 flat, 1 linear, 2 radial, 3 conic). `y`: how many
+    /// stops.
+    pub info: Vec4,
+}
+
+impl GradientParams {
+    /// `gradient` across a shape bounded by `lo`..`hi`, starting at `start`
+    /// (the colour a two-colour gradient begins with). A flat gradient is the
+    /// one stop `start`.
+    pub fn of(gradient: &ShapeGradient, start: [f32; 4], lo: Vec2, hi: Vec2) -> Self {
+        let (center, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
+        let (kind, geometry) = match gradient.kind {
+            GradientKind::None => (0.0, Vec4::ZERO),
+            GradientKind::Linear => {
+                // From one side of the bounds to the other along the angle,
+                // so the end colours land on the shape's edges.
+                let dir = Vec2::from_angle(gradient.angle.to_radians());
+                let reach = (half.x * dir.x).abs() + (half.y * dir.y).abs();
+                let (a, b) = (center - dir * reach, center + dir * reach);
+                (1.0, Vec4::new(a.x, a.y, b.x, b.y))
+            }
+            GradientKind::Radial => (2.0, Vec4::new(center.x, center.y, half.max_element().max(0.001), 0.0)),
+            GradientKind::Conic => (3.0, Vec4::new(center.x, center.y, gradient.angle.to_radians(), 0.0)),
+        };
+        let stops =
+            if gradient.kind == GradientKind::None { vec![crate::GradientStop::new(start, 0.0)] } else { gradient.resolved_stops(start) };
+        let mut out = Self { geometry, info: Vec4::new(kind, stops.len() as f32, 0.0, 0.0), ..default() };
+        for (i, s) in stops.iter().enumerate() {
+            out.colors[i] = Vec4::from_array(s.color);
+            out.positions[i / 4][i % 4] = s.position;
+        }
+        out
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, ShaderType)]
 pub struct ShapeParams {
-    /// The fill colour, or where a gradient starts. sRGB, alpha straight: a
-    /// gradient is blended in sRGB, as drawing programs blend one, so its
-    /// middle is not washed out; the shader turns the result linear.
-    pub color: Vec4,
-    /// Where a gradient ends. sRGB, alpha straight.
-    pub end_color: Vec4,
-    /// Linear RGBA, alpha straight.
-    pub stroke_color: Vec4,
+    pub fill: GradientParams,
+    pub stroke: GradientParams,
     /// Linear RGBA, alpha straight.
     pub glow_color: Vec4,
-    /// Linear RGBA, alpha straight.
-    pub shadow_color: Vec4,
-    /// In the shape's own frame: a linear gradient's start and end points
-    /// (`xy`, `zw`), or a radial one's centre (`xy`) and radius (`z`).
-    pub gradient: Vec4,
-    /// `x`: the gradient's kind (0 none, 1 linear, 2 radial). `y`: opacity.
+    /// Linear RGBA, alpha straight, the first shadow drawn on top.
+    pub shadow_colors: [Vec4; MAX_SHADOWS],
+    /// Each shadow's offset (`xy`) and blur (`z`).
+    pub shadow_geometry: [Vec4; MAX_SHADOWS],
+    /// `x`: opacity. `y`: how many shadows. `z`: the glow's size (0 for
+    /// none).
     pub settings: Vec4,
-    /// `x`: the glow's size. `y`: the shadow's blur. `zw`: the shadow's
-    /// offset.
-    pub effects: Vec4,
+    /// Where the stroke's band runs, as distances from the outline (negative
+    /// inside): from `x` to `y`. `z`: 1 when there is a stroke.
+    pub stroke_band: Vec4,
+    /// A [`crate::ShapeClip`] rectangle in world units: `xy` its lower corner,
+    /// `zw` its upper one. All zero (the default) is no clip, which the shader
+    /// tells by `z` not being past `x`.
+    pub clip: Vec4,
 }
 
 impl ShapeParams {
     pub fn of(shape: &Shape2d) -> Self {
         let linear = |c: [f32; 4]| Color::srgba(c[0], c[1], c[2], c[3]).to_linear().to_vec4();
         let (lo, hi) = shape.bounds().unwrap_or_default();
-        let (center, half) = ((lo + hi) * 0.5, (hi - lo) * 0.5);
-        let (kind, gradient) = match shape.gradient.kind {
-            GradientKind::None => (0.0, Vec4::ZERO),
-            GradientKind::Linear => {
-                // From one side of the bounds to the other along the angle,
-                // so the end colours land on the shape's edges.
-                let dir = Vec2::from_angle(shape.gradient.angle.to_radians());
-                let reach = (half.x * dir.x).abs() + (half.y * dir.y).abs();
-                let (a, b) = (center - dir * reach, center + dir * reach);
-                (1.0, Vec4::new(a.x, a.y, b.x, b.y))
-            }
-            GradientKind::Radial => (2.0, Vec4::new(center.x, center.y, half.max_element().max(0.001), 0.0)),
-        };
-        Self {
-            color: Vec4::from_array(shape.color),
-            end_color: Vec4::from_array(shape.gradient.end_color),
-            stroke_color: linear(shape.stroke.color),
+        let mut out = Self {
+            fill: GradientParams::of(&shape.gradient, shape.color, lo, hi),
+            stroke: GradientParams::of(&shape.stroke.gradient, shape.stroke.color, lo, hi),
             glow_color: linear(shape.glow.color),
-            shadow_color: linear(shape.shadow.color),
-            gradient,
-            settings: Vec4::new(kind, shape.opacity.clamp(0.0, 1.0), 0.0, 0.0),
-            effects: Vec4::new(
-                shape.glow.size.max(0.0),
-                shape.shadow.blur.max(0.0),
-                shape.shadow.offset.x,
-                shape.shadow.offset.y,
-            ),
+            ..default()
+        };
+        let mut count = 0;
+        for (i, s) in shape.shadows().enumerate() {
+            out.shadow_colors[i] = linear(s.color);
+            out.shadow_geometry[i] = Vec4::new(s.offset.x, s.offset.y, s.blur.max(0.0), 0.0);
+            count = i + 1;
         }
+        let glow = if shape.glow.enabled { shape.glow.size.max(0.0) } else { 0.0 };
+        out.settings = Vec4::new(shape.opacity.clamp(0.0, 1.0), count as f32, glow, 0.0);
+        let stroke = &shape.stroke;
+        if stroke.enabled && stroke.width > 0.0 {
+            let w = stroke.width;
+            let (inner, outer) = match stroke.align {
+                StrokeAlign::Inside => (-w, 0.0),
+                StrokeAlign::Center => (-w * 0.5, w * 0.5),
+                StrokeAlign::Outside => (0.0, w),
+            };
+            out.stroke_band = Vec4::new(inner, outer, 1.0, 0.0);
+        }
+        out
     }
 }
 
-/// The most outline points the glow and shadow measure against.
+/// The most outline points the shader measures against. A shape whose
+/// outline fits is drawn as one quad whose every pixel is shaded from its
+/// distance to the outline; a longer one (a large hand-drawn hill) keeps a
+/// triangulated fill instead, and its glow and shadows measure against the
+/// outline thinned to this many points.
 pub const MAX_OUTLINE_POINTS: usize = 256;
 
 /// The shape's outline, for the shader to measure each pixel's distance from
-/// it. That is how the glow and the soft shadow fade.
+/// it. That is how the edge is smoothed, the stroke placed and the glow and
+/// soft shadows faded.
 ///
-/// They were first a band built along the outline, which folds over itself
+/// The glow was first a band built along the outline, which folds over itself
 /// wherever the outline turns sharply inward: a crack notch threw a bright
 /// spike of doubled glow far out of the shape. A distance worked out per
-/// pixel has nothing to fold. An outline longer than the array is thinned
-/// evenly, which a glow, blurred over its size anyway, does not show.
+/// pixel has nothing to fold.
 #[derive(Clone, Copy, Debug, ShaderType)]
 pub struct ShapeOutline {
     pub count: u32,
@@ -134,7 +180,8 @@ impl Material2d for ShapeMaterial {
     /// Always blended, never the opaque phase. Only the transparent 2D phase is
     /// sorted by the hierarchy's draw order (`renzora_engine::sprite_order`);
     /// an opaque shape would draw in its own phase, before every sprite and
-    /// regardless of where it sits in the Hierarchy.
+    /// regardless of where it sits in the Hierarchy. The smoothed edge needs
+    /// blending anyway.
     fn alpha_mode(&self) -> AlphaMode2d {
         AlphaMode2d::Blend
     }
@@ -143,17 +190,18 @@ impl Material2d for ShapeMaterial {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::GradientStop;
 
     #[test]
     fn a_linear_gradient_spans_the_shape_along_its_angle() {
         let mut s = Shape2d { size: Vec2::new(20.0, 10.0), ..default() };
         s.gradient.kind = GradientKind::Linear;
         s.gradient.angle = 90.0;
-        let g = ShapeParams::of(&s).gradient;
+        let g = ShapeParams::of(&s).fill.geometry;
         assert!((Vec2::new(g.x, g.y) - Vec2::new(0.0, -5.0)).length() < 1e-4);
         assert!((Vec2::new(g.z, g.w) - Vec2::new(0.0, 5.0)).length() < 1e-4);
         s.gradient.angle = 0.0;
-        let g = ShapeParams::of(&s).gradient;
+        let g = ShapeParams::of(&s).fill.geometry;
         assert!((g.x + 10.0).abs() < 1e-4 && (g.z - 10.0).abs() < 1e-4);
     }
 
@@ -176,7 +224,42 @@ mod tests {
         let mut s = Shape2d { kind: crate::Shape2dKind::Ellipse, size: Vec2::splat(40.0), ..default() };
         s.gradient.kind = GradientKind::Radial;
         let p = ShapeParams::of(&s);
-        assert_eq!(p.settings.x, 2.0);
-        assert!((p.gradient.z - 20.0).abs() < 1e-3);
+        assert_eq!(p.fill.info.x, 2.0);
+        assert!((p.fill.geometry.z - 20.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_flat_fill_is_one_stop_of_its_colour_and_stops_pack_four_a_slot() {
+        let s = Shape2d { color: [0.5, 0.25, 1.0, 1.0], ..default() };
+        let p = ShapeParams::of(&s);
+        assert_eq!(p.fill.info, Vec4::new(0.0, 1.0, 0.0, 0.0));
+        assert_eq!(p.fill.colors[0], Vec4::new(0.5, 0.25, 1.0, 1.0));
+
+        let mut s = Shape2d::default();
+        s.gradient.kind = GradientKind::Linear;
+        s.gradient.stops = (0..6).map(|i| GradientStop::new([1.0; 4], i as f32 * 0.2)).collect();
+        let p = ShapeParams::of(&s);
+        assert_eq!(p.fill.info.y, 6.0);
+        assert!((p.fill.positions[1].y - 1.0).abs() < 1e-6, "the sixth stop is the second in the second slot");
+    }
+
+    #[test]
+    fn shadows_after_the_first_are_drawn_and_capped() {
+        let mut s = Shape2d::default();
+        s.shadow.enabled = true;
+        s.more_shadows = vec![crate::ShapeShadow { enabled: true, blur: 30.0, ..default() }; 6];
+        let p = ShapeParams::of(&s);
+        assert_eq!(p.settings.y as usize, MAX_SHADOWS);
+        assert_eq!(p.shadow_geometry[1].z, 30.0);
+    }
+
+    #[test]
+    fn a_centred_stroke_straddles_the_outline() {
+        let mut s = Shape2d::default();
+        s.stroke.enabled = true;
+        s.stroke.width = 4.0;
+        assert_eq!(ShapeParams::of(&s).stroke_band, Vec4::new(-2.0, 2.0, 1.0, 0.0));
+        s.stroke.enabled = false;
+        assert_eq!(ShapeParams::of(&s).stroke_band.z, 0.0);
     }
 }

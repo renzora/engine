@@ -38,8 +38,7 @@ Press `Ctrl+P`, or click the magnifier, to search for anything by name. The pale
 
 | Workspace | What it is laid out for |
 |---|---|
-| Scene | Building levels: Viewport, Code Editor and Game tabs in the middle, Hierarchy above Inspector on the right |
-| UI | Designing game UI: Hierarchy and a UI palette, the UI canvas, and the Inspector |
+| Scene | Building levels and their game UI: Viewport, Code Editor and Game tabs in the middle, Hierarchy (with UI Widgets behind it) above Inspector on the right |
 | Scripting | Writing code: Hierarchy above Problems and Console, the Code Editor in the middle, a Viewport and a shader preview on the right (see [Code Editor](/docs/r1-alpha8/editor/code-editor)) |
 | Animation | Animating characters: animation tools, a stage, and an animation inspector (see [Animating](/docs/r1-alpha8/animation/animating)) |
 | Materials | Building materials: a preview, the material's settings and its node graph (see [Materials](/docs/r1-alpha8/world/materials)) |

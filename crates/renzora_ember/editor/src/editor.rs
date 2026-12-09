@@ -197,6 +197,46 @@ fn register_editor_entries(app: &mut App) {
                         .insert(HtmlTemplatePath(path.unwrap_or_default()));
                 }
             },
+        },
+        // Turn the template into UI nodes in the scene, which can be selected
+        // in the hierarchy, edited and saved like any entity. Shown only while
+        // the canvas holds a template.
+        FieldDef {
+            name: "Convert to Entities",
+            field_type: FieldType::Button { icon: "tree-structure" },
+            get_fn: |world, entity| {
+                let has = world.get::<HtmlTemplatePath>(entity).is_some_and(|p| !p.0.is_empty());
+                if has { None } else { Some(FieldValue::Bool(false)) }
+            },
+            set_fn: |world, entity, _| {
+                crate::game_ui::scene_ui::convert_template_to_entities(world, entity);
+            },
+        },
+        // The canvas's scene UI as HTML in the code editor; saving it puts the
+        // text back into the scene. Shown while the canvas has no template,
+        // which is when its UI is scene entities.
+        FieldDef {
+            name: "Edit as HTML",
+            field_type: FieldType::Button { icon: "code" },
+            get_fn: |world, entity| {
+                let has = world.get::<HtmlTemplatePath>(entity).is_some_and(|p| !p.0.is_empty());
+                if has { Some(FieldValue::Bool(false)) } else { None }
+            },
+            set_fn: |world, entity, _| {
+                crate::game_ui::html_view::open_view(world, entity);
+            },
+        },
+        // The same text written to `ui/` as a template file.
+        FieldDef {
+            name: "Export HTML",
+            field_type: FieldType::Button { icon: "export" },
+            get_fn: |world, entity| {
+                let has = world.get::<HtmlTemplatePath>(entity).is_some_and(|p| !p.0.is_empty());
+                if has { Some(FieldValue::Bool(false)) } else { None }
+            },
+            set_fn: |world, entity, _| {
+                crate::game_ui::html_view::export(world, entity);
+            },
         }],
     })
     .inspector_reads::<UiCanvas>("html_template")

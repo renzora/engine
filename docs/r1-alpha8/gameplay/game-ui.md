@@ -4,8 +4,6 @@ Game UI is everything your players see on top of the game: health bars, score co
 
 If you have ever written a web page this will feel familiar. If you haven't, the examples are short enough to copy and change.
 
-![The UI workspace with a main menu template open: the hierarchy and UI Widgets on the left, the UI Editor in the middle, the Inspector on the right](/docs/r1-alpha8/images/ui-workspace.png)
-
 ## Your first UI
 
 1. Right-click in the **Assets** panel and choose **New > UI Template**. Name it, for example `hud.html`. The new file already holds a starter `<template>` to build on.
@@ -16,7 +14,7 @@ The UI appears in the viewport. Open the template in the code editor, change som
 
 ![A selected UI Canvas in the Inspector, with a template in the UI Template slot](/docs/r1-alpha8/images/ui-canvas-inspector.png)
 
-The **UI** workspace is set up for this: the hierarchy with the **UI Widgets** palette under it, the **UI Editor** and code editor in the middle, and the Inspector on the right. See [Workspaces](/docs/r1-alpha8/editor/workspaces).
+You lay UI out in the **Scene** workspace, in the same viewport as the rest of the scene: the UI is drawn over it exactly as the game draws it. Click an element to select it, then drag it, pull its handles to resize it or the round handle above it to turn it. A click where the UI paints nothing goes through to the scene behind. The **UI Widgets** palette is the tab behind the **Hierarchy**. The **Game UI** button on the viewport's toolbar (`Ctrl+U`) hides the UI while you work on the scene. It is one switch for the 2D and 3D views.
 
 ## What a template looks like
 
@@ -54,6 +52,10 @@ Layout attributes work like CSS flexbox: `flex_direction`, `align_items`, `justi
 
 Give a tag a `name="..."` and the box gets that name, which is how a script finds it later.
 
+Text takes the usual HTML character references: `Click &amp; drag`, `&lt;`, `&gt;`, `&quot;`, `&nbsp;`, or a number such as `&#9829;`. A plain `&` works too.
+
+`padding`, `margin`, `border` and `border_radius` take one, two or four values, as in CSS: `padding="4px 12px"` is 4px top and bottom and 12px left and right, and four values go `top right bottom left`.
+
 ### Hover and press styles
 
 Prefix an attribute with `hover:` or `pressed:` to change it while the pointer is over the box or pressing it:
@@ -64,6 +66,129 @@ Prefix an attribute with `hover:` or `pressed:` to change it while the pointer i
     <text font_size="14" font_color="#FFFFFF">Play</text>
 </button>
 ```
+
+### Shapes, gradients and glow
+
+Every box is a rectangle unless you give it a `shape`. A shaped box keeps its size, padding and children, and draws its `background`, `gradient`, `border`, `border_color`, `border_radius` and `shadow` as that shape instead:
+
+| `shape="..."` | What you get |
+|---|---|
+| `hexagon` / `hexagon flat` | A hexagon with a point on top, or a flat edge on top |
+| `diamond` | A diamond touching the middle of each side |
+| `octagon` | A box with all four corners cut evenly |
+| `chamfer 12px` | Every corner cut by 12px |
+| `chamfer 16px 0 16px 0` | Cuts per corner: top-left, top-right, bottom-right, bottom-left |
+| `skew 14deg` | A slanted tab or banner; a negative angle leans the other way |
+| `polygon 5` | A regular polygon with that many sides (3 to 16) |
+| `star 5` / `star 5 40%` | A star with that many points (3 to 8), and how deep its notches go |
+| `rect` | A plain box, useful for the glow and gradient frame below |
+
+`border_radius` rounds a shape's corners. Hover and press colours work on shapes too.
+
+A few attributes work on any box, shaped or not:
+
+| Attribute | Example | What it does |
+|---|---|---|
+| `gradient` | `"linear 135deg #7C3AED #EC4899"` / `"radial #FFF #000"` | A gradient fill. Angles follow CSS: 0deg points up, 90deg right. |
+| `border_gradient` | `"linear 90deg #F5D27A #8B5A1C"` | A gradient frame, as wide as `border`. |
+| `glow` | `"18px #8B5CF6"` | A soft coloured light around the box. |
+| `shadow` | `"0px 6px 16px #00000088"` | A drop shadow: x, y, blur, then colour. |
+| `rotate` | `"45deg"` | Turns the box and everything in it. |
+| `scale` | `"1.2"` | Grows or shrinks the box and everything in it. |
+| `text_shadow` | `"(2,3) #000000AA"` | A shadow behind a `<text>`. |
+| `font` | `"Rajdhani"` / `"fonts/Rajdhani-Bold.ttf"` | A `<text>` in its own typeface: a family name, picked by `font_weight` from the fonts your project has, or one `.ttf` / `.otf` file. Without it, text uses the project's Game UI Font. |
+| `opacity` | `"0.6"` / `"60%"` | Fades the box and everything inside it. |
+| `outline` | `"2px 3px #FFFFFF"` | A line drawn outside the box: width, gap, colour. |
+| `overflow` | `"clip clip"` | Cut off children that spill out (x, then y). |
+| `zindex` | `"5"` | Draw above siblings with a lower number. |
+
+An `<image>` with a `shape` is cropped to it, which is how you make a hexagon avatar:
+
+```html
+<node width="96px" height="104px" shape="hexagon" background="#1E1B4B"
+      border="4px" border_gradient="linear 180deg #F5D27A #B7791F" glow="16px #F59E0BAA">
+    <image src="textures/avatar.png" shape="hexagon" width="100%" height="100%" />
+</node>
+
+<button width="220px" height="56px" shape="skew 12deg"
+        gradient="linear 90deg #22C55E #16A34A" hover:background="#4ADE80"
+        shadow="0px 6px 0px #14532D">
+    <text font_size="26" font_color="#FFFFFF" text_shadow="(0,3) #14532DCC">GO!</text>
+</button>
+```
+
+More gradient and shadow forms:
+
+- A colour can carry its own position: `"linear 90deg #7C3AED #C026D3 55% #DB2777"`.
+- `"conic #F00 #0F0 #00F #F00"` sweeps the colours around the centre.
+- `shadow` takes several shadows separated by commas, drawn together: `"0px 2px 4px #00000066, 0px 14px 30px #00000088"`.
+
+### Typography
+
+| Attribute | Example | What it does |
+|---|---|---|
+| `font_weight` | `"700"` / `"bold"` / `"semibold"` | How heavy the letters are, 1 to 1000. Picks the matching file of a `font` family. |
+| `font_style` | `"italic"` | `normal`, `italic` or `oblique`. |
+| `font_width` | `"condensed"` / `"80%"` | Narrower or wider letters, when the font has them. |
+| `letter_spacing` | `"2px"` / `"0.1em"` | Space added between letters. `em` is a share of the font size. |
+| `line_height` | `"1.4"` / `"28px"` / `"120%"` | The height of a line; a bare number is a multiple of the font size. |
+| `text_transform` | `"uppercase"` | `uppercase`, `lowercase` or `capitalize`. `{{ }}` values are left as they are. |
+| `text_wrap` | `"nowrap"` | `wrap` (the default) breaks at words, `nowrap` keeps one line, `anywhere` breaks inside words. |
+
+```html
+<text font="Rajdhani" font_weight="700" font_size="104" line_height="0.86"
+      letter_spacing="2px" font_color="#FFFFFF">NEON</text>
+```
+
+### Hover and press movement
+
+Besides colours, `hover:` and `pressed:` move the box smoothly:
+
+| Attribute | Example | What it does |
+|---|---|---|
+| `hover:scale` | `"1.05"` | Grows the box. |
+| `hover:lift` | `"3px"` | Raises it; `hover:translate="4px -2px"` moves it on both axes. |
+| `hover:rotate` | `"4deg"` | Turns it. |
+| `hover:opacity` | `"1"` | Fades it. |
+| `hover:glow` | `"30px #E879F9CC"` | A stronger or different glow. |
+| `hover:font_color` | `"#FFFFFF"` | Text colour, on a `<text>` inside a button too. |
+| `duration` | `"0.2s"` | How long the change takes. 0.14 s if not given. |
+
+Every `hover:` also has a `pressed:` form. A text or icon inside a `<button>` follows the button's hover, so hovering anywhere on the button lights its label.
+
+### Animation
+
+`animate` plays one or more named animations, separated by commas:
+
+```html
+<button animate="pop_in 0.5s 0.8s, glow_pulse 1.8s 1.3s 50%" ...>
+<node animate="twinkle 2s 0.4s, float 7s 40px" ...>
+<icon name="gear-six" hover:animate="spin 1.6s" />
+```
+
+After the name, in any order:
+
+- The first time is how long one run takes; the second is a delay before the first run.
+- `infinite`, or a number of runs.
+- `alternate` to play back and forth, `normal` to always play forwards.
+- An ease: `linear`, `ease`, `ease_in`, `ease_out`, `ease_in_out`, `back_out`, `elastic_out`, `bounce_out`, and the other Bevy ease names.
+- How much: `30px`, `12deg`, `1.2x` or `50%`, depending on the animation.
+
+| Kind | Animations |
+|---|---|
+| Entrances (once) | `fade_in`, `fade_out`, `slide_in_left`, `slide_in_right`, `slide_in_up`, `slide_in_down`, `pop_in`, `zoom_in` |
+| Loops | `pulse`, `heartbeat`, `breathe`, `blink`, `twinkle`, `float`, `bounce`, `sway`, `drift`, `drift_y`, `spin`, `wiggle`, `shake` |
+| Light | `glow_pulse` (needs a `glow`), `gradient_spin` (turns a linear gradient) |
+
+`hover:animate` plays only while the pointer is over the box, and `pressed:animate` while it is held. Several animations on one box add together, and they add to its hover movement. Staggering the delays of a row of cards makes them arrive one after another.
+
+### Opening a camera's view in the UI
+
+`<camera_view camera="lobby_cam" width="420px" height="640px" />` shows what a scene camera sees, live, inside the UI: a character standing beside the lobby menu, or a weapon turning on a stand. The camera is found by its name and draws into the box instead of the screen, at the box's own resolution.
+
+The background is clear, so the model stands over whatever the UI draws behind it. Write `transparent="false"` to keep the camera's own background. The camera still draws everything it can see, so put the model on a small stage away from the rest of the level, or give the camera and the model their own render layer.
+
+The Inspector shows these attributes under **Typography** (on text) and **Effects** (on every element).
 
 ## Showing live values
 
@@ -163,12 +288,12 @@ A button can poke an [Animator](/docs/r1-alpha8/animation/animator) directly. In
 
 ## Showing and hiding whole screens
 
-A script opens and closes templates with a few actions:
+A script opens and closes whole screens with a few actions. A screen built in the scene is reused as a prefab: right-click its canvas in the Hierarchy, choose **Prefab > Create Prefab**, and open the `.bsn` it writes to `prefabs/`. A `.html` template still works too, and opens on a new UI Canvas.
 
 | Action | Arguments | What it does |
 |---|---|---|
-| `hui_spawn` | `template` | Opens a template on a new UI Canvas. |
-| `hui_despawn` | `template` or `name` | Closes every canvas using that template, or the box with that name. |
+| `hui_spawn` | `template` | Opens a prefab (`.bsn`) or a template (`.html`). |
+| `hui_despawn` | `template` or `name` | Closes everything opened from that prefab or template, or the box with that name. |
 | `hui_hide` | `name` | Hides the named box (and everything inside it). |
 | `hui_show` | `name` | Shows it again. |
 | `quit` | | Closes the game. |
@@ -178,7 +303,7 @@ let me = ctx.entity();
 
 // Open the pause menu.
 ScriptAction::new("hui_spawn", me)
-    .arg("template", "ui/pause_menu.html")
+    .arg("template", "prefabs/pause_menu.bsn")
     .send(ctx.world());
 
 // Hide the HUD while it is open.
@@ -214,13 +339,59 @@ Players won't all have a 1280 x 720 window. **Scale Mode** decides what happens:
 | `expand` | Scales text and spacing, but lets the layout stretch to fill the window. | A HUD whose corners should hug the screen edges. |
 | `constant` | No scaling: one design pixel is one screen pixel. | Pixel art that must stay crisp. |
 
+### How a canvas is drawn
+
+A screen canvas is drawn by the same renderer as [2D shapes](/docs/r1-alpha8/world/2d): every box becomes a smooth-edged shape, with its fill, gradient, border, shadows, glow and picture, and its text is drawn from the same glyphs. That is what lets UI and 2D art share shapes, and it looks the same as before, hover and press styles and fades included.
+
+A canvas stays on the older UI renderer, as a whole, while it holds something the shape renderer does not draw yet:
+
+- a widget with a drawing of its own: colour picker, gauge, chart, curve or gradient editor, node graph, waveform, the shape widgets from the palette, or a script `canvas`
+- a text input
+- a camera view (`<viewport>`)
+- a sliced, tiled, cropped, flipped or sprite-sheet image
+
+So does a `world` canvas, and every canvas in a game exported without 2D rendering.
+
+In the editor's 2D view, screen UI sits inside the game window's outline and pans and zooms with the scene, laid out at the game window's resolution exactly as the game lays it out. A canvas still on the older renderer is shown there too, as a picture, so it is a little soft when zoomed in. In the 3D view the UI stays fixed over the viewport, as the game shows it. Underline and strikethrough are not drawn on a shape-drawn canvas yet, and a box with different radii on its corners uses the largest one for all four.
+
 ## Building UI by dragging
 
-Prefer clicking to typing? The **UI Widgets** palette has ready-made widgets (buttons, sliders, checkboxes, dropdowns, text inputs, progress bars, tooltips, pop-ups, shapes and more) that you drag onto a canvas in the **UI Editor**. Each one is an entity in your scene, edited in the Inspector, and saved with the scene.
+Prefer clicking to typing? The **UI Widgets** palette has ready-made widgets (buttons, sliders, checkboxes, dropdowns, text inputs, progress bars, tooltips, pop-ups, shapes and more) that you drag onto a canvas in the viewport. Each one is an entity in your scene, edited in the Inspector, and saved with the scene.
 
 Widgets always live under a UI Canvas. Drag one out of its canvas and the editor gives it a new canvas of its own rather than letting it escape. You can mix dragged widgets and templates freely, and have several canvases (a HUD and a pause menu, say).
 
 ![The UI Widgets palette](/docs/r1-alpha8/images/ui-widgets.png)
+
+## UI in the scene
+
+UI does not have to live in a template file. Each element can be an entity in your scene, under its canvas: it shows in the **Hierarchy**, you select it, rename it and reorder it there, and it is saved with the scene like everything else.
+
+Such an element still speaks markup. It keeps its own tag, attributes and text (the same ones a template uses), and everything a template can do works on it: `{{ }}` values, `on_press`, `hover:` colours, shapes, glow, gauges. Change an attribute in the Inspector and the element rebuilds from it. A text element's words are in its **Text** section, shown as written, so a `{{ Name }}` stays a `{{ Name }}` there.
+
+There are three ways to get UI into the scene:
+
+- **Add from the palette.** With nothing selected, or a scene element selected, clicking or dragging a widget from **UI Widgets** adds it to the scene. With a template's element selected it still goes into that template's file.
+- **Open an older scene.** A canvas saved with a template becomes elements in the scene when the scene opens, with its `<property>` defaults filled in, and stops reading the file. The file itself is left alone, and the scene file only changes when you save it. A template that uses something scene UI cannot do yet (see below) stays a template, and the Console says why.
+- **Convert a template.** Pick a template in a canvas's **Template** slot and it shows as a template, as before. Press **Convert to Entities** in the same section to turn it into elements in the scene. **Ctrl+Z** turns it back.
+
+Moving, resizing or turning an element in the viewport writes `left`, `top`, `width`, `height` or `rotate` into it when you let go, and **Ctrl+Z** undoes it. Dragging an element that sits in a row or column moves it to a new place among its siblings, the same as reordering it in the Hierarchy.
+
+### Editing it as HTML
+
+Select a canvas whose UI is in the scene and press **Edit as HTML** in its **UI Template** section. The code editor opens the canvas's UI written out as a template. Change it and save, and the canvas's UI becomes what the text says, as one step **Ctrl+Z** takes back. Markup that does not parse changes nothing; fix it and save again.
+
+The HTML is written out fresh each time you open it, so your own formatting and comments are not kept. A renamed element keeps its name through a `name="..."`. Components you added to an element yourself (a script, say) do not survive a save of the HTML, because the elements are made again from the text.
+
+**Export HTML** writes the same text to `ui/<canvas name>.html`, a template you can put on another canvas or share.
+
+`{{ Component.field }}` looks for the component on the element and then on each entity above it, so a value on the canvas, or on the player the canvas hangs from, is found.
+
+A `<for group="enemy">` in the scene works as it does in a template. In the editor its elements are shown once, as the design you edit. In the game they are hidden and copied once per entity in the group, each copy reading its own entity's `{{ }}` values.
+
+A few things still need a template:
+
+- Containers that hold their children in a widget of their own (`<scroll>`, `<tabs>`, `<tree>`, `<accordion>`, `<popover>`). Added to the scene they show as a plain box.
+- An element with `template="..."` shows that file inside it; the file's own elements are not scene entities.
 
 ## Playing with a gamepad
 

@@ -17,8 +17,8 @@
 //!   descendant) drags *that* entity — grab a selected root and drag it as a
 //!   whole even though a child sits under the cursor. A plain click there still
 //!   drills into the child.
-//! - A drag that starts on empty canvas, or anywhere on the dark background
-//!   around the frame, draws a marquee and selects the widgets it encloses.
+//! - A press on no widget is the scene's: the UI is drawn over the viewport,
+//!   and the viewport picks and box-selects through it as usual.
 //!
 //! Write-back is **parent-relative**: `Node` percentages resolve against the
 //! parent, so a nested widget's left/top/width/height are expressed as a percent
@@ -107,6 +107,7 @@ fn canvas_interact(
     mut commands: Commands,
 ) {
     let Some(selection) = selection else { return };
+    state.busy = active.is_some();
     let Ok(rcp) = hit.single() else {
         if mouse.just_released(MouseButton::Left) {
             *active = None;
@@ -127,11 +128,36 @@ fn canvas_interact(
         // release anywhere else abandons the drag rather than leaving it armed
         // for the next click.
         if let Some(id) = palette_drag.0.take() {
-            if let Some(drop) = state.drop.take() {
+            // The target is found among the UI already drawn, so a drop on an
+            // empty canvas, or on an empty part of one, found nothing and was
+            // thrown away: the first widget could not be dragged in at all. A
+            // drop inside the canvas's frame with no node under it goes into
+            // the canvas, after what is there.
+            let inside = cursor.is_some_and(|c| {
+                c.x >= 0.0 && c.y >= 0.0 && c.x <= state.canvas_width && c.y <= state.canvas_height
+            });
+            let fallback = state
+                .active_canvas
+                .filter(|_| inside)
+                .map(|parent| crate::game_ui::geometry::DropTarget {
+                    parent,
+                    before: None,
+                    parent_box: (0.0, 0.0, state.canvas_width, state.canvas_height),
+                    line: (Vec2::ZERO, Vec2::ZERO),
+                });
+            if let Some(drop) = state.drop.take().or(fallback) {
                 commands.queue(move |w: &mut World| {
                     let Some(markup) = crate::game_ui::palette::markup_for(id) else {
                         return;
                     };
+                    // Dropped into a scene node: it joins the scene.
+                    if crate::game_ui::scene_ui::holds_scene_ui(w, drop.parent) {
+                        let index = drop.before.and_then(|b| {
+                            w.get::<Children>(drop.parent).and_then(|k| k.iter().position(|c| c == b))
+                        });
+                        crate::game_ui::scene_ui::insert(w, drop.parent, index, markup);
+                        return;
+                    }
                     renzora_ember::markup::writeback::insert_node_in_markup(
                         w,
                         drop.parent,
@@ -174,6 +200,12 @@ fn canvas_interact(
             Some(Mode::Reflow { entity }) => {
                 if let Some(drop) = state.drop.take() {
                     commands.queue(move |w: &mut World| {
+                        // A scene node moves among entities; a template node
+                        // moves within its file.
+                        if crate::game_ui::scene_ui::is_scene_node(w, entity) {
+                            crate::game_ui::scene_ui::move_node(w, entity, drop.parent, drop.before);
+                            return;
+                        }
                         renzora_ember::markup::writeback::move_node_in_markup(
                             w,
                             entity,
@@ -182,6 +214,24 @@ fn canvas_interact(
                         );
                     });
                 }
+            }
+            // A scene node's drag, resize or turn is written into its markup
+            // once, here; the frames before only moved the live layout. A
+            // template node's never was, which is still to be done.
+            Some(Mode::Move { entity, .. }) => {
+                commands.queue(move |w: &mut World| {
+                    crate::game_ui::scene_ui::commit_layout(w, entity, crate::game_ui::scene_ui::Gesture::Move)
+                });
+            }
+            Some(Mode::Resize { entity, .. }) => {
+                commands.queue(move |w: &mut World| {
+                    crate::game_ui::scene_ui::commit_layout(w, entity, crate::game_ui::scene_ui::Gesture::Resize)
+                });
+            }
+            Some(Mode::Rotate { entity, .. }) => {
+                commands.queue(move |w: &mut World| {
+                    crate::game_ui::scene_ui::commit_layout(w, entity, crate::game_ui::scene_ui::Gesture::Rotate)
+                });
             }
             _ => {}
         }
@@ -224,6 +274,7 @@ fn canvas_interact(
             let hit_e = topmost_at(&state.widgets, cursor.x, cursor.y);
             if keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight) {
                 // Ctrl-click toggles the widget in the multi-selection (no drag).
+                // Over no widget it is the scene's Ctrl-click, left alone.
                 if let Some(e) = hit_e {
                     selection.toggle(e);
                 }
@@ -240,8 +291,15 @@ fn canvas_interact(
                 _ => false,
             };
             let drag = if within_sel { current } else { hit_e };
-            // Empty canvas (no widget, outside the selection) → marquee.
-            let marquee = !within_sel && hit_e.is_none();
+            // Nothing of the UI under the press: it belongs to the scene behind,
+            // which the viewport picks and box-selects as usual. The UI is drawn
+            // over the scene, so taking these for a UI marquee would leave no
+            // way to click the scene through a canvas.
+            if !within_sel && hit_e.is_none() {
+                *active = None;
+                return;
+            }
+            let marquee = false;
             if !within_sel {
                 selection.set(hit_e);
             }
@@ -386,8 +444,14 @@ pub(crate) fn parent_box(state: &NativeCanvasState, e: Entity) -> Bbox {
 fn parent_rect(state: &NativeCanvasState, e: Entity) -> Bbox {
     let parent = state.widgets.iter().find(|g| g.entity == e).and_then(|g| g.parent);
     parent
-        .and_then(|p| state.widgets.iter().find(|g| g.entity == p))
-        .map(|g| (g.x, g.y, g.width, g.height))
+        .and_then(|p| {
+            state
+                .widgets
+                .iter()
+                .find(|g| g.entity == p)
+                .map(|g| (g.x, g.y, g.width, g.height))
+                .or_else(|| state.canvas_boxes.iter().find(|c| c.0 == p).map(|c| c.1))
+        })
         .unwrap_or((0.0, 0.0, state.canvas_width, state.canvas_height))
 }
 

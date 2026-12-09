@@ -8,29 +8,82 @@ use bevy::prelude::*;
 
 use crate::{Shape2d, Shape2dKind};
 
-/// How many points an ellipse gets, from how big it is. Small circles stay
-/// cheap; big ones get enough points that the edge never shows as facets at a
-/// normal zoom (about one point per 8 world units of edge, a 16-unit tile
-/// being a typical small thing).
+/// How many points an ellipse gets, from how big it is: about one per 4 world
+/// units of edge. The renderer smooths the edge to a pixel at any zoom, which
+/// makes a flat facet show more than the old hard-edged mesh did; at one point
+/// per 8 units a 100-unit circle showed facets at 5x zoom. The cap keeps an
+/// ellipse well under the renderer's 256-point limit for its one-quad draw.
 fn ellipse_segments(size: Vec2) -> u32 {
     let a = size.x.abs() * 0.5;
     let b = size.y.abs() * 0.5;
     // Ramanujan's approximation of the perimeter; exactness does not matter.
     let perimeter = std::f32::consts::PI * (3.0 * (a + b) - ((3.0 * a + b) * (a + 3.0 * b)).max(0.0).sqrt());
-    ((perimeter / 8.0) as u32).clamp(24, 128)
+    ((perimeter / 4.0) as u32).clamp(32, 192)
 }
 
 /// `count` points round the ellipse of `size`, counter-clockwise, the first
-/// one at the top so a triangle points up and a square sits on its corner as a
-/// diamond, which is what "a regular polygon" usually means in a 2D tool.
-fn ring(size: Vec2, count: u32) -> Vec<Vec2> {
+/// one at the top (turned by `turn` degrees) so a triangle points up and a
+/// square sits on its corner as a diamond, which is what "a regular polygon"
+/// usually means in a 2D tool.
+fn ring(size: Vec2, count: u32, turn: f32) -> Vec<Vec2> {
     let half = size * 0.5;
     (0..count)
         .map(|i| {
-            let angle = std::f32::consts::FRAC_PI_2 + std::f32::consts::TAU * i as f32 / count as f32;
+            let angle =
+                std::f32::consts::FRAC_PI_2 + turn.to_radians() + std::f32::consts::TAU * i as f32 / count as f32;
             Vec2::new(angle.cos() * half.x, angle.sin() * half.y)
         })
         .collect()
+}
+
+/// A star's `count` points round the ellipse of `size`, with a notch between
+/// each pair `depth` of the way in from the edge to the middle.
+fn star(size: Vec2, count: u32, depth: f32, turn: f32) -> Vec<Vec2> {
+    let outer = ring(size, count * 2, turn);
+    let depth = depth.clamp(0.0, 1.0);
+    outer.into_iter().enumerate().map(|(i, p)| if i % 2 == 1 { p * depth } else { p }).collect()
+}
+
+/// A parallelogram filling `size`, its sides leaning `degrees`.
+///
+/// The lean is taken out of the width rather than added to it, so the shape
+/// stays inside its box: a skewed button is exactly as wide as its layout
+/// says, and its text, centred in that box, stays centred in the shape.
+fn skewed(size: Vec2, degrees: f32) -> Vec<Vec2> {
+    let h = size * 0.5;
+    let lean = (size.y * degrees.to_radians().tan()).clamp(-size.x * 0.9, size.x * 0.9);
+    // How far the top edge's ends sit from the box's, and the bottom's.
+    let (top, bottom) = if lean >= 0.0 { (lean, 0.0) } else { (0.0, -lean) };
+    vec![
+        Vec2::new(-h.x + bottom, -h.y),
+        Vec2::new(h.x - lean.max(0.0), -h.y),
+        Vec2::new(h.x - bottom, h.y),
+        Vec2::new(-h.x + top, h.y),
+    ]
+}
+
+/// A rectangle with each corner cut off: `cuts` is top-left, top-right,
+/// bottom-right, bottom-left, as CSS lists corners.
+fn chamfered(size: Vec2, cuts: Vec4) -> Vec<Vec2> {
+    let h = size * 0.5;
+    let most = h.x.min(h.y).max(0.0);
+    let [tl, tr, br, bl] = cuts.to_array().map(|c| c.clamp(0.0, most));
+    let mut out = Vec::with_capacity(8);
+    // Each corner is one point when it is not cut, two when it is, so a cut
+    // of zero does not leave a doubled point for the stroke to choke on.
+    let mut corner = |at: Vec2, cut: f32, along_in: Vec2, along_out: Vec2| {
+        if cut <= 0.0 {
+            out.push(at);
+        } else {
+            out.push(at + along_in * cut);
+            out.push(at + along_out * cut);
+        }
+    };
+    corner(Vec2::new(-h.x, -h.y), bl, Vec2::Y, Vec2::X);
+    corner(Vec2::new(h.x, -h.y), br, -Vec2::X, Vec2::Y);
+    corner(Vec2::new(h.x, h.y), tr, -Vec2::Y, -Vec2::X);
+    corner(Vec2::new(-h.x, h.y), tl, Vec2::X, -Vec2::Y);
+    out
 }
 
 impl Shape2d {
@@ -50,8 +103,16 @@ impl Shape2d {
                     self.corner_radius,
                 )
             }
-            Shape2dKind::Ellipse => ring(self.size, ellipse_segments(self.size)),
-            Shape2dKind::RegularPolygon => round_corners(ring(self.size, self.sides.clamp(3, 64)), self.corner_radius),
+            Shape2dKind::Ellipse => ring(self.size, ellipse_segments(self.size), 0.0),
+            Shape2dKind::RegularPolygon => {
+                round_corners(ring(self.size, self.sides.clamp(3, 64), self.angle), self.corner_radius)
+            }
+            Shape2dKind::Star => round_corners(
+                star(self.size, self.sides.clamp(3, 32), self.star_depth, self.angle),
+                self.corner_radius,
+            ),
+            Shape2dKind::Skew => round_corners(skewed(self.size, self.skew), self.corner_radius),
+            Shape2dKind::Chamfer => round_corners(chamfered(self.size, self.chamfer), self.corner_radius),
             Shape2dKind::Polygon => self.traced_points(),
         };
         if signed_area(&points) < 0.0 {
@@ -247,7 +308,7 @@ mod tests {
         assert!((top - 1.0).abs() < 1e-5);
         let small = Shape2d { kind: Shape2dKind::Ellipse, size: Vec2::splat(16.0), ..default() }.outline().len();
         let big = Shape2d { kind: Shape2dKind::Ellipse, size: Vec2::splat(400.0), ..default() }.outline().len();
-        assert!(small >= 24 && big > small && big <= 128);
+        assert!(small >= 32 && big > small && big <= 192);
     }
 
     #[test]
@@ -264,6 +325,56 @@ mod tests {
         // Past the shape's size it becomes a circle, not a tangle.
         let circle = Shape2d { size: Vec2::splat(10.0), corner_radius: 100.0, ..default() }.outline();
         assert!(circle.iter().all(|p| (p.length() - 5.0).abs() < 0.05), "{:?}", circle.iter().map(|p| p.length()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_skewed_box_stays_inside_its_size_and_leans_the_right_way() {
+        let s = Shape2d { kind: Shape2dKind::Skew, size: Vec2::new(200.0, 60.0), skew: 14.0, ..default() };
+        let o = s.outline();
+        assert_eq!(o.len(), 4);
+        assert!(o.iter().all(|p| p.x.abs() <= 100.0 + 1e-3 && p.y.abs() <= 30.0 + 1e-3));
+        // Leaning right: the top-right corner is the box's, the bottom-left too.
+        assert!(o.contains(&Vec2::new(100.0, 30.0)) && o.contains(&Vec2::new(-100.0, -30.0)));
+        assert!(!contains(&o, Vec2::new(-98.0, 28.0)), "the top-left is cut away");
+        let left = Shape2d { skew: -14.0, ..s.clone() }.outline();
+        assert!(left.contains(&Vec2::new(-100.0, 30.0)));
+        assert!(signed_area(&left) > 0.0 && signed_area(&o) > 0.0);
+    }
+
+    #[test]
+    fn chamfer_cuts_only_the_corners_it_is_given() {
+        let s = Shape2d {
+            kind: Shape2dKind::Chamfer,
+            size: Vec2::splat(100.0),
+            chamfer: Vec4::new(18.0, 0.0, 18.0, 0.0),
+            ..default()
+        };
+        let o = s.outline();
+        // Two cut corners of two points, two whole ones of one.
+        assert_eq!(o.len(), 6);
+        assert!(!contains(&o, Vec2::new(-49.0, 49.0)), "top-left is cut");
+        assert!(contains(&o, Vec2::new(49.0, 49.0)), "top-right is whole");
+        assert!(!contains(&o, Vec2::new(49.0, -49.0)), "bottom-right is cut");
+        assert!(signed_area(&o) > 0.0);
+    }
+
+    #[test]
+    fn a_star_has_its_points_on_the_edge_and_its_notches_inside() {
+        let s = Shape2d { kind: Shape2dKind::Star, sides: 5, size: Vec2::splat(100.0), star_depth: 0.4, ..default() };
+        let o = s.outline();
+        assert_eq!(o.len(), 10);
+        let lengths: Vec<f32> = o.iter().map(|p| p.length()).collect();
+        assert!(lengths.iter().step_by(2).all(|l| (l - 50.0).abs() < 1e-3));
+        assert!(lengths.iter().skip(1).step_by(2).all(|l| (l - 20.0).abs() < 1e-3));
+        assert!((o[0] - Vec2::new(0.0, 50.0)).length() < 1e-3, "the first point is at the top");
+    }
+
+    #[test]
+    fn a_turned_hexagon_lies_flat() {
+        let s = Shape2d { kind: Shape2dKind::RegularPolygon, sides: 6, size: Vec2::splat(2.0), angle: 30.0, ..default() };
+        let top = s.outline().into_iter().fold(f32::MIN, |m, p| m.max(p.y));
+        // A flat top sits lower than a point would.
+        assert!((top - 3f32.sqrt() * 0.5).abs() < 1e-4);
     }
 
     #[test]

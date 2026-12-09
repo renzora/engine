@@ -43,6 +43,7 @@ pub mod play_mode;
 pub mod render_systems;
 pub mod scene_drop;
 pub mod settings;
+pub mod shape_2d_drop;
 pub mod shape_drop;
 pub mod sprite_drop;
 mod tool_buttons;
@@ -150,6 +151,7 @@ impl Plugin for ViewportPlugin {
             .init_resource::<model_drop::ModelDragPreviewState>()
             .init_resource::<model_drop::ModelPlaceholderAssets>()
             .init_resource::<renzora_ui::ShapeDragState>()
+            .init_resource::<renzora_editor_api::Shape2dDrag>()
             .init_resource::<renzora_ui::ShapeDragPreviewState>()
             .init_resource::<drop_target::ArmedViewportDrop>()
             .init_resource::<renzora_viewport_api::DropCursorRequest>()
@@ -253,6 +255,7 @@ impl Plugin for ViewportPlugin {
                     shape_drop::native_shape_drop
                         .after(shape_drop::update_shape_drag_preview)
                         .run_if(shape_drop::native_shape_drag_live),
+                    shape_2d_drop::native_shape_2d_drop.run_if(shape_2d_drop::shape_2d_drag_live),
                     // Acts only on the release.
                     html_drop::native_html_drop
                         .run_if(bevy::input::common_conditions::input_just_released(MouseButton::Left)),
@@ -908,6 +911,9 @@ fn handle_view_shortcuts(
     }
     if keybindings.just_pressed(EditorAction::ToggleGrid, &keyboard) {
         settings.show_grid = !settings.show_grid;
+    }
+    if keybindings.just_pressed(EditorAction::ToggleGameUi, &keyboard) {
+        settings.show_game_ui = !settings.show_game_ui;
     }
     if keybindings.just_pressed(EditorAction::CameraSpeedUp, &keyboard) {
         settings.camera.move_speed = (settings.camera.move_speed * 1.25).min(500.0);

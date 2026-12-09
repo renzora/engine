@@ -46,6 +46,7 @@ use renzora::{
     ComponentIconEntry, ComponentIconRegistry, EntityPreset, SceneStarter, SceneStarterRegistry, SpawnCategoryScope,
     SpawnRegistry,
 };
+use renzora::{place_shape_2d, Shape2dCatalogue, Shape2dDrag, Shape2dEntry};
 
 // Viewport tools.
 use renzora::{
@@ -191,6 +192,15 @@ fn spawn_hover_pad(world: &mut World) -> Entity {
 
 fn spawn_arena(world: &mut World) {
     world.spawn(Name::new("Arena Floor"));
+}
+
+fn shapes_2d(app: &mut App) {
+    app.world_mut()
+        .get_resource_or_insert_with(Shape2dCatalogue::default)
+        .entries
+        .push(Shape2dEntry { id: "pad", name: "Pad", icon: "square", spawn: spawn_hover_pad });
+    let _: Option<Entity> = place_shape_2d(app.world_mut(), "pad", Vec2::ZERO);
+    let _ = Shape2dDrag::default().dragging;
 }
 
 fn spawning(app: &mut App) {

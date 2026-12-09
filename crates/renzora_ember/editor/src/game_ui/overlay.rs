@@ -118,7 +118,10 @@ pub(crate) fn build(commands: &mut Commands, fonts: &renzora_ember::font::EmberF
         .spawn((
             Node { position_type: PositionType::Absolute, left: Val::Px(0.0), top: Val::Px(0.0), width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() },
             BackgroundColor(Color::NONE),
-            UiInteraction::default(),
+            // Passes the pointer on. It covers the whole viewport, and the
+            // viewport under it still has to see every press, hover and wheel
+            // that is not on the UI; `UiCursor` reads the pointer either way.
+            PASS_THROUGH,
             renzora_ember::UiCursor::default(),
             // Above the backdrop (0) + UI render (1) so handles are visible/clickable.
             ZIndex(5),

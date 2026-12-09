@@ -130,7 +130,10 @@ type CameraQuery<'w, 's> = Query<
     'w,
     's,
     (&'static Camera, &'static Transform, &'static GlobalTransform, Has<ChildOf>, Has<EditorCamera2d>),
-    With<Camera2d>,
+    // Isolated cameras draw something other than the scene (game UI drawn as
+    // 2D has a `Camera2d` ordered above the game's), so the highest order
+    // among them is not the view the background should follow.
+    (With<Camera2d>, Without<renzora_scene_api::IsolatedCamera>),
 >;
 
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]

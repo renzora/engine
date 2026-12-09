@@ -25,7 +25,32 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 use bevy_hui::prelude::{AttrSpan, HtmlTemplate, Span, XNode};
 
+use crate::game_ui::components::UiMarkup;
 use crate::markup::provenance::MarkupSource;
+
+/// An attribute as the entity's markup has it written, `hover:` prefix and
+/// all, for an Inspector field that shows the value the way it is edited.
+/// `None` when it is not written or the entity has no markup.
+pub fn read_attr_from_markup(world: &World, entity: Entity, attr: &str) -> Option<String> {
+    if let Some(markup) = world.get::<UiMarkup>(entity) {
+        return markup.get(attr).map(str::to_string);
+    }
+    let source = world.get::<MarkupSource>(entity)?;
+    let template = world.resource::<Assets<HtmlTemplate>>().get(&source.template_handle)?;
+    let node = walk_node(&template.root, &source.node_path)?;
+    let (prefix, key) = match attr.split_once(':') {
+        Some((p, k)) => (Some(p), k),
+        None => (None, attr),
+    };
+    let span = node
+        .attr_spans
+        .iter()
+        .find(|a| a.key_ident == key && a.prefix.as_deref() == prefix)?;
+    template
+        .source
+        .get(span.value.as_range())
+        .map(|b| String::from_utf8_lossy(b).to_string())
+}
 
 /// Rewrite (or insert) an attribute on the entity's source markup.
 ///
@@ -39,6 +64,15 @@ use crate::markup::provenance::MarkupSource;
 /// I/O happens. Silent on missing entity / missing provenance / template not
 /// loaded — those are recoverable "user clicked a non-markup entity" cases.
 pub fn write_attr_to_markup(world: &mut World, entity: Entity, attr_ident: &str, new_value: &str) {
+    // A scene UI node keeps its markup on itself; the edit goes there and the
+    // node rebuilds from it. Compared first so an unchanged value does not
+    // trigger a rebuild.
+    if let Some(mut markup) = world.get_mut::<UiMarkup>(entity) {
+        if markup.get(attr_ident) != Some(new_value) {
+            markup.set(attr_ident, new_value);
+        }
+        return;
+    }
     let Some(source_ref) = world.get::<MarkupSource>(entity) else {
         return;
     };
@@ -216,6 +250,12 @@ fn attr_lead_start(source: &[u8], at: usize) -> usize {
 /// A no-op if the node never had the attribute, so a caller can remove
 /// unconditionally without checking first.
 pub fn remove_attr_from_markup(world: &mut World, entity: Entity, attr_ident: &str) {
+    if let Some(mut markup) = world.get_mut::<UiMarkup>(entity) {
+        if markup.get(attr_ident).is_some() {
+            markup.remove(attr_ident);
+        }
+        return;
+    }
     let Some(source_ref) = world.get::<MarkupSource>(entity) else {
         return;
     };
@@ -303,6 +343,12 @@ pub fn remove_attr_from_markup(world: &mut World, entity: Entity, attr_ident: &s
 /// element-only tag, which has no text to replace — writing one would mean
 /// inventing a body, a different edit from changing the one that is there.
 pub fn write_content_to_markup(world: &mut World, entity: Entity, new_text: &str) {
+    if let Some(mut markup) = world.get_mut::<UiMarkup>(entity) {
+        if markup.text != new_text {
+            markup.text = new_text.to_string();
+        }
+        return;
+    }
     let Some(source_ref) = world.get::<MarkupSource>(entity) else {
         return;
     };

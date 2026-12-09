@@ -1,5 +1,90 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-08 22:41
+- fix(ui): two-value `padding`, `margin`, `border` and `border_radius` follow CSS order (vertical, then horizontal), so the bundled templates' buttons are no longer tall and narrow
+- fix(editor): moving a UI element no longer replays its entrance animation
+- fix(editor): game UI text stays sharp when the 2D view is zoomed in
+- fix(editor): a UI element named like its own text (`welcome` around `WELCOME`) keeps its name when imported
+
+## 2026-12-08 22:23
+- fix(ui): text in a UI template decodes HTML entities such as `&amp;` and `&lt;` instead of showing them as written
+- fix(editor): two-value padding, margin and corner radius typed in the Inspector no longer flip when the UI rebuilds
+
+## 2026-12-08 21:49
+- feat(editor): a Game UI button on the viewport toolbar (`Ctrl+U`) shows or hides game UI in both the 2D and 3D views
+- fix(editor): game UI in the 2D view no longer jumps for a frame when zooming
+
+## 2026-12-08 21:26
+- feat(editor): in the 2D view, game UI sits inside the game window's outline and pans and zooms with the scene
+
+## 2026-12-08 14:58
+- feat(ui): screen game UI is drawn by the 2D shape renderer, so its boxes have smooth edges, multi-colour gradients and several shadows
+- feat(api): `renzora::shape` adds `ShapeTexture`, `ShapeClip`, `ShapeBuildSet` and `ShapeRenderer`
+- fix(2d): parallax backgrounds follow the game camera rather than a UI overlay camera
+
+## 2026-12-08 13:58
+- feat(2d): 2D shapes have smooth edges at any zoom
+- feat(2d): 2D shapes gain Star, Skew and Chamfer kinds, and a Turn for regular polygons
+- feat(2d): 2D shape gradients can be conic and have several colours, and a stroke can have its own gradient
+- feat(2d): a 2D shape can have several drop shadows
+- feat(api): `renzora::shape` gives scripts and plugins the 2D shape component
+
+## 2026-12-08 13:23
+- fix(ui): opening a scene whose canvas has a UI template no longer shows the UI twice, side by side
+
+## 2026-12-08 13:00
+- feat(ui): game UI elements can play animations with `animate`, `hover:animate` and `pressed:animate`, from 24 built-in presets
+- feat(ui): `hover:` and `pressed:` can now scale, lift, rotate, fade and glow an element, and change a text's colour
+- feat(ui): game UI text takes a font family with weight, style and width, plus letter spacing, line height, case and wrapping
+- feat(ui): `opacity` fades a game UI element and everything inside it
+- feat(ui): gradients take colour stop positions and a `conic` kind, and `shadow` takes several shadows
+- feat(ui): `<camera_view camera="...">` shows a scene camera's live picture inside the game UI
+- feat(editor): the Inspector shows Typography and Effects sections for game UI elements
+- fix(editor): dropping an element from the UI palette onto an empty canvas adds it
+
+## 2026-12-08 12:35
+- fix(ui): a `font="..."` on a UI text is used instead of being ignored
+
+## 2026-12-08 12:19
+- fix(ui): game UI text is no longer resized or restyled by the editor's own font settings
+
+## 2026-12-08 11:56
+- fix(ui): scene UI paints in the order it is written, so a backdrop no longer covers what follows it
+- fix(ui): a widget dragged from the UI Widgets panel onto an empty canvas is added to it
+- fix(ui): gradient-filled and shaped UI elements can be clicked to select them in the viewport
+- fix(ui): Inspector edits to a scene UI element's text, font size and colours are kept when the scene is saved
+
+## 2026-12-08 11:37
+- feat(ui): a scene opened with UI Template canvases turns them into scene UI
+- feat(ui): a `<for>` list works in scene UI, repeating its elements per group member in the game
+- feat(ui): `hui_spawn` and `hui_despawn` open and close UI prefabs as well as templates
+- fix(ui): converted template text that used a `<property>` is no longer named after the placeholder
+
+## 2026-12-08 11:22
+- fix(ui): UI changed while the viewport was hidden behind another tab is drawn when the viewport comes back
+
+## 2026-12-08 10:58
+- feat(ui): a canvas's scene UI opens as HTML in the code editor, and saving it updates the scene
+- feat(ui): Export HTML writes a canvas's scene UI to a template file
+
+## 2026-12-08 10:14
+- feat(ui): game UI is selected, moved, resized and turned right in the Scene viewport, over the scene
+- refactor(ui): the UI Editor panel and UI workspace are gone, and UI Widgets is a tab behind the Hierarchy
+
+## 2026-12-08 09:56
+- feat(2d): the Shapes panel has a 2D tab of shapes to drag into the 2D view
+- fix(ui): changing a UI element's Position in the inspector is kept
+
+## 2026-12-08 09:27
+- feat(ui): game UI elements can be scene entities, saved with the scene and edited in the hierarchy and inspector
+- feat(ui): Convert to Entities turns a canvas's UI template into elements in the scene
+- fix(ui): moving, resizing or turning a scene UI element in the UI Editor is kept and can be undone
+
+## 2026-12-08 08:31
+- feat(ui): game UI boxes can be hexagons, diamonds, octagons, stars, polygons, cut-corner panels and slanted tabs with `shape="..."`
+- feat(ui): game UI boxes take `glow`, `border_gradient`, `rotate` and `scale`, and shaped images crop to their shape
+- fix(ui): `overflow`, `zindex`, `global_zindex`, `outline` and `text_shadow` in game UI templates now take effect
+
 ## 2026-12-08 07:56
 - fix(editor): number fields with only a lower or upper limit drag by small steps everywhere instead of jumping by huge amounts
 

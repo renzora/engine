@@ -251,6 +251,12 @@ impl Attrs {
 #[derive(Component)]
 struct ElementBuilt;
 
+/// Undo the element stamp on `entity`, so a scene UI node whose markup changed
+/// builds its widget again. The widget child itself is despawned by the caller.
+pub(crate) fn forget(entity: &mut EntityCommands) {
+    entity.remove::<(MarkupElement, ElementBuilt)>();
+}
+
 pub(crate) fn plugin(app: &mut App) {
     app.init_resource::<source::ElementSettings>().add_systems(
         Update,

@@ -730,6 +730,7 @@ fn render_target_and_systems(app: &mut App) {
                 any_match_filter::<(Or<(With<UiCanvas>, With<UiWidget>)>, Without<InheritedVisibility>)>,
             ),
             sync_ui_canvas_target_camera,
+            redraw_ui_on_camera_wake.run_if(any_match_filter::<Changed<Camera>>),
             // After the routing decision it reads — a frame behind would show
             // the unscaled canvas for one frame every time the Game UI toggle
             // or the UI editor panel opens.
@@ -795,6 +796,42 @@ fn ensure_ui_visibility_components(
     }
 }
 
+/// Mark every UI node drawn by a camera that has just turned on as changed, so
+/// it is drawn again.
+///
+/// Bevy extracts a UI node for rendering only on a frame where something about
+/// it changed, and skips it when its camera cannot be found in the render
+/// world, which is the case for a camera that is switched off. The editor
+/// switches the viewport's cameras off while the viewport is hidden (another
+/// tab in front of it), so UI built or edited then (saving its HTML view in
+/// the code editor, say) was skipped once and never drawn: nothing about it
+/// changed again when the viewport came back. Touching the nodes when their
+/// camera wakes is the cheapest way to have them extracted that frame.
+fn redraw_ui_on_camera_wake(
+    cameras: Query<(Entity, &Camera), Changed<Camera>>,
+    mut was_active: Local<bevy::platform::collections::HashSet<Entity>>,
+    mut nodes: Query<&mut bevy::ui::ComputedUiTargetCamera>,
+) {
+    let mut woke: Vec<Entity> = Vec::new();
+    for (entity, camera) in &cameras {
+        if camera.is_active {
+            if was_active.insert(entity) {
+                woke.push(entity);
+            }
+        } else {
+            was_active.remove(&entity);
+        }
+    }
+    if woke.is_empty() {
+        return;
+    }
+    for mut target in &mut nodes {
+        if target.get().is_some_and(|c| woke.contains(&c)) {
+            target.set_changed();
+        }
+    }
+}
+
 /// A top-level UI node that belongs to the scene but is not a canvas: see the
 /// end of [`sync_ui_canvas_target_camera`].
 type SceneUiRoot = (
@@ -817,16 +854,12 @@ type SceneUiRoot = (
 /// window: a canvas keeps a valid target at all times and merely switches it on
 /// a mode change.
 ///
-/// - **Edit mode, UI editor open** → the offscreen UI render camera
-///   (`UiCanvasRender`), whose image the canvas tab displays.
-/// - **Edit mode, UI editor closed** → the editor viewport camera, when the
-///   viewport's `show_game_ui` switch is on, so the game's UI composites over
-///   the scene you are editing. Without this the switch appeared to do nothing:
-///   canvases were routed to an offscreen camera that is only *active* while the
-///   Viewport is in UI view, so in the 3D viewport they were simply never drawn,
-///   and toggling their `Visibility` changed nothing anyone could see.
-///   With the switch off they stay on the offscreen route, which is the same as
-///   not being drawn — no second mechanism needed to hide them.
+/// - **Edit mode** → the editor camera drawing the viewport (the 2D one in the
+///   2D view), when the viewport's `show_game_ui` switch is on, so the game's
+///   UI composites over the scene you are editing and is edited there
+///   (`scene_view.rs`). With the switch off they go to the never-active
+///   `UiCanvasRender` camera, which is the same as not being drawn, with no
+///   second mechanism needed to hide them.
 /// - **Play mode** → the editor viewport camera that renders the running game
 ///   into the viewport image, so the UI composites on top. A 2D game plays
 ///   through the editor 2D camera (the 3D editor camera is parked on a token
@@ -847,12 +880,32 @@ fn sync_ui_canvas_target_camera(
     canvases: Query<(Entity, Option<&bevy::ui::UiTargetCamera>, &UiCanvas)>,
     scene_ui_roots: Query<(Entity, Option<&bevy::ui::UiTargetCamera>), SceneUiRoot>,
     settings: Option<Res<renzora_viewport_api::ViewportSettings>>,
-    dock: Option<Res<renzora_ember::dock::Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
-    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    layout_cameras: Option<Res<renzora_ember::game_ui::draw2d::GameUiLayoutCameras>>,
+    world_view: Option<ResMut<renzora_ember::game_ui::draw2d::GameUiWorldView>>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
 ) {
+    // In the 2D view, while editing, game UI is shown inside the game
+    // window's outline and pans and zooms with the scene, rather than pinned
+    // to the viewport: the 2D view is a picture of the world, and the UI is
+    // part of what the game's camera will show of it.
+    if let Some(mut world_view) = world_view {
+        let in_2d = settings
+            .as_ref()
+            .is_some_and(|s| s.show_game_ui && s.viewport_view == renzora_viewport_api::ViewportView::Two);
+        let size = project
+            .as_ref()
+            .map(|p| UVec2::new(p.config.viewport.width.max(1), p.config.viewport.height.max(1)))
+            .unwrap_or(UVec2::new(1280, 720));
+        let want = renzora_ember::game_ui::draw2d::GameUiWorldView {
+            camera: (in_2d && !play_mode.is_in_play_mode()).then(|| editor_cam_2d.iter().next()).flatten(),
+            size,
+        };
+        if *world_view != want {
+            *world_view = want;
+        }
+    }
     let offscreen = render.as_ref().map(|r| r.camera_entity);
-    let viewport_cam = || {
+    let target = if play_mode.is_in_play_mode() {
         let game_is_2d = play_mode
             .active_game_camera
             .is_some_and(|e| kind_2d.get(e).is_ok());
@@ -861,25 +914,19 @@ fn sync_ui_canvas_target_camera(
         } else {
             editor_cam.iter().next()
         }
-    };
-    let target = if play_mode.is_in_play_mode() {
-        viewport_cam()
+    } else if settings.as_ref().is_some_and(|s| s.show_game_ui) {
+        // Through whichever editor camera is drawing the viewport: the 2D one
+        // in the 2D view, where the 3D one is parked on a token target nobody
+        // sees.
+        let in_2d = settings
+            .as_ref()
+            .is_some_and(|s| s.viewport_view == renzora_viewport_api::ViewportView::Two);
+        let cam = if in_2d { editor_cam_2d.iter().next() } else { editor_cam.iter().next() };
+        cam.or(offscreen)
     } else {
-        // The UI editor owns the canvases while it is on screen — it displays
-        // the offscreen render, so routing them elsewhere would blank the panel
-        // whose whole job is to show them.
-        let ui_editor_open = renzora_ember::dock::panel_visible_anywhere(
-            "ui_canvas",
-            dock.as_deref(),
-            fixed.as_deref(),
-            wins.as_deref(),
-        );
-        let show_over_scene = settings.is_some_and(|s| s.show_game_ui);
-        if !ui_editor_open && show_over_scene {
-            viewport_cam().or(offscreen)
-        } else {
-            offscreen
-        }
+        // Game UI switched off: the never-active sink camera, which is the
+        // same as not being drawn, with no `Visibility` touched.
+        offscreen
     };
 
     // No camera resolved yet (startup, or the render target not spawned) — leave
@@ -895,7 +942,12 @@ fn sync_ui_canvas_target_camera(
         if canvas.is_world() {
             continue;
         }
-        let needs_insert = existing_target_cam.is_none_or(|tc| tc.entity() != target);
+        // A canvas drawn as 2D is aimed at the layout camera standing in for
+        // `target` (see `renzora_ember::game_ui::draw2d`), which is the same
+        // camera as far as this is concerned; pointing it back would undo
+        // that every frame.
+        let needs_insert = existing_target_cam
+            .is_none_or(|tc| !layout_cameras.as_ref().map_or(tc.entity() == target, |l| l.routes_to(tc.entity(), target)));
         if needs_insert {
             commands
                 .entity(entity)
@@ -969,22 +1021,28 @@ fn scale_canvas_for_viewport_preview(
             Option<&bevy::ui::UiTargetCamera>,
             &mut bevy::ui::Node,
             Option<&mut bevy::ui::UiTransform>,
+            Has<renzora_ember::game_ui::draw2d::InGameWindow>,
         ),
         Without<renzora_scene_api::HideInHierarchy>,
     >,
+    world_view: Option<Res<renzora_ember::game_ui::draw2d::GameUiWorldView>>,
 ) {
     let offscreen = render.as_ref().map(|r| r.camera_entity);
-    let viewport_size = render_target
+    let picture_size = render_target
         .as_ref()
         .and_then(|rt| rt.image.as_ref())
         .and_then(|h| images.get(h))
         .map(|img| img.size())
         .map(|s| Vec2::new(s.x as f32, s.y as f32));
+    let window_size = world_view.as_ref().map(|w| w.size.as_vec2());
 
-    for (entity, canvas, target_cam, mut node, existing) in &mut canvases {
+    for (entity, canvas, target_cam, mut node, existing, in_window) in &mut canvases {
         if canvas.is_world() {
             continue;
         }
+        // A canvas shown in the game window is laid out in its pixels, so it
+        // scales to the game window the way the game will scale it.
+        let viewport_size = if in_window { window_size } else { picture_size };
         let on_ui_editor_camera = match (target_cam, offscreen) {
             (Some(tc), Some(off)) => tc.entity() == off,
             // Not routed anywhere yet — assume the editor's own target rather

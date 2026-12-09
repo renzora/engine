@@ -243,13 +243,20 @@ const RETIRED_PANELS: &[&str] = &[
     // World Partition entity's Inspector section now, and partitioning is on
     // the Hierarchy's right-click menu.
     "world_partition",
+    // The UI Editor: game UI is part of the scene now, drawn and edited in the
+    // viewport through the scene's own camera, so a second canvas showing an
+    // offscreen copy of it had nothing left to do.
+    "ui_canvas",
 ];
 
 /// Workspace names that used to be built in and no longer are, dropped from a
 /// saved layout on load for the same reason as [`RETIRED_PANELS`]: with its
 /// panels retired, the Blueprints workspace would otherwise linger in the ribbon
 /// as a lone console. The Debug workspace went with the debug panels.
-const RETIRED_WORKSPACES: &[&str] = &["Blueprints", "Debug"];
+///
+/// UI went when game UI moved into the scene: it is laid out in the Scene
+/// workspace's viewport now, with the UI Widgets panel beside the hierarchy.
+const RETIRED_WORKSPACES: &[&str] = &["Blueprints", "Debug", "UI"];
 
 /// Is `tree`'s leaf holding `console` the classic bottom strip? The strip is
 /// recognized by console being tabbed together with another strip panel —
@@ -595,61 +602,11 @@ pub fn write_layout(json: &str) -> std::io::Result<()> {
 pub fn workspace_layouts() -> Vec<(String, DockTree)> {
     vec![
         ("Scene".into(), scene_layout()),
-        // Straight after Scene: it is the other place you *lay things out*, and
-        // the two are the same three-column loop over two kinds of scene. The
-        // rest of the ribbon is authoring one asset at a time.
-        ("UI".into(), layout_ui()),
         ("Scripting".into(), layout_scripting()),
         ("Animation".into(), layout_animation()),
         ("Materials".into(), layout_materials()),
         ("Particles".into(), layout_particles()),
     ]
-}
-
-/// UI: Hierarchy | UI Editor + Code | Inspector.
-///
-/// The same three columns as Scene, and the same loop — select in the tree,
-/// drag on the canvas, set properties in the inspector (all ~24 of the `ui_*`
-/// inspector entries are already registered).
-///
-/// It is the **ordinary hierarchy panel**, narrowed to UI canvases by
-/// `sync_hierarchy_filter_to_workspace` in `lib.rs` — which keys off the UI
-/// editor being the visible surface, not off this workspace's name, so docking
-/// the UI editor anywhere gets the same behaviour and docking a viewport beside
-/// it here gets the scene back. A mesh in the list while you are laying out a
-/// menu is something you cannot do anything UI-shaped to, but that is an
-/// argument for filtering the tree, not for building a second one — the panel
-/// already has search, type filters, rename, drag-reparent and a context menu,
-/// and a UI-only copy would have had none of them.
-///
-/// The canvas is the **`ui_canvas` panel**, not the viewport in a special mode.
-/// It used to be the latter: mounted inside the viewport panel's slot 0 and
-/// revealed by a `ViewportView::Ui` that hid the rendered scene underneath it.
-/// Opening a UI therefore took the 3D view away, and gave it back only when you
-/// next selected something 3D — one surface doing two jobs, with whichever you
-/// were not doing hidden. Two panels means you can dock them side by side and
-/// watch a HUD against the scene it sits over.
-///
-/// `code_editor` is tabbed with the canvas because a `.html` template has a
-/// text form worth reaching.
-fn layout_ui() -> DockTree {
-    // Widgets sit *under* the hierarchy rather than tabbed with it. Tabbed, the
-    // two hid each other — and you want them at the same time, since adding a
-    // widget is the thing that changes the tree. Stacked costs no canvas width,
-    // which a third column would.
-    DockTree::horizontal(
-        DockTree::vertical(
-            DockTree::leaf("hierarchy"),
-            DockTree::leaf("ui_palette"),
-            0.55,
-        ),
-        DockTree::horizontal(
-            DockTree::tabs(&["ui_canvas", "code_editor"]),
-            DockTree::leaf("inspector"),
-            0.76,
-        ),
-        0.15,
-    )
 }
 
 /// Scripting: Hierarchy over Problems | CodeEditor.
@@ -727,6 +684,11 @@ pub fn upgrade_saved_layouts(saved: &mut Vec<(String, DockTree)>) {
         if name == "Animation" && !tree.contains_panel("stage") {
             *tree = layout_animation();
         }
+        // The UI workspace is retired, and its widgets panel moves to Scene,
+        // behind the tree, without taking the tree's place as the open tab.
+        if name == "Scene" && !tree.contains_panel("ui_palette") && tree.add_tab("hierarchy", "ui_palette".into()) {
+            tree.set_active_tab("hierarchy");
+        }
     }
 }
 
@@ -803,7 +765,9 @@ pub fn scene_layout() -> DockTree {
     DockTree::horizontal(
         DockTree::tabs(&["viewport", "code_editor", "game"]),
         DockTree::vertical(
-            DockTree::leaf("hierarchy"),
+            // UI Widgets behind the tree: game UI is laid out in this
+            // workspace's viewport, and the widgets are what you drop into it.
+            DockTree::tabs(&["hierarchy", "ui_palette"]),
             DockTree::leaf("inspector"),
             0.35,
         ),

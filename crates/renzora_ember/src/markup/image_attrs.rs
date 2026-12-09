@@ -154,8 +154,9 @@ mod tests {
         assert_eq!(s.border.max_inset, Vec2::splat(8.0));
     }
 
-    /// The two-argument form is horizontal-then-vertical, matching the
-    /// `padding="10px 20px"` convention the rest of the markup already uses.
+    /// The two-argument form is horizontal-then-vertical, like an `(x, y)`
+    /// pair. Not the order of `padding="10px 20px"`, which follows CSS
+    /// (vertical first): this is a function call, not a box shorthand.
     #[test]
     fn two_arguments_are_horizontal_then_vertical() {
         let Some(NodeImageMode::Sliced(s)) = parse_image_mode("sliced(8, 12)") else {

@@ -1,0 +1,734 @@
+//! Each box's look, copied onto hidden 2D entities on its canvas's layer.
+//!
+//! A box gets one entity per thing it draws ([`Role`]): its paint (fill,
+//! gradient, border, shadows, or markup's `shape` with its glow), its image,
+//! the sides of a border whose sides differ, its outline, and its text. Each is
+//! a root entity, not a child of the box: a box is a bevy_ui node with no
+//! `Transform`, so a child would have no place to inherit. They are tied to
+//! the box by [`UiDrawProxyOf`], so they go when it goes, and are placed from
+//! its [`UiGlobalTransform`] every frame.
+//!
+//! Every value is written only when it differs. A shape rebuilds its mesh and
+//! material when its `Shape2d` changes, and the editor's viewport redraws when
+//! anything with a transform changes, so a still UI must cost neither.
+
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
+use bevy::ecs::entity::EntityHashSet;
+use bevy::ecs::query::QueryData;
+use bevy::math::Affine2;
+use bevy::prelude::*;
+use bevy::text::TextLayoutInfo;
+use bevy::ui::{
+    BackgroundGradient, BorderGradient, BoxShadow, CalculatedClip, ComputedNode, ComputedStackIndex, Gradient,
+    Outline, UiGlobalTransform, Val,
+};
+
+use renzora_scene_api::HideInHierarchy;
+use renzora_shape_api::{
+    GradientKind, GradientStop, Shape2d, Shape2dKind, ShapeClip, ShapeGlow, ShapeGradient, ShapeShadow, ShapeStroke,
+    ShapeTexture, StrokeAlign, MAX_SHADOWS,
+};
+
+use super::text::UiTextProxy;
+use super::{DrawnAs2d, GameUiDrawSet};
+use crate::markup::shape::{BoxShape, ShapeKind, ShapeLayer};
+
+/// How far apart in depth two neighbouring boxes in the stacking order are.
+/// Everything one box draws sits inside that gap, in [`Role::depth`] order.
+const STACK_STEP: f32 = 0.01;
+
+/// Which part of a box a hidden 2D entity draws.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Role {
+    Paint,
+    Image,
+    /// One side of a border whose sides differ: top, right, bottom, left.
+    Side(u8),
+    Outline,
+    Text,
+}
+
+impl Role {
+    /// Where in its box's gap in the stacking order this part draws: the
+    /// order bevy_ui draws a box's parts in.
+    fn depth(self) -> f32 {
+        STACK_STEP
+            * match self {
+                Role::Paint => 0.0,
+                Role::Image => 0.2,
+                Role::Side(_) => 0.3,
+                Role::Outline => 0.4,
+                Role::Text => 0.5,
+            }
+    }
+}
+
+/// On a hidden 2D entity: the box it draws part of.
+#[derive(Component, Clone, Copy, Debug)]
+#[relationship(relationship_target = UiDrawProxies)]
+pub(crate) struct UiDrawProxyOf(pub Entity);
+
+/// On a box drawn as 2D: the hidden entities drawing it. They are despawned
+/// with the box.
+#[derive(Component, Debug, Default)]
+#[relationship_target(relationship = UiDrawProxyOf, linked_spawn)]
+pub(crate) struct UiDrawProxies(Vec<Entity>);
+
+pub(crate) fn register(app: &mut App) {
+    app.add_systems(
+        PostUpdate,
+        sync_paint
+            .in_set(GameUiDrawSet)
+            .run_if(any_with_component::<DrawnAs2d>.or_eager(any_with_component::<UiDrawProxies>)),
+    );
+}
+
+#[derive(QueryData)]
+pub(crate) struct BoxLook {
+    computed: &'static ComputedNode,
+    transform: &'static UiGlobalTransform,
+    stack: &'static ComputedStackIndex,
+    visibility: &'static InheritedVisibility,
+    clip: Option<&'static CalculatedClip>,
+    background: Option<&'static BackgroundColor>,
+    border: Option<&'static BorderColor>,
+    shadow: Option<&'static BoxShadow>,
+    gradient: Option<&'static BackgroundGradient>,
+    border_gradient: Option<&'static BorderGradient>,
+    image: Option<&'static ImageNode>,
+    outline: Option<&'static Outline>,
+    text: Has<TextLayoutInfo>,
+    box_shape: Option<&'static BoxShape>,
+    shape_layer: Has<ShapeLayer>,
+    proxies: Option<&'static UiDrawProxies>,
+}
+
+/// One part a box wants drawn this frame.
+struct Want {
+    role: Role,
+    /// `None` for text, which is drawn from the box's own glyphs.
+    shape: Option<Shape2d>,
+    texture: Option<Handle<Image>>,
+    /// Where its centre is from the box's, in the box's own pixels, y down.
+    offset: Vec2,
+}
+
+type ProxyState<'a> = (
+    &'a Role,
+    Option<&'a mut Shape2d>,
+    &'a mut Transform,
+    &'a mut GlobalTransform,
+    &'a mut Visibility,
+    &'a mut RenderLayers,
+    Option<&'a ShapeTexture>,
+    Option<&'a ShapeClip>,
+);
+
+/// Bring every drawn box's hidden entities up to date, and take them away
+/// from boxes no longer drawn as 2D.
+#[allow(clippy::too_many_arguments)]
+fn sync_paint(
+    mut commands: Commands,
+    canvases: Query<(Entity, &DrawnAs2d)>,
+    children: Query<&Children>,
+    boxes: Query<BoxLook>,
+    drawn: Query<(Entity, &UiDrawProxies)>,
+    mut proxies: Query<ProxyState>,
+    images: Res<Assets<Image>>,
+    mut visited: Local<EntityHashSet>,
+    mut stack: Local<Vec<Entity>>,
+    mut wants: Local<Vec<Want>>,
+    mut roles: Local<Vec<Role>>,
+) {
+    visited.clear();
+    for (canvas, drawn_as) in &canvases {
+        let layers = drawn_as.render_layers();
+        stack.clear();
+        stack.push(canvas);
+        while let Some(node) = stack.pop() {
+            if let Ok(kids) = children.get(node) {
+                stack.extend(kids.iter());
+            }
+            let Ok(look) = boxes.get(node) else {
+                continue;
+            };
+            // The paint child markup's `shape` hangs under its box: the box
+            // itself is copied from its `BoxShape`.
+            if look.shape_layer {
+                continue;
+            }
+            visited.insert(node);
+
+            wants.clear();
+            box_wants(&look, &images, &mut wants);
+            // `None` when clipped away entirely; a box with no clip is
+            // `Some(None)`.
+            let clip = look.clip.map_or(Some(None), world_clip);
+            let shown =
+                look.visibility.get() && !look.computed.is_empty() && look.stack.get().is_some() && clip.is_some();
+            let clip = clip.flatten();
+            let depth = look.stack.get().unwrap_or(0) as f32 * STACK_STEP;
+            let world = Affine2::from(*look.transform);
+
+            let existing: &[Entity] = look.proxies.map(|p| p.0.as_slice()).unwrap_or(&[]);
+            roles.clear();
+            roles.extend(wants.iter().map(|w| w.role));
+            for want in wants.drain(..) {
+                let transform = world_transform(world, want.offset, depth + want.role.depth());
+                let found = existing.iter().copied().find(|e| proxies.get(*e).is_ok_and(|p| *p.0 == want.role));
+                match found {
+                    Some(proxy) => {
+                        update_proxy(&mut commands, &mut proxies, proxy, want, transform, shown, &layers, clip);
+                    }
+                    None => spawn_proxy(&mut commands, node, want, transform, shown, &layers, clip),
+                }
+            }
+            // Parts the box no longer draws.
+            for &proxy in existing {
+                let Ok(state) = proxies.get(proxy) else { continue };
+                if !roles.contains(state.0) {
+                    commands.entity(proxy).try_despawn();
+                }
+            }
+        }
+    }
+
+    // Boxes no longer on a canvas drawn as 2D: back to bevy_ui alone.
+    for (node, parts) in &drawn {
+        if visited.contains(&node) {
+            continue;
+        }
+        for &proxy in &parts.0 {
+            commands.entity(proxy).try_despawn();
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn update_proxy(
+    commands: &mut Commands,
+    proxies: &mut Query<ProxyState>,
+    proxy: Entity,
+    want: Want,
+    transform: Transform,
+    shown: bool,
+    layers: &RenderLayers,
+    clip: Option<Rect>,
+) {
+    let Ok((_, shape, mut current, mut global, mut visibility, mut current_layers, texture, current_clip)) =
+        proxies.get_mut(proxy)
+    else {
+        return;
+    };
+    if *current != transform {
+        *current = transform;
+        // Propagation has run for this frame already (see `GameUiDrawSet`).
+        *global = GlobalTransform::from(transform);
+    }
+    visibility.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
+    if *current_layers != *layers {
+        *current_layers = layers.clone();
+    }
+    if let (Some(mut shape), Some(wanted)) = (shape, want.shape) {
+        if *shape != wanted {
+            *shape = wanted;
+        }
+    }
+    let mut ec = commands.entity(proxy);
+    match (texture.map(|t| &t.0), want.texture) {
+        (Some(have), Some(wanted)) if *have == wanted => {}
+        (_, Some(wanted)) => {
+            ec.insert(ShapeTexture(wanted));
+        }
+        (Some(_), None) => {
+            ec.remove::<ShapeTexture>();
+        }
+        (None, None) => {}
+    }
+    match (current_clip.map(|c| c.0), clip) {
+        (Some(have), Some(wanted)) if have == wanted => {}
+        (_, Some(wanted)) => {
+            ec.insert(ShapeClip(wanted));
+        }
+        (Some(_), None) => {
+            ec.remove::<ShapeClip>();
+        }
+        (None, None) => {}
+    }
+}
+
+fn spawn_proxy(
+    commands: &mut Commands,
+    node: Entity,
+    want: Want,
+    transform: Transform,
+    shown: bool,
+    layers: &RenderLayers,
+    clip: Option<Rect>,
+) {
+    let mut ec = commands.spawn((
+        want.role,
+        UiDrawProxyOf(node),
+        transform,
+        GlobalTransform::from(transform),
+        if shown { Visibility::Inherited } else { Visibility::Hidden },
+        layers.clone(),
+        // Not scene content: kept out of the hierarchy, the scene file, the
+        // 2D picker and the draw-order pass.
+        HideInHierarchy,
+    ));
+    match want.shape {
+        Some(shape) => {
+            ec.insert(shape);
+        }
+        None => {
+            ec.insert((UiTextProxy, NoFrustumCulling));
+        }
+    }
+    if let Some(texture) = want.texture {
+        ec.insert(ShapeTexture(texture));
+    }
+    if let Some(clip) = clip {
+        ec.insert(ShapeClip(clip));
+    }
+}
+
+/// A box's place, turned into the 2D world: bevy_ui's pixels with y up.
+/// `offset` moves the part from the box's centre, in the box's own pixels.
+fn world_transform(world: Affine2, offset: Vec2, depth: f32) -> Transform {
+    let placed = world * Affine2::from_translation(offset);
+    let m = placed.matrix2;
+    let t = placed.translation;
+    // Turning y over on both sides: the box's own y-down frame in, the
+    // world's y-up frame out.
+    let x_axis = Vec2::new(m.x_axis.x, -m.x_axis.y);
+    let y_axis = Vec2::new(-m.y_axis.x, m.y_axis.y);
+    Transform::from_matrix(Mat4::from_cols(
+        x_axis.extend(0.0).extend(0.0),
+        y_axis.extend(0.0).extend(0.0),
+        Vec4::Z,
+        Vec4::new(t.x, -t.y, depth, 1.0),
+    ))
+}
+
+/// The rectangle a box is clipped to, in the 2D world. `None` when it is
+/// clipped away entirely, `Some(None)` when it is not clipped. A clip turned
+/// with its box is taken as the rectangle round it.
+fn world_clip(clip: &CalculatedClip) -> Option<Option<Rect>> {
+    let rects = clip.rects()?;
+    let mut out: Option<Rect> = None;
+    // An axis that does not clip is infinite in bevy_ui's rect; turning
+    // infinity through a transform gives NaN, so it is cut to a reach no
+    // screen has.
+    const FAR: f32 = 1.0e7;
+    for r in rects {
+        let to_world = r.world_to_clip_local.inverse();
+        let rect = Rect { min: r.rect.min.max(Vec2::splat(-FAR)), max: r.rect.max.min(Vec2::splat(FAR)) };
+        let corners = [rect.min, Vec2::new(rect.max.x, rect.min.y), rect.max, Vec2::new(rect.min.x, rect.max.y)]
+        .map(|c| {
+            let p = to_world.transform_point2(c);
+            Vec2::new(p.x, -p.y)
+        });
+        let mut bounds = Rect::from_center_size(corners[0], Vec2::ZERO);
+        for c in &corners[1..] {
+            bounds = bounds.union_point(*c);
+        }
+        out = Some(match out {
+            Some(o) => o.intersect(bounds),
+            None => bounds,
+        });
+    }
+    match out {
+        Some(r) if r.is_empty() => None,
+        other => Some(other),
+    }
+}
+
+/// Everything a box draws, as the parts to draw it with.
+fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
+    let computed = look.computed;
+    let size = computed.size();
+    // Physical pixels per logical one: markup and `Val::Px` are logical.
+    let scale = 1.0 / computed.inverse_scale_factor.max(1e-6);
+
+    if let Some(shape) = look.box_shape {
+        out.push(Want {
+            role: Role::Paint,
+            shape: Some(markup_shape(shape, size, scale)),
+            texture: shape.image.clone(),
+            offset: Vec2::ZERO,
+        });
+        if let Some(Want { shape: Some(paint), texture: Some(image), .. }) = out.last_mut() {
+            cover_image(paint, size, images.get(image.id()).map(|i| i.size_f32()));
+        }
+    } else {
+        let radius = corner_radius(computed);
+        let border = computed.border;
+        let widths = [border.min_inset.y, border.max_inset.x, border.max_inset.y, border.min_inset.x];
+        let colours = look.border.map(|b| [b.top, b.right, b.bottom, b.left]).unwrap_or([Color::NONE; 4]);
+        let uniform = widths.iter().all(|w| (w - widths[0]).abs() < 0.01) && colours.iter().all(|c| *c == colours[0]);
+
+        let mut paint = Shape2d { kind: Shape2dKind::Rectangle, size, corner_radius: radius, ..default() };
+        paint.color = srgba(look.background.map(|b| b.0).unwrap_or(Color::NONE));
+        let mut draws = paint.color[3] > 0.0;
+        if let Some(gradient) = look.gradient.and_then(|g| g.0.first()) {
+            paint.gradient = bevy_gradient(gradient, size, scale);
+            draws = true;
+        }
+        let border_gradient = look.border_gradient.and_then(|g| g.0.first());
+        if (uniform || border_gradient.is_some()) && widths[0] > 0.0 {
+            let colour = srgba(colours[0]);
+            if colour[3] > 0.0 || border_gradient.is_some() {
+                paint.stroke = ShapeStroke {
+                    enabled: true,
+                    width: widths[0],
+                    color: colour,
+                    align: StrokeAlign::Inside,
+                    gradient: border_gradient.map(|g| bevy_gradient(g, size, scale)).unwrap_or_default(),
+                };
+                draws = true;
+            }
+        }
+        if let Some(shadow) = look.shadow {
+            set_shadows(&mut paint, shadow, size, scale);
+            draws |= paint.shadow.enabled;
+        }
+        if draws {
+            out.push(Want { role: Role::Paint, shape: Some(paint), texture: None, offset: Vec2::ZERO });
+        }
+
+        // A border whose sides differ, side by side.
+        if !uniform && border_gradient.is_none() {
+            let half = size * 0.5;
+            for (i, (&w, &c)) in widths.iter().zip(colours.iter()).enumerate() {
+                let colour = srgba(c);
+                if w <= 0.0 || colour[3] <= 0.0 {
+                    continue;
+                }
+                let (side_size, offset) = match i {
+                    0 => (Vec2::new(size.x, w), Vec2::new(0.0, -half.y + w * 0.5)),
+                    1 => (Vec2::new(w, size.y), Vec2::new(half.x - w * 0.5, 0.0)),
+                    2 => (Vec2::new(size.x, w), Vec2::new(0.0, half.y - w * 0.5)),
+                    _ => (Vec2::new(w, size.y), Vec2::new(-half.x + w * 0.5, 0.0)),
+                };
+                let mut side = Shape2d { kind: Shape2dKind::Rectangle, size: side_size, ..default() };
+                side.color = colour;
+                out.push(Want { role: Role::Side(i as u8), shape: Some(side), texture: None, offset });
+            }
+        }
+
+        if let Some(image) = look.image {
+            let tint = srgba(image.color);
+            if tint[3] > 0.0 {
+                let mut picture = Shape2d { kind: Shape2dKind::Rectangle, size, corner_radius: radius, ..default() };
+                picture.color = tint;
+                stretch_image(&mut picture, size);
+                out.push(Want { role: Role::Image, shape: Some(picture), texture: Some(image.image.clone()), offset: Vec2::ZERO });
+            }
+        }
+    }
+
+    if let Some(outline) = look.outline {
+        let colour = srgba(outline.color);
+        let width = computed.outline_width;
+        if colour[3] > 0.0 && width > 0.0 {
+            let grow = computed.outline_offset + width;
+            let radius = corner_radius(computed);
+            let mut ring = Shape2d {
+                kind: Shape2dKind::Rectangle,
+                size: size + Vec2::splat(grow * 2.0),
+                corner_radius: if radius > 0.0 { radius + grow } else { 0.0 },
+                ..default()
+            };
+            ring.color = [0.0; 4];
+            ring.stroke = ShapeStroke { enabled: true, width, color: colour, align: StrokeAlign::Inside, ..default() };
+            out.push(Want { role: Role::Outline, shape: Some(ring), texture: None, offset: Vec2::ZERO });
+        }
+    }
+
+    if look.text {
+        out.push(Want { role: Role::Text, shape: None, texture: None, offset: Vec2::ZERO });
+    }
+}
+
+/// One radius for the box's corners: `Shape2d` rounds all four alike, so the
+/// largest is kept, which is what a pill or a card uses anyway.
+fn corner_radius(computed: &ComputedNode) -> f32 {
+    let r = computed.border_radius;
+    r.top_left.x.max(r.top_right.x).max(r.bottom_right.x).max(r.bottom_left.x).max(0.0)
+}
+
+fn srgba(c: Color) -> [f32; 4] {
+    c.to_srgba().to_f32_array()
+}
+
+/// An image stretched over the whole shape, as bevy_ui draws an `<image>`.
+fn stretch_image(shape: &mut Shape2d, size: Vec2) {
+    shape.texture_size = size.max(Vec2::splat(1.0));
+    // The shape's texture coordinates start at the offset and run down: this
+    // puts the image's top-left corner on the box's.
+    shape.texture_offset = Vec2::new(size.x * 0.5, -size.y * 0.5);
+}
+
+/// An image filling a shaped box, cropped to cover it, as markup's `shape`
+/// draws a picture: scaled until it fills both ways, centred.
+fn cover_image(shape: &mut Shape2d, size: Vec2, image: Option<Vec2>) {
+    let tile = match image {
+        Some(img) if img.x > 0.0 && img.y > 0.0 && size.x > 0.0 && size.y > 0.0 => {
+            let (box_aspect, img_aspect) = (size.x / size.y, img.x / img.y);
+            if img_aspect > box_aspect {
+                Vec2::new(size.y * img_aspect, size.y)
+            } else {
+                Vec2::new(size.x, size.x / img_aspect)
+            }
+        }
+        _ => size,
+    };
+    shape.texture_size = tile.max(Vec2::splat(1.0));
+    shape.texture_offset = Vec2::new(tile.x * 0.5, -tile.y * 0.5);
+    shape.color = [1.0; 4];
+}
+
+/// A `Val` from markup or bevy_ui as physical pixels, a percentage taken of
+/// `of`.
+fn px(v: Val, of: f32, scale: f32) -> f32 {
+    match v {
+        Val::Px(p) => p * scale,
+        Val::Percent(p) => p * 0.01 * of,
+        _ => 0.0,
+    }
+}
+
+/// bevy_ui's box shadows as the shape's. The y offset turns over with the
+/// world; spread has no counterpart and is left out.
+fn set_shadows(shape: &mut Shape2d, shadows: &BoxShadow, size: Vec2, scale: f32) {
+    let mut list = shadows.0.iter().filter(|s| s.color.alpha() > 0.0).map(|s| ShapeShadow {
+        enabled: true,
+        offset: Vec2::new(px(s.x_offset, size.x, scale), -px(s.y_offset, size.y, scale)),
+        blur: px(s.blur_radius, size.x, scale).max(0.0),
+        color: srgba(s.color),
+    });
+    if let Some(first) = list.next() {
+        shape.shadow = first;
+    }
+    shape.more_shadows = list.take(MAX_SHADOWS - 1).collect();
+}
+
+/// A bevy_ui gradient as the shape's. Angles go from CSS's (0 up, clockwise)
+/// to the shape's (0 right, counter-clockwise).
+fn bevy_gradient(gradient: &Gradient, size: Vec2, scale: f32) -> ShapeGradient {
+    match gradient {
+        Gradient::Linear(g) => {
+            let css = g.angle.to_degrees();
+            let rad = g.angle;
+            // How long the gradient line is, the way CSS measures it, for
+            // stops placed in pixels.
+            let length = (size.x * rad.sin()).abs() + (size.y * rad.cos()).abs();
+            let points: Vec<Option<f32>> = g
+                .stops
+                .iter()
+                .map(|s| match s.point {
+                    Val::Percent(p) => Some(p * 0.01),
+                    Val::Px(p) => Some(p * scale / length.max(1e-3)),
+                    _ => None,
+                })
+                .collect();
+            ShapeGradient {
+                kind: GradientKind::Linear,
+                angle: 90.0 - css,
+                stops: stops(g.stops.iter().map(|s| s.color), &points),
+                ..default()
+            }
+        }
+        Gradient::Radial(g) => {
+            let points: Vec<Option<f32>> = g
+                .stops
+                .iter()
+                .map(|s| match s.point {
+                    Val::Percent(p) => Some(p * 0.01),
+                    Val::Px(p) => Some(p * scale / (size.max_element() * 0.5).max(1e-3)),
+                    _ => None,
+                })
+                .collect();
+            ShapeGradient { kind: GradientKind::Radial, stops: stops(g.stops.iter().map(|s| s.color), &points), ..default() }
+        }
+        Gradient::Conic(g) => {
+            let points: Vec<Option<f32>> =
+                g.stops.iter().map(|s| s.angle.map(|a| a / std::f32::consts::TAU)).collect();
+            ShapeGradient {
+                kind: GradientKind::Conic,
+                angle: 90.0 - g.start.to_degrees(),
+                stops: stops(g.stops.iter().map(|s| s.color), &points),
+                ..default()
+            }
+        }
+    }
+}
+
+/// Gradient stops from colours and the positions that were given, the rest
+/// spread evenly between their neighbours as CSS does.
+fn stops(colours: impl Iterator<Item = Color>, points: &[Option<f32>]) -> Vec<GradientStop> {
+    let colours: Vec<Color> = colours.collect();
+    let n = colours.len();
+    let mut at: Vec<Option<f32>> = points.to_vec();
+    if let Some(first) = at.first_mut() {
+        first.get_or_insert(0.0);
+    }
+    if let Some(last) = at.last_mut() {
+        last.get_or_insert(1.0);
+    }
+    let mut i = 0;
+    while i < n {
+        if at[i].is_some() {
+            i += 1;
+            continue;
+        }
+        let start = i - 1;
+        let mut end = i;
+        while at[end].is_none() {
+            end += 1;
+        }
+        let (a, b) = (at[start].unwrap_or(0.0), at[end].unwrap_or(1.0));
+        for (k, slot) in at.iter_mut().enumerate().take(end).skip(i) {
+            *slot = Some(a + (b - a) * (k - start) as f32 / (end - start) as f32);
+        }
+        i = end;
+    }
+    colours
+        .into_iter()
+        .zip(at)
+        .map(|(c, p)| GradientStop::new(srgba(c), p.unwrap_or(0.0)))
+        .collect()
+}
+
+/// A gradient from markup's `shape` as the shape's: its colours evenly spaced.
+fn markup_gradient(g: &crate::markup::shape::ShapeGradient) -> ShapeGradient {
+    let n = g.stops.len().max(2) - 1;
+    ShapeGradient {
+        kind: if g.radial { GradientKind::Radial } else { GradientKind::Linear },
+        angle: 90.0 - g.angle_deg,
+        stops: g.stops.iter().enumerate().map(|(i, c)| GradientStop::new(srgba(*c), i as f32 / n as f32)).collect(),
+        ..default()
+    }
+}
+
+/// Markup's `shape` box as a `Shape2d` of the box's size.
+fn markup_shape(shape: &BoxShape, size: Vec2, scale: f32) -> Shape2d {
+    let mut out = Shape2d { size, corner_radius: shape.round.max(0.0) * scale, opacity: shape.opacity, ..default() };
+    // A hexagon in markup reaches the box's sides; a regular polygon reaches
+    // the ellipse in its size, whose sides at a hexagon's corners are cos 30
+    // of the way out, so its size is that much wider (or taller, lying flat).
+    const HEX: f32 = 0.866_025_4;
+    match shape.kind {
+        ShapeKind::Rect => out.kind = Shape2dKind::Rectangle,
+        ShapeKind::Hexagon { flat } => {
+            out.kind = Shape2dKind::RegularPolygon;
+            out.sides = 6;
+            if flat {
+                out.size = Vec2::new(size.x, size.y / HEX);
+                out.angle = 30.0;
+            } else {
+                out.size = Vec2::new(size.x / HEX, size.y);
+            }
+        }
+        ShapeKind::Diamond => {
+            out.kind = Shape2dKind::RegularPolygon;
+            out.sides = 4;
+        }
+        ShapeKind::Octagon => {
+            out.kind = Shape2dKind::Chamfer;
+            out.chamfer = Vec4::splat(size.min_element() * 0.5 * 0.29);
+        }
+        ShapeKind::Chamfer(cuts) => {
+            out.kind = Shape2dKind::Chamfer;
+            out.chamfer = Vec4::from_array(cuts) * scale;
+        }
+        ShapeKind::Skew(degrees) => {
+            out.kind = Shape2dKind::Skew;
+            out.skew = degrees;
+        }
+        ShapeKind::Polygon(sides) => {
+            out.kind = Shape2dKind::RegularPolygon;
+            out.sides = sides;
+        }
+        ShapeKind::Star { points, inner } => {
+            out.kind = Shape2dKind::Star;
+            out.sides = points;
+            out.star_depth = inner;
+        }
+    }
+    match (shape.fill, &shape.gradient) {
+        (Some(fill), _) => out.color = srgba(fill),
+        (None, Some(gradient)) => {
+            out.gradient = markup_gradient(gradient);
+            out.color = out.gradient.stops.first().map(|s| s.color).unwrap_or([1.0; 4]);
+        }
+        (None, None) => out.color = [0.0; 4],
+    }
+    if shape.stroke_width > 0.0 && (shape.stroke.is_some() || shape.stroke_gradient.is_some()) {
+        out.stroke = ShapeStroke {
+            enabled: true,
+            width: shape.stroke_width * scale,
+            color: srgba(shape.stroke.unwrap_or(Color::WHITE)),
+            align: StrokeAlign::Inside,
+            gradient: shape.stroke_gradient.as_ref().map(markup_gradient).unwrap_or_default(),
+        };
+    }
+    if let Some((reach, colour)) = shape.glow {
+        out.glow = ShapeGlow { enabled: true, size: reach * scale, color: srgba(colour) };
+    }
+    if let Some((offset, blur, colour)) = shape.shadow {
+        out.shadow = ShapeShadow {
+            enabled: true,
+            offset: Vec2::new(offset.x, -offset.y) * scale,
+            blur: blur * scale,
+            color: srgba(colour),
+        };
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unplaced_stops_spread_between_their_neighbours() {
+        let colours = [Color::BLACK, Color::WHITE, Color::BLACK, Color::WHITE];
+        let got = stops(colours.into_iter(), &[None, None, Some(0.8), None]);
+        let at: Vec<f32> = got.iter().map(|s| s.position).collect();
+        assert_eq!(at.len(), 4);
+        assert!((at[0] - 0.0).abs() < 1e-5);
+        assert!((at[1] - 0.4).abs() < 1e-5);
+        assert!((at[2] - 0.8).abs() < 1e-5);
+        assert!((at[3] - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_box_lands_where_bevy_ui_put_it_with_y_turned_over() {
+        // A box centred 100 right and 40 down from the viewport's corner.
+        let world = Affine2::from_translation(Vec2::new(100.0, 40.0));
+        let t = world_transform(world, Vec2::ZERO, 0.5);
+        assert_eq!(t.translation, Vec3::new(100.0, -40.0, 0.5));
+        // A part 10 below the centre, in the box's y-down pixels, is lower.
+        let t = world_transform(world, Vec2::new(0.0, 10.0), 0.0);
+        assert_eq!(t.translation.y, -50.0);
+    }
+
+    #[test]
+    fn a_scaled_box_keeps_its_scale() {
+        let world = Affine2::from_scale_angle_translation(Vec2::splat(0.5), 0.0, Vec2::new(10.0, 10.0));
+        let t = world_transform(world, Vec2::ZERO, 0.0);
+        assert!((t.scale.x - 0.5).abs() < 1e-5 && (t.scale.y - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_stretched_image_starts_at_the_top_left_corner() {
+        let mut shape = Shape2d::default();
+        stretch_image(&mut shape, Vec2::new(200.0, 100.0));
+        // The shape's u at its left edge and v at its top edge are 0.
+        let u = (-100.0 + shape.texture_offset.x) / shape.texture_size.x;
+        let v = -(50.0 + shape.texture_offset.y) / shape.texture_size.y;
+        assert!(u.abs() < 1e-5 && v.abs() < 1e-5);
+    }
+}

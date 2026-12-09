@@ -218,6 +218,14 @@ fn fmt_num(v: f32) -> String {
 #[derive(Component)]
 struct VectorBuilt;
 
+/// Undo what the attach systems added to `entity`, so a scene UI node whose
+/// markup changed builds its graphic again from the new spec. Its generated
+/// children (readout, needle, bars) are despawned by the caller, which owns
+/// the rule for which children are generated.
+pub(crate) fn forget(entity: &mut EntityCommands) {
+    entity.remove::<(VectorSpec, VectorBuilt, VectorSeries, MaterialNode<ArcMaterial>)>();
+}
+
 /// Tracks the last-resolved series for bars/line/wave so the sync systems only
 /// rebuild/re-pack when the data actually changes.
 #[derive(Component, Default)]

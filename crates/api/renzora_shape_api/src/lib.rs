@@ -1,0 +1,348 @@
+//! Filled 2D shapes, as data: what a shape is, its outline, and how it is
+//! painted. Plugins and scripts see it as `renzora::shape`.
+//!
+//! A sprite is an image in a rectangle. A level that is not built from tiles
+//! also wants ground with a sloped, uneven top, a cave mouth, a platform cut at
+//! an angle, a round lamp glow: art whose outline is the point. [`Shape2d`] is
+//! that outline, filled with a colour, a gradient or a texture that repeats
+//! across it in world units, with an optional stroke, glow and drop shadows.
+//!
+//! It is also what a game UI element is painted with: a panel is a rounded
+//! rectangle, the Play button a skewed one, an avatar frame a hexagon. Keeping
+//! one shape for both is what lets a button's outline be edited point by
+//! point, and its glow keyframed on the Timeline, exactly as a 2D shape's are.
+//!
+//! **A layer of the contract.** The renderer (mesh, material, shader) stays in
+//! `renzora_shape_2d`; this crate holds only what a scene saves and what the
+//! editor, the UI and scripts need to read or build. The type paths are pinned
+//! to `renzora_shape_2d`, where the types were first saved, so every scene
+//! written before the split loads unchanged.
+
+pub mod curve;
+pub mod outline;
+pub mod style;
+
+use bevy::prelude::*;
+use serde::{Deserialize, Serialize};
+
+pub use curve::{PointCurve, PointMode};
+pub use style::{
+    GradientKind, GradientStop, ShapeGlow, ShapeGradient, ShapeShadow, ShapeStroke, StrokeAlign, MAX_GRADIENT_STOPS,
+    MAX_SHADOWS,
+};
+
+/// Which outline a [`Shape2d`] has.
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[reflect(Default, Serialize, Deserialize)]
+#[type_path = "renzora_shape_2d"]
+pub enum Shape2dKind {
+    /// `size` wide and high.
+    #[default]
+    Rectangle,
+    /// Fits `size`; a circle when width and height match.
+    Ellipse,
+    /// `sides` corners on the ellipse that fits `size`, the first at the top.
+    RegularPolygon,
+    /// The authored [`Shape2d::points`].
+    Polygon,
+    /// `sides` points on the ellipse that fits `size`, its notches
+    /// `star_depth` of the way in.
+    Star,
+    /// A parallelogram filling `size`, its sides leaning `skew` degrees: a
+    /// slanted tab or banner.
+    Skew,
+    /// A rectangle with its corners cut off by `chamfer`.
+    Chamfer,
+}
+
+impl Shape2dKind {
+    /// Every kind, in the order a picker lists them.
+    pub const ALL: [Shape2dKind; 7] = [
+        Shape2dKind::Rectangle,
+        Shape2dKind::Ellipse,
+        Shape2dKind::RegularPolygon,
+        Shape2dKind::Star,
+        Shape2dKind::Skew,
+        Shape2dKind::Chamfer,
+        Shape2dKind::Polygon,
+    ];
+
+    /// Whether the outline comes from `size` (and the kind's own settings)
+    /// rather than from authored points.
+    pub fn is_sized(self) -> bool {
+        self != Shape2dKind::Polygon
+    }
+}
+
+/// A filled 2D shape. See the crate docs.
+#[derive(Component, Reflect, Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[reflect(Component, Default, Serialize, Deserialize)]
+#[type_path = "renzora_shape_2d"]
+#[serde(default)]
+// `Node2d` makes it a 2D node: the editor switches to the 2D view when one is
+// selected, gives it the 2D icon, and frames it from its `PickBounds2d`.
+#[require(Transform, Visibility, renzora_scene_api::Node2d)]
+pub struct Shape2d {
+    pub kind: Shape2dKind,
+    /// Width and height, in world units, of every kind but a free polygon,
+    /// which ignores it.
+    pub size: Vec2,
+    /// Corners of a [`Shape2dKind::RegularPolygon`], or points of a
+    /// [`Shape2dKind::Star`], 3 to 64.
+    pub sides: u32,
+    /// A free polygon's outline in the entity's local frame, in either
+    /// winding. Fewer than three points draws nothing.
+    pub points: Vec<Vec2>,
+    /// How the outline bends at each of `points`, by index: a sharp corner, an
+    /// automatic curve, or a curve shaped by two handles (see [`PointCurve`]).
+    /// Shorter than `points` is fine, the rest are sharp, so a shape saved
+    /// before curves existed loads unchanged.
+    ///
+    /// Every field added after the first release carries `reflect(default)`
+    /// as well as the struct's `serde(default)`: scenes are rebuilt through
+    /// `FromReflect`, which otherwise refuses a saved shape that lacks the
+    /// field and drops the whole component.
+    #[reflect(default)]
+    pub curves: Vec<PointCurve>,
+    /// Rounds the corners of every kind but an ellipse, in world units. Each
+    /// corner rounds as far as its two edges allow.
+    #[reflect(default)]
+    pub corner_radius: f32,
+    /// How far in a star's notches go, from 0 (a spike to the middle) to 1
+    /// (no notch at all).
+    #[reflect(default = "default_star_depth")]
+    pub star_depth: f32,
+    /// How far a [`Shape2dKind::Skew`]'s sides lean, in degrees. Positive
+    /// leans the top to the right.
+    #[reflect(default = "default_skew")]
+    pub skew: f32,
+    /// How much a [`Shape2dKind::Chamfer`] cuts off each corner, in world
+    /// units: top-left, top-right, bottom-right, bottom-left.
+    #[reflect(default = "default_chamfer")]
+    pub chamfer: Vec4,
+    /// Turns the outline of a regular polygon or a star inside its size, in
+    /// degrees: 30 lays a hexagon flat on its side.
+    #[reflect(default)]
+    pub angle: f32,
+    /// Fill colour, sRGB, alpha straight. Multiplies the texture when there is
+    /// one, as a sprite's tint does.
+    pub color: [f32; 4],
+    /// Asset path of the image to fill with; empty for a flat colour.
+    pub texture: String,
+    /// How much of the world one copy of the texture covers, in world units.
+    /// The texture repeats beyond it, so it tiles evenly across any outline.
+    pub texture_size: Vec2,
+    /// Slides the texture across the shape, in world units, to line a pattern
+    /// up with an edge.
+    pub texture_offset: Vec2,
+    /// Fades the whole shape, its fill, stroke, glow and shadows together.
+    #[reflect(default = "full_opacity")]
+    pub opacity: f32,
+    /// A gradient across the fill. See [`style`].
+    #[reflect(default)]
+    pub gradient: ShapeGradient,
+    #[reflect(default)]
+    pub stroke: ShapeStroke,
+    #[reflect(default)]
+    pub glow: ShapeGlow,
+    #[reflect(default)]
+    pub shadow: ShapeShadow,
+    /// Shadows drawn with `shadow`, for a soft shadow under a sharp one; at
+    /// most [`MAX_SHADOWS`] are drawn in all.
+    #[reflect(default)]
+    pub more_shadows: Vec<ShapeShadow>,
+}
+
+/// What a shape saved before `opacity` existed gets: fully there. The field's
+/// own default, zero, would make every such shape vanish.
+fn full_opacity() -> f32 {
+    1.0
+}
+
+fn default_star_depth() -> f32 {
+    0.5
+}
+
+fn default_skew() -> f32 {
+    14.0
+}
+
+fn default_chamfer() -> Vec4 {
+    Vec4::splat(12.0)
+}
+
+impl Default for Shape2d {
+    fn default() -> Self {
+        Self {
+            kind: Shape2dKind::Rectangle,
+            size: Vec2::new(100.0, 100.0),
+            sides: 6,
+            points: Vec::new(),
+            curves: Vec::new(),
+            corner_radius: 0.0,
+            star_depth: default_star_depth(),
+            skew: default_skew(),
+            chamfer: default_chamfer(),
+            angle: 0.0,
+            color: [1.0, 1.0, 1.0, 1.0],
+            texture: String::new(),
+            texture_size: Vec2::new(64.0, 64.0),
+            texture_offset: Vec2::ZERO,
+            opacity: 1.0,
+            gradient: ShapeGradient::default(),
+            stroke: ShapeStroke::default(),
+            glow: ShapeGlow::default(),
+            shadow: ShapeShadow::default(),
+            more_shadows: Vec::new(),
+        }
+    }
+}
+
+impl Shape2d {
+    /// A free polygon with these points.
+    pub fn polygon(points: Vec<Vec2>) -> Self {
+        Self { kind: Shape2dKind::Polygon, points, ..default() }
+    }
+
+    /// A rectangle of `size`.
+    pub fn rect(size: Vec2) -> Self {
+        Self { kind: Shape2dKind::Rectangle, size, ..default() }
+    }
+
+    /// The same shape as a free polygon, its outline now points that can be
+    /// moved one by one. What the editor's "Edit Points" does to any sized
+    /// kind.
+    pub fn to_polygon(&self) -> Self {
+        // The rounded corners are in the outline now, as points.
+        Self { kind: Shape2dKind::Polygon, points: self.outline(), curves: Vec::new(), corner_radius: 0.0, ..self.clone() }
+    }
+
+    /// Every shadow that is switched on, the main one first, at most
+    /// [`MAX_SHADOWS`].
+    pub fn shadows(&self) -> impl Iterator<Item = &ShapeShadow> {
+        std::iter::once(&self.shadow).chain(self.more_shadows.iter()).filter(|s| s.enabled).take(MAX_SHADOWS)
+    }
+
+    /// How far past its outline the shape draws anything: its glow, its
+    /// outside stroke and its shadows. What a renderer pads its quad by.
+    pub fn reach(&self) -> Vec2 {
+        let mut reach = Vec2::ZERO;
+        if self.glow.enabled {
+            reach = reach.max(Vec2::splat(self.glow.size.max(0.0)));
+        }
+        if self.stroke.enabled {
+            let w = self.stroke.width.max(0.0);
+            let out = match self.stroke.align {
+                StrokeAlign::Inside => 0.0,
+                StrokeAlign::Center => w * 0.5,
+                StrokeAlign::Outside => w,
+            };
+            reach = reach.max(Vec2::splat(out));
+        }
+        for s in self.shadows() {
+            reach = reach.max(s.offset.abs() + Vec2::splat(s.blur.max(0.0)));
+        }
+        reach
+    }
+}
+
+/// Fills the shape with an image already in memory, in place of the
+/// [`Shape2d::texture`] path: a camera's render target, a decoded video frame,
+/// a picture game UI was handed as a handle. The tiling still comes from
+/// [`Shape2d::texture_size`] and [`Shape2d::texture_offset`].
+///
+/// Not reflected and never saved: a handle names nothing a scene file could
+/// load again, so whatever made it puts it back at run time.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct ShapeTexture(pub Handle<Image>);
+
+/// Draws only the part of the shape inside this rectangle, in world units on
+/// the shape's own plane. Game UI clips a box's contents to it this way
+/// (`overflow: clip`). Not reflected and never saved, like [`ShapeTexture`].
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct ShapeClip(pub Rect);
+
+/// Where shapes are turned into their mesh and material, in `PostUpdate`
+/// before transforms propagate. Anything that writes a [`Shape2d`] late in the
+/// frame (game UI sizing a shape from its layout) orders itself before this
+/// set, or the shape draws a frame behind. Here rather than in the renderer so
+/// such a system can name it without linking the renderer.
+#[derive(bevy::ecs::schedule::SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ShapeBuildSet;
+
+/// Present when a renderer for [`Shape2d`] is installed. Without it a shape is
+/// data a scene can carry but nothing draws, which is the state of a dedicated
+/// server or an export that left 2D rendering out, and a system that would
+/// rather draw some other way (game UI falling back to its own rendering)
+/// checks for it.
+#[derive(Resource, Default)]
+pub struct ShapeRenderer;
+
+/// Registers the shape's reflected types, so a scene can save and load them
+/// without the renderer (a dedicated server).
+pub fn register_types(app: &mut App) {
+    app.register_type::<Shape2d>()
+        .register_type::<Shape2dKind>()
+        .register_type::<PointCurve>()
+        .register_type::<PointMode>()
+        .register_type::<ShapeGradient>()
+        .register_type::<GradientStop>()
+        .register_type::<GradientKind>()
+        .register_type::<ShapeStroke>()
+        .register_type::<StrokeAlign>()
+        .register_type::<ShapeGlow>()
+        .register_type::<ShapeShadow>();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A shape saved by the first release, before curves and the effects,
+    /// still loads, and looks as it did: fully opaque, no effects.
+    #[test]
+    fn a_shape_saved_before_curves_and_effects_reconstructs_by_reflection() {
+        use bevy::reflect::structs::DynamicStruct;
+        use bevy::reflect::FromReflect;
+
+        let mut old = DynamicStruct::default();
+        old.insert("kind", Shape2dKind::Rectangle);
+        old.insert("size", Vec2::new(40.0, 20.0));
+        old.insert("sides", 6u32);
+        old.insert("points", Vec::<Vec2>::new());
+        old.insert("color", [1.0f32, 0.5, 0.25, 1.0]);
+        old.insert("texture", String::new());
+        old.insert("texture_size", Vec2::splat(64.0));
+        old.insert("texture_offset", Vec2::ZERO);
+
+        let shape = Shape2d::from_reflect(&old).expect("missing new fields must default, not fail the load");
+        assert_eq!(shape.size, Vec2::new(40.0, 20.0));
+        assert_eq!(shape.opacity, 1.0);
+        assert!(shape.curves.is_empty() && shape.corner_radius == 0.0);
+        assert!(!shape.stroke.enabled && !shape.glow.enabled && !shape.shadow.enabled);
+        assert_eq!(shape.gradient.kind, GradientKind::None);
+        assert!(shape.gradient.stops.is_empty() && shape.more_shadows.is_empty());
+        assert_eq!(shape.star_depth, 0.5);
+    }
+
+    /// The saved type path did not move with the crate.
+    #[test]
+    fn the_type_path_is_where_scenes_saved_it() {
+        use bevy::reflect::TypePath;
+        assert_eq!(Shape2d::type_path(), "renzora_shape_2d::Shape2d");
+        assert_eq!(ShapeGradient::type_path(), "renzora_shape_2d::style::ShapeGradient");
+        assert_eq!(PointCurve::type_path(), "renzora_shape_2d::curve::PointCurve");
+    }
+
+    #[test]
+    fn the_reach_covers_the_furthest_effect() {
+        let mut s = Shape2d::default();
+        assert_eq!(s.reach(), Vec2::ZERO);
+        s.glow.enabled = true;
+        s.glow.size = 10.0;
+        s.shadow.enabled = true;
+        s.shadow.offset = Vec2::new(0.0, -20.0);
+        s.shadow.blur = 4.0;
+        assert_eq!(s.reach(), Vec2::new(10.0, 24.0));
+    }
+}

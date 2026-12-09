@@ -559,6 +559,14 @@ fn find_change(
         .flatten()
         .cloned()
         .unwrap_or_default();
+    // Game UI drawn as 2D is drawn into the viewport's picture by a camera of
+    // its own, on layers of its own: a button changing colour under the cursor
+    // is a change to the picture.
+    let view_layers = {
+        use renzora_viewport_api::{GAME_UI_DRAW_LAYER_BASE, GAME_UI_DRAW_LAYER_COUNT};
+        (GAME_UI_DRAW_LAYER_BASE..GAME_UI_DRAW_LAYER_BASE + GAME_UI_DRAW_LAYER_COUNT)
+            .fold(view_layers, |l, i| l.with(i))
+    };
     // What the overlay cameras draw: the shared overlay layer and every slot's
     // private gizmo layer (see `VIEWPORT_3D_GIZMO_LAYER_BASE`).
     let overlay_layers = {

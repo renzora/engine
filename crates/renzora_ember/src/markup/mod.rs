@@ -9,7 +9,9 @@
 
 use bevy::prelude::*;
 
+pub mod animate;
 pub mod binding;
+pub mod camera_view;
 /// The ember widget library as markup elements: `<dropdown>`, `<card>`, `<tabs>`.
 pub mod elements;
 pub mod cursor;
@@ -23,9 +25,13 @@ pub mod input_field;
 pub mod interactions;
 pub mod loader;
 pub mod lua_bridge;
+pub mod motion;
 pub mod provenance;
+pub mod scene_node;
+pub mod shape;
 pub mod template;
 pub mod transitions;
+pub mod typography;
 pub mod vector;
 pub mod widgets;
 pub mod writeback;
@@ -110,6 +116,9 @@ impl Plugin for MarkupPlugin {
         elements::plugin(app);
         transitions::plugin(app);
         vector::plugin(app);
+        shape::plugin(app);
+        scene_node::plugin(app);
+        camera_view::plugin(app);
         // `cursor_icon` + `icons` are now installed by `EmberPlugin` (they're
         // foundational to all widgets, not just markup) — see ember/src/lib.rs.
     }

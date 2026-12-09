@@ -85,6 +85,7 @@
             { "slug": "api/physics", "title": "Physics API" },
             { "slug": "api/animation", "title": "Animation API" },
             { "slug": "api/particles", "title": "Particles API" },
+            { "slug": "api/shape", "title": "Shapes API" },
             { "slug": "api/audio", "title": "Audio API" },
             { "slug": "api/world", "title": "World API" },
             { "slug": "api/render", "title": "Render API" },

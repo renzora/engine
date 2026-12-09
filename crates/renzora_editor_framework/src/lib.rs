@@ -421,7 +421,11 @@ type NamedEntity<'a> = (
 /// - Runs only on frames where some `Name` actually changed (via `Ref::is_changed`),
 ///   then early-outs — cheap in steady state.
 /// - Excludes UI nodes (`Without<Node>`): markup nodes use their own `#id`
-///   naming scheme and must not be churned or de-duplicated here.
+///   naming scheme and must not be churned or de-duplicated here. Scene UI
+///   elements are left out by their `UiMarkup` too, because they get their
+///   `Node` only when first built, a frame after they are spawned: in that
+///   frame a `<text>WELCOME</text>` (named after its text) was lowercased to
+///   `welcome` and pushed its parent `name="welcome"` to `welcome_1`.
 /// - Deterministic: top-level entities first, then everything nested, each in
 ///   `Entity` order, so on a collision a top-level entity keeps the base id
 ///   and the rest get suffixed: ids never flip-flop between frames regardless
@@ -438,7 +442,14 @@ fn enforce_entity_ids(
     // and taking part made them take names from the scene. The Animation
     // workspace's copy of a rigged model was spawned first, so it kept
     // `mixamorig_neck` and the scene's own bones became `mixamorig_neck_1`.
-    names: Query<NamedEntity, (Without<bevy::ui::Node>, Without<renzora_scene_api::HideInHierarchy>)>,
+    names: Query<
+        NamedEntity,
+        (
+            Without<bevy::ui::Node>,
+            Without<renzora_ember::game_ui::components::UiMarkup>,
+            Without<renzora_scene_api::HideInHierarchy>,
+        ),
+    >,
     mut commands: Commands,
 ) {
     if !names.iter().any(|(_, n, ..)| n.is_changed()) {
@@ -1319,6 +1330,20 @@ mod tests {
         world.run_system(pass).unwrap();
         assert_eq!(name_of(&world, second), "face_jaw_1");
         assert_eq!(bind_of(&world, second).as_deref(), Some("face_jaw"));
+    }
+
+    /// Scene UI elements keep their names, before their first build gives
+    /// them a `Node` as well as after.
+    #[test]
+    fn scene_ui_elements_keep_their_names() {
+        use renzora_ember::game_ui::components::UiMarkup;
+        let (mut world, pass) = world_with_pass();
+        let (heading, panel) = in_order(&mut world);
+        world.entity_mut(panel).insert((Name::new("welcome"), UiMarkup::new("node")));
+        world.entity_mut(heading).insert((Name::new("WELCOME"), UiMarkup::new("text"), ChildOf(panel)));
+        world.run_system(pass).unwrap();
+        assert_eq!(name_of(&world, panel), "welcome");
+        assert_eq!(name_of(&world, heading), "WELCOME");
     }
 
     /// A model's node of the same name, created first (as a scene tab's

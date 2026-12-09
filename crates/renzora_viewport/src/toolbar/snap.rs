@@ -29,6 +29,10 @@ pub(super) enum SnapToggle {
     PixelSnap2d,
     /// Moved 2D sprites snap to other objects' edges and centres.
     SmartSnap2d,
+    /// Not a snap either: whether the game's UI draws over the viewport. One
+    /// click on the bar, in 2D and 3D alike, because it is switched off and on
+    /// constantly while laying out a level under a HUD.
+    GameUi,
 }
 
 /// The snap-pair pill, tagged with which snap it represents so its *whole*
@@ -132,6 +136,18 @@ pub(super) fn grid_2d_pill(commands: &mut Commands, fonts: &EmberFonts) -> Entit
         },
     );
     pill.root
+}
+
+/// The Game UI toggle: lit while the game's UI draws over the viewport.
+pub(super) fn game_ui_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    toggle_button_2d(
+        commands,
+        fonts,
+        "app-window",
+        SnapToggle::GameUi,
+        renzora_lang_api::t_or("viewport.game_ui_toggle", "Game UI (show the game's UI over the scene)"),
+        "vp-game-ui",
+    )
 }
 
 /// The 2D pixel-snap toggle: lit while moves land sprites on whole pixels.
@@ -304,6 +320,7 @@ pub(super) fn snap_toggle_click(
                     SnapToggle::Grid2d => &mut s.show_grid_2d,
                     SnapToggle::PixelSnap2d => &mut s.pixel_snap_2d,
                     SnapToggle::SmartSnap2d => &mut s.smart_snap_2d,
+                    SnapToggle::GameUi => &mut s.show_game_ui,
                 };
                 *flag = !*flag;
             }
@@ -330,7 +347,9 @@ pub(super) fn update_snap_toggles(
             SnapToggle::Scale => settings.snap.scale_enabled,
             SnapToggle::Grid2d => settings.show_grid_2d,
             SnapToggle::PixelSnap2d => settings.pixel_snap_2d,
-            SnapToggle::SmartSnap2d => settings.smart_snap_2d,        };
+            SnapToggle::SmartSnap2d => settings.smart_snap_2d,
+            SnapToggle::GameUi => settings.show_game_ui,
+        };
         // The whole pill fills accent when the snap is on, so the widget reads as
         // one cohesive filled background (not a bright box beside the number).
         let want = if enabled { accent } else { inactive };

@@ -7156,11 +7156,14 @@ dependencies = [
  "renzora_scene_api",
  "renzora_scripting",
  "renzora_scripting_api",
+ "renzora_shader",
  "renzora_shader_api",
+ "renzora_shape_api",
  "renzora_shell_api",
  "renzora_text_mesh",
  "renzora_theme",
  "renzora_viewport_api",
+ "ron",
  "serde",
  "tempfile",
  "toml 0.8.23",
@@ -8340,6 +8343,7 @@ dependencies = [
  "renzora_save_api",
  "renzora_scripting_api",
  "renzora_shader_api",
+ "renzora_shape_api",
  "renzora_shell_api",
  "renzora_solari_api",
  "renzora_text_mesh",
@@ -8421,8 +8425,8 @@ dependencies = [
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_shader",
+ "renzora_shape_api",
  "renzora_test_harness",
- "serde",
 ]
 
 [[package]]
@@ -8441,10 +8445,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "renzora_shape_api"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "renzora_scene_api",
+ "serde",
+]
+
+[[package]]
 name = "renzora_shape_library"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "renzora_editor_api",
  "renzora_editor_framework",
  "renzora_ember",
  "renzora_lang_api",

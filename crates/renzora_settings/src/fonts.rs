@@ -78,7 +78,11 @@ pub(crate) fn apply_font_settings(
     // The theme font override applied last run, so a theme switching its font
     // on/off re-triggers the swap even when settings/registry are unchanged.
     mut last_theme_ui: Local<Option<bevy::text::FontSource>>,
-    mut text_q: Query<&mut TextFont>,
+    // Game UI is left out. It uses the same default font as the editor, so a
+    // source match alone counted it as editor text: a scene's labels were
+    // scaled by the editor's Font Size (17/14 by default) and drawn larger in
+    // the editor than in the game, which never runs this.
+    mut text_q: Query<&mut TextFont, Without<renzora_ember::game_ui::UiWidget>>,
 ) {
     let Some(mut fonts) = fonts else {
         return;

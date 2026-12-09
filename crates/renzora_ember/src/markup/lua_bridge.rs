@@ -4,10 +4,11 @@
 //! Lua fires a `ScriptAction` event; the observers below filter by `name`.
 //!
 //! Verbs:
-//! - `hui_spawn   { template = "templates/foo.html" }` — spawn a markup tree.
-//! - `hui_despawn { template = "templates/foo.html" }` — despawn every entity
-//!   whose `HtmlTemplatePath` matches. Also accepts `name = "..."` to despawn
-//!   by entity Name (markup `name="..."` attribute).
+//! - `hui_spawn   { template = "prefabs/foo.bsn" }`: open a UI prefab, or a
+//!   `.html` template on a new canvas.
+//! - `hui_despawn { template = "prefabs/foo.bsn" }`: despawn every UI opened
+//!   from that prefab or template. Also accepts `name = "..."` to despawn by
+//!   entity Name (markup `name="..."` attribute).
 //! - `hui_hide    { name = "..." }` — `Visibility::Hidden` on the named entity.
 //! - `hui_show    { name = "..." }` — `Visibility::Inherited` on the named entity.
 //! - `quit` — send `AppExit::Success`.
@@ -17,10 +18,14 @@ use bevy::prelude::*;
 use renzora_scripting_api::{ScriptAction, ScriptActionValue};
 use crate::game_ui::{HtmlTemplatePath, UiCanvas};
 
-/// `action("hui_spawn", { template = "templates/foo.html" })` — spawn a new
-/// `UiCanvas` root carrying that path; the renzora_hui loader builds the markup
-/// tree as a child inside it. A canvas is the UI root, so the spawned menu /
-/// HUD renders and is camera-targeted like any other canvas.
+/// `action("hui_spawn", { template = "prefabs/pause_menu.bsn" })` opens a UI.
+///
+/// A `.bsn` is a prefab, which is how UI built in the scene is reused: make a
+/// prefab of the canvas, and this spawns an instance of it, expanded by the
+/// engine like any prefab a game adds. A `.html` is a template: a new
+/// `UiCanvas` carrying the path, which the loader builds inside it. Either way
+/// the root is a canvas, so the menu or HUD renders and is camera-targeted
+/// like any other.
 pub fn handle_hui_spawn(trigger: On<ScriptAction>, mut cmd: Commands) {
     let action = trigger.event();
     if action.name != "hui_spawn" {
@@ -30,6 +35,14 @@ pub fn handle_hui_spawn(trigger: On<ScriptAction>, mut cmd: Commands) {
         warn!("hui_spawn: missing string arg `template`");
         return;
     };
+    if is_prefab(path) {
+        let name = std::path::Path::new(path).file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+        cmd.spawn((
+            Name::new(name),
+            renzora_scene_api::SceneInstance { source: path.clone(), ..Default::default() },
+        ));
+        return;
+    }
     cmd.spawn((
         Name::new("UI Canvas"),
         UiCanvas::default(),
@@ -43,11 +56,18 @@ pub fn handle_hui_spawn(trigger: On<ScriptAction>, mut cmd: Commands) {
     ));
 }
 
-/// `action("hui_despawn", { template = "templates/foo.html" })`
-/// or `action("hui_despawn", { name = "main_menu_root" })`.
+/// Whether `hui_spawn` was handed a prefab rather than a template.
+fn is_prefab(path: &str) -> bool {
+    std::path::Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("bsn"))
+}
+
+/// `action("hui_despawn", { template = "prefabs/pause_menu.bsn" })` closes
+/// every UI opened from that prefab or template;
+/// `action("hui_despawn", { name = "main_menu_root" })` closes by name.
 pub fn handle_hui_despawn(
     trigger: On<ScriptAction>,
     paths: Query<(Entity, &HtmlTemplatePath)>,
+    instances: Query<(Entity, &renzora_scene_api::SceneInstance)>,
     names: Query<(Entity, &Name)>,
     mut commands: Commands,
 ) {
@@ -56,6 +76,14 @@ pub fn handle_hui_despawn(
         return;
     }
     if let Some(ScriptActionValue::String(template)) = action.args.get("template") {
+        if is_prefab(template) {
+            for (entity, instance) in &instances {
+                if instance.source.replace('\\', "/") == template.replace('\\', "/") {
+                    commands.entity(entity).despawn();
+                }
+            }
+            return;
+        }
         for (entity, path) in &paths {
             if path.0 == *template {
                 commands.entity(entity).despawn();

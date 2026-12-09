@@ -1,0 +1,789 @@
+//! UI that lives in the scene: one entity per element, each carrying its own
+//! [`UiMarkup`], saved with the scene like any other entity.
+//!
+//! A `.html` template is a file the loader builds a hidden tree from; nothing
+//! in that tree is scene content, so it cannot be selected in the hierarchy,
+//! placed beside 2D or 3D objects, or saved. A scene node is the other way
+//! round. The scene is its source of truth, and markup is how one is written
+//! and read: [`import_markup`] turns HTML into entities, and each entity's
+//! [`UiMarkup`] is what it is built from.
+//!
+//! Building reuses the template builder one node at a time (see
+//! `loader::build_scene_node`), so a scene node understands every attribute a
+//! template does. When its markup changes, what the last build added is taken
+//! away first ([`forget_built`]) and the node is built again: an attribute that
+//! was removed must stop having an effect, not linger from the build before.
+
+use bevy::prelude::*;
+use bevy_hui::prelude::{AssetServerAdaptor, HtmlTemplate, NodeType, VerboseHtmlError, XNode};
+
+use crate::game_ui::components::{UiAttr, UiMarkup};
+use crate::markup::loader::{build_scene_node, template_deps_ready, TemplateHandles};
+
+/// A scene node whose markup names a `template=` that has not loaded yet. Its
+/// build is retried each frame until it has.
+#[derive(Component)]
+struct AwaitingTemplate;
+
+/// Parse one element's markup into a template whose root is that element.
+pub(crate) fn parse_markup(markup: &UiMarkup, server: &AssetServer) -> Result<HtmlTemplate, String> {
+    parse_html(&format!("<template>{}</template>", markup.to_html()), server)
+}
+
+pub(crate) fn parse_html(html: &str, server: &AssetServer) -> Result<HtmlTemplate, String> {
+    let mut adaptor = AssetServerAdaptor { server };
+    bevy_hui::prelude::parse_template::<VerboseHtmlError>(html.as_bytes(), &mut adaptor)
+        .map(|(_, template)| template)
+        .map_err(|err| format!("{err:?}"))
+}
+
+/// Take away everything a build of `entity` added, so the next build starts
+/// from the entity's own components: its name, markup, place in the hierarchy
+/// and whatever the user put on it.
+///
+/// `generated` is the node's children that the build made (a shape's paint
+/// layer, a gauge's readout, a widget element's body): the ones with no markup
+/// of their own. Children that do have markup are scene nodes and stay.
+fn forget_built(commands: &mut Commands, entity: Entity, shape_layer: Option<Entity>, generated: &[Entity]) {
+    use crate::markup::{binding, dnd, transitions, widgets};
+    use bevy_hui::prelude::{OnUiChange, OnUiEnter, OnUiExit, OnUiPress, OnUiSpawn};
+
+    for &child in generated {
+        commands.entity(child).try_despawn();
+    }
+    crate::markup::shape::forget(commands, entity, shape_layer);
+    let mut ec = commands.entity(entity);
+    crate::markup::vector::forget(&mut ec);
+    crate::markup::elements::forget(&mut ec);
+    // Removed in groups because a bundle tuple has a size limit. `ContentSize`
+    // and the image size go too: a text or image measures its node through
+    // them, and a node that stopped being one would keep the old size.
+    ec.remove::<(
+        Node,
+        BackgroundColor,
+        BorderColor,
+        BackgroundGradient,
+        BorderGradient,
+        BoxShadow,
+        bevy::ui::UiTransform,
+        ZIndex,
+        GlobalZIndex,
+        Outline,
+        bevy::ui::widget::TextShadow,
+        bevy::ui::ContentSize,
+    )>();
+    ec.remove::<(
+        Text,
+        TextFont,
+        TextColor,
+        bevy::text::TextLayout,
+        crate::markup::loader::MarkupText,
+        ImageNode,
+        bevy::ui::widget::ImageNodeSize,
+        crate::markup::provenance::MarkupImage,
+        crate::markup::provenance::MarkupSource,
+        bevy::picking::Pickable,
+    )>();
+    ec.remove::<(
+        crate::game_ui::components::UiButton,
+        crate::UiInteraction,
+        crate::UiCursor,
+        transitions::Interactive,
+        crate::markup::drag::Draggable,
+        dnd::DragItem,
+        dnd::DropZone,
+        crate::cursor_icon::HoverCursor,
+        crate::game_ui::components::UiImageFill,
+        crate::game_ui::UiWidget,
+    )>();
+    ec.remove::<(
+        widgets::Toggle,
+        widgets::DragValue,
+        widgets::ValueFill,
+        widgets::Disclose,
+        crate::icons::Icon,
+        binding::ShowBinding,
+        binding::TextBinding,
+        crate::markup::foreach::ForEach,
+        crate::markup::foreach::SceneForEach,
+        crate::markup::input_field::TextInput,
+        crate::game_ui::script_canvas::ScriptCanvas,
+    )>();
+    ec.remove::<(OnUiPress, OnUiEnter, OnUiExit, OnUiSpawn, OnUiChange)>();
+    // Typography lives on its own components, and motion keeps state the next
+    // build must not inherit (a hover pose, an edited animation's progress;
+    // an unchanged animation's clock is handed back by `rebuild_scene_nodes`
+    // after the build). `Faded`
+    // stays: it holds the colours a fade took from children that are not
+    // rebuilt with this node.
+    ec.remove::<(
+        bevy::text::LetterSpacing,
+        bevy::text::LineHeight,
+        crate::markup::motion::Motion,
+        transitions::HoverFx,
+        crate::markup::animate::UiAnimate,
+        crate::markup::camera_view::CameraView,
+    )>();
+}
+
+/// Build every scene node whose markup is new or changed since last frame, and
+/// any still waiting on a `template=` it names.
+#[allow(clippy::too_many_arguments)]
+fn rebuild_scene_nodes(
+    server: Res<AssetServer>,
+    templates: Res<Assets<HtmlTemplate>>,
+    mut keeper: ResMut<TemplateHandles>,
+    changed: Query<Entity, Or<(Changed<UiMarkup>, With<AwaitingTemplate>)>>,
+    nodes: Query<(
+        &UiMarkup,
+        Option<&crate::markup::shape::ShapeLayerOf>,
+        Option<&Children>,
+        Option<&crate::markup::animate::UiAnimate>,
+    )>,
+    generated: Query<(), (With<Node>, Without<UiMarkup>)>,
+    mut commands: Commands,
+) {
+    for entity in &changed {
+        let Ok((markup, layer, children, playing)) = nodes.get(entity) else { continue };
+        let template = match parse_markup(markup, &server) {
+            Ok(t) => t,
+            Err(err) => {
+                // Left as the last build: a half-typed attribute in the
+                // inspector should not blank the node while it is typed.
+                warn!("renzora_ember: the markup of UI node {entity} does not parse: {err}");
+                commands.entity(entity).remove::<AwaitingTemplate>();
+                continue;
+            }
+        };
+        if !template_deps_ready(&template, &server, &templates, &mut keeper) {
+            commands.entity(entity).insert(AwaitingTemplate);
+            continue;
+        }
+        let made: Vec<Entity> = children
+            .map(|kids| kids.iter().filter(|k| generated.contains(*k)).collect())
+            .unwrap_or_default();
+        forget_built(&mut commands, entity, layer.map(|l| l.0), &made);
+        // Bindings resolve from the node itself, walking up its ancestors, so
+        // a `{{ Health.current }}` finds the component on whichever entity
+        // above the node has it: the canvas, or the player it hangs from.
+        build_scene_node(&mut commands, &server, &templates, entity, &template, entity);
+        commands.entity(entity).remove::<AwaitingTemplate>();
+        // Queued after the build, so it finds the animations just made.
+        if let Some(old) = playing.cloned() {
+            commands.entity(entity).queue(move |mut e: EntityWorldMut| {
+                if let Some(mut new) = e.get_mut::<crate::markup::animate::UiAnimate>() {
+                    new.adopt_clocks(&old);
+                }
+            });
+        }
+    }
+}
+
+/// Keep what a build makes inside a scene node out of the hierarchy and out of
+/// saves: a gauge's readout, a widget element's body, an included template.
+///
+/// The shape layer and a template's nodes mark themselves; these are the ones
+/// that do not, because their builders were written for templates, whose whole
+/// tree is hidden. The saver drops a hidden entity's subtree with it.
+fn hide_generated_children(
+    new: Query<(Entity, &ChildOf), (Added<Node>, Without<UiMarkup>, Without<renzora_scene_api::HideInHierarchy>)>,
+    scene_nodes: Query<(), With<UiMarkup>>,
+    mut commands: Commands,
+) {
+    for (entity, parent) in &new {
+        if scene_nodes.contains(parent.parent()) {
+            commands.entity(entity).insert(renzora_scene_api::HideInHierarchy);
+        }
+    }
+}
+
+/// The tag an element was written with: `node`, `text`, `dropdown`.
+fn tag_of(node: &XNode, source: &[u8]) -> String {
+    let start = node.element.start as usize + 1;
+    let name: String = source
+        .get(start..)
+        .unwrap_or_default()
+        .iter()
+        .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_' || **b == b'-' || **b == b':')
+        .map(|b| *b as char)
+        .collect();
+    if !name.is_empty() {
+        return name;
+    }
+    match &node.node_type {
+        NodeType::Text => "text",
+        NodeType::Button => "button",
+        NodeType::Image => "image",
+        NodeType::Custom(n) => n.as_str(),
+        _ => "node",
+    }
+    .to_string()
+}
+
+/// One parsed element as the markup a scene node keeps: its attributes as they
+/// were written, `{{ }}` bindings and `hover:` prefixes included, and its text.
+pub(crate) fn markup_of(node: &XNode, template: &HtmlTemplate) -> UiMarkup {
+    let src = &template.source;
+    let slice = |s: bevy_hui::prelude::Span| {
+        String::from_utf8_lossy(src.get(s.start as usize..s.end as usize).unwrap_or_default()).to_string()
+    };
+    let attrs = node
+        .attr_spans
+        .iter()
+        .map(|a| UiAttr {
+            key: match &a.prefix {
+                Some(p) => format!("{p}:{}", a.key_ident),
+                None => a.key_ident.clone(),
+            },
+            value: slice(a.value),
+        })
+        .collect();
+    let text = node.content_span.map(slice).map(|t| t.trim().to_string()).unwrap_or_default();
+    UiMarkup { tag: tag_of(node, src), attrs, text }
+}
+
+/// The name an imported node gets in the hierarchy: its `id`, else its
+/// `name`, else a short form of its text, else its tag.
+fn import_name(markup: &UiMarkup) -> String {
+    if let Some(id) = markup.get("id") {
+        return format!("#{id}");
+    }
+    if let Some(name) = markup.get("name") {
+        return name.to_string();
+    }
+    let text = markup.text.trim();
+    if !text.is_empty() && !text.contains("{{") {
+        return text.chars().take(24).collect();
+    }
+    markup.tag.clone()
+}
+
+/// Turn HTML into scene UI nodes under `parent`: one named entity per element,
+/// nested as written, each built from its own [`UiMarkup`]. Inserted at
+/// `index` among `parent`'s children, or after them.
+///
+/// `html` is one or more elements, with or without a `<template>` around them.
+/// Returns the new top-level entities. A `template="..."` on an element stays
+/// on it, and the file it names is built inside that node, as it would be in a
+/// template.
+pub fn import_markup(world: &mut World, parent: Entity, index: Option<usize>, html: &str) -> Result<Vec<Entity>, String> {
+    let server = world.resource::<AssetServer>().clone();
+    let template = parse_html(&as_template(html), &server)?;
+    if template.root.is_empty() {
+        return Err("the markup has no elements".into());
+    }
+
+    // A template's `<property name="x">default</property>` fills its `{x}`
+    // references. A scene node has no caller to pass properties, so the
+    // defaults are written in: the imported UI looks as the template did.
+    //
+    // Filled in before the node is named, because the name can come from the
+    // text: named first, `<text>{amount}</text>` became a node called
+    // `{amount}` showing "142", and its HTML view then carried a `name=` the
+    // template never had.
+    let mut props = bevy_hui::prelude::TemplateProperties::default();
+    for (k, v) in &template.properties {
+        props.insert(k.clone(), v.clone());
+    }
+
+    fn spawn(
+        world: &mut World,
+        node: &XNode,
+        template: &HtmlTemplate,
+        props: &bevy_hui::prelude::TemplateProperties,
+    ) -> Entity {
+        let mut markup = markup_of(node, template);
+        if !props.is_empty() {
+            for a in &mut markup.attrs {
+                a.value = crate::markup::loader::substitute_text(&a.value, props);
+            }
+            markup.text = crate::markup::loader::substitute_text(&markup.text, props);
+        }
+        let name = import_name(&markup);
+        let entity = world.spawn((Name::new(name), markup)).id();
+        // An included template's slot content is that template's, not nodes
+        // of this scene: it is built inside the include from its markup.
+        if node.template.is_none() {
+            let kids: Vec<Entity> = node.children.iter().map(|c| spawn(world, c, template, props)).collect();
+            world.entity_mut(entity).add_children(&kids);
+        }
+        entity
+    }
+
+    let tops: Vec<Entity> = template.root.iter().map(|n| spawn(world, n, &template, &props)).collect();
+    let mut all: Vec<Entity> = world.get::<Children>(parent).map(|k| k.to_vec()).unwrap_or_default();
+    let at = index.unwrap_or(all.len()).min(all.len());
+    all.splice(at..at, tops.iter().copied());
+    // Not `insert_children`: moving related children to the end of the list
+    // panics in Bevy's ordered relationship `place`. Setting the whole order
+    // sidesteps it.
+    world.entity_mut(parent).replace_children(&all);
+    Ok(tops)
+}
+
+/// The first element in `html` that a scene node cannot be yet, by tag, or
+/// `None` when all of it can. An error if `html` does not parse.
+///
+/// Today that is the container elements (`scroll`, `tabs`, `accordion`,
+/// `popover`, `tree`): they move their children into the widget they build,
+/// and in the scene those children are entities the next rebuild would take
+/// with it, so a scene node of one is built as a plain box. Converting a
+/// template that uses one would quietly lose what it does, so a conversion
+/// asks here first and leaves such a template as it is.
+pub fn unsupported_in_scene(html: &str, server: &AssetServer) -> Result<Option<String>, String> {
+    fn find(node: &XNode, source: &[u8]) -> Option<String> {
+        if crate::markup::loader::element_kind(node).is_some_and(|k| k.takes_children()) {
+            return Some(tag_of(node, source));
+        }
+        if node.template.is_some() {
+            return None;
+        }
+        node.children.iter().find_map(|c| find(c, source))
+    }
+    let template = parse_html(&as_template(html), server)?;
+    Ok(template.root.iter().find_map(|n| find(n, &template.source)))
+}
+
+/// `html` as a whole template: as it is when it already is one, or wrapped in
+/// `<template>` when it is loose elements. A template file often opens with a
+/// comment saying what it is for, so comments before the first tag are looked
+/// past; testing only the first characters wrapped such a file a second time.
+fn as_template(html: &str) -> String {
+    let mut rest = html.trim_start();
+    while let Some(after) = rest.strip_prefix("<!--") {
+        match after.find("-->") {
+            Some(end) => rest = after[end + 3..].trim_start(),
+            None => break,
+        }
+    }
+    if rest.starts_with("<template") {
+        html.to_string()
+    } else {
+        format!("<template>{html}</template>")
+    }
+}
+
+/// The scene UI at `root` as a `.html` template: `root` itself if it is a UI
+/// node, or every UI node directly under it if it is not (a canvas).
+///
+/// This is the HTML view of scene UI. It is generated, never kept: the scene
+/// is the record, so formatting and comments are this function's, the same
+/// every time. Reading it back with [`import_markup`] gives the same nodes.
+///
+/// A node renamed in the hierarchy keeps its name through a `name="..."`,
+/// written only when the name is not the one importing would give it anyway.
+/// Values are written as the node holds them, which is as they were written:
+/// `UiMarkup` keeps an attribute's source text, so nothing needs escaping that
+/// was not already escaped.
+pub fn export_html(world: &World, root: Entity) -> String {
+    let tops: Vec<Entity> = if world.get::<UiMarkup>(root).is_some() {
+        vec![root]
+    } else {
+        ui_children(world, root)
+    };
+    let mut out = String::from("<template>\n");
+    for e in tops {
+        write_element(world, e, 1, &mut out);
+    }
+    out.push_str("</template>\n");
+    out
+}
+
+/// The UI under a scene `<for>` as a template whose root is a bare `<for>`
+/// holding it, which is the shape `loader::build_for_children` repeats.
+///
+/// The `<for>` keeps none of its own attributes here: it is the scene node
+/// itself that lays the rows out, and the wrapper only carries the body.
+pub(crate) fn loop_body_html(world: &World, for_node: Entity) -> String {
+    let mut out = String::from("<template>\n    <for>\n");
+    for e in ui_children(world, for_node) {
+        write_element(world, e, 2, &mut out);
+    }
+    out.push_str("    </for>\n</template>\n");
+    out
+}
+
+fn ui_children(world: &World, e: Entity) -> Vec<Entity> {
+    world
+        .get::<Children>(e)
+        .map(|k| k.iter().filter(|c| world.get::<UiMarkup>(*c).is_some()).collect())
+        .unwrap_or_default()
+}
+
+fn write_element(world: &World, e: Entity, depth: usize, out: &mut String) {
+    let Some(markup) = world.get::<UiMarkup>(e) else { return };
+    let mut markup = markup.clone();
+    if let Some(name) = world.get::<Name>(e) {
+        if markup.get("name").is_none() && name.as_str() != import_name(&markup) {
+            markup.set("name", name.as_str());
+        }
+    }
+    let kids = ui_children(world, e);
+    let pad = "    ".repeat(depth);
+    if kids.is_empty() {
+        out.push_str(&pad);
+        out.push_str(&markup.to_html());
+        out.push('\n');
+        return;
+    }
+    // The opening tag is the element's own markup without its closing half.
+    let text = std::mem::take(&mut markup.text);
+    let open = markup.to_html();
+    let open = open.strip_suffix(" />").unwrap_or(&open);
+    out.push_str(&pad);
+    out.push_str(open);
+    out.push_str(">\n");
+    if !text.is_empty() {
+        out.push_str(&pad);
+        out.push_str("    ");
+        out.push_str(&text);
+        out.push('\n');
+    }
+    for k in kids {
+        write_element(world, k, depth + 1, out);
+    }
+    out.push_str(&pad);
+    out.push_str("</");
+    out.push_str(&markup.tag);
+    out.push_str(">\n");
+}
+
+/// Replace the scene UI directly under `parent` with `html`, in the same place
+/// among its other children. What saving an HTML view does.
+///
+/// Parsed first, so markup that does not parse changes nothing. Children that
+/// are not UI nodes (a built template, a script's own entities) are left alone.
+pub fn replace_markup(world: &mut World, parent: Entity, html: &str) -> Result<Vec<Entity>, String> {
+    let empty = parse_html(&as_template(html), world.resource::<AssetServer>())?.root.is_empty();
+    let old = ui_children(world, parent);
+    let index = world
+        .get::<Children>(parent)
+        .and_then(|k| old.first().and_then(|f| k.iter().position(|c| c == *f)));
+    for e in old {
+        if let Ok(ent) = world.get_entity_mut(e) {
+            ent.despawn();
+        }
+    }
+    // An empty view is a canvas with nothing on it, not a mistake.
+    if empty {
+        return Ok(Vec::new());
+    }
+    import_markup(world, parent, index, html)
+}
+
+pub(crate) fn plugin(app: &mut App) {
+    app.add_systems(Update, (rebuild_scene_nodes, hide_generated_children).chain());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<HtmlTemplate>()
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<TemplateHandles>()
+            .add_plugins(plugin);
+        app
+    }
+
+    #[test]
+    fn imported_markup_becomes_named_nested_nodes() {
+        let mut app = app();
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let tops = import_markup(
+            app.world_mut(),
+            canvas,
+            None,
+            r##"<node id="menu" padding="8px"><text font_size="20" hover:font_color="#FFF">Play</text><button on_press="quit" /></node>"##,
+        )
+        .unwrap();
+        assert_eq!(tops.len(), 1);
+        let world = app.world();
+        let menu = world.get::<UiMarkup>(tops[0]).unwrap();
+        assert_eq!(menu.tag, "node");
+        assert_eq!(menu.get("padding"), Some("8px"));
+        assert_eq!(world.get::<Name>(tops[0]).unwrap().as_str(), "#menu");
+        let kids = world.get::<Children>(tops[0]).unwrap().to_vec();
+        assert_eq!(kids.len(), 2);
+        let text = world.get::<UiMarkup>(kids[0]).unwrap();
+        assert_eq!(text.text, "Play");
+        assert_eq!(text.get("hover:font_color"), Some("#FFF"));
+        assert_eq!(world.get::<UiMarkup>(kids[1]).unwrap().get("on_press"), Some("quit"));
+        assert_eq!(world.get::<ChildOf>(tops[0]).unwrap().parent(), canvas);
+    }
+
+    /// Every node under `root` as `(depth, name, markup)`, in hierarchy order.
+    fn tree(world: &World, root: Entity) -> Vec<(usize, String, UiMarkup)> {
+        fn walk(world: &World, e: Entity, depth: usize, out: &mut Vec<(usize, String, UiMarkup)>) {
+            if let Some(m) = world.get::<UiMarkup>(e) {
+                let name = world.get::<Name>(e).map(|n| n.as_str().to_string()).unwrap_or_default();
+                out.push((depth, name, m.clone()));
+            }
+            for k in ui_children(world, e) {
+                walk(world, k, depth + 1, out);
+            }
+        }
+        let mut out = Vec::new();
+        for k in ui_children(world, root) {
+            walk(world, k, 0, &mut out);
+        }
+        out
+    }
+
+    /// The engine's example templates are the widest sample of real markup
+    /// there is. Each must become scene nodes, and the HTML view of those
+    /// nodes must read back as the same nodes: that is what makes converting a
+    /// project's templates safe, and the HTML view a faithful editor of them.
+    #[test]
+    fn every_engine_template_converts_and_reads_back_the_same() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/ui");
+        let mut files: Vec<std::path::PathBuf> = Vec::new();
+        for sub in [dir.clone(), dir.join("components")] {
+            for entry in std::fs::read_dir(&sub).unwrap().flatten() {
+                if entry.path().extension().is_some_and(|e| e == "html") {
+                    files.push(entry.path());
+                }
+            }
+        }
+        assert!(files.len() > 100, "found only {} templates in {}", files.len(), dir.display());
+
+        let mut app = app();
+        let mut failures = Vec::new();
+        for file in &files {
+            let html = std::fs::read_to_string(file).unwrap();
+            let world = app.world_mut();
+            if let Ok(Some(tag)) = unsupported_in_scene(&html, world.resource::<AssetServer>()) {
+                failures.push(format!("{}: uses <{tag}>", file.display()));
+                continue;
+            }
+            let first = world.spawn(Node::default()).id();
+            if let Err(err) = import_markup(world, first, None, &html) {
+                failures.push(format!("{}: does not import: {err}", file.display()));
+                continue;
+            }
+            let view = export_html(world, first);
+            let second = world.spawn(Node::default()).id();
+            if let Err(err) = import_markup(world, second, None, &view) {
+                failures.push(format!("{}: its HTML view does not import: {err}\n{view}", file.display()));
+                continue;
+            }
+            if tree(world, first) != tree(world, second) {
+                failures.push(format!("{}: its HTML view reads back different\n{view}", file.display()));
+            }
+            world.entity_mut(first).despawn();
+            world.entity_mut(second).despawn();
+        }
+        assert!(failures.is_empty(), "{} of {} templates:\n{}", failures.len(), files.len(), failures.join("\n"));
+    }
+
+    #[test]
+    fn a_template_that_opens_with_a_comment_is_not_wrapped_twice() {
+        let mut app = app();
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let tops = import_markup(app.world_mut(), canvas, None, "<!-- a menu -->\n<template><node /></template>").unwrap();
+        assert_eq!(tops.len(), 1);
+        assert_eq!(app.world().get::<UiMarkup>(tops[0]).unwrap().tag, "node");
+    }
+
+    /// A `<for>` in a game, and in the editor, with two members of its group.
+    /// Returns the `<for>`, its body node, and the `<for>`'s children.
+    fn for_with_two_members(editor: bool) -> (App, Entity, Entity, Vec<Entity>) {
+        let mut app = app();
+        app.add_plugins(crate::markup::foreach::plugin);
+        app.insert_resource(renzora_project_api::EditorSession(editor));
+        for _ in 0..2 {
+            app.world_mut().spawn(renzora_scene_api::EntityGroup { group: "enemy".into() });
+        }
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let tops = import_markup(
+            app.world_mut(),
+            canvas,
+            None,
+            r#"<for group="enemy" flex_direction="column"><text font_size="12">row</text></for>"#,
+        )
+        .unwrap();
+        let body = app.world().get::<Children>(tops[0]).unwrap()[0];
+        for _ in 0..3 {
+            app.update();
+        }
+        let kids = app.world().get::<Children>(tops[0]).unwrap().to_vec();
+        (app, tops[0], body, kids)
+    }
+
+    #[test]
+    fn a_scene_for_repeats_its_children_per_member_in_a_game() {
+        let (app, _, body, kids) = for_with_two_members(false);
+        let world = app.world();
+        assert!(kids.contains(&body), "the body is the scene's and stays");
+        assert_eq!(world.get::<Node>(body).unwrap().display, Display::None, "the body itself is not a row");
+        let rows: Vec<Entity> = kids.iter().copied().filter(|k| *k != body).collect();
+        assert_eq!(rows.len(), 2, "one row per member");
+        for row in rows {
+            assert!(world.get::<UiMarkup>(row).is_none(), "a row is generated, never saved");
+            assert!(world.get::<renzora_scene_api::HideInHierarchy>(row).is_some());
+        }
+    }
+
+    #[test]
+    fn a_scene_for_shows_its_children_once_in_the_editor() {
+        let (app, _, body, kids) = for_with_two_members(true);
+        assert_eq!(kids, vec![body], "nothing is repeated over the design");
+        assert_ne!(app.world().get::<Node>(body).unwrap().display, Display::None);
+    }
+
+    #[test]
+    fn a_node_builds_from_its_markup_and_drops_what_an_edit_removed() {
+        let mut app = app();
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let tops = import_markup(
+            app.world_mut(),
+            canvas,
+            None,
+            r##"<node width="120px" background="#FF0000" shadow="0px 4px 8px #00000088" />"##,
+        )
+        .unwrap();
+        let e = tops[0];
+        app.update();
+        let world = app.world();
+        assert_eq!(world.get::<Node>(e).unwrap().width, Val::Px(120.0));
+        assert!(world.get::<BackgroundColor>(e).is_some());
+        assert!(world.get::<BoxShadow>(e).is_some());
+        assert!(world.get::<renzora_scene_api::HideInHierarchy>(e).is_none(), "a scene node shows in the hierarchy");
+        assert_eq!(world.get::<Name>(e).unwrap().as_str(), "node", "the build keeps the node's own name");
+
+        let mut markup = app.world_mut().get_mut::<UiMarkup>(e).unwrap();
+        markup.remove("background");
+        markup.remove("shadow");
+        markup.set("width", "64px");
+        app.update();
+        let world = app.world();
+        assert_eq!(world.get::<Node>(e).unwrap().width, Val::Px(64.0));
+        // `Node` brings a transparent background of its own.
+        assert!(
+            world.get::<BackgroundColor>(e).is_none_or(|b| b.0 == Color::NONE),
+            "a removed background goes"
+        );
+        assert!(world.get::<BoxShadow>(e).is_none(), "a removed shadow goes");
+    }
+
+    #[test]
+    fn text_and_events_come_from_markup() {
+        let mut app = app();
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let tops = import_markup(
+            app.world_mut(),
+            canvas,
+            None,
+            r#"<text on_press="start">HP {{ Health.current }}</text>"#,
+        )
+        .unwrap();
+        app.update();
+        let world = app.world();
+        let e = tops[0];
+        assert!(world.get::<Text>(e).is_some());
+        assert!(world.get::<crate::markup::binding::TextBinding>(e).is_some());
+        assert!(world.get::<bevy_hui::prelude::OnUiPress>(e).is_some());
+    }
+
+    #[test]
+    fn a_whole_template_imports_with_its_property_defaults_filled_in() {
+        let mut app = app();
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let tops = import_markup(
+            app.world_mut(),
+            canvas,
+            None,
+            r#"<template><property name="title">Settings</property><node><text>{title} {{ Player.name }}</text></node></template>"#,
+        )
+        .unwrap();
+        let kid = app.world().get::<Children>(tops[0]).unwrap()[0];
+        assert_eq!(app.world().get::<UiMarkup>(kid).unwrap().text, "Settings {{ Player.name }}");
+    }
+
+    #[test]
+    fn import_places_nodes_at_the_index_asked() {
+        let mut app = app();
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let a = import_markup(app.world_mut(), canvas, None, "<node /><node />").unwrap();
+        let b = import_markup(app.world_mut(), canvas, Some(1), r#"<text>mid</text>"#).unwrap();
+        let kids = app.world().get::<Children>(canvas).unwrap().to_vec();
+        assert_eq!(kids, vec![a[0], b[0], a[1]]);
+    }
+
+    #[test]
+    fn markup_survives_a_scene_round_trip_through_reflection() {
+        use bevy::reflect::serde::{TypedReflectDeserializer, TypedReflectSerializer};
+        use serde::de::DeserializeSeed;
+        let mut registry = bevy::reflect::TypeRegistry::default();
+        registry.register::<UiMarkup>();
+        registry.register::<UiAttr>();
+        registry.register::<Vec<UiAttr>>();
+        let mut m = UiMarkup::new("text");
+        m.set("font_size", "18");
+        m.text = "Play".into();
+        let ron = ron::to_string(&TypedReflectSerializer::new(&m, &registry)).unwrap();
+        let reg = registry.get(std::any::TypeId::of::<UiMarkup>()).unwrap();
+        let mut de = ron::Deserializer::from_str(&ron).unwrap();
+        let back = TypedReflectDeserializer::new(reg, &registry).deserialize(&mut de).unwrap();
+        let back = <UiMarkup as FromReflect>::from_reflect(back.as_partial_reflect()).unwrap();
+        assert_eq!(back, m);
+        // A node saved before a field existed still loads.
+        let mut de = ron::Deserializer::from_str(r#"(tag: "node")"#).unwrap();
+        let old = TypedReflectDeserializer::new(reg, &registry).deserialize(&mut de).unwrap();
+        let old = <UiMarkup as FromReflect>::from_reflect(old.as_partial_reflect()).unwrap();
+        assert_eq!(old, UiMarkup::new("node"));
+    }
+
+    #[test]
+    fn the_html_view_is_indented_and_reads_back_as_the_same_nodes() {
+        let mut app = app();
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let tops = import_markup(
+            app.world_mut(),
+            canvas,
+            None,
+            r##"<node id="menu" padding="8px"><text font_size="20">Play</text><button on_press="quit" /></node>"##,
+        )
+        .unwrap();
+        // A rename in the hierarchy survives as a `name`.
+        let button = app.world().get::<Children>(tops[0]).unwrap()[1];
+        app.world_mut().entity_mut(button).insert(Name::new("Quit Button"));
+        let html = export_html(app.world(), canvas);
+        assert_eq!(
+            html,
+            "<template>\n    <node id=\"menu\" padding=\"8px\">\n        <text font_size=\"20\">Play</text>\n        <button on_press=\"quit\" name=\"Quit Button\" />\n    </node>\n</template>\n"
+        );
+
+        let other = app.world_mut().spawn(Node::default()).id();
+        import_markup(app.world_mut(), other, None, &html).unwrap();
+        assert_eq!(export_html(app.world(), other), html);
+    }
+
+    #[test]
+    fn replacing_keeps_other_children_and_the_place_in_the_list() {
+        let mut app = app();
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let before = app.world_mut().spawn(Name::new("before")).id();
+        app.world_mut().entity_mut(canvas).add_child(before);
+        import_markup(app.world_mut(), canvas, None, "<node /><text>Old</text>").unwrap();
+        let after = app.world_mut().spawn(Name::new("after")).id();
+        app.world_mut().entity_mut(canvas).add_child(after);
+
+        let made = replace_markup(app.world_mut(), canvas, "<template><text>New</text></template>").unwrap();
+        let kids = app.world().get::<Children>(canvas).unwrap().to_vec();
+        assert_eq!(kids, vec![before, made[0], after]);
+        assert_eq!(app.world().get::<UiMarkup>(made[0]).unwrap().text, "New");
+
+        // Markup that does not parse changes nothing.
+        assert!(replace_markup(app.world_mut(), canvas, "<text>unclosed").is_err());
+        assert_eq!(app.world().get::<Children>(canvas).unwrap().len(), 3);
+
+        // An empty view empties the canvas of UI.
+        replace_markup(app.world_mut(), canvas, "<template></template>").unwrap();
+        assert_eq!(app.world().get::<Children>(canvas).unwrap().to_vec(), vec![before, after]);
+    }
+}

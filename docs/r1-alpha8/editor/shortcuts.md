@@ -94,6 +94,7 @@ While grabbing, rotating or scaling with the mouse: `X`, `Y` or `Z` locks to an 
 | Wireframe | `Alt+Z` |
 | Lighting | `Alt+Shift+Z` |
 | Grid | `Ctrl+G` |
+| Game UI | `Ctrl+U` |
 | Snapping on / off | `T` |
 | Edge snap | `Shift+T` |
 | Scale from the bottom | `Alt+T` |

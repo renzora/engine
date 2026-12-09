@@ -14,6 +14,7 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
+use renzora_editor_api::{Shape2dCatalogue, Shape2dDrag};
 use renzora_scene_api::ShapeRegistry;
 use renzora_editor_framework::{EditorCommands, ShapeDragState, SplashState};
 use renzora_ember::font::{icon_text, ui_font, EmberFonts};
@@ -39,12 +40,14 @@ impl Plugin for ShapeLibraryPanel {
     fn build(&self, app: &mut App) {
         app.init_resource::<ShapesState>();
         app.init_resource::<ShapePress>();
+        app.init_resource::<Shape2dDrag>();
+        app.init_resource::<Shape2dCatalogue>();
         crate::thumbs::register(app);
         // Not scrolled by the dock: the sidebar and toolbar stay put and only
         // the grid scrolls.
         app.register_panel_content("shape_library", false, build).systems(
             Update,
-            (shape_search_sync, category_click, section_toggle, shape_press, shape_drag_or_click)
+            (shape_search_sync, tab_click, category_click, section_toggle, shape_press, shape_drag_or_click)
                 .run_if(in_state(SplashState::Editor)),
         );
     }
@@ -58,13 +61,18 @@ struct ShapesState {
     collapsed: HashSet<&'static str>,
     /// Thumbnail edge in px, from the slider.
     size: f32,
+    /// Showing the 2D shapes rather than the 3D ones.
+    two_d: bool,
 }
 
 impl Default for ShapesState {
     fn default() -> Self {
-        Self { search: String::new(), group: None, collapsed: HashSet::new(), size: SIZE_DEFAULT }
+        Self { search: String::new(), group: None, collapsed: HashSet::new(), size: SIZE_DEFAULT, two_d: false }
     }
 }
+
+/// The name of the one group the 2D tab shows its shapes under.
+const GROUP_2D: &str = "2D shapes";
 
 /// A pressed-but-not-yet-resolved tile: becomes a drag once the cursor moves,
 /// or a click (spawn at origin) on release in place.
@@ -76,6 +84,7 @@ struct PressInfo {
     name: &'static str,
     color: Color,
     start: Vec2,
+    two_d: bool,
 }
 
 #[derive(Component)]
@@ -85,7 +94,12 @@ struct ShapeTile {
     id: &'static str,
     name: &'static str,
     color: Color,
+    /// A 2D shape from the [`Shape2dCatalogue`], placed in the 2D world.
+    two_d: bool,
 }
+/// The 3D / 2D switch in the toolbar; `true` is 2D.
+#[derive(Component)]
+struct TabBtn(bool);
 /// A sidebar row; `None` is All.
 #[derive(Component)]
 struct CategoryBtn(Option<&'static str>);
@@ -96,12 +110,75 @@ struct SectionHeader(&'static str);
 /// (id, name, icon, colour, group) for every shape the search admits.
 type ShapeRow = (&'static str, &'static str, &'static str, Color, &'static str);
 
-fn matching(world: &Rx, search: &str) -> Vec<ShapeRow> {
+fn matching(world: &Rx, search: &str, two_d: bool) -> Vec<ShapeRow> {
+    let admits = |name: &str| search.is_empty() || name.to_lowercase().contains(search);
+    if two_d {
+        let Some(cat) = world.get_resource::<Shape2dCatalogue>() else { return Vec::new() };
+        return cat
+            .entries
+            .iter()
+            .filter(|s| admits(s.name))
+            .map(|s| (s.id, s.name, s.icon, Color::WHITE, GROUP_2D))
+            .collect();
+    }
     let Some(reg) = world.get_resource::<ShapeRegistry>() else { return Vec::new() };
     reg.iter()
-        .filter(|s| search.is_empty() || s.name.to_lowercase().contains(search))
+        .filter(|s| admits(s.name))
         .map(|s| (s.id, s.name, s.icon, s.default_color, group_of(s.id)))
         .collect()
+}
+
+/// The groups a tab shows, in order.
+fn groups_for(two_d: bool) -> Vec<&'static str> {
+    if two_d {
+        vec![GROUP_2D]
+    } else {
+        GROUPS.iter().map(|(g, _)| *g).collect()
+    }
+}
+
+/// One half of the toolbar's 3D / 2D switch.
+fn tab_button(commands: &mut Commands, fonts: &EmberFonts, two_d: bool) -> Entity {
+    let btn = commands
+        .spawn((
+            Node {
+                height: Val::Px(24.0),
+                padding: UiRect::horizontal(Val::Px(10.0)),
+                align_items: AlignItems::Center,
+                justify_content: JustifyContent::Center,
+                border_radius: BorderRadius::all(Val::Px(4.0)),
+                ..default()
+            },
+            BackgroundColor(Color::NONE),
+            UiInteraction::default(),
+            TabBtn(two_d),
+        ))
+        .id();
+    bind_bg(commands, btn, move |w| {
+        let on = w.get_resource::<ShapesState>().is_some_and(|s| s.two_d == two_d);
+        if on {
+            mix(card_bg(), accent(), 0.30)
+        } else if matches!(w.get::<UiInteraction>(btn), Some(UiInteraction::Hovered | UiInteraction::Pressed)) {
+            rgb(hover_bg())
+        } else {
+            Color::NONE
+        }
+    });
+    let label = commands
+        .spawn((Text::new(if two_d { "2D" } else { "3D" }), ui_font(&fonts.ui, 12.0), TextColor(rgb(text_primary()))))
+        .id();
+    commands.entity(btn).add_child(label);
+    btn
+}
+
+fn tab_click(q: Query<(&UiInteraction, &TabBtn), Changed<UiInteraction>>, mut state: ResMut<ShapesState>) {
+    for (i, tab) in &q {
+        if *i == UiInteraction::Pressed && state.two_d != tab.0 {
+            state.two_d = tab.0;
+            // The sidebar pick named a group of the other tab.
+            state.group = None;
+        }
+    }
 }
 
 fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
@@ -201,7 +278,27 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     );
     let bend_label = commands.spawn((Text::new(renzora_lang_api::t_or("shapes.bendable", "Bendable")), ui_font(&fonts.ui, 11.0), TextColor(rgb(text_muted())))).id();
     commands.entity(bend).add_children(&[bend_box, bend_label]);
-    commands.entity(bar).add_children(&[search, bend, spacer, hint, small, size, large]);
+    // Bones are for 3D shapes; the option has nothing to do on the 2D tab.
+    bind_with(
+        commands,
+        bend,
+        |w| w.get_resource::<ShapesState>().is_some_and(|s| s.two_d),
+        |w, e, two_d: &bool| {
+            if let Some(mut n) = w.get_mut::<Node>(e) {
+                let want = if *two_d { Display::None } else { Display::Flex };
+                if n.display != want {
+                    n.display = want;
+                }
+            }
+        },
+    );
+    let tabs = commands
+        .spawn(Node { flex_shrink: 0.0, flex_direction: FlexDirection::Row, column_gap: Val::Px(2.0), ..default() })
+        .id();
+    let tab_3d = tab_button(commands, fonts, false);
+    let tab_2d = tab_button(commands, fonts, true);
+    commands.entity(tabs).add_children(&[tab_3d, tab_2d]);
+    commands.entity(bar).add_children(&[tabs, search, bend, spacer, hint, small, size, large]);
 
     // ── Body: sidebar + grid ──
     let body = commands
@@ -256,32 +353,34 @@ fn hash_of<T: Hash>(v: T) -> u64 {
     h.finish()
 }
 
-fn state_key(world: &Rx) -> (String, Option<&'static str>, Vec<&'static str>, u32) {
+type StateKey = (String, Option<&'static str>, Vec<&'static str>, u32, bool);
+
+fn state_key(world: &Rx) -> StateKey {
     let Some(s) = world.get_resource::<ShapesState>() else {
-        return (String::new(), None, Vec::new(), SIZE_DEFAULT as u32);
+        return (String::new(), None, Vec::new(), SIZE_DEFAULT as u32, false);
     };
     let mut collapsed: Vec<&'static str> = s.collapsed.iter().copied().collect();
     collapsed.sort_unstable();
-    (s.search.to_lowercase(), s.group, collapsed, s.size as u32)
+    (s.search.to_lowercase(), s.group, collapsed, s.size as u32, s.two_d)
 }
 
 // ── Sidebar ──────────────────────────────────────────────────────────────────
 
 fn sidebar_token(world: &Rx) -> u64 {
-    let (search, group, _, _) = state_key(world);
-    hash_of((search, group))
+    let (search, group, _, _, two_d) = state_key(world);
+    hash_of((search, group, two_d))
 }
 
 fn sidebar_snapshot(world: &Rx) -> KeyedSnapshot {
-    let (search, picked, _, _) = state_key(world);
-    let shapes = matching(world, &search);
+    let (search, picked, _, _, two_d) = state_key(world);
+    let shapes = matching(world, &search, two_d);
     // All, then every group that has something in it, with counts that follow
     // the search so the sidebar says where the matches are.
     let mut rows: Vec<(Option<&'static str>, usize)> = vec![(None, shapes.len())];
-    for (g, _) in GROUPS {
-        let n = shapes.iter().filter(|s| s.4 == *g).count();
+    for g in groups_for(two_d) {
+        let n = shapes.iter().filter(|s| s.4 == g).count();
         if n > 0 {
-            rows.push((Some(*g), n));
+            rows.push((Some(g), n));
         }
     }
     let items = rows.iter().map(|(g, n)| (hash_of(g), hash_of((n, picked == *g)))).collect();
@@ -359,8 +458,8 @@ fn grid_token(world: &Rx) -> u64 {
 }
 
 fn grid_snapshot(world: &Rx) -> KeyedSnapshot {
-    let (search, picked, collapsed, size) = state_key(world);
-    let shapes = matching(world, &search);
+    let (search, picked, collapsed, size, two_d) = state_key(world);
+    let shapes = matching(world, &search, two_d);
     if shapes.is_empty() {
         return KeyedSnapshot {
             items: vec![(u64::MAX, 0)],
@@ -380,10 +479,10 @@ fn grid_snapshot(world: &Rx) -> KeyedSnapshot {
         .map(|t| t.images.iter().map(|(k, v)| (*k, v.clone())).collect())
         .unwrap_or_default();
     // (group, folded, members) in display order.
-    let sections: Vec<(&'static str, bool, Vec<ShapeRow>)> = GROUPS
-        .iter()
-        .filter(|(g, _)| picked.is_none_or(|p| p == *g))
-        .map(|(g, _)| (*g, collapsed.contains(g), shapes.iter().filter(|s| s.4 == *g).copied().collect::<Vec<_>>()))
+    let sections: Vec<(&'static str, bool, Vec<ShapeRow>)> = groups_for(two_d)
+        .into_iter()
+        .filter(|g| picked.is_none_or(|p| p == *g))
+        .map(|g| (g, collapsed.contains(&g), shapes.iter().filter(|s| s.4 == g).copied().collect::<Vec<_>>()))
         .filter(|(_, _, m)| !m.is_empty())
         .collect();
     let items = sections
@@ -394,11 +493,12 @@ fn grid_snapshot(world: &Rx) -> KeyedSnapshot {
         items,
         build: Box::new(move |c, f, i| {
             let (group, folded, members) = &sections[i];
-            section(c, f, group, *folded, members, size as f32, &thumbs)
+            section(c, f, group, *folded, members, size as f32, &thumbs, two_d)
         }),
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn section(
     commands: &mut Commands,
     fonts: &EmberFonts,
@@ -407,6 +507,7 @@ fn section(
     members: &[ShapeRow],
     size: f32,
     thumbs: &[(&'static str, Handle<Image>)],
+    two_d: bool,
 ) -> Entity {
     let root = commands
         .spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() })
@@ -457,8 +558,10 @@ fn section(
     let tiles: Vec<Entity> = members
         .iter()
         .map(|&(id, name, icon, color, _)| {
-            let thumb = thumbs.iter().find(|(k, _)| *k == id).map(|(_, h)| h.clone());
-            shape_tile(commands, fonts, id, name, icon, color, size, thumb)
+            // The renders are of the 3D shapes, and a 2D id can share a 3D
+            // one's name; a 2D tile shows its icon.
+            let thumb = if two_d { None } else { thumbs.iter().find(|(k, _)| *k == id).map(|(_, h)| h.clone()) };
+            shape_tile(commands, fonts, ShapeTile { id, name, color, two_d }, icon, size, thumb)
         })
         .collect();
     commands.entity(wrap).add_children(&tiles);
@@ -466,17 +569,15 @@ fn section(
     root
 }
 
-#[allow(clippy::too_many_arguments)]
 fn shape_tile(
     commands: &mut Commands,
     fonts: &EmberFonts,
-    id: &'static str,
-    name: &'static str,
+    shape: ShapeTile,
     icon: &'static str,
-    color: Color,
     size: f32,
     thumb: Option<Handle<Image>>,
 ) -> Entity {
+    let (id, name) = (shape.id, shape.name);
     let tile = commands
         .spawn((
             Node {
@@ -494,7 +595,7 @@ fn shape_tile(
             UiInteraction::default(),
             renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new(name),
-            ShapeTile { id, name, color },
+            shape,
             Name::new(format!("shape:{id}")),
         ))
         .id();
@@ -572,7 +673,7 @@ fn shape_press(
             continue;
         }
         let start = windows.single().ok().and_then(|w| w.cursor_position()).unwrap_or(Vec2::ZERO);
-        press.0 = Some(PressInfo { id: tile.id, name: tile.name, color: tile.color, start });
+        press.0 = Some(PressInfo { id: tile.id, name: tile.name, color: tile.color, start, two_d: tile.two_d });
     }
 }
 
@@ -584,9 +685,35 @@ fn shape_drag_or_click(
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut drag: Option<ResMut<ShapeDragState>>,
+    mut drag_2d: Option<ResMut<Shape2dDrag>>,
     cmds: Option<Res<EditorCommands>>,
 ) {
     let Some(info) = press.0.as_ref() else { return };
+
+    // A 2D shape: a click places it at the origin, a drag hands it to the
+    // viewport, which places it under the cursor.
+    if info.two_d {
+        if mouse.just_released(MouseButton::Left) {
+            if let Some(cmds) = cmds {
+                let id = info.id;
+                cmds.push(move |world: &mut World| {
+                    if let Some(e) = renzora_editor_api::place_shape_2d(world, id, Vec2::ZERO) {
+                        renzora_undo::record_spawned(world, &[e], "Add 2D Shape");
+                    }
+                });
+            }
+            press.0 = None;
+            return;
+        }
+        let cursor = windows.single().ok().and_then(|w| w.cursor_position());
+        if let (Some(cursor), Some(drag)) = (cursor, drag_2d.as_mut()) {
+            if (cursor - info.start).length() > 6.0 {
+                drag.dragging = Some(info.id);
+                press.0 = None;
+            }
+        }
+        return;
+    }
 
     if mouse.just_released(MouseButton::Left) {
         // No drag happened (else `press` would be cleared) → spawn at origin.

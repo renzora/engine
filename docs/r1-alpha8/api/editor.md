@@ -148,6 +148,10 @@ app.register_inspectable::<Health>();
 | `renzora::SceneStarterRegistry` | resource | Every starter. `register` (a repeated id is ignored), `iter`, `get` |
 | `renzora::ComponentIconEntry` | struct | `type_id` (`TypeId`), `name` (shown in the Hierarchy's type filter), `icon`, `color`, `priority` (higher wins), `dynamic_icon_fn` (pick an icon from the entity's state) |
 | `renzora::ComponentIconRegistry` | resource | `entity_icon(world, e)`, `entity_type_name(world, e)`, `iter`. A despawned entity answers `None` |
+| `renzora::Shape2dEntry` | struct | A tile on the Shape Library's 2D tab: `id`, `name`, `icon`, `spawn: fn(&mut World) -> Entity` (spawn it at the origin, named) |
+| `renzora::Shape2dCatalogue` | resource | Every 2D tab entry, in `entries`. `get(id)` |
+| `renzora::Shape2dDrag` | resource | The 2D shape being dragged from the library, in `dragging`; the viewport places it on release |
+| `renzora::place_shape_2d` | fn | `place_shape_2d(world, id, position)` spawns a catalogue entry at a 2D point and selects it; the caller records the undo step |
 
 ```rust
 use renzora::{AppEditorExt, ComponentIconEntry, EntityPreset};
@@ -167,6 +171,17 @@ app.register_entity_preset(EntityPreset {
     priority: 10,
     dynamic_icon_fn: None,
 });
+```
+
+A plugin with a 2D shape of its own adds it to the Shape Library's 2D tab:
+
+```rust
+use renzora::{Shape2dCatalogue, Shape2dEntry};
+
+app.world_mut()
+    .get_resource_or_insert_with(Shape2dCatalogue::default)
+    .entries
+    .push(Shape2dEntry { id: "pad", name: "Pad", icon: "square", spawn: spawn_hover_pad });
 ```
 
 ## Viewport tools

@@ -211,7 +211,7 @@ The sliders icon opens four menus. Hover one to open it.
 
 ### Gizmos
 
-Switches for what the editor draws over your scene: the selection **Bounding Box**, **Lights**, **Cameras**, **Camera Pivot**, **Scene Icons**, **Labels** (names above objects, off by default), **Game UI**, the rig **Skeleton**, and physics **Colliders** (for the selection only, or always). Below the colliders are physics debugging views: **Contacts**, **Velocities**, **Simulated Shapes**, **Sleeping Bodies** and **Queries**.
+Switches for what the editor draws over your scene: the selection **Bounding Box**, **Lights**, **Cameras**, **Camera Pivot**, **Scene Icons**, **Labels** (names above objects, off by default), **Game UI** (the same switch as the **Game UI** button on the toolbar, which covers the 2D view too), the rig **Skeleton**, and physics **Colliders** (for the selection only, or always). Below the colliders are physics debugging views: **Contacts**, **Velocities**, **Simulated Shapes**, **Sleeping Bodies** and **Queries**.
 
 ### Snap
 

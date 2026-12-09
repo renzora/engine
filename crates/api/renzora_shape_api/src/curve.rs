@@ -27,6 +27,7 @@ use crate::Shape2d;
 /// How the outline bends at one point. See the module docs.
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[reflect(Default, Serialize, Deserialize)]
+#[type_path = "renzora_shape_2d::curve"]
 pub enum PointMode {
     #[default]
     Sharp,
@@ -47,6 +48,7 @@ impl PointMode {
 /// from the previous point, `handle_out` the edge leaving to the next.
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[reflect(Default, Serialize, Deserialize)]
+#[type_path = "renzora_shape_2d::curve"]
 #[serde(default)]
 pub struct PointCurve {
     pub mode: PointMode,

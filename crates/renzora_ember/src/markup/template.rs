@@ -75,14 +75,25 @@ fn finalize_pending_templates(
     server: Res<AssetServer>,
     templates: Res<Assets<HtmlTemplate>>,
     mut keeper: ResMut<TemplateHandles>,
-    pending: Query<(Entity, &PendingTemplate)>,
-    has_node: Query<(), With<Node>>,
+    pending: Query<(Entity, &PendingTemplate, Has<HtmlTemplatePath>)>,
+    // Scene UI nodes (`UiMarkup`) are the canvas's own content, saved with the
+    // scene; only the previous template build is cleared.
+    has_node: Query<(), (With<Node>, Without<crate::game_ui::components::UiMarkup>)>,
     children_q: Query<&Children>,
     binding_host: Query<&crate::markup::binding::MarkupBindingHost>,
     mut commands: Commands,
 ) {
     let no_overrides: HashMap<String, String> = HashMap::default();
-    for (entity, marker) in &pending {
+    for (entity, marker, has_path) in &pending {
+        // The path went away while the file was loading: the editor converts a
+        // template a scene brings in to scene nodes on the frame it arrives,
+        // long before the `.html` finishes loading. Building now would put the
+        // old template beside the nodes that replaced it, two copies sharing
+        // the canvas.
+        if !has_path {
+            commands.entity(entity).remove::<PendingTemplate>();
+            continue;
+        }
         // Just check the asset is available — `is_loaded_with_dependencies` can
         // gate on transitive deps that never resolve for self-contained
         // templates and leave us in pending forever.

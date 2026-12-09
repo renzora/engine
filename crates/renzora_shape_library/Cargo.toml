@@ -10,6 +10,8 @@ editor = []
 [dependencies]
 renzora_platform_api = { path = "../api/renzora_platform_api" }
 renzora_viewport_api = { path = "../api/renzora_viewport_api" }
+# The 2D tab's catalogue and drag (`Shape2dCatalogue`, `Shape2dDrag`).
+renzora_editor_api = { path = "../api/renzora_editor_api" }
 renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_lang_api = { path = "../api/renzora_lang_api" }
 renzora_undo = { path = "../renzora_undo" }

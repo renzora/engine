@@ -122,6 +122,55 @@ fn span_of(slice: &[u8], base: usize) -> Span {
     Span { start, end }
 }
 
+/// Turns HTML character references in a tag's text into the characters they
+/// stand for: `&amp;` `&lt;` `&gt;` `&quot;` `&apos;` `&nbsp;`, and numeric
+/// ones such as `&#8212;` or `&#x2665;`. Templates are written like web pages,
+/// so `Click &amp; drag` must read as it would in a browser rather than
+/// showing the reference itself. Anything that is not a known reference is
+/// left exactly as written, so a bare `&` still works.
+fn decode_entities(text: &str) -> String {
+    if !text.contains('&') {
+        return text.to_string();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('&') {
+        out.push_str(&rest[..at]);
+        let after = &rest[at + 1..];
+        let decoded = after.find(';').filter(|&end| end <= 10).and_then(|end| {
+            let name = &after[..end];
+            let ch = match name {
+                "amp" => Some('&'),
+                "lt" => Some('<'),
+                "gt" => Some('>'),
+                "quot" => Some('"'),
+                "apos" => Some('\''),
+                "nbsp" => Some('\u{A0}'),
+                _ => name
+                    .strip_prefix("#x")
+                    .or_else(|| name.strip_prefix("#X"))
+                    .map(|hex| u32::from_str_radix(hex, 16))
+                    .or_else(|| name.strip_prefix('#').map(|dec| dec.parse::<u32>()))
+                    .and_then(|n| n.ok())
+                    .and_then(char::from_u32),
+            };
+            ch.map(|c| (c, end))
+        });
+        match decoded {
+            Some((c, end)) => {
+                out.push(c);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push('&');
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 fn trim_comments0<'a, E>(input: &'a [u8]) -> IResult<&'a [u8], Vec<&'a [u8]>, E>
 where
     E: ParseError<&'a [u8]> + ContextError<&'a [u8]>,
@@ -170,9 +219,12 @@ where
         end: span_of(xml.elem_end, base).start,
     };
 
+    // Decoded here, for display only: the source keeps `&amp;` as written, so
+    // the editor's write-back of an element's text, which copies the source
+    // slice, needs no escaping to stay valid markup.
     xnode.content_id = xml
         .value
-        .map(|bytes| String::from_utf8_lossy(bytes).to_string())
+        .map(|bytes| decode_entities(&String::from_utf8_lossy(bytes)))
         .map(|raw| content_map.insert(raw))
         .unwrap_or_default();
 
@@ -193,7 +245,22 @@ where
         let (_input, compiled_attr) =
             match attribute_from_parts::<E>(attr.prefix, attr.key, attr.value, loader) {
                 Ok(attr) => attr,
-                Err(_) => as_prop(attr.key, attr.value)?,
+                // A prefixed attribute the parser has no style for
+                // (`hover:scale`, `pressed:animate`) keeps its prefix in the
+                // key. Stored bare it overwrote the plain attribute, so a hover
+                // value became the element's permanent one.
+                Err(_) => match attr.prefix {
+                    Some(prefix) => {
+                        let (_, value_str) = as_string(attr.value)?;
+                        let key = format!(
+                            "{}:{}",
+                            String::from_utf8_lossy(prefix),
+                            String::from_utf8_lossy(attr.key)
+                        );
+                        (attr.key, Attribute::PropertyDefinition(key, value_str))
+                    }
+                    None => as_prop(attr.key, attr.value)?,
+                },
             };
 
         match compiled_attr {
@@ -536,7 +603,16 @@ where
         b"outline" => map(parse_outline, StyleAttr::Outline)(value)?,
         b"background" => map(parse_color, StyleAttr::Background)(value)?,
         b"border_color" => map(parse_color, StyleAttr::BorderColor)(value)?,
-        b"font" => map(as_string, |str| StyleAttr::Font(FontReference::Handle((*loader).load(str))))(value)?,
+        // A value with no file extension is a family name (`font="Rajdhani"`),
+        // resolved by whoever builds the text; loading it as a file would
+        // only log a missing asset.
+        b"font" => map(as_string, |str| {
+            if std::path::Path::new(&str).extension().is_some() {
+                StyleAttr::Font(FontReference::Handle((*loader).load(str)))
+            } else {
+                StyleAttr::Font(FontReference::Path(str))
+            }
+        })(value)?,
         b"font_color" => map(parse_color, StyleAttr::FontColor)(value)?,
         b"text_layout" =>  map(parse_text_layout, StyleAttr::TextLayout)(value)?,
         b"font_size" => map(parse_float, StyleAttr::FontSize)(value)?,
@@ -1187,7 +1263,7 @@ where
 
 /// convert string values to [UiRect]
 /// 20px/% single
-/// 10px/% 10px axis
+/// 10px/% 20px vertical horizontal, as in CSS
 /// 10px 10px 10px 10px rect
 fn parse_ui_rect<'a, E>(input: &'a [u8]) -> IResult<&'a [u8], UiRect, E>
 where
@@ -1211,13 +1287,15 @@ where
                     bottom,
                 },
             )),
-            // 10px 10px
+            // 10px 20px: vertical then horizontal, as CSS reads it. This
+            // was once taken the other way round, so every template's
+            // `padding="5px 12px"` button came out tall and narrow.
             complete(map(
                 tuple((
                     preceded(multispace0, parse_val),
                     preceded(multispace0, parse_val),
                 )),
-                |(x, y)| UiRect::axes(x, y),
+                |(vertical, horizontal)| UiRect::axes(horizontal, vertical),
             )),
             // 10px
             complete(map(preceded(multispace0, parse_val), |all| {
@@ -1230,7 +1308,7 @@ where
 /// Convert string values to [BorderRect]
 /// Valid options:
 /// - 10px - all sides
-/// - 10px 10px - horizontal vertical
+/// - 10px 20px - vertical horizontal, as in CSS
 /// - 10px 10px 10px 10px - top right bottom left
 fn parse_border_rect<'a, E>(input: &'a [u8]) -> IResult<&'a [u8], BorderRect, E>
 where
@@ -1252,13 +1330,14 @@ where
                     max_inset: Vec2::new(right, bottom),
                 },
             )),
-            // 10px 10px
+            // 10px 20px: vertical then horizontal, as CSS reads it (see
+            // `parse_ui_rect`).
             complete(map(
                 tuple((
                     preceded(multispace0, parse_px),
                     preceded(multispace0, parse_px),
                 )),
-                |(x, y)| BorderRect::axes(x, y),
+                |(vertical, horizontal)| BorderRect::axes(horizontal, vertical),
             )),
             // 10px
             complete(map(preceded(multispace0, parse_px), |all| {
@@ -1904,6 +1983,15 @@ mod tests {
     use nom::error::VerboseError;
     use test_case::test_case;
 
+    #[test_case("Click &amp; drag", "Click & drag")]
+    #[test_case("&lt;3 &gt; &quot;hi&quot; it&apos;s", "<3 > \"hi\" it's")]
+    #[test_case("&#9829; &#x2665;", "\u{2665} \u{2665}")]
+    #[test_case("R&D & co", "R&D & co"; "bare ampersands stay")]
+    #[test_case("&bogus; &amp", "&bogus; &amp"; "unknown or unterminated stay")]
+    fn text_entities_decode(input: &str, expected: &str) {
+        assert_eq!(decode_entities(input), expected);
+    }
+
     #[test_case("#FFFFFFFF", Color::WHITE)]
     #[test_case("#FFFFFF", Color::WHITE)]
     #[test_case("#FFFF", Color::WHITE)]
@@ -1936,11 +2024,10 @@ mod tests {
     #[test_case("0px 0px 0px 88px", UiRect { top: Val::Px(0.), right: Val::Px(0.), bottom: Val::Px(0.), left: Val::Px(88.) })]
     #[test_case("0 0 0 88px", UiRect { top: Val::Px(0.), right: Val::Px(0.), bottom: Val::Px(0.), left: Val::Px(88.) })]
     #[test_case("10px 0px 0px 0px", UiRect { top: Val::Px(10.), right: Val::Px(0.), bottom: Val::Px(0.), left: Val::Px(0.) })]
-    // Note the two-value form is **not** CSS's `vertical horizontal`: this
-    // parser reads it as `horizontal vertical`. Left as-is deliberately — every
-    // template in the tree is already written against it, and flipping it would
-    // reflow all of them silently. Pinned here so the difference is on the record.
-    #[test_case("14px 18px", UiRect::axes(Val::Px(14.), Val::Px(18.)))]
+    // The two-value form is CSS's `vertical horizontal`. It used to be read
+    // the other way round, while every template in the tree was written the
+    // CSS way, so their buttons came out tall and narrow.
+    #[test_case("14px 18px", UiRect::axes(Val::Px(18.), Val::Px(14.)))]
     #[test_case("0px", UiRect::all(Val::Px(0.)))]
     fn test_ui_rect_zero_with_unit(input: &str, expected: UiRect) {
         let result = parse_ui_rect::<VerboseHtmlError>(input.as_bytes());
@@ -1988,7 +2075,7 @@ mod tests {
     }
 
     #[test_case("20px", UiRect::all(Val::Px(20.)))]
-    #[test_case("20px 10px", UiRect::axes(Val::Px(20.), Val::Px(10.)))]
+    #[test_case("20px 10px", UiRect::axes(Val::Px(10.), Val::Px(20.)))]
     #[test_case(
         "5px 10px 5% 6px",
         UiRect{ top:Val::Px(5.), right: Val::Px(10.), bottom: Val::Percent(5.), left: Val::Px(6.)}
@@ -2106,7 +2193,7 @@ mod tests {
     }
 
     #[test_case("10px" => Some(BorderRect::all(10.0)); "all sides")]
-    #[test_case("1px 2px" => Some(BorderRect::axes(1.0, 2.0)); "axis")]
+    #[test_case("1px 2px" => Some(BorderRect::axes(2.0, 1.0)); "axis")]
     #[test_case("1px 2px 3px 4px" => Some(BorderRect::from([4.0, 2.0, 1.0, 3.0])); "individual sides")]
     // Invalid formats include any attempts to use a non-pixel unit type:
     #[test_case("10vmax 10%" => None)]

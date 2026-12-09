@@ -183,8 +183,14 @@ pub(crate) fn entity_pick_system(
     drawn_bones: Res<crate::skeleton_gizmo::DrawnBones>,
     selection: Res<EditorSelection>,
     mut box_sel: ResMut<BoxSelectionState>,
+    overlay_hover: Option<Res<renzora_viewport_api::OverlayHover2d>>,
 ) {
     if !mouse_button.just_pressed(MouseButton::Left) {
+        return;
+    }
+    // An overlay has the pointer: the game UI drawn over the scene, whose own
+    // editing takes the press.
+    if overlay_hover.is_some_and(|o| o.any()) {
         return;
     }
     if modal.active {

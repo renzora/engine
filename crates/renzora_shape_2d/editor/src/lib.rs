@@ -15,6 +15,7 @@
 
 mod edit;
 mod inspector;
+mod library;
 mod presets;
 mod toolbar;
 
@@ -38,6 +39,7 @@ impl Plugin for Shape2dEditorPlugin {
             dynamic_icon_fn: None,
         });
         presets::register(app);
+        library::register(app);
         edit::register(app);
         toolbar::register(app);
     }

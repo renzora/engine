@@ -8,13 +8,16 @@ use renzora_shape_2d::{GradientKind, PointMode, Shape2d, Shape2dKind, StrokeAlig
 
 use crate::edit::ShapePointSelection;
 
-const KINDS: &[&str] = &["Rectangle", "Ellipse", "Regular Polygon", "Polygon"];
+const KINDS: &[&str] = &["Rectangle", "Ellipse", "Regular Polygon", "Star", "Skew", "Chamfer", "Polygon"];
 
-fn kind_label(kind: Shape2dKind) -> &'static str {
+pub(crate) fn kind_label(kind: Shape2dKind) -> &'static str {
     match kind {
         Shape2dKind::Rectangle => "Rectangle",
         Shape2dKind::Ellipse => "Ellipse",
         Shape2dKind::RegularPolygon => "Regular Polygon",
+        Shape2dKind::Star => "Star",
+        Shape2dKind::Skew => "Skew",
+        Shape2dKind::Chamfer => "Chamfer",
         Shape2dKind::Polygon => "Polygon",
     }
 }
@@ -23,12 +26,7 @@ fn kind_label(kind: Shape2dKind) -> &'static str {
 /// made a polygon keeps its outline as points, and a polygon made anything
 /// else keeps the size of its bounds.
 fn set_kind(shape: &mut Shape2d, label: &str) {
-    let kind = match label {
-        "Ellipse" => Shape2dKind::Ellipse,
-        "Regular Polygon" => Shape2dKind::RegularPolygon,
-        "Polygon" => Shape2dKind::Polygon,
-        _ => Shape2dKind::Rectangle,
-    };
+    let kind = Shape2dKind::ALL.into_iter().find(|k| kind_label(*k) == label).unwrap_or_default();
     if kind == shape.kind {
         return;
     }
@@ -109,7 +107,7 @@ macro_rules! toggle {
     };
 }
 
-const GRADIENTS: &[&str] = &["None", "Linear", "Radial"];
+const GRADIENTS: &[&str] = &["None", "Linear", "Radial", "Conic"];
 const ALIGNS: &[&str] = &["Inside", "Center", "Outside"];
 
 fn gradient_label(kind: GradientKind) -> &'static str {
@@ -117,6 +115,7 @@ fn gradient_label(kind: GradientKind) -> &'static str {
         GradientKind::None => "None",
         GradientKind::Linear => "Linear",
         GradientKind::Radial => "Radial",
+        GradientKind::Conic => "Conic",
     }
 }
 
@@ -145,13 +144,37 @@ fn effect_rows() -> Vec<FieldDef> {
                             s.gradient.kind = match label.as_str() {
                                 "Linear" => GradientKind::Linear,
                                 "Radial" => GradientKind::Radial,
+                                "Conic" => GradientKind::Conic,
                                 _ => GradientKind::None,
                             };
                         }
                     },
                 },
-                color!("End Color", |s| s.gradient.kind != GradientKind::None, s.gradient.end_color, |s, c| s.gradient.end_color = c),
-                float!("Angle", 1.0, |s| s.gradient.kind == GradientKind::Linear, s.gradient.angle, |s, v| s.gradient.angle = v),
+                // A gradient with its own stops (made by a UI import) shows
+                // how many; the two-colour form edits its end colour here.
+                FieldDef {
+                    name: "Stops",
+                    field_type: FieldType::ReadOnly,
+                    get_fn: |world, entity| {
+                        let s = world.get::<Shape2d>(entity)?;
+                        (s.gradient.kind != GradientKind::None && !s.gradient.stops.is_empty())
+                            .then(|| FieldValue::ReadOnly(format!("{} colours", s.gradient.stops.len())))
+                    },
+                    set_fn: |_, _, _| {},
+                },
+                color!(
+                    "End Color",
+                    |s| s.gradient.kind != GradientKind::None && s.gradient.stops.is_empty(),
+                    s.gradient.end_color,
+                    |s, c| s.gradient.end_color = c
+                ),
+                float!(
+                    "Angle",
+                    1.0,
+                    |s| matches!(s.gradient.kind, GradientKind::Linear | GradientKind::Conic),
+                    s.gradient.angle,
+                    |s, v| s.gradient.angle = v
+                ),
             ],
         ),
         FieldDef::group(
@@ -297,7 +320,8 @@ pub(crate) fn entry() -> InspectorEntry {
                 field_type: FieldType::Int { min: 3.0, max: 64.0 },
                 get_fn: |world, entity| {
                     let s = world.get::<Shape2d>(entity)?;
-                    (s.kind == Shape2dKind::RegularPolygon).then_some(FieldValue::Float(s.sides as f32))
+                    matches!(s.kind, Shape2dKind::RegularPolygon | Shape2dKind::Star)
+                        .then_some(FieldValue::Float(s.sides as f32))
                 },
                 set_fn: |world, entity, val| {
                     if let (FieldValue::Float(v), Some(mut s)) = (val, world.get_mut::<Shape2d>(entity)) {
@@ -306,9 +330,36 @@ pub(crate) fn entry() -> InspectorEntry {
                 },
             },
             float!(
+                "Depth",
+                0.01,
+                0.0,
+                1.0,
+                |s| s.kind == Shape2dKind::Star,
+                s.star_depth,
+                |s, v| s.star_depth = v.clamp(0.0, 1.0)
+            ),
+            float!(
+                "Turn",
+                1.0,
+                |s| matches!(s.kind, Shape2dKind::RegularPolygon | Shape2dKind::Star),
+                s.angle,
+                |s, v| s.angle = v
+            ),
+            float!("Lean", 0.5, |s| s.kind == Shape2dKind::Skew, s.skew, |s, v| s.skew = v.clamp(-80.0, 80.0)),
+            float!("Cut Top Left", 0.5, |s| s.kind == Shape2dKind::Chamfer, s.chamfer.x, |s, v| s.chamfer.x = v.max(0.0)),
+            float!("Cut Top Right", 0.5, |s| s.kind == Shape2dKind::Chamfer, s.chamfer.y, |s, v| s.chamfer.y = v.max(0.0)),
+            float!(
+                "Cut Bottom Right",
+                0.5,
+                |s| s.kind == Shape2dKind::Chamfer,
+                s.chamfer.z,
+                |s, v| s.chamfer.z = v.max(0.0)
+            ),
+            float!("Cut Bottom Left", 0.5, |s| s.kind == Shape2dKind::Chamfer, s.chamfer.w, |s, v| s.chamfer.w = v.max(0.0)),
+            float!(
                 "Corner Radius",
                 0.5,
-                |s| matches!(s.kind, Shape2dKind::Rectangle | Shape2dKind::RegularPolygon),
+                |s| !matches!(s.kind, Shape2dKind::Ellipse | Shape2dKind::Polygon),
                 s.corner_radius,
                 |s, v| s.corner_radius = v.max(0.0)
             ),

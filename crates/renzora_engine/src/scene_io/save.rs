@@ -115,8 +115,15 @@ pub fn extract_authored(
     let registry = type_registry.read();
     for entity in &mut scene.entities {
         let id = entity.entity;
+        let ui_node = entity
+            .components
+            .iter()
+            .any(|c| c.reflect_type_path() == UI_MARKUP_TYPE_PATH);
         entity.components.retain(|component| {
             let type_name = component.reflect_type_path();
+            if ui_node && is_built_from_ui_markup(type_name) {
+                return false;
+            }
             // Legacy: `bevy_mod_outline` was removed (selection highlight is
             // now the bounding-box gizmo only). Kept as a cheap string check so
             // a scene saved before that still loads without unknown-type noise.
@@ -159,6 +166,22 @@ pub fn extract_authored(
     drop(registry);
     stamp_sibling_indices(world, &mut scene);
     scene
+}
+
+/// The type path of a scene UI node's markup (`renzora_ember`'s `UiMarkup`),
+/// matched by name because the engine does not depend on the UI crate.
+const UI_MARKUP_TYPE_PATH: &str = "renzora::ui::UiMarkup";
+
+/// Whether a component on a scene UI node is one its markup builds: layout,
+/// colours, text, picking, and the UI crate's own runtime state. A UI node
+/// saves its `UiMarkup` and is built from it again on load, so a saved copy of
+/// these would only be a stale duplicate, and one that outlived an edit to the
+/// markup. Everything else on the node (its name, transform, scripts, the
+/// user's own components) is saved as usual.
+fn is_built_from_ui_markup(type_path: &str) -> bool {
+    ["bevy_ui::", "bevy_ui_render::", "bevy_text::", "bevy_picking::", "bevy_hui::", "renzora_ember::"]
+        .iter()
+        .any(|p| type_path.starts_with(p))
 }
 
 /// Write each child's place among its parent's children into the scene data
@@ -427,5 +450,54 @@ mod tests {
         assert!(saved.iter().any(|p| p.ends_with("::Name")), "{saved:?}");
         assert!(!saved.iter().any(|p| p.ends_with("::TemporalJitter")), "{saved:?}");
         assert!(!saved.iter().any(|p| p.ends_with("::MipBias")), "{saved:?}");
+    }
+
+    /// A stand-in with the UI crate's type path, which the engine cannot name.
+    #[derive(Component, Reflect, Default)]
+    #[reflect(Component, Default)]
+    #[type_path = "renzora::ui"]
+    struct UiMarkup {
+        tag: String,
+    }
+
+    /// A UI node saves its markup and what the user put on it; the layout it
+    /// was built into is rebuilt on load and stays out. The same layout on an
+    /// entity without markup is the user's own and is saved.
+    #[cfg(feature = "ui")]
+    #[test]
+    fn a_ui_node_saves_its_markup_and_not_what_was_built_from_it() {
+        let atr = bevy::ecs::reflect::AppTypeRegistry::default();
+        {
+            let mut reg = atr.write();
+            reg.register::<Name>();
+            reg.register::<Transform>();
+            reg.register::<UiMarkup>();
+            reg.register::<bevy::ui::ZIndex>();
+        }
+        let mut world = World::new();
+        world.insert_resource(atr);
+        let node = world
+            .spawn((Name::new("title"), Transform::default(), UiMarkup { tag: "text".into() }, bevy::ui::ZIndex(2)))
+            .id();
+        let plain = world.spawn((Name::new("plain"), bevy::ui::ZIndex(2))).id();
+
+        let scene = extract_authored(&mut world, vec![node, plain], false);
+        let saved = |e: Entity| -> Vec<&str> {
+            scene
+                .entities
+                .iter()
+                .find(|s| s.entity == e)
+                .unwrap()
+                .components
+                .iter()
+                .map(|c| c.reflect_type_path())
+                .collect()
+        };
+        let n = saved(node);
+        assert!(n.contains(&UI_MARKUP_TYPE_PATH), "{n:?}");
+        assert!(n.iter().any(|p| p.ends_with("::Transform")), "{n:?}");
+        assert!(!n.iter().any(|p| p.ends_with("::ZIndex")), "{n:?}");
+        let p = saved(plain);
+        assert!(p.iter().any(|p| p.ends_with("::ZIndex")), "{p:?}");
     }
 }

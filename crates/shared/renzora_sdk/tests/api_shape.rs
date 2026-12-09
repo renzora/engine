@@ -1,0 +1,79 @@
+//! Every path and example on docs/r1-alpha8/api/shape.md, compiled. A failure here means the page needs the same change.
+#![allow(unused_imports, dead_code, unused_variables)]
+
+use renzora_sdk as renzora;
+use renzora::bevy;
+
+use renzora::shape::{
+    GradientKind, GradientStop, Shape2d, Shape2dKind, ShapeGlow, ShapeGradient, ShapeShadow, ShapeStroke, StrokeAlign,
+    MAX_GRADIENT_STOPS, MAX_SHADOWS,
+};
+
+mod the_shape {
+    use super::{bevy, renzora};
+    use bevy::prelude::*;
+    use renzora::shape::{Shape2d, Shape2dKind};
+    use renzora::ScriptCtx;
+
+    fn spawn_banner(ctx: &mut ScriptCtx, position: Vec3) {
+        let mut banner = Shape2d { kind: Shape2dKind::Skew, size: Vec2::new(220.0, 64.0), skew: 14.0, ..default() };
+        banner.color = [0.49, 0.23, 0.93, 1.0];
+        ctx.world().spawn((Name::new("banner"), Transform::from_translation(position), banner));
+    }
+}
+
+mod paint {
+    use super::{bevy, renzora};
+    use bevy::prelude::*;
+    use renzora::shape::{GradientKind, GradientStop, Shape2d};
+
+    fn glowing_button() -> Shape2d {
+        let mut shape = Shape2d::rect(Vec2::new(270.0, 70.0));
+        shape.corner_radius = 12.0;
+        shape.gradient.kind = GradientKind::Linear;
+        shape.gradient.angle = 0.0;
+        shape.gradient.stops = vec![
+            GradientStop::new([0.49, 0.23, 0.93, 1.0], 0.0),
+            GradientStop::new([0.75, 0.15, 0.83, 1.0], 0.55),
+            GradientStop::new([0.86, 0.15, 0.47, 1.0], 1.0),
+        ];
+        shape.glow.enabled = true;
+        shape.glow.size = 22.0;
+        shape.glow.color = [0.66, 0.33, 0.97, 0.55];
+        shape
+    }
+}
+
+mod geometry {
+    use super::{bevy, renzora};
+    use bevy::prelude::*;
+    use renzora::shape::outline::contains;
+    use renzora::shape::Shape2d;
+
+    fn hit(shape: &Shape2d, at: Vec2) -> bool {
+        let _ = (shape.bounds(), shape.reach(), shape.to_polygon());
+        contains(&shape.outline(), at)
+    }
+}
+
+mod drawing {
+    use super::{bevy, renzora};
+    use bevy::prelude::*;
+    use renzora::shape::{Shape2d, ShapeBuildSet, ShapeClip, ShapeRenderer, ShapeTexture};
+
+    fn portrait(commands: &mut Commands, picture: Handle<Image>, window: Rect) {
+        let mut frame = Shape2d::rect(Vec2::new(128.0, 128.0));
+        frame.corner_radius = 16.0;
+        frame.texture_size = Vec2::new(128.0, 128.0);
+        frame.texture_offset = Vec2::new(64.0, -64.0);
+        commands.spawn((frame, ShapeTexture(picture), ShapeClip(window)));
+    }
+
+    fn installed(renderer: Option<Res<ShapeRenderer>>) -> bool {
+        renderer.is_some()
+    }
+
+    fn ordering(app: &mut App) {
+        app.add_systems(PostUpdate, (|| {}).before(ShapeBuildSet));
+    }
+}

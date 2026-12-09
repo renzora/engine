@@ -190,8 +190,14 @@ pub fn layout_fields() -> Vec<renzora_editor_api::FieldDef> {
                 })
             },
             set_fn: |w, e, v| {
-                if let (FieldValue::Enum(s), Some(mut n)) = (v, w.get_mut::<Node>(e)) {
-                    n.position_type = u8_to_position_type(label_index(POS_LABELS, &s));
+                if let FieldValue::Enum(s) = v {
+                    let i = label_index(POS_LABELS, &s);
+                    if let Some(mut n) = w.get_mut::<Node>(e) {
+                        n.position_type = u8_to_position_type(i);
+                    }
+                    // Without this the change lived only on the built node,
+                    // and the next rebuild put the old one back.
+                    persist(w, e, "position", if i == 1 { "absolute" } else { "relative" });
                 }
             },
         },

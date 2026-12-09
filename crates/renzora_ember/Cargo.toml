@@ -93,6 +93,10 @@ shape_tri3 = []
 renzora_shell_api = { path = "../api/renzora_shell_api" }
 renzora_viewport_api = { path = "../api/renzora_viewport_api" }
 renzora_scene_api = { path = "../api/renzora_scene_api" }
+# The shape vocabulary game UI is drawn with when it is drawn as 2D
+# (`game_ui::draw2d`). The contract only: the renderer is `renzora_shape_2d`,
+# and its absence is what keeps game UI on bevy_ui.
+renzora_shape_api = { path = "../api/renzora_shape_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_lang_api = { path = "../api/renzora_lang_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }
@@ -159,6 +163,11 @@ tempfile = "3"
 # Same version as bevy_hui's — the template-parse test destructures
 # `nom::Err` to format parse failures with file/line context.
 nom = "7.1.3"
+# The scene-node test round-trips `UiMarkup` through reflection, as a save does.
+ron = "0.12"
+# tests/shaders.rs compiles the markup shape shader with the material
+# validator's compiler (editor-gated).
+renzora_shader = { path = "../renzora_shader", features = ["editor"] }
 
 [lints]
 workspace = true

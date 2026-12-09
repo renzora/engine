@@ -72,6 +72,7 @@ pub fn build_template_onto(
         slot_children,
         template_handle: &template_handle,
         host,
+        scene_node: false,
     };
 
     let Some(root) = template.root.first() else {
@@ -103,6 +104,11 @@ struct BuildCtx<'a> {
     /// component (e.g. a healthbar) reads the host entity's components, not
     /// the intermediate UI node it expanded onto.
     host: Entity,
+    /// Building one scene UI node from its `UiMarkup` (see
+    /// `markup::scene_node`) rather than a template's tree. Such a node is
+    /// scene content, so it is not hidden from the hierarchy, and its `Name` is
+    /// the user's (renamed in the hierarchy) so the build leaves it alone.
+    scene_node: bool,
 }
 
 fn spawn_subtree(
@@ -154,7 +160,7 @@ fn spawn_subtree(
 
 /// The ember widget element (`<dropdown>`, `<card>`, `<tabs>`, ...) a tag
 /// stands for; see `markup::elements`.
-fn element_kind(node: &XNode) -> Option<crate::markup::elements::ElementKind> {
+pub(crate) fn element_kind(node: &XNode) -> Option<crate::markup::elements::ElementKind> {
     match &node.node_type {
         NodeType::Custom(n) => crate::markup::elements::ElementKind::from_tag(n),
         _ => None,
@@ -176,10 +182,20 @@ fn is_icon_node(node: &XNode) -> bool {
     matches!(&node.node_type, NodeType::Custom(n) if n == "icon")
 }
 
+/// Words or an icon: content that sits inside something clickable rather than
+/// being clicked itself.
+fn is_label(node: &XNode) -> bool {
+    matches!(node.node_type, NodeType::Text) || is_icon_node(node)
+}
+
 /// True for a `<canvas>` element — a script draw surface (see
 /// [`game_ui::script_canvas`](crate::game_ui::script_canvas)).
 fn is_canvas_node(node: &XNode) -> bool {
     matches!(&node.node_type, NodeType::Custom(n) if n == "canvas")
+}
+
+fn is_camera_view_node(node: &XNode) -> bool {
+    matches!(&node.node_type, NodeType::Custom(n) if n == "camera_view")
 }
 
 /// Navigate `template` from its root down `path` (chain of child indices).
@@ -221,6 +237,7 @@ pub fn build_for_children(
         slot_children: None,
         template_handle,
         host,
+        scene_node: false,
     };
     for (i, child) in for_node.children.iter().enumerate() {
         spawn_subtree(commands, &ctx, parent, child, template, vec![i as u32]);
@@ -299,6 +316,53 @@ pub fn template_deps_ready(
     walk(&template.root, server, templates, keeper, &mut seen)
 }
 
+/// The name a built node gets: `#id`, else `name="..."`, else its tag.
+pub(crate) fn display_name(node: &XNode) -> String {
+    node.id
+        .as_ref()
+        .map(|id| format!("#{}", id))
+        .or_else(|| node.name.clone())
+        .unwrap_or_else(|| match &node.node_type {
+            NodeType::Node => "node".to_string(),
+            NodeType::Button => "button".to_string(),
+            NodeType::Text => "text".to_string(),
+            NodeType::Image => "image".to_string(),
+            NodeType::Custom(s) => s.clone(),
+            NodeType::Slot => "slot".to_string(),
+            NodeType::Template => "template".to_string(),
+            NodeType::Property => "property".to_string(),
+        })
+}
+
+/// Build one scene UI node onto `entity` from its parsed markup: the root of
+/// `template`, which `markup::scene_node` writes from the entity's `UiMarkup`.
+///
+/// Only the node itself; its children are entities of their own and build
+/// from their own markup. `host` is where `{{ }}` bindings and `fill=` paths
+/// resolve, as a template's holder is for a template.
+pub(crate) fn build_scene_node(
+    commands: &mut Commands,
+    server: &AssetServer,
+    templates: &Assets<HtmlTemplate>,
+    entity: Entity,
+    template: &HtmlTemplate,
+    host: Entity,
+) {
+    let Some(node) = template.root.first() else { return };
+    let props = TemplateProperties::default();
+    let handle = Handle::<HtmlTemplate>::default();
+    let ctx = BuildCtx {
+        server,
+        templates,
+        props: &props,
+        slot_children: None,
+        template_handle: &handle,
+        host,
+        scene_node: true,
+    };
+    apply_xnode_to(commands, &ctx, entity, node, template, &[]);
+}
+
 /// Build one `XNode` onto `entity`: insert the appropriate bevy_ui components
 /// based on node type, parsed `StyleAttr`s, and compiled `{prop}` references.
 fn apply_xnode_to(
@@ -370,7 +434,10 @@ fn apply_xnode_to(
     // through to normal node styling so the `<for>` is itself a styled flex
     // container (its `flex_direction`, `row_gap`, etc. apply); the foreach
     // system fills it with one copy of its children per group member.
-    if is_for_node(node) {
+    if is_for_node(node) && ctx.scene_node {
+        let group = node.defs.get("group").cloned().unwrap_or_default();
+        commands.entity(entity).insert(crate::markup::foreach::SceneForEach::new(group));
+    } else if is_for_node(node) {
         let group = node.defs.get("group").cloned().unwrap_or_default();
         commands.entity(entity).insert(crate::markup::foreach::ForEach::new(
             ctx.template_handle.clone(),
@@ -409,6 +476,16 @@ fn apply_xnode_to(
         commands
             .entity(entity)
             .insert(crate::game_ui::script_canvas::ScriptCanvas::new(ctx.host));
+    } else if is_camera_view_node(node) {
+        // `<camera_view camera="name">`: a scene camera's live picture. The
+        // image is made and kept the box's size by `camera_view.rs`; the
+        // box itself is styled like any node.
+        let camera = node.defs.get("camera").cloned().unwrap_or_default();
+        let transparent = node.defs.get("transparent").is_none_or(|v| v != "false");
+        commands.entity(entity).insert((
+            crate::markup::camera_view::CameraView::new(camera, transparent),
+            ImageNode::default(),
+        ));
     } else if element_kind(node).is_some() {
         // A widget element: styled like a node here, and stamped once its
         // attributes are compiled (below), so a `{prop}` in `setting=` or
@@ -454,18 +531,22 @@ fn apply_xnode_to(
 
     // Attributes with `{prop}` refs — compile them now with the current scope.
     let mut adapter = AssetServerAdaptor { server: ctx.server };
+    let mut compiled_styles: Vec<StyleAttr> = Vec::new();
     for tokens in &node.uncompiled {
         if let Some(attr) = compile_attr(tokens, ctx.props, &mut adapter) {
             match attr {
-                Attribute::Style(s) => apply_style(
-                    &s,
-                    &mut layout,
-                    &mut background,
-                    &mut border_color,
-                    &mut border_radius_rect,
-                    &mut font_size,
-                    &mut font_color,
-                ),
+                Attribute::Style(s) => {
+                    apply_style(
+                        &s,
+                        &mut layout,
+                        &mut background,
+                        &mut border_color,
+                        &mut border_radius_rect,
+                        &mut font_size,
+                        &mut font_color,
+                    );
+                    compiled_styles.push(s);
+                }
                 Attribute::Path(p) => image_src = Some(p),
                 // A compiled `key="{prop}"` (non-style) → an effective def, so
                 // widget/vector attributes accept props from the call site.
@@ -492,11 +573,32 @@ fn apply_xnode_to(
     // Capture the authored display before `layout` is moved, so a `show=`
     // conditional can restore it when the condition is true.
     let display_when_shown = layout.display;
+    // What a `shape` needs from the layout, before it moves into the entity.
+    let layout_border = layout.border;
+    let corner_round = match layout.border_radius.top_left.x {
+        Val::Px(r) => r,
+        _ => 0.0,
+    };
 
     let mut ec = commands.entity(entity);
     ec.insert(layout);
+    for style in node.styles.iter().chain(&compiled_styles) {
+        apply_component_style(style, &mut ec);
+    }
     if let Some(kind) = element_kind(node) {
-        ec.insert(crate::markup::elements::MarkupElement::new(kind, &defs, ctx.host));
+        // A container element (scroll, tabs, tree) moves its markup children
+        // into the widget it builds. A scene node's children are scene
+        // entities, which that move would hide inside a generated widget the
+        // next rebuild despawns, taking them with it. Until containers learn to
+        // leave scene children where they are, a scene node is a plain box.
+        if ctx.scene_node && kind.takes_children() {
+            warn!(
+                "renzora_ember: a <{}> placed in the scene is not supported yet; it shows as a box",
+                display_name(node)
+            );
+        } else {
+            ec.insert(crate::markup::elements::MarkupElement::new(kind, &defs, ctx.host));
+        }
     }
 
     // `show="{{ cond }}"` — conditional visibility. Stamp a `ShowBinding` the
@@ -634,7 +736,11 @@ fn apply_xnode_to(
     // `HideInHierarchy` deliberately does not cascade to children (it is how
     // dropped-model wrapper nodes are skipped without hiding the meshes under
     // them); the scene *saver* does cascade, via `has_hidden_ancestor`.
-    ec.insert(renzora_scene_api::HideInHierarchy);
+    //
+    // A scene node is the exception: it is saved and edited like any entity.
+    if !ctx.scene_node {
+        ec.insert(renzora_scene_api::HideInHierarchy);
+    }
 
     // `hover:` / `pressed:` color overrides + tween timing → `Interactive`.
     // bevy_hui parses these into `StyleAttr::Hover/Pressed(inner)`; collect the
@@ -644,19 +750,23 @@ fn apply_xnode_to(
     {
         let mut hover_bg = None;
         let mut hover_border = None;
+        let mut hover_text = None;
         let mut pressed_bg = None;
         let mut pressed_border = None;
+        let mut pressed_text = None;
         let mut tween = 0.0_f32;
         for style in &node.styles {
             match style {
                 StyleAttr::Hover(inner) => match inner.as_ref() {
                     StyleAttr::Background(c) => hover_bg = Some(*c),
                     StyleAttr::BorderColor(c) => hover_border = Some(*c),
+                    StyleAttr::FontColor(c) => hover_text = Some(*c),
                     _ => {}
                 },
                 StyleAttr::Pressed(inner) => match inner.as_ref() {
                     StyleAttr::Background(c) => pressed_bg = Some(*c),
                     StyleAttr::BorderColor(c) => pressed_border = Some(*c),
+                    StyleAttr::FontColor(c) => pressed_text = Some(*c),
                     _ => {}
                 },
                 StyleAttr::Delay(d) | StyleAttr::Duration(d) => tween = *d,
@@ -668,6 +778,8 @@ fn apply_xnode_to(
             || hover_border.is_some()
             || pressed_bg.is_some()
             || pressed_border.is_some()
+            || hover_text.is_some()
+            || pressed_text.is_some()
         {
             // The transition system mutates BackgroundColor/BorderColor, so make
             // sure they exist even when only a hover/pressed value was given.
@@ -676,15 +788,34 @@ fn apply_xnode_to(
             }
             // UiInteraction must be present to detect hover/press. Buttons already
             // require it; insert for plain hover nodes too (harmless on buttons).
-            ec.insert(UiInteraction::default());
+            // Text and icons follow the button they are in instead (see
+            // `transitions::interaction_of`), and taking the pointer themselves
+            // would only make a hover flicker as it crosses the letters.
+            let paints_box = hover_bg.is_some() || hover_border.is_some() || pressed_bg.is_some() || pressed_border.is_some();
+            if !is_label(node) || paints_box {
+                ec.insert(UiInteraction::default());
+            }
+            let shaped = defs.contains_key("shape");
+            // A plain box with only a hover colour goes back to clear, not
+            // to whatever it showed last. (A shape with no fill goes back
+            // to its gradient, which `None` already means.)
+            let unset = |base: Option<Color>, other: bool| match base {
+                None if other && !shaped => Some(Color::NONE),
+                b => b,
+            };
             ec.insert(crate::markup::transitions::Interactive {
-                base_bg: background,
+                base_bg: unset(background, hover_bg.is_some() || pressed_bg.is_some()),
                 hover_bg,
                 pressed_bg,
-                base_border: border_color,
+                base_border: unset(border_color, hover_border.is_some() || pressed_border.is_some()),
                 hover_border,
                 pressed_border,
+                base_text: font_color
+                    .or((hover_text.is_some() || pressed_text.is_some()).then_some(Color::WHITE)),
+                hover_text,
+                pressed_text,
                 duration: tween,
+                ..default()
             });
         }
     }
@@ -735,13 +866,155 @@ fn apply_xnode_to(
     }
 
 
-    // `gradient="linear 180deg #A #B"` / `shadow="0px 6px 16px #00000088"` —
-    // native bevy_ui decoration (see `decor.rs`). Static; no per-frame system.
-    if let Some(g) = defs.get("gradient").and_then(|v| crate::markup::decor::parse_gradient(v)) {
-        ec.insert(g);
-    }
-    if let Some(s) = defs.get("shadow").and_then(|v| crate::markup::decor::parse_shadow(v)) {
+    // `shape="hexagon"` etc.: the box's paint goes to the shape shader (see
+    // `shape.rs`), which reads the same `background` / `gradient` / `border`
+    // / `shadow` a plain box would, plus `border_gradient` and `glow`.
+    use crate::markup::decor;
+    use crate::markup::shape;
+    let glow = defs.get("glow").and_then(|v| shape::parse_glow(v));
+
+    // Movement, fades and animations (see `motion.rs`): parsed here, ahead of
+    // the shape, because a shape's paint layer is sized for the largest glow
+    // it will ever show, and a hover glow can be larger than its own.
+    let fx_duration = node.styles.iter().find_map(|s| match s {
+        StyleAttr::Duration(d) | StyleAttr::Delay(d) => Some(*d),
+        _ => None,
+    });
+    let hover_fx = crate::markup::transitions::HoverFx::from_defs(&defs, fx_duration);
+    let animate = crate::markup::animate::UiAnimate::from_defs(&defs);
+    let opacity = defs.get("opacity").and_then(|v| crate::markup::motion::parse_opacity(v));
+    let fx_glow_reach = hover_fx.as_ref().and_then(|f| f.max_glow_reach());
+    let glow_reach = match (glow.map(|(r, _)| r), fx_glow_reach) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
+    // The glow a shape is made with: its own, widened to the hover glow's
+    // reach, or a clear one that a hover glow fades into.
+    let shape_glow = glow_reach.map(|r| (r, glow.map_or(Color::NONE, |(_, c)| c)));
+    let box_shape = match defs.get("shape") {
+        Some(spec) => match shape::ShapeKind::parse(spec) {
+            Some(kind) => {
+                let px = |v: Val| match v {
+                    Val::Px(p) => p,
+                    _ => 0.0,
+                };
+                let shadow = defs.get("shadow").and_then(|v| decor::parse_shadow(v)).and_then(|s| {
+                    s.0.first().map(|s| {
+                        (vec2(px(s.x_offset), px(s.y_offset)), px(s.blur_radius), s.color)
+                    })
+                });
+                Some(shape::BoxShape {
+                    kind,
+                    round: corner_round,
+                    fill: background,
+                    gradient: defs
+                        .get("gradient")
+                        .and_then(|v| decor::parse_gradient_parts(v))
+                        .map(Into::into),
+                    stroke_width: px(layout_border.top),
+                    stroke: border_color,
+                    stroke_gradient: defs
+                        .get("border_gradient")
+                        .and_then(|v| decor::parse_gradient_parts(v))
+                        .map(Into::into),
+                    glow: shape_glow,
+                    shadow,
+                    image: None,
+                    opacity: 1.0,
+                })
+            }
+            None => {
+                warn!(
+                    "renzora_ember: shape=\"{spec}\" is not a shape; expected rect, hexagon, \
+                     hexagon flat, diamond, octagon, chamfer <px>, skew <deg>, polygon <sides> \
+                     or star <points>"
+                );
+                None
+            }
+        },
+        None => None,
+    };
+    let is_shape = box_shape.is_some();
+    // `shadow` may list several, separated by commas.
+    let own_shadows: Vec<bevy::ui::ShadowStyle> = defs
+        .get("shadow")
+        .and_then(|v| decor::parse_shadow(v))
+        .map(|s| s.0)
+        .unwrap_or_default();
+    if let Some(s) = box_shape {
         ec.insert(s);
+    } else {
+        // `gradient="linear 180deg #A #B"` / `shadow="0px 6px 16px #00000088"`:
+        // native bevy_ui decoration (see `decor.rs`). Static; no per-frame
+        // system.
+        if let Some(g) = defs.get("gradient").and_then(|v| decor::parse_gradient(v)) {
+            ec.insert(g);
+        }
+        if let Some(g) = defs.get("border_gradient").and_then(|v| decor::parse_border_gradient(v)) {
+            ec.insert(g);
+        }
+        let mut shadows = own_shadows.clone();
+        if let Some((reach, color)) = glow {
+            shadows.push(decor::glow_shadow(reach, color));
+        }
+        // A hover glow needs a shadow list to be written into, even on a box
+        // with none of its own.
+        if !shadows.is_empty() || fx_glow_reach.is_some() {
+            ec.insert(BoxShadow(shadows));
+        }
+    }
+
+    // `rotate="45deg"` / `scale="1.2"`: turn or grow a box (and everything in
+    // it) about its centre, without changing the layout around it.
+    let rotate = defs
+        .get("rotate")
+        .and_then(|v| v.trim().trim_end_matches("deg").parse::<f32>().ok());
+    let scale = defs.get("scale").and_then(|v| v.trim().parse::<f32>().ok());
+    let moves = hover_fx.is_some() || animate.is_some() || opacity.is_some();
+    if rotate.is_some() || scale.is_some() || moves {
+        ec.insert(bevy::ui::UiTransform {
+            rotation: Rot2::degrees(rotate.unwrap_or(0.0)),
+            scale: Vec2::splat(scale.unwrap_or(1.0)),
+            ..bevy::ui::UiTransform::IDENTITY
+        });
+    }
+    if moves {
+        use crate::markup::motion::{Motion, Pose};
+        let mut motion = Motion::new(Pose {
+            rotate: rotate.unwrap_or(0.0),
+            scale: Vec2::splat(scale.unwrap_or(1.0)),
+            opacity: opacity.unwrap_or(1.0),
+            ..Pose::NEUTRAL
+        });
+        motion.base_glow = glow;
+        motion.shadows = own_shadows;
+        if is_shape {
+            motion.shape_glow_reach = glow_reach;
+        }
+        let spins = animate.as_ref().is_some_and(|a| a.uses_gradient());
+        if spins {
+            motion.base_gradient_angle = defs
+                .get("gradient")
+                .and_then(|v| decor::parse_gradient_parts(v))
+                .filter(|g| !g.radial)
+                .map(|g| g.angle_deg);
+        }
+        ec.insert(motion);
+        // Hover and press need the pointer; text and icons follow the button
+        // they are in.
+        let on_pointer = hover_fx.is_some()
+            || animate
+                .as_ref()
+                .is_some_and(|a| a.tracks.iter().any(|t| t.trigger != crate::markup::animate::Trigger::Always));
+        if on_pointer && !is_label(node) {
+            ec.insert(UiInteraction::default());
+        }
+        if let Some(fx) = hover_fx {
+            ec.insert(fx);
+        }
+        if let Some(a) = animate {
+            ec.insert(a);
+        }
     }
 
     // Event listeners (`on_press="..."`, `on_enter="..."`, `on_exit="..."`,
@@ -779,31 +1052,21 @@ fn apply_xnode_to(
         });
     }
 
-    if let Some(c) = background {
-        ec.insert(BackgroundColor(c));
-    }
-    if let Some(c) = border_color {
-        ec.insert(BorderColor::all(c));
+    // A shaped box paints through its shape layer, never as a rectangle.
+    if !is_shape {
+        if let Some(c) = background {
+            ec.insert(BackgroundColor(c));
+        }
+        if let Some(c) = border_color {
+            ec.insert(BorderColor::all(c));
+        }
     }
     // Always set a `Name` so the entity is visible in the hierarchy panel and
-    // identifiable. Markup `id="..."` and `name="..."` win over the node-type
-    // fallback.
-    let display_name = node
-        .id
-        .as_ref()
-        .map(|id| format!("#{}", id))
-        .or_else(|| node.name.clone())
-        .unwrap_or_else(|| match &node.node_type {
-            NodeType::Node => "node".to_string(),
-            NodeType::Button => "button".to_string(),
-            NodeType::Text => "text".to_string(),
-            NodeType::Image => "image".to_string(),
-            NodeType::Custom(s) => s.clone(),
-            NodeType::Slot => "slot".to_string(),
-            NodeType::Template => "template".to_string(),
-            NodeType::Property => "property".to_string(),
-        });
-    ec.insert(Name::new(display_name));
+    // identifiable. A scene node already has the one it was imported with or
+    // renamed to, and keeps it.
+    if !ctx.scene_node {
+        ec.insert(Name::new(display_name(node)));
+    }
 
     match &node.node_type {
         NodeType::Button => {
@@ -832,27 +1095,60 @@ fn apply_xnode_to(
                 // keeps; otherwise it follows the UI font (see `MarkupText`).
                 // The attribute was parsed and then dropped, so a sign written
                 // in one typeface came out in another.
-                let own_font = defs
-                    .get("font")
-                    .map(|p| p.trim())
-                    .filter(|p| !p.is_empty())
-                    .map(|p| bevy::text::FontSource::Handle(ctx.server.load(p.to_string())));
+                //
+                // The parser files `font` as a style, not a plain attribute, so
+                // it is read from there first; looking only in `defs` found
+                // nothing and every `font=` was silently ignored.
+                let own_font = node
+                    .styles
+                    .iter()
+                    .find_map(|s| match s {
+                        StyleAttr::Font(bevy_hui::prelude::FontReference::Handle(h)) => {
+                            Some(bevy::text::FontSource::Handle(h.clone()))
+                        }
+                        // No extension: a family name, which picks the face
+                        // matching `font_weight` / `font_style` from every font
+                        // loaded (a project's `fonts/` folder is).
+                        StyleAttr::Font(bevy_hui::prelude::FontReference::Path(p)) => {
+                            Some(bevy::text::FontSource::Family(p.trim().into()))
+                        }
+                        _ => None,
+                    })
+                    .or_else(|| {
+                        defs.get("font")
+                            .map(|p| p.trim())
+                            .filter(|p| !p.is_empty())
+                            .map(|p| bevy::text::FontSource::Handle(ctx.server.load(p.to_string())))
+                    });
+                let content = match defs.get("text_transform") {
+                    Some(t) => crate::markup::typography::transform_text(&content, t),
+                    None => content,
+                };
                 ec.insert(Text::new(content));
+                let typo = crate::markup::typography::Typography::from_defs(&defs, font_size);
+                let mut tf = TextFont::default();
+                if let Some(s) = font_size {
+                    tf.font_size = TextFont::from_font_size(s).font_size;
+                }
+                if let Some(w) = typo.weight {
+                    tf.weight = w;
+                }
+                if let Some(s) = typo.style {
+                    tf.style = s;
+                }
+                if let Some(w) = typo.width {
+                    tf.width = w;
+                }
                 match own_font {
                     Some(font) => {
-                        let mut tf = TextFont { font, ..default() };
-                        if let Some(s) = font_size {
-                            tf.font_size = TextFont::from_font_size(s).font_size;
-                        }
+                        tf.font = font;
                         ec.insert(tf);
                     }
                     None => {
-                        ec.insert(MarkupText);
-                        if let Some(s) = font_size {
-                            ec.insert(TextFont::from_font_size(s));
-                        }
+                        ec.insert((MarkupText, tf));
                     }
                 }
+                typo.insert(&mut ec);
                 if let Some(c) = font_color {
                     ec.insert(TextColor(c));
                 }
@@ -860,16 +1156,26 @@ fn apply_xnode_to(
                 // was read nowhere, so a centred label came out left-aligned
                 // with no warning; the box still has to be wider than the text
                 // (a `width`, or `align_self="stretch"`) for it to show.
-                if let Some(align) = defs.get("text_align").or_else(|| defs.get("text-align")) {
-                    match parse_text_align(align) {
-                        Some(justify) => {
-                            ec.insert(bevy::text::TextLayout::justify(justify));
+                let justify = match defs.get("text_align").or_else(|| defs.get("text-align")) {
+                    Some(align) => {
+                        let parsed = parse_text_align(align);
+                        if parsed.is_none() {
+                            warn!(
+                                "renzora_ember: text_align=\"{align}\" is not an alignment; \
+                                 expected left, center, right or justify"
+                            );
                         }
-                        None => warn!(
-                            "renzora_ember: text_align=\"{align}\" is not an alignment; \
-                             expected left, center, right or justify"
-                        ),
+                        parsed
                     }
+                    None => None,
+                };
+                // One `TextLayout` carries both the alignment and the wrapping,
+                // so they are inserted together.
+                if justify.is_some() || typo.linebreak.is_some() {
+                    ec.insert(bevy::text::TextLayout {
+                        justify: justify.unwrap_or_default(),
+                        linebreak: typo.linebreak.unwrap_or_default(),
+                    });
                 }
             }
         }
@@ -1169,7 +1475,7 @@ fn compile_attr(
 /// different mechanism (resolved every frame against live ECS components by
 /// `binding::update_text_bindings`), so the build-time pass must not touch
 /// them. A `{{` always wins over a single `{`.
-fn substitute_text(s: &str, props: &TemplateProperties) -> String {
+pub(crate) fn substitute_text(s: &str, props: &TemplateProperties) -> String {
     if !s.contains('{') {
         return s.to_string();
     }
@@ -1221,6 +1527,27 @@ fn substitute_text(s: &str, props: &TemplateProperties) -> String {
 /// True if `s` contains a runtime binding token `{{ ... }}`.
 fn has_binding(s: &str) -> bool {
     s.contains("{{")
+}
+
+/// Stamp the style attributes that are components of their own: `zindex`,
+/// `global_zindex`, `outline` and `text_shadow`. The parser read all four and
+/// `apply_style` dropped them, so a template could set them and see nothing.
+fn apply_component_style(style: &StyleAttr, ec: &mut EntityCommands) {
+    match style {
+        StyleAttr::Zindex(z) => {
+            ec.insert(*z);
+        }
+        StyleAttr::GlobalZIndex(z) => {
+            ec.insert(*z);
+        }
+        StyleAttr::Outline(o) => {
+            ec.insert(*o);
+        }
+        StyleAttr::TextShadow(s) => {
+            ec.insert(*s);
+        }
+        _ => {}
+    }
 }
 
 /// Update a partial `Node` (and the color/text "side" slots) from one parsed
@@ -1284,9 +1611,12 @@ fn apply_style(
         S::GridAutoColumns(v) => n.grid_auto_columns = v.clone(),
         S::GridRow(g) => n.grid_row = *g,
         S::GridColumn(g) => n.grid_column = *g,
-        // Skipped for now: Hover/Pressed/Active (transitions → Phase D),
-        // animation knobs, image styles, shadows, outline, overflow, zindex,
-        // custom fonts.
+        S::Overflow(o) => n.overflow = *o,
+        S::OverflowClipMargin(m) => n.overflow_clip_margin = *m,
+        // Components rather than `Node` fields (z-index, outline, text
+        // shadow) are stamped by `apply_component_style`. Hover/pressed are
+        // collected into `Interactive`, fonts are read from `defs`, and the
+        // animation knobs belong to sprite atlases.
         _ => {}
     }
 }

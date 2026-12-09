@@ -18,6 +18,7 @@ use bevy::prelude::*;
 
 mod editor;
 mod inspector;
+mod style_inspector;
 // The WYSIWYG game-UI canvas editor (folded in from the former
 // `renzora_game_ui_editor` crate — its cycle-avoidance reason vanished once
 // game_ui merged into ember). `GameUiEditorPlugin` self-registers via `add!`.

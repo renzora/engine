@@ -207,15 +207,14 @@ pub(crate) fn sync_workspace_to_active_doc(
             focus_panel(&mut dock, &mut dirty, "code_editor");
         }
         // A UI template's document *is* a canvas, so returning to it re-selects
-        // that canvas and reveals the panel showing it: the same move, one
-        // panel over.
+        // that canvas and reveals the viewport it is drawn and edited in.
         renzora_ui::DocTabKind::Ui => {
             if let (Some(rel), Some(project)) = (tab.scene_path.as_ref(), project) {
                 commands.insert_resource(renzora_project_api::OpenUiTemplateFile {
                     path: project.resolve_path(rel),
                 });
             }
-            focus_panel(&mut dock, &mut dirty, "ui_canvas");
+            focus_panel(&mut dock, &mut dirty, "viewport");
         }
         _ => {}
     }

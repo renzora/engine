@@ -624,6 +624,16 @@ fn palette_drag_or_click(
         let canvas = state.active_canvas;
         cmds.push(move |w: &mut World| {
             let Some(markup) = markup_for(id) else { return };
+            // A template node selected: the element goes into its `.html`, as
+            // before. Anything else goes into the scene, as entities.
+            let in_template = selected.is_some_and(|s| w.get::<MarkupSource>(s).is_some());
+            if !in_template {
+                match crate::game_ui::scene_ui::insertion_point(w, selected, canvas) {
+                    Some((parent, index)) => crate::game_ui::scene_ui::insert(w, parent, index, markup),
+                    None => warn!("ui palette: no UI canvas to add the element to"),
+                }
+                return;
+            }
             let Some((parent, before)) = insertion_point(w, selected, canvas) else {
                 // No canvas, or a canvas whose template has not built yet, so
                 // there is nothing to insert *into*. Said out loud because the

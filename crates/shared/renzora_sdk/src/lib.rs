@@ -54,6 +54,10 @@ pub use renzora_physics_api::{physics, scene_query, slide, vehicle};
 // effect, so a script can spawn a hit spark or an explosion itself.
 pub use renzora_particles_api as particles;
 
+// `renzora::shape`: filled 2D shapes, so a script can draw a health ring or
+// a slanted banner, and game UI can paint a button, without the renderer.
+pub use renzora_shape_api as shape;
+
 // `renzora::WorldEnvironment`, `renzora::Sun`, `renzora::WindState`,
 // `renzora::SplinePath` and their modules, flat, the way they were.
 pub use renzora_world_api::*;

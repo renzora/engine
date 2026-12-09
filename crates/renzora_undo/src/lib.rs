@@ -1066,20 +1066,22 @@ impl<C: Component + Clone> UndoCommand for ComponentChangeCmd<C> {
 /// redo brings them back from a snapshot taken now. The mirror of
 /// [`delete_entities_with_undo`]. Selection follows, as it does for delete.
 pub fn record_spawned(world: &mut World, roots: &[Entity], label: &str) {
+    let Some(cmd) = spawned_cmd(world, roots, label) else { return };
+    let ctx = active_context(world);
+    record(world, ctx.clone(), Box::new(cmd));
+    seal(world, &ctx);
+}
+
+/// The command [`record_spawned`] records, for an action that creates entities
+/// as one part of a larger step and records a [`CompoundCmd`] of its own.
+/// `None` when none of `roots` is alive.
+pub fn spawned_cmd(world: &mut World, roots: &[Entity], label: &str) -> Option<SpawnedEntitiesCmd> {
     let roots: Vec<Entity> = roots.iter().copied().filter(|e| world.get_entity(*e).is_ok()).collect();
     if roots.is_empty() {
-        return;
+        return None;
     }
-    let Some(snapshot) = renzora_engine::scene_io::snapshot_entity_subtrees(world, &roots) else {
-        return;
-    };
-    let ctx = active_context(world);
-    record(
-        world,
-        ctx.clone(),
-        Box::new(SpawnedEntitiesCmd { label: label.to_string(), snapshot, orig_roots: roots.clone(), live_roots: roots }),
-    );
-    seal(world, &ctx);
+    let snapshot = renzora_engine::scene_io::snapshot_entity_subtrees(world, &roots)?;
+    Some(SpawnedEntitiesCmd { label: label.to_string(), snapshot, orig_roots: roots.clone(), live_roots: roots })
 }
 
 /// Undo command for [`record_spawned`]: a [`DeleteEntitiesCmd`] run backwards.

@@ -218,7 +218,7 @@ fn empty_rows_at_bottom(image: &Image) -> u32 {
 /// the sprite's position on a multiple of the step (its size is not known yet:
 /// the image is still loading); isometric snapping puts it on the half-cell
 /// diamond lattice, and hex snapping on a hexagon's centre or corner.
-fn drop_position(point: Vec2, settings: Option<&renzora_viewport_api::ViewportSettings>) -> Vec2 {
+pub(crate) fn drop_position(point: Vec2, settings: Option<&renzora_viewport_api::ViewportSettings>) -> Vec2 {
     use renzora_scene_api::grid::{GridShape, TileGrid};
     let Some(s) = settings.filter(|s| s.snap.translate_enabled && s.snap.translate_snap > 0.0) else {
         return point;

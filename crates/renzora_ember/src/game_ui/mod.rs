@@ -13,6 +13,7 @@
 //! separate `renzora_game_ui_editor` crate, which depends on this one.
 
 pub mod components;
+pub mod draw2d;
 pub mod script_extension;
 pub mod shapes;
 pub mod spawn;
@@ -41,6 +42,8 @@ impl Plugin for GameUiPlugin {
         app.register_type::<components::UiCanvas>();
         app.register_type::<components::UiWidget>();
         app.register_type::<components::HtmlTemplatePath>();
+        app.register_type::<components::UiMarkup>();
+        app.register_type::<components::UiAttr>();
         app.register_type::<components::HuiBuildOnSelf>();
         app.register_type::<components::UiWidgetPart>();
         app.register_type::<components::UiButton>();
@@ -143,6 +146,11 @@ impl Plugin for GameUiPlugin {
 
         // ── Shape primitives ────────────────────────────────────────────
         app.add_plugins(shapes::ShapesPlugin);
+
+        // ── Drawn as 2D ─────────────────────────────────────────────────
+        // Screen canvases drawn by the 2D shape renderer instead of bevy_ui,
+        // where the shape renderer is installed. See `draw2d`.
+        draw2d::register(app);
 
         // ── World-space panels ──────────────────────────────────────────
         // Templates rendered onto a quad in the 3D scene, clickable from a VR
@@ -749,6 +757,12 @@ fn rehydrate_ui_images(
 /// `MarkupSource` is the discriminator — it is stamped on exactly the entities
 /// the markup loader spawned. They are left with no `ZIndex` at all, so they
 /// paint in document order.
+///
+/// Scene UI nodes ([`components::UiMarkup`]) are a document too, and they carry
+/// `UiWidget` without `MarkupSource`: they are built with no template handle,
+/// so nothing stamps provenance on them. Left in, they had their order reversed
+/// exactly as above, and a full-screen backdrop written first covered the
+/// whole screen.
 fn sync_ui_zindex(
     canvas_entities: Query<Entity, With<UiCanvas>>,
     canvas_data: Query<(&UiCanvas, Option<&GlobalZIndex>)>,
@@ -757,6 +771,7 @@ fn sync_ui_zindex(
         (
             With<UiWidget>,
             Without<crate::markup::provenance::MarkupSource>,
+            Without<components::UiMarkup>,
         ),
     >,
     zindex_query: Query<Option<&ZIndex>>,
@@ -908,6 +923,34 @@ mod invariant_tests {
             None,
             "a markup node must be left without a ZIndex"
         );
+        assert_eq!(world.get::<ZIndex>(content).map(|z| z.0), None);
+    }
+
+    /// Scene UI nodes paint in document order too. They have no
+    /// `MarkupSource`, so before they were excluded by `UiMarkup` a backdrop
+    /// written first was given the highest `ZIndex` and hid everything after it.
+    #[test]
+    fn scene_ui_nodes_are_left_in_document_order() {
+        use crate::game_ui::components::UiMarkup;
+
+        let mut world = World::new();
+        let canvas = world.spawn((UiCanvas::default(), Node::default())).id();
+        let node = |world: &mut World| {
+            world
+                .spawn((
+                    UiWidget::default(),
+                    Node::default(),
+                    ChildOf(canvas),
+                    UiMarkup { tag: "node".into(), ..Default::default() },
+                ))
+                .id()
+        };
+        let backdrop = node(&mut world);
+        let content = node(&mut world);
+
+        run_zindex(&mut world);
+
+        assert_eq!(world.get::<ZIndex>(backdrop).map(|z| z.0), None);
         assert_eq!(world.get::<ZIndex>(content).map(|z| z.0), None);
     }
 

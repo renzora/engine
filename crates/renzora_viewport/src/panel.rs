@@ -224,6 +224,14 @@ fn build_viewport(commands: &mut Commands, fonts: &EmberFonts, index: usize) -> 
         .id();
     commands.entity(content).add_child(overlay_img);
 
+    // Game UI editing: selection boxes and handles over the UI the camera
+    // draws. Primary slot only, which is the one the UI is drawn into. Above
+    // the pictures and below the nav buttons, so those still win a click.
+    if index == 0 {
+        let ui_layer = renzora_ember_editor::game_ui::build_viewport_ui_layer(commands, fonts);
+        commands.entity(content).add_child(ui_layer);
+    }
+
     // Nav overlay (pan/zoom drag + grid/scene-icon toggles), right edge.
     let nav = crate::nav::build(commands, fonts);
     commands.entity(content).add_child(nav);

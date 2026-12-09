@@ -193,9 +193,10 @@ pub struct Guides2d {
 #[derive(Resource, Default)]
 pub struct GuideHover2d(pub bool);
 
-/// Whether a 2D overlay other than the guides has the pointer: a handle a
-/// press there would drag, such as a camera's limits edge or a shape's point.
-/// The 2D picker leaves such a press alone, as it does for a guide.
+/// Whether an overlay other than the guides has the pointer: a handle a press
+/// there would drag, such as a camera's limits edge or a shape's point, or the
+/// game UI drawn over the scene, which is edited in place. The 2D picker
+/// leaves such a press alone, as it does for a guide, and so does the 3D one.
 ///
 /// Kept per owner, by name, because each owner sets its own state every frame:
 /// with one shared bool, the camera limits writing "not mine" every frame
@@ -366,10 +367,18 @@ pub const RENDER_SCALE_BLIT_LAYER: usize = 30;
 /// [`RENDER_SCALE_BLIT_LAYER`] so the two present passes never collide.
 pub const VIEWPORT_STRETCH_BLIT_LAYER: usize = 31;
 
+/// The first of the layers game UI is drawn on when it draws as 2D (shapes,
+/// text, images, and the particles inside it): one per camera the UI is laid
+/// over, up to [`GAME_UI_DRAW_LAYER_COUNT`], so UI laid over one camera never
+/// shows in another's picture.
+pub const GAME_UI_DRAW_LAYER_BASE: usize = 40;
+/// How many cameras game UI can be drawn over at once as 2D.
+pub const GAME_UI_DRAW_LAYER_COUNT: usize = 8;
+
 // Layer 0 is the scene and layer 1 the shared world-space overlays; 20..23 are
 // the per-slot 2D grids and 24..27 the per-slot 3D gizmos (the two `_BASE`
-// constants above, one each per `VIEWPORT_COUNT` slot). That leaves 2, 3, 4, 5,
-// 28 and 29 free for the next rig.
+// constants above, one each per `VIEWPORT_COUNT` slot), and 40..47 game UI.
+// That leaves 2, 3, 4, 5, 28 and 29 free for the next rig.
 
 /// Per-slot state for one editor viewport: its render-target image, panel rect,
 /// and its own orbit camera (focus / distance / yaw / pitch).
@@ -1284,6 +1293,9 @@ pub struct ViewportSettings {
     /// On by default: a HUD is part of the scene and you usually want it where
     /// you are placing things. Off is for when it is in the way, which a
     /// fullscreen menu over the level you are editing reliably is.
+    ///
+    /// One switch for the 2D and 3D views alike: hiding the UI is about the
+    /// scene you are working on, not about which way you are looking at it.
     pub show_game_ui: bool,
     /// Toggle for in-viewport entity name labels (drawn with Bevy's stroke-font
     /// text gizmos above each named scene entity). Off by default to avoid

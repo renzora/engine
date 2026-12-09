@@ -45,6 +45,14 @@ pub(crate) struct WidgetGeom {
     /// column. Used to decide whether an insertion point is left/right of a
     /// child or above/below it.
     pub row: bool,
+    /// Whether the node paints anything: a fill, a border, text or an image.
+    ///
+    /// Only these are hit by a click in the viewport. The UI is drawn over the
+    /// scene, and an invisible layout box (a full-screen column holding a HUD's
+    /// corners) would otherwise take every click meant for the scene behind
+    /// it. Such a box is still selected from the hierarchy, and dragged once
+    /// selected.
+    pub drawn: bool,
 }
 
 /// A pending flow drop: which container would receive the node, and where in it.
@@ -76,6 +84,41 @@ pub(crate) struct DropTarget {
 #[derive(Default)]
 pub(crate) struct DropSlots(pub Vec<(Vec2, Vec2)>);
 
+/// What a node paints, for [`WidgetGeom::drawn`].
+///
+/// A gradient fill and a `shape=` count as paint. Both leave the node without
+/// a visible `BackgroundColor` (a shape moves its fill onto a child layer and
+/// clears the colour), so with only the colour checked a gradient button or a
+/// hexagon key could not be clicked anywhere but on its label.
+type Paint<'a> = (
+    Option<&'a BackgroundColor>,
+    Option<&'a BorderColor>,
+    Has<Text>,
+    Has<ImageNode>,
+    Option<&'a BackgroundGradient>,
+    Has<renzora_ember::markup::shape::ShapeLayerOf>,
+);
+
+fn paints(
+    cn: &ComputedNode,
+    (bg, border, text, image, gradient, shaped): (
+        Option<&BackgroundColor>,
+        Option<&BorderColor>,
+        bool,
+        bool,
+        Option<&BackgroundGradient>,
+        bool,
+    ),
+) -> bool {
+    let has_border = cn.border.min_inset.max_element() > 0.0 || cn.border.max_inset.max_element() > 0.0;
+    text
+        || image
+        || shaped
+        || gradient.is_some_and(|g| !g.0.is_empty())
+        || bg.is_some_and(|b| b.0.alpha() > 0.0)
+        || (has_border && border.is_some_and(|b| b.top.alpha() > 0.0 || b.left.alpha() > 0.0))
+}
+
 pub(crate) fn snapshot_widgets(
     mut state: ResMut<NativeCanvasState>,
     ui_scale: Option<Res<UiScale>>,
@@ -87,16 +130,56 @@ pub(crate) fn snapshot_widgets(
         &Node,
         &bevy::ui::ComputedStackIndex,
         Option<&ChildOf>,
+        Paint,
     )>,
     canvases: Query<(), With<renzora_ember::game_ui::UiCanvas>>,
+    canvas_rects: Query<
+        (
+            Entity,
+            &ComputedNode,
+            &UiGlobalTransform,
+            &bevy::ui::ComputedUiRenderTargetInfo,
+            Has<renzora_ember::game_ui::draw2d::InGameWindow>,
+        ),
+        With<renzora_ember::game_ui::UiCanvas>,
+    >,
     parents: Query<&ChildOf>,
 ) {
     state.widgets.clear();
+    state.canvas_boxes.clear();
     if state.active_canvas.is_none() {
         return;
     }
-    let scale = ui_scale.map(|s| s.0).unwrap_or(1.0).max(0.001);
-    for (entity, widget, cn, ugt, node, stack, child_of) in &widgets {
+    let ui_scale = ui_scale.map(|s| s.0).unwrap_or(1.0).max(0.001);
+    // Layout pixels per design pixel, per canvas. Design space is the
+    // viewport's picture, so a canvas over it divides by `UiScale` alone. A
+    // canvas in the game window is laid out at a detail that follows the 2D
+    // view's zoom (so its text stays sharp), and design space there is the
+    // game window's own pixels: it divides by its whole scale factor, or every
+    // box grows with the zoom and a backdrop's box swallows the buttons on it.
+    let divisor_of = |canvas: Option<Entity>| {
+        canvas
+            .and_then(|c| canvas_rects.get(c).ok())
+            .filter(|(.., in_window)| *in_window)
+            .map(|(_, _, _, info, _)| info.scale_factor())
+            .unwrap_or(ui_scale)
+            .max(0.001)
+    };
+    // A box in design space from a node's laid-out size and its global
+    // transform. The size is scaled by the transform too: a canvas drawn over
+    // the viewport is scaled to fit it, and `ComputedNode` holds the size
+    // before that scale.
+    let design_box = |cn: &ComputedNode, ugt: &UiGlobalTransform, scale: f32| {
+        let (s, _, translation) = ugt.to_scale_angle_translation();
+        let w = cn.size.x * s.x.abs() / scale;
+        let h = cn.size.y * s.y.abs() / scale;
+        (translation.x / scale - w * 0.5, translation.y / scale - h * 0.5, w, h)
+    };
+    for (entity, cn, ugt, ..) in &canvas_rects {
+        let scale = divisor_of(Some(entity));
+        state.canvas_boxes.push((entity, design_box(cn, ugt, scale)));
+    }
+    for (entity, widget, cn, ugt, node, stack, child_of, paint) in &widgets {
         // Every canvas, not just the active one.
         //
         // Scoping this to the active canvas made a second template render but
@@ -115,9 +198,9 @@ pub(crate) fn snapshot_widgets(
         if canvases.contains(entity) {
             continue;
         }
-        if canvas_of(&parents, &canvases, entity).is_none() {
+        let Some(canvas) = canvas_of(&parents, &canvases, entity) else {
             continue;
-        }
+        };
         // Angle comes from the *global* transform, not the node's own
         // `UiTransform`. Rotation is inherited, so a `<text>` inside a rotated
         // `<button>` has no local rotation of its own — reading the local one
@@ -125,15 +208,12 @@ pub(crate) fn snapshot_widgets(
         // box over a rotated widget. Position already came from the global
         // transform, so the box was centred correctly and only the angle was
         // wrong, which is exactly what it looked like.
-        let (_, angle, translation) = ugt.to_scale_angle_translation();
-        let w = cn.size.x / scale;
-        let h = cn.size.y / scale;
-        let cx = translation.x / scale;
-        let cy = translation.y / scale;
+        let (_, angle, _) = ugt.to_scale_angle_translation();
+        let (x, y, w, h) = design_box(cn, ugt, divisor_of(Some(canvas)));
         state.widgets.push(WidgetGeom {
             entity,
-            x: cx - w * 0.5,
-            y: cy - h * 0.5,
+            x,
+            y,
             width: w,
             height: h,
             rotation: angle,
@@ -145,6 +225,7 @@ pub(crate) fn snapshot_widgets(
                 node.flex_direction,
                 FlexDirection::Row | FlexDirection::RowReverse
             ),
+            drawn: paints(cn, paint),
         });
     }
 }
@@ -352,7 +433,8 @@ pub(crate) fn drop_target_with_slots(
     ))
 }
 
-/// The frontmost non-locked widget whose AABB contains the design-space point.
+/// The frontmost non-locked widget that paints something (see
+/// [`WidgetGeom::drawn`]) and whose AABB contains the design-space point.
 ///
 /// Ranked by [`ComputedStackIndex`](bevy::ui::ComputedStackIndex) — Bevy's own
 /// back-to-front paint order — so the hit is whatever is visibly on top.
@@ -372,7 +454,7 @@ pub(crate) fn topmost_at(widgets: &[WidgetGeom], px: f32, py: f32) -> Option<Ent
         .iter()
         .enumerate()
         .filter(|(_, g)| {
-            !g.locked && px >= g.x && px <= g.x + g.width && py >= g.y && py <= g.y + g.height
+            !g.locked && g.drawn && px >= g.x && px <= g.x + g.width && py >= g.y && py <= g.y + g.height
         })
         .max_by_key(|(i, g)| (g.stack, *i))
         .map(|(_, g)| g.entity)

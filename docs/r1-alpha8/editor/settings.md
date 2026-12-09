@@ -57,7 +57,7 @@ These are saved with your project and shape the game you export.
 | Display | **UI Scale** (75% to 300%) and **Scroll Speed** |
 | Hierarchy | **Parent Stacking** (keep parents pinned while you scroll) and **Toggle on Click** (clicking a row opens its branch) |
 | Inspector | **Default Expand** and **Rail Sweep** (see [Inspector](/docs/r1-alpha8/editor/inspector#settings-that-change-the-inspector)) |
-| UI Workspace | Options for the UI workspace: **Preview**, **Boilerplate** in new files, and what happens **After Dragging From The Bottom Panel** |
+| General | **Boilerplate** in new files, and what happens **After Dragging From The Bottom Panel** |
 
 The built-in UI fonts are Inter (the default), System UI, Roboto, Open Sans and Noto Sans. Code fonts are JetBrains Mono, Fira Code and Source Code Pro.
 

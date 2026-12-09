@@ -8,7 +8,7 @@ use renzora_scene_api::{PickBounds2d, PickOutline2d};
 
 use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
 use crate::mesh::shape_mesh;
-use crate::Shape2d;
+use crate::{Shape2d, ShapeBuildSet, ShapeClip, ShapeTexture};
 
 /// The mesh and material this entity's shape owns.
 ///
@@ -24,15 +24,31 @@ pub(crate) struct ShapeHandles {
 }
 
 pub(crate) fn register(app: &mut App) {
-    app.add_systems(PostUpdate, build_shapes.before(TransformSystems::Propagate))
+    app.configure_sets(PostUpdate, ShapeBuildSet.before(TransformSystems::Propagate))
+        .add_systems(PostUpdate, build_shapes.in_set(ShapeBuildSet))
         .add_observer(on_shape_removed);
 }
 
-type Unbuilt = Or<(Changed<Shape2d>, Without<ShapeHandles>)>;
+type Unbuilt = Or<(
+    Changed<Shape2d>,
+    Without<ShapeHandles>,
+    Changed<ShapeTexture>,
+    Changed<ShapeClip>,
+)>;
 
 /// Rebuild the mesh and material of every shape that changed or has none yet.
 fn build_shapes(
-    shapes: Query<(Entity, &Shape2d, Option<&ShapeHandles>, Option<&PickBounds2d>), Unbuilt>,
+    shapes: Query<
+        (
+            Entity,
+            &Shape2d,
+            Option<&ShapeHandles>,
+            Option<&PickBounds2d>,
+            Option<&ShapeTexture>,
+            Option<&ShapeClip>,
+        ),
+        Unbuilt,
+    >,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ShapeMaterial>>,
     asset_server: Res<AssetServer>,
@@ -43,14 +59,18 @@ fn build_shapes(
         return;
     }
     let filter = project.map(|p| p.config.rendering_2d.image_filter).unwrap_or_default();
-    for (entity, shape, handles, bounds) in &shapes {
+    for (entity, shape, handles, bounds, texture, clip) in &shapes {
         let outline = shape.outline();
         let mesh = shape_mesh(shape, &outline);
-        let material = ShapeMaterial {
-            params: ShapeParams::of(shape),
-            outline: ShapeOutline::of(&outline),
-            texture: (!shape.texture.is_empty()).then(|| load_texture(&asset_server, &shape.texture, filter)),
+        let mut params = ShapeParams::of(shape);
+        if let Some(clip) = clip {
+            params.clip = Vec4::new(clip.0.min.x, clip.0.min.y, clip.0.max.x, clip.0.max.y);
+        }
+        let texture = match texture {
+            Some(t) => Some(t.0.clone()),
+            None => (!shape.texture.is_empty()).then(|| load_texture(&asset_server, &shape.texture, filter)),
         };
+        let material = ShapeMaterial { params, outline: ShapeOutline::of(&outline), texture };
 
         let mut ec = commands.entity(entity);
         match handles {

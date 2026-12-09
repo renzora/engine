@@ -29,7 +29,8 @@ pub mod prelude {
     };
     pub use crate::compile::{CompileContextEvent, CompileNodeEvent};
     pub use crate::data::{
-        Action, AttrSpan, AttrTokens, Attribute, HtmlTemplate, NodeType, Span, StyleAttr, XNode,
+        Action, AttrSpan, AttrTokens, Attribute, FontReference, HtmlTemplate, NodeType, Span,
+        StyleAttr, XNode,
     };
     pub use crate::error::ParseError;
     pub use crate::error::VerboseHtmlError;
