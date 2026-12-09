@@ -1,6 +1,8 @@
 //! Turn each [`Shape2d`] into the mesh and material that draw it.
 
 use bevy::image::{ImageLoaderSettings, ImageSampler, ImageSamplerDescriptor};
+use bevy::asset::AssetEventSystems;
+use bevy::ecs::change_detection::Tick;
 use bevy::prelude::*;
 use bevy::sprite_render::MeshMaterial2d;
 use renzora_project_api::{CurrentProject, TextureFilter};
@@ -8,7 +10,7 @@ use renzora_scene_api::{PickBounds2d, PickOutline2d};
 
 use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
 use crate::mesh::shape_mesh;
-use crate::{Shape2d, ShapeBuildSet, ShapeClip, ShapeTexture};
+use crate::{Shape2d, ShapeBuildSet, ShapeClip, ShapeLateBuildSet, ShapeTexture};
 
 /// The mesh and material this entity's shape owns.
 ///
@@ -21,11 +23,22 @@ use crate::{Shape2d, ShapeBuildSet, ShapeClip, ShapeTexture};
 pub(crate) struct ShapeHandles {
     mesh: Handle<Mesh>,
     material: Handle<ShapeMaterial>,
+    /// When the shape, texture and clip it was built from last changed. The
+    /// builder runs twice a frame (see [`ShapeLateBuildSet`]), and each run
+    /// sees changes since its own last run, so a shape changed early in the
+    /// frame looks changed to both; this is what keeps the second from
+    /// building it again.
+    built: BuiltFrom,
 }
+
+type BuiltFrom = (Tick, Option<Tick>, Option<Tick>);
 
 pub(crate) fn register(app: &mut App) {
     app.configure_sets(PostUpdate, ShapeBuildSet.before(TransformSystems::Propagate))
-        .add_systems(PostUpdate, build_shapes.in_set(ShapeBuildSet))
+        // Before the asset events go out, or a mesh rewritten here reaches the
+        // renderer a frame late, which is the delay this pass exists to remove.
+        .configure_sets(PostUpdate, ShapeLateBuildSet.after(ShapeBuildSet).before(AssetEventSystems))
+        .add_systems(PostUpdate, (build_shapes.in_set(ShapeBuildSet), build_shapes.in_set(ShapeLateBuildSet)))
         .add_observer(on_shape_removed);
 }
 
@@ -38,14 +51,14 @@ type Unbuilt = Or<(
 
 /// Rebuild the mesh and material of every shape that changed or has none yet.
 fn build_shapes(
-    shapes: Query<
+    mut shapes: Query<
         (
             Entity,
-            &Shape2d,
-            Option<&ShapeHandles>,
+            Ref<Shape2d>,
+            Option<&mut ShapeHandles>,
             Option<&PickBounds2d>,
-            Option<&ShapeTexture>,
-            Option<&ShapeClip>,
+            Option<Ref<ShapeTexture>>,
+            Option<Ref<ShapeClip>>,
         ),
         Unbuilt,
     >,
@@ -59,7 +72,13 @@ fn build_shapes(
         return;
     }
     let filter = project.map(|p| p.config.rendering_2d.image_filter).unwrap_or_default();
-    for (entity, shape, handles, bounds, texture, clip) in &shapes {
+    for (entity, shape, handles, bounds, texture, clip) in &mut shapes {
+        let built: BuiltFrom =
+            (shape.last_changed(), texture.as_ref().map(|t| t.last_changed()), clip.as_ref().map(|c| c.last_changed()));
+        if handles.as_ref().is_some_and(|h| h.built == built) {
+            continue;
+        }
+        let shape = &*shape;
         let outline = shape.outline();
         let mesh = shape_mesh(shape, &outline);
         let mut params = ShapeParams::of(shape);
@@ -74,7 +93,8 @@ fn build_shapes(
 
         let mut ec = commands.entity(entity);
         match handles {
-            Some(h) => {
+            Some(mut h) => {
+                h.built = built;
                 if let Some(mut m) = meshes.get_mut(&h.mesh) {
                     *m = mesh;
                 }
@@ -92,7 +112,7 @@ fn build_shapes(
                 ec.insert((
                     Mesh2d(mesh.clone()),
                     MeshMaterial2d(material.clone()),
-                    ShapeHandles { mesh, material },
+                    ShapeHandles { mesh, material, built },
                 ));
             }
         }

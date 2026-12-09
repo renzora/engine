@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-09 11:09
+- fix(2d): a shape changed late in the frame, such as a game UI box after a zoom step, now redraws that frame instead of the next
+
+## 2026-12-09 09:23
+- fix(editor): zooming the 2D view no longer flashes an oversized copy of the game UI for a frame
+
 ## 2026-12-08 22:41
 - fix(ui): two-value `padding`, `margin`, `border` and `border_radius` follow CSS order (vertical, then horizontal), so the bundled templates' buttons are no longer tall and narrow
 - fix(editor): moving a UI element no longer replays its entrance animation

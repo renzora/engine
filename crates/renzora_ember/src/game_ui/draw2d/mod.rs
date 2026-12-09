@@ -75,12 +75,17 @@ impl DrawnAs2d {
 /// propagation. Ordering this before either is a schedule cycle, and a cycle
 /// in `PostUpdate` takes the whole app down. So the copies write their own
 /// `GlobalTransform` (they are roots with no children, so propagation has
-/// nothing to add), and a changed look is built into a shape the next frame.
+/// nothing to add), and a changed look is built into a shape by the late
+/// build pass ([`renzora_shape_api::ShapeLateBuildSet`]), ordered after this
+/// set. Left to the next frame's build, every box drawn its old size for a
+/// frame whenever the layout changed scale: a zoom step in the editor showed
+/// the boxes at half or twice their size, with the grid through the gaps.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GameUiDrawSet;
 
 pub(crate) fn register(app: &mut App) {
-    app.configure_sets(PostUpdate, GameUiDrawSet.after(bevy::ui::UiSystems::PostLayout));
+    app.configure_sets(PostUpdate, GameUiDrawSet.after(bevy::ui::UiSystems::PostLayout))
+        .configure_sets(PostUpdate, renzora_shape_api::ShapeLateBuildSet.after(GameUiDrawSet));
     classify::register(app);
     cameras::register(app);
     paint::register(app);
@@ -122,6 +127,14 @@ mod tests {
         app.init_asset::<Image>();
         app.init_resource::<renzora_shape_api::ShapeRenderer>();
         app.configure_sets(PostUpdate, renzora_shape_api::ShapeBuildSet.before(TransformSystems::Propagate));
+        // What `renzora_shape_2d` adds for its late pass.
+        app.configure_sets(
+            PostUpdate,
+            renzora_shape_api::ShapeLateBuildSet
+                .after(renzora_shape_api::ShapeBuildSet)
+                .before(bevy::asset::AssetEventSystems),
+        );
+        app.add_systems(PostUpdate, (|| {}).in_set(renzora_shape_api::ShapeLateBuildSet));
         // What `renzora_planar_reflection` adds, which puts transform
         // propagation ahead of the camera update and so of all of bevy_ui.
         // Bevy alone leaves them unordered, which is why the cycle never

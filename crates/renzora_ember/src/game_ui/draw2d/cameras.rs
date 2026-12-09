@@ -574,7 +574,10 @@ fn follow_views(
         (&mut Projection, &mut Transform, &mut GlobalTransform),
         (With<UiDrawCamera>, Without<UiLayoutCamera>, Without<UiImageCamera>),
     >,
-    mut layouts: Query<&mut RenderTarget, (With<UiLayoutCamera>, Without<UiDrawCamera>, Without<UiImageCamera>)>,
+    mut layouts: Query<
+        (&mut RenderTarget, &mut Projection),
+        (With<UiLayoutCamera>, Without<UiDrawCamera>, Without<UiImageCamera>),
+    >,
     mut sprites: Query<&mut Transform, (With<Sprite>, Without<Camera>, Without<UiDrawCamera>)>,
 ) {
     for pair in pairs.pairs.iter_mut() {
@@ -597,8 +600,17 @@ fn follow_views(
             if let Some(mut image) = images.get_mut(&parts.layout_image) {
                 image.resize(layout_extent(parts.size, detail));
             }
-            if let Ok(mut target) = layouts.get_mut(pair.layout) {
+            if let Ok((mut target, mut layout_projection)) = layouts.get_mut(pair.layout) {
                 *target = layout_target(&parts.layout_image, detail);
+                // `camera_system` re-reads a target's size and scale only when
+                // the camera, its projection or its viewport changed, or an
+                // image event names the target; a new `RenderTarget` is none
+                // of those, and the resized image's event comes a frame late.
+                // Until then the UI is laid out at the old detail under a
+                // view already scaled for the new one: one frame of the whole
+                // UI drawn at twice or half its size whenever the zoom
+                // crossed a step.
+                layout_projection.set_changed();
             }
             if let Ok(mut sprite) = sprites.get_mut(parts.sprite) {
                 sprite.scale = Vec3::new(detail, detail, 1.0);

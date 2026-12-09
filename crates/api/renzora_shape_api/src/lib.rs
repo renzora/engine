@@ -270,6 +270,16 @@ pub struct ShapeClip(pub Rect);
 #[derive(bevy::ecs::schedule::SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ShapeBuildSet;
 
+/// A second pass of shape building, late in `PostUpdate` and before this
+/// frame's asset events are published. It catches shapes written after
+/// [`ShapeBuildSet`] could run: game UI sizes its shapes from bevy_ui's layout,
+/// which comes after transforms propagate, so ordering before
+/// [`ShapeBuildSet`] is a schedule cycle. A writer that late orders itself
+/// before this set instead. A shape already built this frame is not built
+/// again here.
+#[derive(bevy::ecs::schedule::SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ShapeLateBuildSet;
+
 /// Present when a renderer for [`Shape2d`] is installed. Without it a shape is
 /// data a scene can carry but nothing draws, which is the state of a dedicated
 /// server or an export that left 2D rendering out, and a system that would

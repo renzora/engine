@@ -59,7 +59,7 @@ mod geometry {
 mod drawing {
     use super::{bevy, renzora};
     use bevy::prelude::*;
-    use renzora::shape::{Shape2d, ShapeBuildSet, ShapeClip, ShapeRenderer, ShapeTexture};
+    use renzora::shape::{Shape2d, ShapeBuildSet, ShapeClip, ShapeLateBuildSet, ShapeRenderer, ShapeTexture};
 
     fn portrait(commands: &mut Commands, picture: Handle<Image>, window: Rect) {
         let mut frame = Shape2d::rect(Vec2::new(128.0, 128.0));
@@ -75,5 +75,6 @@ mod drawing {
 
     fn ordering(app: &mut App) {
         app.add_systems(PostUpdate, (|| {}).before(ShapeBuildSet));
+        app.add_systems(PostUpdate, (|| {}).after(TransformSystems::Propagate).before(ShapeLateBuildSet));
     }
 }
