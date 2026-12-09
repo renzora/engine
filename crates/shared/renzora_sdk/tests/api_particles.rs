@@ -7,6 +7,7 @@ use renzora::bevy;
 use renzora::particles::{
     OneShot, ParticleParams, ParticlePlayback, ParticleStats, ParticleSystem, PlayState, DEFAULT_EFFECT,
 };
+use renzora::particles::{DrawFlat, FlatUnitScale, FLAT_PX_PER_METRE};
 
 mod placing {
     use super::{bevy, renzora};

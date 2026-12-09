@@ -123,6 +123,7 @@ fn forget_built(commands: &mut Commands, entity: Entity, shape_layer: Option<Ent
         transitions::HoverFx,
         crate::markup::animate::UiAnimate,
         crate::markup::camera_view::CameraView,
+        crate::game_ui::draw2d::UiParticles,
     )>();
 }
 

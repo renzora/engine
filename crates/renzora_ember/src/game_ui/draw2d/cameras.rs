@@ -655,6 +655,7 @@ fn mirror_cameras(
     mut draws: DrawCameras,
     mut image_cameras: Query<&mut Camera, (With<UiImageCamera>, Without<UiLayoutCamera>, Without<UiDrawCamera>)>,
     mut sprites: Query<&mut Sprite>,
+    mut copies: Query<(&RenderLayers, &mut Mesh2d), With<super::paint::UiDrawProxyOf>>,
 ) {
     pairs.pairs.retain_mut(|pair| {
         let source = sources.get(pair.source).ok();
@@ -713,6 +714,22 @@ fn mirror_cameras(
         };
         if draw.is_active != camera.is_active {
             draw.is_active = camera.is_active;
+            if camera.is_active {
+                // Back on: Bevy dropped this view's 2D render phases and
+                // pipelines while it was off, and sets them up again only for
+                // meshes that changed since. A shape copy that sat still
+                // (most of a menu) was never drawn again until something
+                // respawned it: hiding the viewport behind the Game tab, or
+                // pressing Play, emptied the UI of everything but its text
+                // and particles. Marking each copy's mesh changed is what a
+                // moving copy gets anyway, once, on the frame it wakes.
+                let layers = super::DrawnAs2d { layer: pair.layer }.render_layers();
+                for (copy_layers, mut mesh) in &mut copies {
+                    if copy_layers.intersects(&layers) {
+                        mesh.set_changed();
+                    }
+                }
+            }
         }
         if !same_viewport(&draw.viewport, &camera.viewport) {
             draw.viewport = camera.viewport.clone();

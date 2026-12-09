@@ -417,6 +417,25 @@ fn renderers_inherit_the_effects_render_layers() {
     }
 }
 
+/// Game UI is drawn by a 2D camera: an effect placed there is built as 2D
+/// whatever it was made as, and says how many pixels its units are.
+#[test]
+fn an_effect_drawn_flat_is_built_as_2d_and_reports_its_unit_scale() {
+    use renzora_particles::asset::Dimension;
+    use renzora_particles_api::{DrawFlat, FlatUnitScale, FLAT_PX_PER_METRE};
+    let mut app = app();
+    let campfire = spawn_preset(&mut app, 0);
+    let sparkles = spawn_preset(&mut app, 4);
+    app.world_mut().entity_mut(campfire).insert(DrawFlat);
+    app.world_mut().entity_mut(sparkles).insert(DrawFlat);
+    frames(&mut app, 5);
+    let world = app.world();
+    assert_eq!(world.get::<ParticleRuntime>(campfire).expect("runtime").dimension, Dimension::TwoD);
+    assert_eq!(world.get::<FlatUnitScale>(campfire), Some(&FlatUnitScale(FLAT_PX_PER_METRE)));
+    assert_eq!(world.get::<FlatUnitScale>(sparkles), Some(&FlatUnitScale(1.0)));
+    assert!(alive(&app, campfire) > 0, "the flattened campfire still simulates");
+}
+
 /// The editor applies an edit by overwriting the asset in `Assets<VfxAsset>`;
 /// every instance must rebuild from it without being touched itself.
 #[test]

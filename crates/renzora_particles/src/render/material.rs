@@ -220,7 +220,9 @@ pub struct ParticleMaterialParams {
     /// `x` 1 to light with the scene (3D), `y` roughness, `z` metallic, `w`
     /// the alpha-mask cutoff.
     pub surface: Vec4,
-    /// `x` 1 for mesh particles (3D), `y` 1 when sizes are in screen pixels.
+    /// `x` 1 for mesh particles (3D), or in 2D 1 when the entity's scale sizes
+    /// each quad (`RenderSettings::scale_with_entity`); `y` 1 when sizes are
+    /// in screen pixels.
     pub shape: Vec4,
     /// Motion vectors (3D prepass): `x` the playback rate, simulated seconds
     /// per second of frame (the time scale while playing, 0 while paused or
@@ -294,7 +296,9 @@ impl ParticleMaterialParams {
                 finite_or_zero(render.alpha_cutoff).clamp(0.0, 1.0),
             ),
             shape: Vec4::new(
-                if mesh { 1.0 } else { 0.0 },
+                // 2D has no mesh particles, so there the slot says whether the
+                // entity's scale sizes the quads instead.
+                if mesh || (dimension == Dimension::TwoD && render.scale_with_entity) { 1.0 } else { 0.0 },
                 if render.screen_space_size { 1.0 } else { 0.0 },
                 0.0,
                 0.0,

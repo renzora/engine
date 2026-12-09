@@ -865,6 +865,15 @@ fn apply_xnode_to(
         }
     }
 
+    // `particles="vfx/sparks.vfx"`: a particle effect pinned to the box, drawn
+    // on the canvas's 2D layer (`game_ui::draw2d::particles`).
+    if let Some(p) = crate::game_ui::draw2d::UiParticles::from_attrs(
+        defs.get("particles").map(|s| s.as_str()),
+        defs.get("particle_scale").map(|s| s.as_str()),
+    ) {
+        ec.insert(p);
+    }
+
 
     // `shape="hexagon"` etc.: the box's paint goes to the shape shader (see
     // `shape.rs`), which reads the same `background` / `gradient` / `border`

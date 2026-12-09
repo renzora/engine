@@ -147,6 +147,7 @@ Small resources several editor tools share. Most are rewritten every frame by th
 | `renzora::viewport_types::ModalToolActive` | resource | `true` while a modal draw tool owns the left mouse button; other click handlers should stand down |
 | `renzora::viewport_types::ViewportCursorRequest` | resource | The OS cursor the viewport wants while hovered (`Option<SystemCursorIcon>`, `None` for no opinion) |
 | `renzora::viewport_types::DropCursorRequest` | resource | The cursor an asset drag wants over its current target; beats every widget's own. Clear only what you set |
+| `renzora::viewport_types::AssetDropClaimedByUi` | resource | `true` while the asset being dragged would drop into the game UI under the pointer (a particle effect onto a UI element). The viewport's own drop leaves it alone |
 | `renzora::viewport_types::ViewportBoxSelect2d` | resource | The 2D rubber band in window pixels, `Option<(start, current)>` |
 | `renzora::viewport_types::Guides2d` | resource | 2D guide lines in world units: `vertical` (x values) and `horizontal` (y values). Saved per project |
 | `renzora::viewport_types::GuideHover2d` | resource | The pointer is on a ruler or guide |

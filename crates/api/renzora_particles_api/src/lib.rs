@@ -250,6 +250,35 @@ pub struct ParticleStats {
     pub time: f32,
 }
 
+/// How many pixels one metre of a 3D effect becomes when it is drawn flat
+/// (see [`DrawFlat`]): a campfire about a metre and a half tall comes out
+/// about 100 pixels tall, the size of a large icon.
+pub const FLAT_PX_PER_METRE: f32 = 64.0;
+
+/// On an effect drawn by a 2D camera whatever dimension it was made in, such
+/// as an effect in game UI, which is drawn by the 2D renderer.
+///
+/// A 3D effect plays through the 2D renderer here: its particles are flat
+/// quads with their colour and texture, and a mesh or a project material it
+/// names is not drawn. Without this a 3D effect would be drawn by the 3D
+/// renderer, which no 2D camera sees, so it showed nothing at all.
+///
+/// Editor and runtime state, never saved: whoever spawns the effect puts it
+/// there.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct DrawFlat;
+
+/// Written by the runtime on a [`DrawFlat`] effect once its asset has loaded:
+/// how many pixels one of the effect's own units is. 1 for a 2D effect, whose
+/// units are pixels already; [`FLAT_PX_PER_METRE`] for a 3D one, whose units
+/// are metres.
+///
+/// The one placing the effect scales its transform by this, so an effect
+/// made for either kind of scene comes out a sensible size. The runtime
+/// cannot scale it itself: the transform is the placer's.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct FlatUnitScale(pub f32);
+
 #[cfg(test)]
 mod tests {
     use super::*;

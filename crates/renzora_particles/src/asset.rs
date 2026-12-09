@@ -529,6 +529,14 @@ pub struct RenderSettings {
     /// unchanged.
     #[serde(skip_serializing_if = "is_default")]
     pub render_method: RenderMethod,
+    /// 2D only, set by the runtime and never saved: the entity's scale sizes
+    /// each particle as well as placing it. Particle sizes normally ignore the
+    /// entity's scale, so a size in the file means the same anywhere; an
+    /// effect drawn flat inside game UI
+    /// ([`renzora_particles_api::DrawFlat`]) is instead scaled as a whole by
+    /// its element, or a 3D effect's 0.2 m flame would be a fifth of a pixel.
+    #[serde(skip)]
+    pub scale_with_entity: bool,
 }
 
 /// Which renderer a solid particle draws through on a 3D camera.
@@ -836,6 +844,7 @@ impl Default for RenderSettings {
             screen_space_size: false,
             shadows: ParticleShadows::Auto,
             render_method: RenderMethod::Auto,
+            scale_with_entity: false,
         }
     }
 }

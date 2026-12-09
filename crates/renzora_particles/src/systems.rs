@@ -36,6 +36,7 @@ use renzora_world_api::wind::WindState;
 
 use crate::asset::{Dimension, ParticleLight, RenderSettings, VfxAsset};
 use crate::component::{OneShot, ParticleAsset, ParticlePlayback, ParticleStats, ParticleSystem, PlayState};
+use renzora_particles_api::{DrawFlat, FlatUnitScale, FLAT_PX_PER_METRE};
 use crate::light::{LightRig, LightSample};
 use crate::render::{sim_to_mesh, spawn_renderer, write_mesh, write_mesh_sorted, ParticleRenderer, RendererAssets};
 use crate::sim::{EffectSim, FrameInput, ParticleBuffer};
@@ -140,6 +141,7 @@ pub fn sync_instances(
         &GlobalTransform,
         Option<&ParticleRuntime>,
         Option<&RenderLayers>,
+        Has<DrawFlat>,
     )>,
     mut removed: RemovedComponents<ParticleSystem>,
     mut warned_dimension: Local<HashSet<AssetId<VfxAsset>>>,
@@ -166,7 +168,7 @@ pub fn sync_instances(
         teardown(&mut commands, entity, None);
     }
 
-    for (entity, system, handle, global, runtime, layers) in &systems {
+    for (entity, system, handle, global, runtime, layers, flat) in &systems {
         let id = handle.0.id();
         let Some(asset) = assets.get(id) else {
             // Not loaded yet, failed, or no effect chosen. A runtime for some
@@ -179,6 +181,32 @@ pub fn sync_instances(
         let up_to_date = runtime.is_some_and(|r| r.asset_id == id) && !changed.contains(&id) && !caps_changed;
         if up_to_date {
             continue;
+        }
+
+        // An effect drawn by a 2D camera (`DrawFlat`, game UI) is built as a
+        // 2D effect whatever it was made as: simulated flat and drawn by the
+        // 2D renderer, the only one its camera sees. The copy lives only for
+        // this build; the runtime keeps the asset's own id. Its particles are
+        // sized by the entity's scale as well as placed by it, so the UI can
+        // scale the effect as a whole (a 2D effect too, hence the copy for
+        // both dimensions).
+        let flattened;
+        let unit_scale = flat.then_some(match asset.dimension {
+            Dimension::TwoD => 1.0,
+            Dimension::ThreeD => FLAT_PX_PER_METRE,
+        });
+        let asset = if flat {
+            let mut copy = VfxAsset { dimension: Dimension::TwoD, ..asset.clone() };
+            for emitter in &mut copy.emitters {
+                emitter.render.scale_with_entity = true;
+            }
+            flattened = copy;
+            &flattened
+        } else {
+            asset
+        };
+        if let Some(scale) = unit_scale {
+            commands.entity(entity).try_insert(FlatUnitScale(scale));
         }
 
         let (mut sim, failures) = EffectSim::with_backends(asset, &caps);

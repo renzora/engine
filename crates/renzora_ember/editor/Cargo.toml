@@ -11,6 +11,8 @@ renzora_viewport_api = { path = "../../api/renzora_viewport_api" }
 renzora_scene_api = { path = "../../api/renzora_scene_api" }
 renzora_project_api = { path = "../../api/renzora_project_api" }
 renzora_shape_api = { path = "../../api/renzora_shape_api" }
+# The built-in effect a UI element's Particles section starts from.
+renzora_particles_api = { path = "../../api/renzora_particles_api" }
 bevy = { workspace = true }
 renzora_ember = { path = ".." }
 renzora_undo = { path = "../../renzora_undo" }

@@ -209,6 +209,21 @@ The background is clear, so the model stands over whatever the UI draws behind i
 
 The Inspector shows these attributes under **Typography** (on text) and **Effects** (on every element).
 
+### Particle effects
+
+`particles="vfx/sparks.vfx"` plays a [particle effect](/docs/r1-alpha8/world/particles) on a box, pinned to its centre. It moves, turns and hides with the box (resizing the box does not resize the effect; `particle_scale` does), and draws over the box's own paint and text and under anything stacked above it. `particle_scale="1.5"` plays it larger (the default is 1):
+
+```html
+<button width="220px" height="56px" shape="skew 12deg" background="#7C3AED"
+        particles="vfx/sparkles.vfx" particle_scale="0.6">
+    <text font_size="22" font_color="#FFFFFF">PLAY</text>
+</button>
+```
+
+The easiest way to add one is to drag a `.vfx` or `.particle` file from the Assets panel onto the UI in the viewport. It lands where you let go, as a small element inside the element you dropped it on, so sparks dropped on a button belong to that button. Move it like any other element. A drop over a part of the screen where the UI draws nothing still lands in the scene, as before. The Inspector's **Particles** section holds the effect and its scale, and Add Component offers it for any element.
+
+An effect made for a 2D scene plays at its own size in UI pixels. One made for 3D plays too, through the 2D renderer: its particles are flat quads in their own colours and texture, a metre comes out as 64 pixels, and a mesh or a project material it names is not drawn. Particles show only on a canvas drawn as 2D (see [How a canvas is drawn](#how-a-canvas-is-drawn)), and an element's `opacity` does not fade them yet.
+
 ## Showing live values
 
 Put a value inside double braces and the text re-reads it every frame:

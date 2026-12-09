@@ -97,6 +97,10 @@ renzora_scene_api = { path = "../api/renzora_scene_api" }
 # (`game_ui::draw2d`). The contract only: the renderer is `renzora_shape_2d`,
 # and its absence is what keeps game UI on bevy_ui.
 renzora_shape_api = { path = "../api/renzora_shape_api" }
+# A UI element's particle effect (`particles="..."`, `game_ui::draw2d::particles`)
+# is a `ParticleSystem` on the canvas's 2D layer. The contract only: the
+# runtime is `renzora_particles`, and without it the effect is simply not drawn.
+renzora_particles_api = { path = "../api/renzora_particles_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_lang_api = { path = "../api/renzora_lang_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }

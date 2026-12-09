@@ -1,5 +1,15 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-09 20:57
+- fix(ui): game UI shapes no longer disappear from the viewport after pressing Play or switching to the Game tab and back
+
+## 2026-12-09 20:32
+- fix(ui): a particle effect's Scale in game UI now makes its particles bigger, not only spreads them out
+
+## 2026-12-09 19:29
+- feat(ui): particle effects in game UI, by dragging a `.vfx` onto the UI or with a `particles` attribute on any element
+- feat(particles): a 3D effect can be drawn flat by the 2D renderer
+
 ## 2026-12-09 18:48
 - fix(ui): hovering a top-level UI group no longer outlines the full-screen root around it
 

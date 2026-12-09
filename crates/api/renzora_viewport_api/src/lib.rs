@@ -167,6 +167,17 @@ pub struct ViewportCursorRequest(pub Option<bevy::window::SystemCursorIcon>);
 #[derive(Resource, Default)]
 pub struct DropCursorRequest(pub Option<bevy::window::SystemCursorIcon>);
 
+/// Whether the asset being dragged over the viewport would drop into the game
+/// UI under the pointer rather than into the scene: a particle effect over a
+/// UI element becomes an element of that UI.
+///
+/// Set by the UI editor on every frame a drag is in flight, and left as it
+/// was once the drag ends, so the release frame still reads what the last
+/// hovered frame decided. The viewport's own drop leaves a claimed drop
+/// alone; without that both would take it, and one drop made two effects.
+#[derive(Resource, Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AssetDropClaimedByUi(pub bool);
+
 /// Active 2D rubber-band selection: `(start, current)` in WINDOW pixels.
 /// Written by the 2D picker while a left-drag that started on empty space is
 /// in flight; drawn by the 2D viewport overlay. `None` when no band is

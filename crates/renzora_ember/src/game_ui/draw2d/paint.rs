@@ -41,7 +41,7 @@ use crate::markup::shape::{BoxShape, ShapeKind, ShapeLayer};
 
 /// How far apart in depth two neighbouring boxes in the stacking order are.
 /// Everything one box draws sits inside that gap, in [`Role::depth`] order.
-const STACK_STEP: f32 = 0.01;
+pub(super) const STACK_STEP: f32 = 0.01;
 
 /// Which part of a box a hidden 2D entity draws.
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
@@ -325,7 +325,7 @@ fn spawn_proxy(
 
 /// A box's place, turned into the 2D world: bevy_ui's pixels with y up.
 /// `offset` moves the part from the box's centre, in the box's own pixels.
-fn world_transform(world: Affine2, offset: Vec2, depth: f32) -> Transform {
+pub(super) fn world_transform(world: Affine2, offset: Vec2, depth: f32) -> Transform {
     let placed = world * Affine2::from_translation(offset);
     let m = placed.matrix2;
     let t = placed.translation;
@@ -390,7 +390,7 @@ fn edit_frame(world: Affine2, outline: &Shape2d, computed: &ComputedNode, detail
 /// The rectangle a box is clipped to, in the 2D world. `None` when it is
 /// clipped away entirely, `Some(None)` when it is not clipped. A clip turned
 /// with its box is taken as the rectangle round it.
-fn world_clip(clip: &CalculatedClip) -> Option<Option<Rect>> {
+pub(super) fn world_clip(clip: &CalculatedClip) -> Option<Option<Rect>> {
     let rects = clip.rects()?;
     let mut out: Option<Rect> = None;
     // An axis that does not clip is infinite in bevy_ui's rect; turning

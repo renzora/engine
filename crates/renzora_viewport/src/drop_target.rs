@@ -98,6 +98,7 @@ pub fn arm_viewport_drop(
     mut refusing: Local<bool>,
     mut cursor: ResMut<DropCursorRequest>,
     mut armed: ResMut<ArmedViewportDrop>,
+    claimed: Option<Res<renzora_viewport_api::AssetDropClaimedByUi>>,
 ) {
     // "Not allowed" is ours to clear only if we set it; see `DropCursorRequest`.
     let mut set_refusing = |refuse: bool, cursor: &mut DropCursorRequest| {
@@ -149,6 +150,13 @@ pub fn arm_viewport_drop(
         armed.0 = None;
         return;
     };
+    // Over a game UI element, a particle effect becomes part of that UI, and
+    // the UI editor takes the drop (see `AssetDropClaimedByUi`).
+    if matches!(kind, DropKind::Particle) && claimed.is_some_and(|c| c.0) {
+        set_refusing(false, &mut cursor);
+        armed.0 = None;
+        return;
+    }
 
     // A Sprite material goes on a sprite, so only in the 2D view; any other
     // material goes on a mesh, so only in 3D. Refused before the drop, with
@@ -187,6 +195,7 @@ pub fn commit_viewport_drop(
     mouse: Res<ButtonInput<MouseButton>>,
     mut armed: ResMut<ArmedViewportDrop>,
     cmds: Option<Res<EditorCommands>>,
+    claimed: Option<Res<renzora_viewport_api::AssetDropClaimedByUi>>,
 ) {
     if !mouse.just_released(MouseButton::Left) {
         return;
@@ -200,6 +209,10 @@ pub fn commit_viewport_drop(
     else {
         return;
     };
+    // Armed on a frame before the UI editor claimed it: still the UI's drop.
+    if matches!(kind, DropKind::Particle) && claimed.is_some_and(|c| c.0) {
+        return;
+    }
     let Some(cmds) = cmds else {
         return;
     };

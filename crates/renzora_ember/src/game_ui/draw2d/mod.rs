@@ -47,11 +47,13 @@
 mod cameras;
 mod classify;
 mod paint;
+mod particles;
 mod text;
 
 use bevy::prelude::*;
 
 pub use cameras::{GameUiLayoutCameras, GameUiWorldView, InGameWindow};
+pub use particles::UiParticles;
 
 /// On a canvas drawn as 2D, with the index of the layer it is drawn on (from
 /// [`renzora_viewport_api::GAME_UI_DRAW_LAYER_BASE`]). Written by `cameras`;
@@ -89,6 +91,7 @@ pub(crate) fn register(app: &mut App) {
     classify::register(app);
     cameras::register(app);
     paint::register(app);
+    particles::register(app);
     text::register(app);
 }
 

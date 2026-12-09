@@ -93,6 +93,16 @@ fn fire_intensity(ctx: &mut ScriptCtx, heat: f32) {
 }
 ```
 
+## Drawing an effect flat
+
+An effect drawn by a 2D camera that is not the scene's, such as an effect in game UI, is marked so the 2D renderer draws it whatever it was made as. Neither component is saved.
+
+| Name | Kind | What it is |
+|---|---|---|
+| `renzora::particles::DrawFlat` | component | Draw this effect with the 2D renderer. A 3D effect plays as flat quads in its own colours and texture; a mesh or project material it names is not drawn. The transform's scale sizes each particle as well as placing it, so the whole effect scales together (an ordinary effect's particle sizes ignore the scale) |
+| `renzora::particles::FlatUnitScale` | component | Written by the runtime on a `DrawFlat` effect once its file has loaded: how many pixels one of its units is. Scale the effect's transform by it |
+| `renzora::particles::FLAT_PX_PER_METRE` | constant | `64.0`: the pixels one metre of a 3D effect becomes when drawn flat. A 2D effect's units are pixels already, so its scale is 1 |
+
 ## For engine crates
 
 Engine crates depend on the layer directly, `renzora_particles_api = { path = "../api/renzora_particles_api" }`, and write `renzora_particles_api::ParticleSystem` and so on, at the crate root (there are no modules in it). See [The renzora Namespace](/docs/r1-alpha8/api/namespace).

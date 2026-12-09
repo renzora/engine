@@ -123,6 +123,21 @@ fn solid_blends_cast_shadows_by_default_and_the_setting_overrides() {
     assert!(!with(BlendMode::Opaque, ParticleShadows::On).casts_shadows(Dimension::TwoD), "2D has no shadow maps");
 }
 
+#[test]
+fn only_a_flat_2d_emitter_is_sized_by_its_entity_and_the_flag_is_never_saved() {
+    let mut r = RenderSettings::default();
+    let flag = |r: &RenderSettings, d| ParticleMaterialParams::for_dimension(r, false, d).shape.x;
+    assert_eq!(flag(&r, Dimension::TwoD), 0.0, "a size ignores the entity's scale by default");
+    r.scale_with_entity = true;
+    assert_eq!(flag(&r, Dimension::TwoD), 1.0);
+    assert_eq!(flag(&r, Dimension::ThreeD), 0.0, "in 3D the slot means mesh particles");
+
+    let mut effect = simple_effect(&[], vec![], vec![]);
+    effect.emitters[0].render.scale_with_entity = true;
+    let text = write_vfx(&effect).unwrap();
+    assert!(!text.contains("scale_with_entity"), "a runtime flag, not part of the file:\n{text}");
+}
+
 // ── Motion vectors ──────────────────────────────────────────────────────────
 
 #[test]

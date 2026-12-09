@@ -90,6 +90,10 @@ pub(crate) struct DropSlots(pub Vec<(Vec2, Vec2)>);
 /// a visible `BackgroundColor` (a shape moves its fill onto a child layer and
 /// clears the colour), so with only the colour checked a gradient button or a
 /// hexagon key could not be clicked anywhere but on its label.
+///
+/// A particle effect counts too: an element holding only an effect paints
+/// nothing of its own, and could otherwise be grabbed only where other UI
+/// happened to lie behind it.
 type Paint<'a> = (
     Option<&'a BackgroundColor>,
     Option<&'a BorderColor>,
@@ -97,16 +101,18 @@ type Paint<'a> = (
     Has<ImageNode>,
     Option<&'a BackgroundGradient>,
     Has<renzora_ember::markup::shape::ShapeLayerOf>,
+    Has<renzora_ember::game_ui::draw2d::UiParticles>,
 );
 
 fn paints(
     cn: &ComputedNode,
-    (bg, border, text, image, gradient, shaped): (
+    (bg, border, text, image, gradient, shaped, particles): (
         Option<&BackgroundColor>,
         Option<&BorderColor>,
         bool,
         bool,
         Option<&BackgroundGradient>,
+        bool,
         bool,
     ),
 ) -> bool {
@@ -114,6 +120,7 @@ fn paints(
     text
         || image
         || shaped
+        || particles
         || gradient.is_some_and(|g| !g.0.is_empty())
         || bg.is_some_and(|b| b.0.alpha() > 0.0)
         || (has_border && border.is_some_and(|b| b.top.alpha() > 0.0 || b.left.alpha() > 0.0))

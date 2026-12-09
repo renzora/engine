@@ -34,6 +34,7 @@ mod inspectors;
 mod interaction;
 mod overlay;
 mod palette;
+mod particle_drop;
 mod register;
 pub(crate) mod scene_ui;
 mod scene_view;
@@ -156,6 +157,7 @@ impl Plugin for GameUiEditorPlugin {
         overlay::register(app);
         interaction::register(app);
         palette::register(app);
+        particle_drop::register(app);
         inspectors::register(app);
         scene_view::register(app);
         html_view::register(app);

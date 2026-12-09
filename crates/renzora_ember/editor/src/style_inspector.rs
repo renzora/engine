@@ -109,7 +109,80 @@ fn effects_entry() -> InspectorEntry {
     }
 }
 
+/// The project-relative form of a dropped path, which is what the runtime
+/// loads and what the scene should carry from one machine to the next.
+fn project_relative(world: &World, path: &str) -> String {
+    let relative = world
+        .get_resource::<renzora_project_api::CurrentProject>()
+        .filter(|_| std::path::Path::new(path).is_absolute())
+        .and_then(|p| p.make_relative(std::path::Path::new(path)));
+    relative.unwrap_or_else(|| path.to_string()).replace('\\', "/")
+}
+
+/// **Particles**: the effect a UI element plays (`particles`) and how large
+/// (`particle_scale`). Shown on elements with an effect, and offered in Add
+/// Component for any other, which gets the built-in campfire to start from.
+fn particles_entry() -> InspectorEntry {
+    InspectorEntry {
+        type_id: "hui_particles",
+        display_name: "Particles",
+        icon: "sparkle",
+        category: "ui",
+        has_fn: |world, entity| has_markup(world, entity) && read_attr_from_markup(world, entity, "particles").is_some(),
+        add_fn: Some(|world, entity| {
+            if has_markup(world, entity) {
+                write_attr_to_markup(world, entity, "particles", renzora_particles_api::DEFAULT_EFFECT);
+            }
+        }),
+        remove_fn: Some(|world, entity| {
+            remove_attr_from_markup(world, entity, "particles");
+            remove_attr_from_markup(world, entity, "particle_scale");
+        }),
+        is_enabled_fn: None,
+        set_enabled_fn: None,
+        fields: vec![
+            FieldDef {
+                name: "Effect",
+                field_type: FieldType::Asset { extensions: vec!["vfx".to_string(), "particle".to_string()] },
+                get_fn: |world, entity| {
+                    Some(FieldValue::Asset(read_attr_from_markup(world, entity, "particles").filter(|p| !p.is_empty())))
+                },
+                set_fn: |world, entity, val| {
+                    let FieldValue::Asset(path) = val else { return };
+                    match path.map(|p| project_relative(world, &p)).filter(|p| !p.is_empty()) {
+                        Some(p) => write_attr_to_markup(world, entity, "particles", &p),
+                        None => remove_attr_from_markup(world, entity, "particles"),
+                    }
+                },
+            },
+            FieldDef {
+                name: "Scale",
+                field_type: FieldType::Float { speed: 0.01, min: 0.05, max: 20.0 },
+                get_fn: |world, entity| {
+                    let scale = read_attr_from_markup(world, entity, "particle_scale")
+                        .and_then(|s| s.trim().parse::<f32>().ok())
+                        .unwrap_or(1.0);
+                    Some(FieldValue::Float(scale))
+                },
+                set_fn: |world, entity, val| {
+                    let FieldValue::Float(scale) = val else { return };
+                    // 1 is the default, so it is left unwritten rather than
+                    // spelled out on every element.
+                    if (scale - 1.0).abs() < 1e-4 {
+                        remove_attr_from_markup(world, entity, "particle_scale");
+                    } else {
+                        write_attr_to_markup(world, entity, "particle_scale", &format!("{}", (scale * 100.0).round() / 100.0));
+                    }
+                },
+            },
+        ],
+    }
+}
+
 pub(crate) fn register(app: &mut App) {
+    app.register_inspector(particles_entry())
+        .inspector_reads::<UiMarkup>("hui_particles")
+        .inspector_reads::<MarkupSource>("hui_particles");
     app.register_inspector(typography_entry())
         .inspector_reads::<UiMarkup>("hui_typography")
         .inspector_reads::<MarkupSource>("hui_typography");

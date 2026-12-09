@@ -39,7 +39,8 @@ struct ParticleParams {
     gpu: vec4<f32>,
     // x lit and the rest of the surface are 3D only; w the alpha-mask cutoff
     surface: vec4<f32>,
-    // x mesh particles (3D only), y size in screen pixels
+    // x 1 when the entity's scale sizes each quad (mesh particles in 3D),
+    // y size in screen pixels
     shape: vec4<f32>,
     // motion vectors, 3D only
     motion: vec4<f32>,
@@ -595,7 +596,13 @@ fn vertex(v: Vertex) -> VertexOut {
     let world_from_local = functions::get_world_from_local(v.instance_index);
     let center = world_from_local * vec4<f32>(pv.center, 1.0);
 
-    let size = pv.size_rot_frame.xy;
+    // params.shape.x: the entity's scale sizes the quad too (an effect drawn
+    // flat in game UI, scaled as a whole by its element). Otherwise a size
+    // ignores the scale, as it does in 3D.
+    var size = pv.size_rot_frame.xy;
+    if params.shape.x > 0.5 {
+        size = size * vec2<f32>(length(world_from_local[0].xy), length(world_from_local[1].xy));
+    }
     let rotation = pv.size_rot_frame.z;
     let c = cos(rotation);
     let s = sin(rotation);

@@ -155,6 +155,7 @@ impl Plugin for ViewportPlugin {
             .init_resource::<renzora_ui::ShapeDragPreviewState>()
             .init_resource::<drop_target::ArmedViewportDrop>()
             .init_resource::<renzora_viewport_api::DropCursorRequest>()
+            .init_resource::<renzora_viewport_api::AssetDropClaimedByUi>()
             .init_resource::<BrushCursorHiddenByUs>()
             .add_systems(Update, (
                 update_input_focus,
