@@ -14,6 +14,7 @@
 
 pub mod components;
 pub mod draw2d;
+pub mod element_shape;
 pub mod script_extension;
 pub mod shapes;
 pub mod spawn;
@@ -151,6 +152,8 @@ impl Plugin for GameUiPlugin {
         // Screen canvases drawn by the 2D shape renderer instead of bevy_ui,
         // where the shape renderer is installed. See `draw2d`.
         draw2d::register(app);
+        // A UI element's outline as a `Shape2d` the 2D view edits.
+        element_shape::register(app);
 
         // ── World-space panels ──────────────────────────────────────────
         // Templates rendered onto a quad in the 3D scene, clickable from a VR

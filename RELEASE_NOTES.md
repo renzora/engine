@@ -1,5 +1,30 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-09 18:48
+- fix(ui): hovering a top-level UI group no longer outlines the full-screen root around it
+
+## 2026-12-09 13:55
+- fix(ui): hovering or clicking between a UI group's children now picks the group instead of the background behind it
+
+## 2026-12-09 12:55
+- fix(2d): a shape's halfway dots now show a resize cursor, and the Add Point tool a crosshair on the outline
+
+## 2026-12-09 12:47
+- fix(ui): the viewport toolbar's point tools start editing a UI element's outline, and none shows as active until they do
+- fix(ui): undoing or cancelling a UI element's shape edit no longer leaves a stray selection frame at the 2D view's origin
+
+## 2026-12-09 12:35
+- feat(ui): a ✓ and ✕ bar above a UI element's outline while editing its points keeps or cancels the edits
+- fix(ui): hover outlines no longer light up round a UI element and its children while its points are being edited
+
+## 2026-12-09 12:27
+- feat(ui): a UI element's points show only after Edit Points, with its selection box hidden until editing ends
+- feat(ui): finishing a UI element's point edits fits its box to the outline
+
+## 2026-12-09 11:42
+- feat(ui): a UI element's shape is a Shape 2D card in the Inspector, and its points can be dragged, added and curved in the 2D view
+- feat(ui): `shape="ellipse"` and `shape="polygon(...)"` (CSS clip-path points) for UI boxes
+
 ## 2026-12-09 11:09
 - fix(2d): a shape changed late in the frame, such as a game UI box after a zoom step, now redraws that frame instead of the next
 

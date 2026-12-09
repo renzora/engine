@@ -449,13 +449,63 @@ pub(crate) fn drop_target_with_slots(
 /// Paint order settles both, and it also gives the loader's promise for free —
 /// a child draws after its parent, so clicking a `<text>` inside a `<panel>`
 /// still lands on the text. Ties fall back to the later entry.
+///
+/// A box that paints nothing is hit only when the point is already on drawn
+/// UI and the box is in front of it. A container like a heading block (two
+/// lines of text in an invisible box) sits over a full-screen background
+/// glow; between its lines the point is on the glow, and without this the
+/// glow took the hover and the click meant for the block the cursor is
+/// plainly inside. Over nothing drawn the point still belongs to the scene.
 pub(crate) fn topmost_at(widgets: &[WidgetGeom], px: f32, py: f32) -> Option<Entity> {
-    widgets
+    let under = |g: &WidgetGeom| !g.locked && px >= g.x && px <= g.x + g.width && py >= g.y && py <= g.y + g.height;
+    let rank = |(i, g): &(usize, &WidgetGeom)| (g.stack, *i);
+    let drawn = widgets.iter().enumerate().filter(|(_, g)| g.drawn && under(g)).max_by_key(rank)?;
+    let front = widgets
         .iter()
         .enumerate()
-        .filter(|(_, g)| {
-            !g.locked && g.drawn && px >= g.x && px <= g.x + g.width && py >= g.y && py <= g.y + g.height
-        })
-        .max_by_key(|(i, g)| (g.stack, *i))
-        .map(|(_, g)| g.entity)
+        .filter(|(_, g)| !g.drawn && under(g) && g.stack > drawn.1.stack)
+        .max_by_key(rank);
+    Some(front.unwrap_or(drawn).1.entity)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn geom(entity: u32, rect: (f32, f32, f32, f32), stack: u32, drawn: bool) -> WidgetGeom {
+        WidgetGeom {
+            entity: Entity::from_raw_u32(entity).unwrap(),
+            x: rect.0,
+            y: rect.1,
+            width: rect.2,
+            height: rect.3,
+            rotation: 0.0,
+            locked: false,
+            parent: None,
+            stack,
+            in_flow: false,
+            row: true,
+            drawn,
+        }
+    }
+
+    #[test]
+    fn an_invisible_box_in_front_of_drawn_ui_takes_the_point_between_its_children() {
+        let glow = geom(1, (0.0, 0.0, 1000.0, 1000.0), 1, true);
+        let block = geom(2, (100.0, 100.0, 400.0, 200.0), 2, false);
+        let line = geom(3, (150.0, 120.0, 300.0, 40.0), 3, true);
+        let ws = [glow, block, line];
+        // On a line of text: the text.
+        assert_eq!(topmost_at(&ws, 200.0, 130.0), Some(ws[2].entity));
+        // Inside the block, between its lines: the block, not the glow behind.
+        assert_eq!(topmost_at(&ws, 200.0, 250.0), Some(ws[1].entity));
+        // Outside the block: the glow.
+        assert_eq!(topmost_at(&ws, 700.0, 700.0), Some(ws[0].entity));
+    }
+
+    #[test]
+    fn over_nothing_drawn_the_point_is_the_scenes() {
+        let wrapper = geom(1, (0.0, 0.0, 1000.0, 1000.0), 1, false);
+        assert_eq!(topmost_at(&[wrapper], 500.0, 500.0), None);
+    }
 }

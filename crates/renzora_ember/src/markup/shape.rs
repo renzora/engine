@@ -13,8 +13,10 @@
 //!   `"chamfer 16px 0 16px 0"` (top-left, top-right, bottom-right,
 //!   bottom-left), `"skew 14deg"` (a slanted tab; negative leans the other
 //!   way), `"polygon 5"` (a regular polygon), `"star 5"` or `"star 5 40%"`
-//!   (points, and how deep the notches go), `"rect"` (a plain box, for the
-//!   glow and gradient frame).
+//!   (points, and how deep the notches go), `"ellipse"`, `"rect"` (a plain
+//!   box, for the glow and gradient frame), and a free outline in CSS's
+//!   clip-path form, `"polygon(50% 0%, 100% 100%, 0% 100%)"` (see
+//!   `game_ui::element_shape`, which makes it the element's `Shape2d`).
 //! - The box's own `background`, `gradient`, `border`, `border_color`,
 //!   `border_radius` (rounds the shape's corners) and `shadow` are read as the
 //!   shape's paint, so `hover:background` and `hover:border_color` keep
@@ -61,18 +63,29 @@ pub enum ShapeKind {
     /// A star with this many points (3 to 8); `inner` is the notch depth as a
     /// share of the outer size.
     Star { points: u32, inner: f32 },
+    /// The ellipse filling the box.
+    Ellipse,
 }
 
 impl ShapeKind {
     /// Parse a `shape="..."` value. `None` for anything unrecognised, which
     /// the loader reports rather than drawing a plain box in silence.
+    ///
+    /// A free outline, `polygon(50% 0%, ...)`, parses as a plain box: its
+    /// points become the element's `Shape2d` (see `game_ui::element_shape`),
+    /// which is what draws them. Where nothing does (a canvas still drawn by
+    /// bevy_ui) the box keeps the shape's paint and frame on a rectangle.
     pub fn parse(value: &str) -> Option<Self> {
+        if value.trim_start().get(..8).is_some_and(|p| p.eq_ignore_ascii_case("polygon(")) {
+            return Some(Self::Rect);
+        }
         let mut tokens = value.split_whitespace();
         let kind = tokens.next()?.to_ascii_lowercase();
         let rest: Vec<&str> = tokens.collect();
         let px = |s: &str| s.trim_end_matches("px").parse::<f32>().ok();
         match kind.as_str() {
             "rect" | "box" => Some(Self::Rect),
+            "ellipse" | "circle" => Some(Self::Ellipse),
             "hexagon" | "hex" => Some(Self::Hexagon {
                 flat: rest.first().is_some_and(|t| t.eq_ignore_ascii_case("flat")),
             }),
@@ -171,6 +184,9 @@ impl ShapeKind {
                     vec2(-w + bottom, h),
                 ]
             }
+            // As many corners as the shader takes, which is round at any
+            // size a box is drawn.
+            Self::Ellipse => return Self::Polygon(MAX_VERTS as u32).vertices(half),
             // Corners on the ellipse that fits the box, starting at the top
             // and going clockwise (y points down).
             Self::Polygon(sides) => (0..sides)

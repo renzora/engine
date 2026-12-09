@@ -44,6 +44,10 @@ use crate::game_ui::NativeCanvasState;
 /// is treated as a drag (rather than a click).
 const DRAG_THRESHOLD: f32 = 4.0;
 
+/// The shape point editor's name in `OverlayHover2d` (`renzora_shape_2d`'s
+/// `edit.rs`), which claims the pointer while it is over a point.
+const SHAPE_POINTS: &str = "shape_points";
+
 /// Axis-aligned box `(x, y, w, h)` in design space.
 type Bbox = (f32, f32, f32, f32);
 
@@ -104,6 +108,11 @@ fn canvas_interact(
     mut state: ResMut<NativeCanvasState>,
     selection: Option<Res<EditorSelection>>,
     mut palette_drag: ResMut<crate::game_ui::palette::PaletteDrag>,
+    hover: Option<Res<renzora_viewport_api::OverlayHover2d>>,
+    (editing, point_bar): (
+        Query<(), With<renzora_shape_api::ShapePointsEditing>>,
+        Query<&UiInteraction, With<crate::game_ui::overlay::PointEditButton>>,
+    ),
     mut commands: Commands,
 ) {
     let Some(selection) = selection else { return };
@@ -252,6 +261,26 @@ fn canvas_interact(
 
     // ── Begin ──
     if mouse.just_pressed(MouseButton::Left) {
+        // A point of the selected element's outline is under the press: the
+        // shape's point editor has it (see `game_ui::element_shape`). Without
+        // this the same press also started moving the element, or resizing
+        // it when the point sat on one of the box's handles.
+        // The point editing bar's ✓ and ✕ act on their own (`overlay.rs`);
+        // picking what sits under them would end the editing first.
+        if hover.as_ref().is_some_and(|h| h.has(SHAPE_POINTS)) || point_bar.iter().any(|i| *i != UiInteraction::None) {
+            *active = None;
+            return;
+        }
+        // The selected element's points are being edited: a press in its box
+        // that missed every point neither moves it nor picks what is inside
+        // it, so a near miss never drags the whole element away. A press
+        // outside picks as usual, and picking something else ends the editing.
+        if let Some(sel) = selection.get().filter(|e| editing.contains(*e)) {
+            if bbox_contains(&state, sel, cursor) {
+                *active = None;
+                return;
+            }
+        }
         if let Some((_, handle)) = handles.iter().find(|(i, _)| **i == UiInteraction::Pressed) {
             // A grab handle takes precedence and acts immediately.
             if let Some(g) = state.widgets.iter().find(|g| g.entity == handle.widget) {

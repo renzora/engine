@@ -97,6 +97,8 @@ pub(crate) fn register(app: &mut App) {
             position_drop_slots,
             position_sel_labels,
             position_hover,
+            position_point_edit_bar,
+            point_edit_click,
         )
             // After the geometry snapshot so the box tracks the same frame's
             // widget sizes instead of trailing a frame behind during a resize.
@@ -233,10 +235,131 @@ pub(crate) fn build(commands: &mut Commands, fonts: &renzora_ember::font::EmberF
     }
     commands.entity(layer).add_children(&slot_ticks);
 
+    let point_bar = point_edit_bar(commands, fonts);
     commands
         .entity(layer)
-        .add_children(&[boxes, marquee, hover_group, hover_box, drop_box, drop_line]);
+        .add_children(&[boxes, marquee, hover_group, hover_box, drop_box, drop_line, point_bar]);
     layer
+}
+
+/// The bar of ✓ and ✕ above an element whose outline's points are being
+/// edited (`ShapePointsEditing`), placed by `position_point_edit_bar`.
+#[derive(Component)]
+pub(crate) struct PointEditBar;
+
+/// A button on the [`PointEditBar`]: keep the edit, or put the outline back
+/// as it was when the editing began.
+#[derive(Component, Clone, Copy)]
+pub(crate) struct PointEditButton {
+    pub keep: bool,
+}
+
+/// Build the point editing bar, hidden until an outline is being edited.
+fn point_edit_bar(commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts) -> Entity {
+    use renzora_ember::widgets::{icon_button, HoverTooltip};
+    let bar = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                display: Display::None,
+                flex_direction: FlexDirection::Row,
+                column_gap: Val::Px(POINT_BAR_GAP),
+                padding: UiRect::all(Val::Px(POINT_BAR_PAD)),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(6.0)),
+                ..default()
+            },
+            BackgroundColor(rgb(window_bg())),
+            BorderColor::all(rgb(accent())),
+            PointEditBar,
+            Name::new("ui-canvas-point-edit-bar"),
+        ))
+        .id();
+    for (icon, keep, tip) in [("check", true, "Keep point edits"), ("x", false, "Cancel point edits")] {
+        let b = icon_button(commands, fonts, icon);
+        commands.entity(b).insert((PointEditButton { keep }, HoverTooltip::new(tip)));
+        commands.entity(bar).add_child(b);
+    }
+    bar
+}
+
+/// `icon_button`'s size, and the bar's spacing, for centring the bar without
+/// waiting a frame for its layout.
+const POINT_BUTTON: f32 = 22.0;
+const POINT_BAR_GAP: f32 = 4.0;
+const POINT_BAR_PAD: f32 = 3.0;
+/// Screen pixels between the bar and the top of the outline.
+const POINT_BAR_LIFT: f32 = 10.0;
+
+/// Place the [`PointEditBar`] centred above the outline being edited, or hide
+/// it. Above the outline rather than the box: a point dragged up past the box
+/// would otherwise sit under the bar.
+fn position_point_edit_bar(
+    state: Res<NativeCanvasState>,
+    editing: Query<
+        (Entity, &renzora_shape_api::Shape2d, &bevy::ui::ComputedNode),
+        With<renzora_shape_api::ShapePointsEditing>,
+    >,
+    mut bar: Query<&mut Node, With<PointEditBar>>,
+) {
+    let place = editing.iter().find_map(|(e, shape, computed)| {
+        let g = state.widgets.iter().find(|g| g.entity == e)?;
+        let logical = computed.size() * computed.inverse_scale_factor();
+        if logical.y <= 0.0 {
+            return None;
+        }
+        // Design pixels per logical pixel, and the outline's reach from the
+        // box's centre (y up) in design pixels.
+        let k = g.height / logical.y;
+        let st = renzora_ember::game_ui::element_shape::stretch(shape, logical) * k;
+        let (lo, hi) = shape.bounds()?;
+        let centre = Vec2::new(g.x + g.width * 0.5, g.y + g.height * 0.5);
+        let top = (centre.y - hi.y * st.y).min(g.y);
+        let mid_x = centre.x + (lo.x + hi.x) * 0.5 * st.x;
+        Some((mid_x, top))
+    });
+    let width = POINT_BUTTON * 2.0 + POINT_BAR_GAP + POINT_BAR_PAD * 2.0 + 2.0;
+    let height = POINT_BUTTON + POINT_BAR_PAD * 2.0 + 2.0;
+    for mut node in &mut bar {
+        let Some((x, top)) = place else {
+            if node.display != Display::None {
+                node.display = Display::None;
+            }
+            continue;
+        };
+        let left = Val::Px(x * state.zoom - width * 0.5);
+        let top = Val::Px(top * state.zoom - height - POINT_BAR_LIFT);
+        if node.display != Display::Flex || node.left != left || node.top != top {
+            node.display = Display::Flex;
+            node.left = left;
+            node.top = top;
+        }
+    }
+}
+
+/// A press on the bar's ✓ ends the editing (the box is then fitted to the
+/// outline); ✕ puts the outline back first.
+fn point_edit_click(
+    q: Query<(&UiInteraction, &PointEditButton), Changed<UiInteraction>>,
+    editing: Query<Entity, With<renzora_shape_api::ShapePointsEditing>>,
+    mut commands: Commands,
+) {
+    for (interaction, btn) in &q {
+        if *interaction != UiInteraction::Pressed {
+            continue;
+        }
+        for entity in &editing {
+            let keep = btn.keep;
+            commands.queue(move |w: &mut World| {
+                if !keep {
+                    crate::game_ui::scene_ui::restore_points_before_editing(w, entity);
+                }
+                if let Ok(mut e) = w.get_entity_mut(entity) {
+                    e.remove::<renzora_shape_api::ShapePointsEditing>();
+                }
+            });
+        }
+    }
 }
 
 /// How many slot ticks the overlay can show. A container with more children
@@ -303,10 +426,14 @@ struct HoverGroupLabel;
 ///
 /// Hidden entirely during a drag: the drop feedback is already drawing a
 /// container box and an insertion line, and a hover outline underneath it is two
-/// overlays answering the same question with different edges.
+/// overlays answering the same question with different edges. Hidden too while
+/// an outline's points are being edited: the points are what the cursor is
+/// after then, and boxes lighting up round the element and its children as it
+/// passes over them say a click would pick them, which it would not.
 #[allow(clippy::too_many_arguments)]
 fn position_hover(
     state: Res<NativeCanvasState>,
+    editing: Query<(), With<renzora_shape_api::ShapePointsEditing>>,
     names: Query<&Name>,
     sources: Query<&renzora_ember::markup::provenance::MarkupSource>,
     mut hover: Query<(&mut Node, &mut Visibility), (With<HoverBox>, Without<HoverGroupBox>)>,
@@ -322,7 +449,7 @@ fn position_hover(
 ) {
     let zoom = state.zoom;
     let dragging = state.drop.is_some() || state.marquee.is_some();
-    let target = if dragging || !state.hover_outline {
+    let target = if dragging || !state.hover_outline || !editing.is_empty() {
         None
     } else {
         state.hovered
@@ -331,10 +458,16 @@ fn position_hover(
     // The container is the hovered node's parent, and only when it is itself a
     // tracked widget — the canvas root is not one, so pointing at a top-level
     // node does not light up the whole canvas.
+    // A template's root element (a full-screen wrapper such as `explorer`) is
+    // a tracked widget too, but framing it says nothing: it is the whole
+    // screen, and pointing at any top-level group lit it up. So the parent
+    // only frames when it has a tracked parent of its own.
+    let tracked = |e: Entity| state.widgets.iter().find(|g| g.entity == e);
     let group_geom = geom
         .filter(|_| state.hover_group)
         .and_then(|g| g.parent)
-        .and_then(|p| state.widgets.iter().find(|g| g.entity == p));
+        .and_then(tracked)
+        .filter(|p| p.parent.and_then(tracked).is_some());
 
     let place = |node: &mut Node, vis: &mut Visibility, g: Option<&crate::game_ui::geometry::WidgetGeom>| {
         match g {
@@ -636,9 +769,21 @@ struct SelLabel;
 
 /// Reposition + rotate each selection box from the live widget geometry × zoom
 /// (so the box + its handles track and rotate with the widget).
-fn position_sel_boxes(state: Res<NativeCanvasState>, mut q: Query<(&SelBox, &mut Node, &mut UiTransform)>) {
+///
+/// The box of an element whose outline's points are being edited is hidden
+/// with its handles until the editing ends (`ShapePointsEditing`): the points
+/// are what is being dragged then, and resize handles over them are in the way.
+fn position_sel_boxes(
+    state: Res<NativeCanvasState>,
+    editing: Query<(), With<renzora_shape_api::ShapePointsEditing>>,
+    mut q: Query<(&SelBox, &mut Node, &mut UiTransform)>,
+) {
     let zoom = state.zoom;
     for (sb, mut node, mut tf) in &mut q {
+        let display = if editing.contains(sb.0) { Display::None } else { Display::Flex };
+        if node.display != display {
+            node.display = display;
+        }
         if let Some(g) = state.widgets.iter().find(|g| g.entity == sb.0) {
             node.left = Val::Px(g.x * zoom);
             node.top = Val::Px(g.y * zoom);

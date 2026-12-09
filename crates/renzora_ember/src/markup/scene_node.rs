@@ -413,6 +413,27 @@ fn ui_children(world: &World, e: Entity) -> Vec<Entity> {
 fn write_element(world: &World, e: Entity, depth: usize, out: &mut String) {
     let Some(markup) = world.get::<UiMarkup>(e) else { return };
     let mut markup = markup.clone();
+    // The element's outline is its `Shape2d`, which may have been edited
+    // since its `shape` was written: written out from the shape, so the view
+    // reads back as the same outline (see `game_ui::element_shape`).
+    if let Some(shape) = world.get::<renzora_shape_api::Shape2d>(e) {
+        use crate::game_ui::element_shape::{largest_px, spec_from_outline};
+        use renzora_shape_api::Shape2dKind;
+        markup.set("shape", spec_from_outline(shape));
+        // Its rounding goes in `border_radius`, the attribute it came from;
+        // left as written while it still says the same, so a per-corner
+        // radius is not flattened to one.
+        if !matches!(shape.kind, Shape2dKind::Ellipse | Shape2dKind::Polygon) {
+            let written = markup.get("border_radius").and_then(largest_px).unwrap_or(0.0);
+            if (written - shape.corner_radius).abs() > 0.01 {
+                if shape.corner_radius > 0.0 {
+                    markup.set("border_radius", format!("{}px", shape.corner_radius));
+                } else {
+                    markup.remove("border_radius");
+                }
+            }
+        }
+    }
     if let Some(name) = world.get::<Name>(e) {
         if markup.get("name").is_none() && name.as_str() != import_name(&markup) {
             markup.set("name", name.as_str());
@@ -785,5 +806,43 @@ mod tests {
         // An empty view empties the canvas of UI.
         replace_markup(app.world_mut(), canvas, "<template></template>").unwrap();
         assert_eq!(app.world().get::<Children>(canvas).unwrap().to_vec(), vec![before, after]);
+    }
+
+    /// An element's `shape` becomes its `Shape2d`, the shape is what the HTML
+    /// view writes back after it is edited point by point, and only a change
+    /// to the attribute itself remakes it.
+    #[test]
+    fn an_edited_outline_goes_out_in_the_html_view_and_comes_back() {
+        use renzora_shape_api::{Shape2d, Shape2dKind, ShapeOutlineOnly};
+        let mut app = app();
+        crate::game_ui::element_shape::register(&mut app);
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let button = import_markup(app.world_mut(), canvas, None, r#"<button shape="hexagon" />"#).unwrap()[0];
+        app.update();
+        let world = app.world();
+        assert_eq!(world.get::<Shape2d>(button).unwrap().kind, Shape2dKind::Polygon);
+        assert!(world.get::<ShapeOutlineOnly>(button).is_some());
+        // Placed by its layout: the transform the shape brought is gone.
+        assert!(world.get::<Transform>(button).is_none());
+
+        // A point dragged in the view.
+        app.world_mut().get_mut::<Shape2d>(button).unwrap().points[0] = Vec2::new(0.0, 40.0);
+        // An unrelated edit to the markup leaves the dragged outline alone.
+        app.world_mut().get_mut::<UiMarkup>(button).unwrap().set("padding", "4px");
+        app.update();
+        assert_eq!(app.world().get::<Shape2d>(button).unwrap().points[0], Vec2::new(0.0, 40.0));
+
+        let html = export_html(app.world(), canvas);
+        assert!(html.contains(r#"shape="polygon(50% 10%, "#), "{html}");
+        let other = app.world_mut().spawn(Node::default()).id();
+        let copy = import_markup(app.world_mut(), other, None, &html).unwrap()[0];
+        app.update();
+        assert_eq!(export_html(app.world(), other), html);
+        assert_eq!(app.world().get::<Shape2d>(copy).unwrap().points[0], Vec2::new(0.0, 40.0));
+
+        // Retyping the attribute does remake it.
+        app.world_mut().get_mut::<UiMarkup>(copy).unwrap().set("shape", "star 5");
+        app.update();
+        assert_eq!(app.world().get::<Shape2d>(copy).unwrap().kind, Shape2dKind::Star);
     }
 }

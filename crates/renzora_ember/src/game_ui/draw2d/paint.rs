@@ -8,6 +8,12 @@
 //! the box by [`UiDrawProxyOf`], so they go when it goes, and are placed from
 //! its [`UiGlobalTransform`] every frame.
 //!
+//! An element with a `Shape2d` of its own (see `game_ui::element_shape`) is
+//! painted the same way, in that outline instead of a rectangle; the box's
+//! paint is unchanged, so hover colours and fades still reach it. Its outline
+//! also gets a [`ShapeFrame`], which is how the 2D view's point editor finds
+//! the points of an entity that has no `Transform`.
+//!
 //! Every value is written only when it differs. A shape rebuilds its mesh and
 //! material when its `Shape2d` changes, and the editor's viewport redraws when
 //! anything with a transform changes, so a still UI must cost neither.
@@ -25,8 +31,8 @@ use bevy::ui::{
 
 use renzora_scene_api::HideInHierarchy;
 use renzora_shape_api::{
-    GradientKind, GradientStop, Shape2d, Shape2dKind, ShapeClip, ShapeGlow, ShapeGradient, ShapeShadow, ShapeStroke,
-    ShapeTexture, StrokeAlign, MAX_SHADOWS,
+    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeFrame, ShapeGlow, ShapeGradient,
+    ShapeShadow, ShapeStroke, ShapeTexture, StrokeAlign, MAX_SHADOWS,
 };
 
 use super::text::UiTextProxy;
@@ -101,6 +107,9 @@ pub(crate) struct BoxLook {
     box_shape: Option<&'static BoxShape>,
     shape_layer: Has<ShapeLayer>,
     proxies: Option<&'static UiDrawProxies>,
+    /// The element's own outline (see `game_ui::element_shape`).
+    own_shape: Option<&'static Shape2d>,
+    frame: Option<&'static ShapeFrame>,
 }
 
 /// One part a box wants drawn this frame.
@@ -131,9 +140,11 @@ fn sync_paint(
     mut commands: Commands,
     canvases: Query<(Entity, &DrawnAs2d)>,
     children: Query<&Children>,
-    boxes: Query<BoxLook>,
+    // Apart from the proxies, which write the `Shape2d` a box reads.
+    boxes: Query<BoxLook, Without<UiDrawProxyOf>>,
     drawn: Query<(Entity, &UiDrawProxies)>,
-    mut proxies: Query<ProxyState>,
+    mut proxies: Query<ProxyState, With<UiDrawProxyOf>>,
+    pairs: Res<super::GameUiLayoutCameras>,
     images: Res<Assets<Image>>,
     mut visited: Local<EntityHashSet>,
     mut stack: Local<Vec<Entity>>,
@@ -143,6 +154,7 @@ fn sync_paint(
     visited.clear();
     for (canvas, drawn_as) in &canvases {
         let layers = drawn_as.render_layers();
+        let detail = pairs.world_detail(drawn_as.layer);
         stack.clear();
         stack.push(canvas);
         while let Some(node) = stack.pop() {
@@ -169,6 +181,24 @@ fn sync_paint(
             let clip = clip.flatten();
             let depth = look.stack.get().unwrap_or(0) as f32 * STACK_STEP;
             let world = Affine2::from(*look.transform);
+
+            // Where the outline's points are in the 2D view, for the point
+            // editor. Only in the 2D world: drawn over a camera's picture,
+            // the UI is not where the 2D view's world is.
+            if let Some(outline) = look.own_shape {
+                // Handles drawn by this canvas's draw camera, which shows
+                // the 2D view's world `d` times larger, over the UI they edit.
+                let frame = detail.map(|d| ShapeFrame {
+                    to_world: edit_frame(world, outline, look.computed, d),
+                    drawn_on: Some((layers.clone(), d)),
+                });
+                if frame.as_ref() != look.frame {
+                    match frame {
+                        Some(f) => commands.entity(node).insert(f),
+                        None => commands.entity(node).remove::<ShapeFrame>(),
+                    };
+                }
+            }
 
             let existing: &[Entity] = look.proxies.map(|p| p.0.as_slice()).unwrap_or(&[]);
             roles.clear();
@@ -207,7 +237,7 @@ fn sync_paint(
 #[allow(clippy::too_many_arguments)]
 fn update_proxy(
     commands: &mut Commands,
-    proxies: &mut Query<ProxyState>,
+    proxies: &mut Query<ProxyState, With<UiDrawProxyOf>>,
     proxy: Entity,
     want: Want,
     transform: Transform,
@@ -311,6 +341,52 @@ fn world_transform(world: Affine2, offset: Vec2, depth: f32) -> Transform {
     ))
 }
 
+/// Draw `paint` in an element's own outline (see `game_ui::element_shape`):
+/// its kind, corners, cuts and points, at the box's `size` in physical pixels.
+/// The paint itself (fill, stroke, glow, shadows) is left as the box gave it.
+fn apply_outline(paint: &mut Shape2d, outline: &Shape2d, size: Vec2, scale: f32) {
+    paint.kind = outline.kind;
+    paint.sides = outline.sides;
+    paint.star_depth = outline.star_depth;
+    paint.skew = outline.skew;
+    paint.angle = outline.angle;
+    paint.corner_radius = outline.corner_radius * scale;
+    paint.chamfer = outline.chamfer * scale;
+    paint.size = size;
+    if outline.kind == Shape2dKind::Polygon {
+        // Points are in logical pixels at the size they were drawn at; they
+        // stretch to the box, then go to physical pixels.
+        let k = crate::game_ui::element_shape::stretch(outline, size / scale) * scale;
+        paint.points = outline.points.iter().map(|p| *p * k).collect();
+        paint.curves = outline
+            .curves
+            .iter()
+            .map(|c| PointCurve { mode: c.mode, handle_in: c.handle_in * k, handle_out: c.handle_out * k })
+            .collect();
+    } else {
+        paint.points.clear();
+        paint.curves.clear();
+    }
+}
+
+/// Where an element's outline points sit in the 2D view's world: the frame
+/// the point editor turns them through. The box is placed in its canvas's
+/// physical pixels, which are the view's world times `detail` (see
+/// `cameras::follow_views`); a point is in logical pixels, stretched with the
+/// box when the outline is a free polygon.
+fn edit_frame(world: Affine2, outline: &Shape2d, computed: &ComputedNode, detail: f32) -> GlobalTransform {
+    let scale = 1.0 / computed.inverse_scale_factor.max(1e-6);
+    let k = if outline.kind == Shape2dKind::Polygon {
+        crate::game_ui::element_shape::stretch(outline, computed.size() / scale)
+    } else {
+        Vec2::ONE
+    };
+    let placed = GlobalTransform::from(world_transform(world, Vec2::ZERO, 0.0));
+    GlobalTransform::from_scale(Vec3::splat(1.0 / detail.max(1e-6)))
+        * placed
+        * GlobalTransform::from_scale((k * scale).extend(1.0))
+}
+
 /// The rectangle a box is clipped to, in the 2D world. `None` when it is
 /// clipped away entirely, `Some(None)` when it is not clipped. A clip turned
 /// with its box is taken as the rectangle round it.
@@ -350,14 +426,18 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
     let size = computed.size();
     // Physical pixels per logical one: markup and `Val::Px` are logical.
     let scale = 1.0 / computed.inverse_scale_factor.max(1e-6);
+    // Drawn in the element's own outline when it has one, at `at` physical
+    // pixels across.
+    let shaped = |s: &mut Shape2d, at: Vec2| {
+        if let Some(outline) = look.own_shape {
+            apply_outline(s, outline, at, scale);
+        }
+    };
 
     if let Some(shape) = look.box_shape {
-        out.push(Want {
-            role: Role::Paint,
-            shape: Some(markup_shape(shape, size, scale)),
-            texture: shape.image.clone(),
-            offset: Vec2::ZERO,
-        });
+        let mut paint = markup_shape(shape, size, scale);
+        shaped(&mut paint, size);
+        out.push(Want { role: Role::Paint, shape: Some(paint), texture: shape.image.clone(), offset: Vec2::ZERO });
         if let Some(Want { shape: Some(paint), texture: Some(image), .. }) = out.last_mut() {
             cover_image(paint, size, images.get(image.id()).map(|i| i.size_f32()));
         }
@@ -366,7 +446,10 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
         let border = computed.border;
         let widths = [border.min_inset.y, border.max_inset.x, border.max_inset.y, border.min_inset.x];
         let colours = look.border.map(|b| [b.top, b.right, b.bottom, b.left]).unwrap_or([Color::NONE; 4]);
-        let uniform = widths.iter().all(|w| (w - widths[0]).abs() < 0.01) && colours.iter().all(|c| *c == colours[0]);
+        // A shaped element has no sides to draw apart: its frame follows the
+        // outline, in the top side's width and colour.
+        let uniform = look.own_shape.is_some()
+            || (widths.iter().all(|w| (w - widths[0]).abs() < 0.01) && colours.iter().all(|c| *c == colours[0]));
 
         let mut paint = Shape2d { kind: Shape2dKind::Rectangle, size, corner_radius: radius, ..default() };
         paint.color = srgba(look.background.map(|b| b.0).unwrap_or(Color::NONE));
@@ -394,6 +477,7 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
             draws |= paint.shadow.enabled;
         }
         if draws {
+            shaped(&mut paint, size);
             out.push(Want { role: Role::Paint, shape: Some(paint), texture: None, offset: Vec2::ZERO });
         }
 
@@ -423,6 +507,7 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
                 let mut picture = Shape2d { kind: Shape2dKind::Rectangle, size, corner_radius: radius, ..default() };
                 picture.color = tint;
                 stretch_image(&mut picture, size);
+                shaped(&mut picture, size);
                 out.push(Want { role: Role::Image, shape: Some(picture), texture: Some(image.image.clone()), offset: Vec2::ZERO });
             }
         }
@@ -442,6 +527,8 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
             };
             ring.color = [0.0; 4];
             ring.stroke = ShapeStroke { enabled: true, width, color: colour, align: StrokeAlign::Inside, ..default() };
+            let ring_size = ring.size;
+            shaped(&mut ring, ring_size);
             out.push(Want { role: Role::Outline, shape: Some(ring), texture: None, offset: Vec2::ZERO });
         }
     }
@@ -621,6 +708,7 @@ fn markup_shape(shape: &BoxShape, size: Vec2, scale: f32) -> Shape2d {
     const HEX: f32 = 0.866_025_4;
     match shape.kind {
         ShapeKind::Rect => out.kind = Shape2dKind::Rectangle,
+        ShapeKind::Ellipse => out.kind = Shape2dKind::Ellipse,
         ShapeKind::Hexagon { flat } => {
             out.kind = Shape2dKind::RegularPolygon;
             out.sides = 6;

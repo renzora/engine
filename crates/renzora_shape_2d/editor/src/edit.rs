@@ -30,6 +30,13 @@
 //! instead, which resize it about its centre the way a circle collider's
 //! handles do, so it stays where it was placed.
 //!
+//! A game UI element's outline is edited the same way. It has no `Transform`,
+//! so its owner gives it a [`ShapeFrame`] saying where its points are, and as
+//! it is drawn by a camera of its own (over the 2D view's), its handles are
+//! drawn by that camera too ([`OwnerGizmos`]). Being sized by its layout, it
+//! gets no size handles, and its points show only while Edit Points is on
+//! (`ShapePointsEditing`): selecting something else, `Esc` or `Enter` ends it.
+//!
 //! Moves land on the grid while snap is on, or while `Shift` is held. Each drag
 //! is one undo step. The body of the shape is left to the 2D picker, so a
 //! press inside it selects and moves the shape as it does a sprite: these
@@ -42,7 +49,7 @@ use bevy::window::{PrimaryWindow, SystemCursorIcon};
 use renzora_editor_api::EditorSelection;
 use renzora_project_api::{InputFocusState, PlayModeState};
 use renzora_scene_api::EditorCamera2d;
-use renzora_shape_2d::{PointMode, Shape2d, Shape2dKind};
+use renzora_shape_2d::{PointMode, Shape2d, Shape2dKind, ShapeFrame, ShapeOutlineOnly, ShapePointsEditing};
 use renzora_viewport_api::{OverlayHover2d, ViewportSettings, ViewportState, ViewportView};
 
 /// This overlay's name in `OverlayHover2d`.
@@ -135,16 +142,42 @@ struct Drag {
     start: Vec2,
 }
 
+/// Handles of a shape drawn by some camera other than the 2D view's (see
+/// `ShapeFrame::drawn_on`), drawn with that camera on its render layers.
+#[derive(Default, Reflect, GizmoConfigGroup)]
+struct OwnerGizmos;
+
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<OverlayHover2d>()
         .init_resource::<ShapePointSelection>()
         .init_resource::<ShapeTool>()
+        .init_gizmo_group::<OwnerGizmos>()
         .add_systems(
-        Update,
-        shape_handles
-            .after(renzora_viewport_api::Camera2dControlSystems)
-            .run_if(in_state(renzora_project_api::SplashState::Editor)),
-    );
+            Update,
+            (owner_gizmo_layers, shape_handles)
+                .chain()
+                .after(renzora_viewport_api::Camera2dControlSystems)
+                .run_if(in_state(renzora_project_api::SplashState::Editor)),
+        );
+}
+
+/// Put [`OwnerGizmos`] on the layers of the camera drawing the selected
+/// shape's owner. Apart from `shape_handles`, since drawing gizmos reads the
+/// config this writes.
+fn owner_gizmo_layers(
+    selection: Option<Res<EditorSelection>>,
+    frames: Query<&ShapeFrame>,
+    mut store: ResMut<GizmoConfigStore>,
+) {
+    let layers = selection
+        .and_then(|s| s.get())
+        .and_then(|e| frames.get(e).ok())
+        .and_then(|f| f.drawn_on.as_ref().map(|(layers, _)| layers.clone()));
+    let Some(layers) = layers else { return };
+    let (config, _) = store.config_mut::<OwnerGizmos>();
+    if config.render_layers != layers {
+        config.render_layers = layers;
+    }
 }
 
 /// The handles a press can grab on `shape`, in the order it tests them, each
@@ -156,7 +189,13 @@ pub(crate) fn register(app: &mut App) {
 ///
 /// The Delete tool grabs points only. The Add tool has no halfway dots, since
 /// the whole outline adds a point then.
-fn grabs(shape: &Shape2d, selected: Option<usize>, tool: ShapeTool) -> Vec<(Grab, Vec2, Option<Vec2>)> {
+fn grabs(shape: &Shape2d, outline_only: bool, selected: Option<usize>, tool: ShapeTool) -> Vec<(Grab, Vec2, Option<Vec2>)> {
+    // An outline-only shape is as large as its owner makes it (a UI element's
+    // box), so it has no size of its own to drag; the owner's own handles
+    // resize it.
+    if shape.kind != Shape2dKind::Polygon && outline_only {
+        return Vec::new();
+    }
     if shape.kind != Shape2dKind::Polygon {
         let half = shape.size * 0.5;
         return [-1.0, 0.0, 1.0]
@@ -247,12 +286,17 @@ fn shape_handles(
     viewport: Option<Res<ViewportState>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     editor_cams: Query<(&Camera, &Transform), With<EditorCamera2d>>,
-    mut shapes: Query<(&mut Shape2d, &GlobalTransform)>,
-    (mut hover, mut picked, tool): (ResMut<OverlayHover2d>, ResMut<ShapePointSelection>, Res<ShapeTool>),
+    mut shapes: Query<(&mut Shape2d, Option<&GlobalTransform>, Option<&ShapeFrame>, Has<ShapeOutlineOnly>)>,
+    (mut hover, mut picked, tool, editing): (
+        ResMut<OverlayHover2d>,
+        ResMut<ShapePointSelection>,
+        Res<ShapeTool>,
+        Query<Entity, With<ShapePointsEditing>>,
+    ),
     // The last press on a point, `(shape, point, seconds)`, for a double-click.
     mut last_press: Local<Option<(Entity, usize, f64)>>,
     mut drag: Local<Option<Drag>>,
-    mut gizmos: Gizmos,
+    (mut gizmos, mut owner_gizmos): (Gizmos, Gizmos<OwnerGizmos>),
     mut commands: Commands,
 ) {
     let tool = *tool;
@@ -264,7 +308,7 @@ fn shape_handles(
     // deselected or the view changed mid-drag.
     if drag.is_some() && !mouse.pressed(MouseButton::Left) {
         if let Some(d) = drag.take() {
-            if let Ok((mut shape, _)) = shapes.get_mut(d.entity) {
+            if let Ok((mut shape, ..)) = shapes.get_mut(d.entity) {
                 let (entity, before) = (d.entity, d.before);
                 let label = match d.grab {
                     // A Curve-tool click that never moved: switch the point
@@ -305,10 +349,23 @@ fn shape_handles(
         && !play.is_some_and(|p| p.is_in_play_mode())
         && !collider_edit.is_some_and(|c| c.active);
     let single = selection.as_ref().is_some_and(|s| s.get_all().len() == 1);
-    let target = selection.as_ref().and_then(|s| s.get()).filter(|e| single && shapes.contains(*e));
+    // A shape with somewhere to be: its own transform, or a frame its owner
+    // gives it (see `ShapeFrame`).
+    let placed = |e: Entity| shapes.get(e).is_ok_and(|(_, gt, frame, _)| gt.is_some() || frame.is_some());
+    let target = selection.as_ref().and_then(|s| s.get()).filter(|e| single && placed(*e));
     // The picked point belongs to the selected shape only.
     if picked.entity.is_some() && picked.entity != target {
         *picked = ShapePointSelection::default();
+    }
+    // Editing an outline's points ends when it is no longer the one selected
+    // shape in a 2D view that shows handles, or on `Esc` or `Enter`. The
+    // marker's removal is the owner's cue that the editing is over.
+    let typing = focus.is_some_and(|f| f.ui_wants_keyboard);
+    let done_key = !typing && keys.any_just_pressed([KeyCode::Escape, KeyCode::Enter, KeyCode::NumpadEnter]);
+    for e in &editing {
+        if !showing || Some(e) != target || done_key {
+            commands.entity(e).try_remove::<ShapePointsEditing>();
+        }
     }
     let (true, Some(entity)) = (showing, target) else {
         set(&mut hover, None);
@@ -337,7 +394,19 @@ fn shape_handles(
         set(&mut hover, hot.map(|_| SystemCursorIcon::Move));
         return;
     };
-    let Ok((mut shape, gt)) = shapes.get_mut(entity) else { return };
+    let Ok((mut shape, own, frame, outline_only)) = shapes.get_mut(entity) else { return };
+    // An outline's points show only while they are being edited: its owner
+    // moves and resizes it as a box, and points over the box's handles would
+    // be in the way (see `ShapePointsEditing`). A drag already under way still
+    // follows the cursor to its release.
+    if outline_only && !editing.contains(entity) && drag.as_ref().is_none_or(|d| d.entity != entity) {
+        picked.point = None;
+        set(&mut hover, None);
+        return;
+    }
+    let Some(gt) = frame.map(|f| f.to_world).or(own.copied()) else { return };
+    let gt = &gt;
+    let drawn_on = frame.and_then(|f| f.drawn_on.clone());
     if picked.point_of(entity).is_some_and(|p| p >= shape.points.len() || shape.kind != Shape2dKind::Polygon) {
         picked.point = None;
     }
@@ -376,7 +445,7 @@ fn shape_handles(
         }
     } else if let (Some(world), true) = (cursor_world, over_view) {
         let grab = GRAB_PX * world_per_px;
-        hot = grabs(&shape, picked.point_of(entity), tool)
+        hot = grabs(&shape, outline_only, picked.point_of(entity), tool)
             .into_iter()
             .find(|(_, local, _)| to_world(*local).distance(world) <= grab)
             .map(|(g, _, _)| g);
@@ -393,7 +462,6 @@ fn shape_handles(
             && tool != ShapeTool::Edit
             && shape.kind == Shape2dKind::Polygon
             && renzora_shape_2d::outline::contains(&shape.outline(), to_local(world));
-        let typing = focus.is_some_and(|f| f.ui_wants_keyboard);
         let pressed = mouse.just_pressed(MouseButton::Left) && !typing;
         if pressed && hot.is_none() && !hold_body {
             // A press off every handle (on the body, or off the shape) puts the
@@ -472,7 +540,16 @@ fn shape_handles(
                 let mid = shape.bounds().map_or(Vec2::ZERO, |(lo, hi)| (lo + hi) * 0.5);
                 shape.points.get(i).map_or(Vec2::X, |p| *p - mid)
             }
-            Grab::Midpoint(_) | Grab::Outline { .. } => return SystemCursorIcon::Copy,
+            // A halfway dot pulls a new point out of its edge, so it gets the
+            // same outward arrow a point does. It had the "copy" cursor, which
+            // Windows draws as the plain arrow, so nothing changed over it.
+            Grab::Midpoint(i) => {
+                let mid = shape.bounds().map_or(Vec2::ZERO, |(lo, hi)| (lo + hi) * 0.5);
+                shape.edge_midpoint(i) - mid
+            }
+            // Anywhere on the outline with the Add tool: a crosshair, which
+            // every platform draws, for "a point goes exactly here".
+            Grab::Outline { .. } => return SystemCursorIcon::Crosshair,
             Grab::Handle { .. } | Grab::Pull(_) => return SystemCursorIcon::Move,
         };
         resize_cursor(gt.affine().transform_vector3(out.extend(0.0)).truncate())
@@ -480,26 +557,48 @@ fn shape_handles(
     let held = hold_body.then_some(SystemCursorIcon::Default);
     set(&mut hover, if drag.is_some() { icon.or(Some(SystemCursorIcon::Move)) } else { icon.or(held) });
 
-    // Drawn after any change above, so the handles never trail the shape. The
-    // outline itself is the selection chrome's (`renzora_viewport`'s 2D
-    // overlay traces a shape's `PickOutline2d`), so only the dots are here.
-    //
-    // A sharp point is a square, an automatic one a circle, a Smooth one a
-    // circle in a circle and a Corner a diamond, so a point's type reads at a
-    // glance. The selected point is white.
+    // Drawn after any change above, so the handles never trail the shape.
+    let list = grabs(&shape, outline_only, selected, tool);
+    match drawn_on {
+        // With the camera that draws the shape's owner, in its world (see
+        // `ShapeFrame::drawn_on`).
+        Some((_, s)) => {
+            draw_handles(&mut owner_gizmos, &shape, list, hot, selected, |l| to_world(l) * s, world_per_px * s);
+        }
+        None => draw_handles(&mut gizmos, &shape, list, hot, selected, to_world, world_per_px),
+    }
+}
+
+/// Draw a shape's handles. `to_view` takes a point of the shape to where the
+/// gizmos' camera shows it, and `px` is one screen pixel there.
+///
+/// The outline itself is the selection chrome's (`renzora_viewport`'s 2D
+/// overlay traces a shape's `PickOutline2d`), so only the dots are here. A
+/// sharp point is a square, an automatic one a circle, a Smooth one a circle
+/// in a circle and a Corner a diamond, so a point's type reads at a glance.
+/// The selected point is white.
+fn draw_handles<C: GizmoConfigGroup>(
+    gizmos: &mut Gizmos<C>,
+    shape: &Shape2d,
+    list: Vec<(Grab, Vec2, Option<Vec2>)>,
+    hot: Option<Grab>,
+    selected: Option<usize>,
+    to_view: impl Fn(Vec2) -> Vec2,
+    px: f32,
+) {
     // Where the Add tool would put a point: a dot on the outline under the
     // cursor.
     if let Some(Grab::Outline { edge, t }) = hot {
         if let Some(c) = shape.edge_curve(edge) {
-            let at = to_world(renzora_shape_2d::curve::bezier(&c, t));
-            gizmos.circle_2d(Isometry2d::from_translation(at), POINT_PX * world_per_px, HOT);
+            let at = to_view(renzora_shape_2d::curve::bezier(&c, t));
+            gizmos.circle_2d(Isometry2d::from_translation(at), POINT_PX * px, HOT);
         } else if let (Some(a), Some(b)) = (shape.points.get(edge), shape.points.get((edge + 1) % shape.points.len().max(1))) {
-            let at = to_world(a.lerp(*b, t));
-            gizmos.circle_2d(Isometry2d::from_translation(at), POINT_PX * world_per_px, HOT);
+            let at = to_view(a.lerp(*b, t));
+            gizmos.circle_2d(Isometry2d::from_translation(at), POINT_PX * px, HOT);
         }
     }
-    for (g, local, anchor) in grabs(&shape, selected, tool) {
-        let at = to_world(local);
+    for (g, local, anchor) in list {
+        let at = to_view(local);
         let lit = hot == Some(g)
             || matches!((g, hot), (Grab::Point(i), Some(Grab::Pull(j))) if i == j)
             || matches!(g, Grab::Point(i) if selected == Some(i));
@@ -508,15 +607,15 @@ fn shape_handles(
         match g {
             Grab::Handle { .. } => {
                 if let Some(anchor) = anchor {
-                    gizmos.line_2d(to_world(anchor), at, HANDLE);
+                    gizmos.line_2d(to_view(anchor), at, HANDLE);
                 }
-                gizmos.circle_2d(iso, HANDLE_PX * world_per_px, if hot == Some(g) { HOT } else { HANDLE });
+                gizmos.circle_2d(iso, HANDLE_PX * px, if hot == Some(g) { HOT } else { HANDLE });
             }
             Grab::Midpoint(_) => {
-                gizmos.circle_2d(iso, MIDPOINT_PX * world_per_px, color);
+                gizmos.circle_2d(iso, MIDPOINT_PX * px, color);
             }
             Grab::Point(i) => {
-                let r = POINT_PX * world_per_px;
+                let r = POINT_PX * px;
                 match shape.curve(i).mode {
                     PointMode::Sharp => {
                         gizmos.rect_2d(iso, Vec2::splat(r * 2.0), color);
@@ -535,7 +634,7 @@ fn shape_handles(
                 }
             }
             Grab::Size(_) | Grab::Pull(_) | Grab::Outline { .. } => {
-                gizmos.circle_2d(iso, POINT_PX * world_per_px, color);
+                gizmos.circle_2d(iso, POINT_PX * px, color);
             }
         }
     }
@@ -580,7 +679,7 @@ mod tests {
 
     #[test]
     fn a_polygon_has_a_point_and_a_halfway_dot_per_edge() {
-        let h = grabs(&triangle(), None, ShapeTool::Edit);
+        let h = grabs(&triangle(), false, None, ShapeTool::Edit);
         assert_eq!(h.len(), 6);
         assert_eq!((h[3].0, h[3].1), (Grab::Midpoint(0), Vec2::new(5.0, 0.0)));
     }
@@ -589,7 +688,7 @@ mod tests {
     fn a_selected_curved_point_shows_its_handles_first() {
         let mut s = triangle();
         s.set_mode(0, PointMode::Smooth);
-        let h = grabs(&s, Some(0), ShapeTool::Edit);
+        let h = grabs(&s, false, Some(0),ShapeTool::Edit);
         assert!(matches!(h[0].0, Grab::Handle { point: 0, out: false }));
         assert!(matches!(h[1].0, Grab::Handle { point: 0, out: true }));
         // Its sharp neighbours have no handles to show.
@@ -623,9 +722,9 @@ mod tests {
     fn the_delete_tool_grabs_points_only_and_the_add_tool_has_no_halfway_dots() {
         let mut s = triangle();
         s.set_mode(0, PointMode::Smooth);
-        let delete = grabs(&s, Some(0), ShapeTool::Delete);
+        let delete = grabs(&s, false, Some(0),ShapeTool::Delete);
         assert!(delete.len() == 3 && delete.iter().all(|g| matches!(g.0, Grab::Point(_))));
-        let add = grabs(&s, Some(0), ShapeTool::Add);
+        let add = grabs(&s, false, Some(0),ShapeTool::Add);
         assert!(!add.iter().any(|g| matches!(g.0, Grab::Midpoint(_))));
         assert!(add.iter().any(|g| matches!(g.0, Grab::Handle { .. })));
     }
@@ -644,9 +743,18 @@ mod tests {
     #[test]
     fn size_handles_resize_about_the_centre() {
         let mut s = Shape2d { size: Vec2::new(10.0, 10.0), ..default() };
-        assert_eq!(grabs(&s, None, ShapeTool::Edit).len(), 8);
+        assert_eq!(grabs(&s, false, None, ShapeTool::Edit).len(), 8);
         let mut d = Drag { entity: Entity::PLACEHOLDER, grab: Grab::Size(Vec2::new(1.0, 0.0)), before: s.clone(), pulled: false, start: Vec2::ZERO };
         drag_to(&mut s, &mut d, Vec2::new(-30.0, 99.0), Vec2::new(-30.0, 99.0), false, 3.0);
         assert_eq!(s.size, Vec2::new(60.0, 10.0));
+    }
+
+    /// A UI element's shape is sized by its box: no size handles of its own,
+    /// but its points are still there to drag once it is a polygon.
+    #[test]
+    fn an_outline_only_shape_has_points_but_no_size_handles() {
+        let s = Shape2d { size: Vec2::new(10.0, 10.0), ..default() };
+        assert!(grabs(&s, true, None, ShapeTool::Edit).is_empty());
+        assert!(!grabs(&triangle(), true, None, ShapeTool::Edit).is_empty());
     }
 }

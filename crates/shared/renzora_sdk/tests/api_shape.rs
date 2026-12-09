@@ -59,7 +59,10 @@ mod geometry {
 mod drawing {
     use super::{bevy, renzora};
     use bevy::prelude::*;
-    use renzora::shape::{Shape2d, ShapeBuildSet, ShapeClip, ShapeLateBuildSet, ShapeRenderer, ShapeTexture};
+    use renzora::shape::{
+        Shape2d, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeLateBuildSet, ShapeOutlineOnly, ShapePointsEditing,
+        ShapeRenderer, ShapeTexture,
+    };
 
     fn portrait(commands: &mut Commands, picture: Handle<Image>, window: Rect) {
         let mut frame = Shape2d::rect(Vec2::new(128.0, 128.0));
@@ -76,5 +79,18 @@ mod drawing {
     fn ordering(app: &mut App) {
         app.add_systems(PostUpdate, (|| {}).before(ShapeBuildSet));
         app.add_systems(PostUpdate, (|| {}).after(TransformSystems::Propagate).before(ShapeLateBuildSet));
+    }
+
+    /// A shape its owner draws, placed for the point editor by hand.
+    fn outline(commands: &mut Commands, entity: Entity, at: Vec2) {
+        commands.entity(entity).insert((
+            ShapeOutlineOnly,
+            ShapeFrame { to_world: GlobalTransform::from_translation(at.extend(0.0)), drawn_on: None },
+        ));
+    }
+
+    /// Whether the point editor is open on an outline.
+    fn editing_points(q: Query<(), With<ShapePointsEditing>>, entity: Entity) -> bool {
+        q.contains(entity)
     }
 }

@@ -92,6 +92,9 @@ fn glowing_button() -> Shape2d {
 | `renzora::shape::ShapeClip` | component | A world-space rectangle the shape is cut to, edges smoothed. Not saved |
 | `renzora::shape::ShapeBuildSet` | system set | Where shapes are turned into meshes and materials, in `PostUpdate` before transforms propagate. Change a `Shape2d` before it to see the change the same frame |
 | `renzora::shape::ShapeLateBuildSet` | system set | A second build pass late in `PostUpdate`, before asset events go out. A system that can only change a `Shape2d` after transforms propagate (for example from a UI layout) orders itself before this one to still see the change the same frame. A shape is built at most once a frame |
+| `renzora::shape::ShapeOutlineOnly` | component | The shape is only an outline its owner draws (a game UI element's box is painted in it). The renderer builds nothing for it, and the Shape 2D card shows only its kind, corners and points. Not saved |
+| `renzora::shape::ShapeFrame` | component | `to_world`: where a shape whose entity has no `Transform` sits in the 2D view, used by the point editor. `drawn_on`: the render layers and world scale of the camera that draws its owner, so the handles are drawn over it. Not saved |
+| `renzora::shape::ShapePointsEditing` | component | On an outline-only shape while its points are being edited (Edit Points on the Shape 2D card). Its points show only then; removing it ends the editing, which is when game UI fits the element's box to the outline. Editor state, not saved |
 | `renzora::shape::ShapeRenderer` | resource | Present when the shape renderer is installed. Game UI is drawn with shapes only when it is |
 
 ```rust

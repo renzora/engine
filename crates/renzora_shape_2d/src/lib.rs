@@ -40,8 +40,8 @@ use bevy::prelude::*;
 // them here working.
 pub use renzora_shape_api::{curve, outline, style};
 pub use renzora_shape_api::{
-    GradientKind, GradientStop, PointCurve, PointMode, Shape2d, Shape2dKind, ShapeBuildSet, ShapeClip, ShapeGlow, ShapeLateBuildSet,
-    ShapeGradient, ShapeShadow, ShapeStroke, ShapeTexture, StrokeAlign, MAX_GRADIENT_STOPS, MAX_SHADOWS,
+    GradientKind, GradientStop, PointCurve, PointMode, Shape2d, Shape2dKind, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeGlow, ShapeLateBuildSet, ShapeOutlineOnly,
+    ShapeGradient, ShapePointsEditing, ShapeShadow, ShapeStroke, ShapeTexture, StrokeAlign, MAX_GRADIENT_STOPS, MAX_SHADOWS,
 };
 
 pub use material::{ShapeMaterial, ShapeParams};

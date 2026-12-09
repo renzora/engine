@@ -926,8 +926,8 @@ fn apply_xnode_to(
             None => {
                 warn!(
                     "renzora_ember: shape=\"{spec}\" is not a shape; expected rect, hexagon, \
-                     hexagon flat, diamond, octagon, chamfer <px>, skew <deg>, polygon <sides> \
-                     or star <points>"
+                     hexagon flat, diamond, octagon, ellipse, chamfer <px>, skew <deg>, \
+                     polygon <sides>, star <points> or polygon(<x>% <y>%, ...)"
                 );
                 None
             }

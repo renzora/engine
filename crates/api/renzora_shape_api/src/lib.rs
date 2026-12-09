@@ -280,6 +280,45 @@ pub struct ShapeBuildSet;
 #[derive(bevy::ecs::schedule::SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ShapeLateBuildSet;
 
+/// On an entity whose [`Shape2d`] is only an outline, drawn by whatever owns
+/// the entity rather than by the shape renderer. A game UI element is one: its
+/// shape says what outline the box is painted in, and the box's own fill,
+/// border, glow and hover colours are the paint.
+///
+/// The renderer builds no mesh for such a shape and the Shape 2D card hides
+/// its paint and its size (the owner decides how large it is), leaving the
+/// outline and its points. Not reflected and never saved: the owner puts it
+/// back when the entity is loaded.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct ShapeOutlineOnly;
+
+/// Where a shape whose entity has no `Transform` sits in the 2D world, for
+/// the point editor, which uses it in place of the entity's `GlobalTransform`.
+/// Kept up to date by the owner (game UI writes it for an element's shape
+/// each frame); not reflected and never saved.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct ShapeFrame {
+    /// From the shape's own units to the 2D view's world units.
+    pub to_world: GlobalTransform,
+    /// The camera that draws the owner, when it is not the 2D view's own: its
+    /// render layers, and how many of its world units one of the 2D view's
+    /// is. The editor draws the shape's handles with that camera too, since
+    /// the 2D view's would draw them underneath what they edit.
+    pub drawn_on: Option<(bevy::camera::visibility::RenderLayers, f32)>,
+}
+
+/// On an outline-only shape while its points are being edited in the 2D view.
+///
+/// Such a shape's points show only in this mode, entered from the Shape 2D
+/// card's Edit Points: a UI element is mostly moved and resized as a box, and
+/// points over its box handles would be in the way. The owner hides its own
+/// selection chrome while it is here, and is told the editing is over by the
+/// marker's removal (selecting something else, Done on the card, `Esc` or
+/// `Enter`), which is when game UI fits the element's box to its outline.
+/// Editor state only: never reflected or saved.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct ShapePointsEditing;
+
 /// Present when a renderer for [`Shape2d`] is installed. Without it a shape is
 /// data a scene can carry but nothing draws, which is the state of a dedicated
 /// server or an export that left 2D rendering out, and a system that would

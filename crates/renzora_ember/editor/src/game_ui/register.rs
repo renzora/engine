@@ -18,7 +18,7 @@ use renzora_editor_api::AppEditorExt;
 use renzora_ember::game_ui::components::{self};
 use renzora_ember::game_ui::{UiCanvas, UiWidget, UiWidgetType};
 
-use crate::game_ui::{canvas, canvas_render, ui_inspector as inspector};
+use crate::game_ui::{canvas, canvas_render, scene_ui, ui_inspector as inspector};
 
 /// Phosphor icon *name* (kebab-case) for a widget type. Replaces the old
 /// `UiWidgetType::icon()` inherent method (which lived in `renzora_game_ui`
@@ -66,6 +66,9 @@ pub fn register_game_ui_editor(app: &mut App) {
 
     register_ui_presets(app);
     app.init_resource::<canvas::UiCanvasPreviewEnabled>();
+    app.init_resource::<scene_ui::PointsBeforeEditing>()
+        .add_observer(scene_ui::note_points_before_editing)
+        .add_observer(scene_ui::fit_after_point_editing);
 
     core_inspectors(app);
     style_inspectors(app);

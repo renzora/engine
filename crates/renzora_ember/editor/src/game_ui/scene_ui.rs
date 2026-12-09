@@ -340,6 +340,118 @@ pub(crate) fn commit_layout(world: &mut World, entity: Entity, gesture: Gesture)
     renzora_undo::record_component_change(world, entity, Some(before), "Edit UI Element", None);
 }
 
+/// The outline as it was when the editing of its points began, which the
+/// point editing bar's ✕ puts back.
+#[derive(Resource, Default)]
+pub(crate) struct PointsBeforeEditing(Option<(Entity, renzora_shape_api::Shape2d)>);
+
+/// Note the outline as the editing of its points begins.
+pub(crate) fn note_points_before_editing(
+    trigger: On<Add<renzora_shape_api::ShapePointsEditing>>,
+    shapes: Query<&renzora_shape_api::Shape2d>,
+    mut start: ResMut<PointsBeforeEditing>,
+) {
+    start.0 = shapes.get(trigger.entity).ok().map(|s| (trigger.entity, s.clone()));
+}
+
+/// Put an outline back as it was when the editing of its points began, as one
+/// undo step. The steps of the editing itself stay on the stack beneath it.
+pub(crate) fn restore_points_before_editing(world: &mut World, entity: Entity) {
+    let start = world.get_resource_mut::<PointsBeforeEditing>().and_then(|mut s| s.0.take());
+    let Some((_, shape)) = start.filter(|(e, _)| *e == entity) else { return };
+    let before = world.get::<renzora_shape_api::Shape2d>(entity).cloned();
+    if before.as_ref().is_none_or(|b| *b == shape) {
+        return;
+    }
+    world.entity_mut(entity).insert(shape);
+    renzora_undo::record_component_change(world, entity, before, "Cancel point edits", None);
+}
+
+/// When the editing of a scene node's outline points ends (see
+/// `ShapePointsEditing`), fit its box to the outline.
+pub(crate) fn fit_after_point_editing(
+    trigger: On<Remove<renzora_shape_api::ShapePointsEditing>>,
+    mut commands: Commands,
+) {
+    let entity = trigger.entity;
+    commands.queue(move |w: &mut World| fit_box_to_outline(w, entity));
+}
+
+/// Fit a scene node's box to its outline after its points were dragged, so a
+/// point dragged outside the box is inside it again (see
+/// `element_shape::fit_box_to_outline` for why that matters). The outline
+/// stays where it was drawn; the box moves and resizes round it, and both
+/// changes are one undo step.
+///
+/// Only a box placed by coordinates (`position: absolute` with `left` and
+/// `top` in pixels, unturned and unscaled) is fitted. One laid out by its
+/// parent cannot be moved by a fit, and resizing it alone would shift the
+/// outline off where it was drawn.
+fn fit_box_to_outline(world: &mut World, entity: Entity) {
+    use renzora_ember::game_ui::element_shape;
+    let (Some(shape), Some(before), Some(node), Some(computed)) = (
+        world.get::<renzora_shape_api::Shape2d>(entity).cloned(),
+        world.get::<UiMarkup>(entity).cloned(),
+        world.get::<Node>(entity).cloned(),
+        world.get::<bevy::ui::ComputedNode>(entity),
+    ) else {
+        return;
+    };
+    let logical = computed.size() * computed.inverse_scale_factor();
+    let (PositionType::Absolute, Val::Px(left), Val::Px(top)) = (node.position_type, node.left, node.top) else {
+        return;
+    };
+    if world.get::<UiTransform>(entity).is_some_and(|t| t.rotation != Rot2::IDENTITY || t.scale != Vec2::ONE) {
+        return;
+    }
+    let Some(fit) = element_shape::fit_box_to_outline(&shape, logical) else { return };
+    let left = Val::Px(left + fit.shift.x + (logical.x - fit.size.x) * 0.5);
+    let top = Val::Px(top + fit.shift.y + (logical.y - fit.size.y) * 0.5);
+    // A size given as a share of the parent stays one, grown or shrunk by
+    // the same amount as the box.
+    let length = |old: Val, new: f32, was: f32| match old {
+        Val::Percent(p) if was > 0.0 => Val::Percent(p * new / was),
+        _ => Val::Px(new),
+    };
+    let width = length(node.width, fit.size.x, logical.x);
+    let height = length(node.height, fit.size.y, logical.y);
+
+    let mut markup = before.clone();
+    for (key, v) in [("left", left), ("top", top), ("width", width), ("height", height)] {
+        if let Some(s) = val_attr(v) {
+            markup.set(key, s);
+        }
+    }
+    if let Some(mut n) = world.get_mut::<Node>(entity) {
+        n.left = left;
+        n.top = top;
+        n.width = width;
+        n.height = height;
+    }
+    world.entity_mut(entity).insert((fit.shape.clone(), markup.clone()));
+
+    let label = "Fit UI element to shape";
+    let cmds: Vec<Box<dyn renzora_undo::UndoCommand>> = vec![
+        Box::new(renzora_undo::ComponentChangeCmd {
+            entity,
+            before: Some(shape),
+            after: Some(fit.shape),
+            label: label.into(),
+            after_restore: None,
+        }),
+        Box::new(renzora_undo::ComponentChangeCmd {
+            entity,
+            before: Some(before),
+            after: Some(markup),
+            label: label.into(),
+            after_restore: None,
+        }),
+    ];
+    let ctx = renzora_undo::active_context(world);
+    renzora_undo::record(world, ctx.clone(), Box::new(renzora_undo::CompoundCmd { label: label.into(), cmds }));
+    renzora_undo::seal(world, &ctx);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

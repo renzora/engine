@@ -7181,6 +7181,7 @@ dependencies = [
  "renzora_ember",
  "renzora_project_api",
  "renzora_scene_api",
+ "renzora_shape_api",
  "renzora_shell_api",
  "renzora_undo",
  "renzora_viewport_api",

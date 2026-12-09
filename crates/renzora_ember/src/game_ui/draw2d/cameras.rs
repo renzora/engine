@@ -174,6 +174,14 @@ impl GameUiLayoutCameras {
         existing == source || self.source_of(existing) == Some(source)
     }
 
+    /// The layout detail of the world pair drawing on `layer` (see
+    /// [`GameUiWorldView`]), or `None` when that layer's UI is drawn over a
+    /// camera's picture instead of in the 2D world. A UI box's world position
+    /// divided by this is where it sits in the 2D view's world.
+    pub(crate) fn world_detail(&self, layer: usize) -> Option<f32> {
+        self.pairs.iter().find(|p| p.layer == layer).and_then(|p| p.world.as_ref()).map(|w| w.detail)
+    }
+
     fn is_ours(&self, e: Entity) -> bool {
         self.pairs.iter().any(|p| {
             p.layout == e || p.draw == e || p.world.as_ref().is_some_and(|w| w.image_camera == e)

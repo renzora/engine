@@ -10,6 +10,7 @@ renzora_shell_api = { path = "../../api/renzora_shell_api" }
 renzora_viewport_api = { path = "../../api/renzora_viewport_api" }
 renzora_scene_api = { path = "../../api/renzora_scene_api" }
 renzora_project_api = { path = "../../api/renzora_project_api" }
+renzora_shape_api = { path = "../../api/renzora_shape_api" }
 bevy = { workspace = true }
 renzora_ember = { path = ".." }
 renzora_undo = { path = "../../renzora_undo" }

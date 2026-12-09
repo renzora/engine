@@ -81,9 +81,28 @@ Every box is a rectangle unless you give it a `shape`. A shaped box keeps its si
 | `skew 14deg` | A slanted tab or banner; a negative angle leans the other way |
 | `polygon 5` | A regular polygon with that many sides (3 to 16) |
 | `star 5` / `star 5 40%` | A star with that many points (3 to 8), and how deep its notches go |
+| `ellipse` | The oval that fills the box (a circle when the box is square) |
+| `polygon(50% 0%, 100% 100%, 0% 100%)` | Any outline, written as in CSS `clip-path`: each point as percentages of the box across and down from its top-left corner |
 | `rect` | A plain box, useful for the glow and gradient frame below |
 
 `border_radius` rounds a shape's corners. Hover and press colours work on shapes too.
+
+#### Editing a shape's points
+
+A UI element with a `shape` has a **Shape 2D** card in the Inspector. The card holds the element's outline: its kind, its corner rounding and cuts, and its points. The element's own colours, border, glow and shadow still paint it, so the card shows no paint settings. You can also add a Shape 2D card to any UI element that has no `shape`.
+
+To bend an outline into something of your own, select the element in the 2D view, press **Edit Points** on its Shape 2D card or pick one of the point tools on the viewport toolbar (Edit, Add Point, Curve, Delete Point), then drag the points as you would on any 2D shape. Until then the point tools show but none is lit, and the element moves and resizes as a box. You can add points on an edge, curve them, or remove them. While you edit, the element's selection box, its handles and the hover outlines are hidden, and a click inside the box that misses every point does nothing, so a near miss never drags the element away. A small bar above the outline has a ✓, which keeps your edits, and a ✕, which puts the outline back as it was when you pressed Edit Points (as one undo step). Its size still comes from the layout: the points stretch with the box, so a button whose label grows keeps its outline.
+
+Editing ends when you press ✓ or ✕, **Done Editing Points** on the card, `Esc` or `Enter`, or select something else. The element's box is then fitted to the outline: a point dragged outside the box grows it, so the new part can be clicked and the layout makes room for it, and the outline stays exactly where you left it. The fit is its own undo step. Only an element placed by coordinates (`position="absolute"` with `left` and `top` in pixels, not rotated or scaled) is fitted; one laid out by its parent keeps its box.
+
+The HTML view writes an edited outline back as `polygon(...)`. A curved point is followed by how it bends: `auto`, or `smooth`/`corner` and its two handles as percentages (`in x, in y, out x, out y`):
+
+```html
+<button width="200px" height="60px" background="#2563EB"
+        shape="polygon(0% 0%, 100% 0%, 90% 100% auto, 10% 100% auto)">
+    <text>Play</text>
+</button>
+```
 
 A few attributes work on any box, shaped or not:
 

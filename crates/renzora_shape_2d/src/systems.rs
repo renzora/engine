@@ -10,7 +10,7 @@ use renzora_scene_api::{PickBounds2d, PickOutline2d};
 
 use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
 use crate::mesh::shape_mesh;
-use crate::{Shape2d, ShapeBuildSet, ShapeClip, ShapeLateBuildSet, ShapeTexture};
+use crate::{Shape2d, ShapeBuildSet, ShapeClip, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture};
 
 /// The mesh and material this entity's shape owns.
 ///
@@ -39,15 +39,15 @@ pub(crate) fn register(app: &mut App) {
         // renderer a frame late, which is the delay this pass exists to remove.
         .configure_sets(PostUpdate, ShapeLateBuildSet.after(ShapeBuildSet).before(AssetEventSystems))
         .add_systems(PostUpdate, (build_shapes.in_set(ShapeBuildSet), build_shapes.in_set(ShapeLateBuildSet)))
-        .add_observer(on_shape_removed);
+        .add_observer(on_shape_removed)
+        .add_observer(on_outline_only);
 }
 
-type Unbuilt = Or<(
-    Changed<Shape2d>,
-    Without<ShapeHandles>,
-    Changed<ShapeTexture>,
-    Changed<ShapeClip>,
-)>;
+type Unbuilt = (
+    Or<(Changed<Shape2d>, Without<ShapeHandles>, Changed<ShapeTexture>, Changed<ShapeClip>)>,
+    // Its owner draws it (see `ShapeOutlineOnly`).
+    Without<ShapeOutlineOnly>,
+);
 
 /// Rebuild the mesh and material of every shape that changed or has none yet.
 fn build_shapes(
@@ -146,6 +146,16 @@ fn load_texture(asset_server: &AssetServer, path: &str, filter: TextureFilter) -
 /// Take away what the shape put on the entity when the shape goes, so a
 /// removed Shape 2D card does not leave its last mesh drawn.
 fn on_shape_removed(trigger: On<Remove<Shape2d>>, mut commands: Commands) {
+    if let Ok(mut ec) = commands.get_entity(trigger.entity) {
+        ec.try_remove::<(Mesh2d, MeshMaterial2d<ShapeMaterial>, ShapeHandles, PickOutline2d, PickBounds2d)>();
+    }
+}
+
+/// Take away a mesh built before the entity's owner said it draws the shape
+/// itself: a scene can bring the shape in a frame ahead of the marker. The
+/// picking outline goes too, or the 2D picker would select the entity by a
+/// shape it never shows.
+fn on_outline_only(trigger: On<Add<ShapeOutlineOnly>>, mut commands: Commands) {
     if let Ok(mut ec) = commands.get_entity(trigger.entity) {
         ec.try_remove::<(Mesh2d, MeshMaterial2d<ShapeMaterial>, ShapeHandles, PickOutline2d, PickBounds2d)>();
     }

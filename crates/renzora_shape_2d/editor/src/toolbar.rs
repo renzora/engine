@@ -11,12 +11,16 @@
 //!
 //! They show only while one shape is selected in the 2D view, so the strip
 //! stays short the rest of the time.
+//!
+//! A UI element's outline shows its points only while they are being edited
+//! (`ShapePointsEditing`), so on one of those any of these buttons starts the
+//! editing, and none reads as active until it has.
 
 use bevy::prelude::*;
 
 use renzora_editor_api::{AppEditorExt, EditorSelection, ToolEntry, ToolSection};
 use renzora_project_api::PlayModeState;
-use renzora_shape_2d::{Shape2d, Shape2dKind};
+use renzora_shape_2d::{Shape2d, Shape2dKind, ShapeOutlineOnly, ShapePointsEditing};
 use renzora_viewport_api::{ViewportSettings, ViewportView};
 
 use crate::edit::ShapeTool;
@@ -45,12 +49,34 @@ fn has_points(world: &World) -> bool {
     selected_shape(world).is_some_and(|(_, s)| s.kind == Shape2dKind::Polygon)
 }
 
+/// Whether the selected shape's points are out to be worked on. A shape of
+/// its own always has them out; an outline (a UI element's) only while they
+/// are being edited (`ShapePointsEditing`), so until then no point tool reads
+/// as active beside the Select tool.
+fn points_out(world: &World) -> bool {
+    selected_shape(world).is_some_and(|(e, _)| {
+        world.get::<ShapeOutlineOnly>(e).is_none() || world.get::<ShapePointsEditing>(e).is_some()
+    })
+}
+
+/// Picking a point tool, or Edit Points, on a selected outline starts the
+/// editing of its points: the tool is a request to work on them.
+fn start_editing_outline(world: &mut World) {
+    let outline = selected_shape(world).map(|(e, _)| e).filter(|e| world.get::<ShapeOutlineOnly>(*e).is_some());
+    if let Some(entity) = outline {
+        world.entity_mut(entity).insert(ShapePointsEditing);
+    }
+}
+
 fn tool(id: &'static str, icon: &'static str, tooltip: &'static str, order: i32, which: ShapeTool) -> ToolEntry {
     ToolEntry::new(id, icon, tooltip, SECTION)
         .order(order)
         .visible_if(has_points)
-        .active_if(move |w| w.get_resource::<ShapeTool>().is_some_and(|t| *t == which))
-        .on_activate(move |w| w.insert_resource(which))
+        .active_if(move |w| points_out(w) && w.get_resource::<ShapeTool>().is_some_and(|t| *t == which))
+        .on_activate(move |w| {
+            w.insert_resource(which);
+            start_editing_outline(w);
+        })
 }
 
 pub(crate) fn register(app: &mut App) {
@@ -103,6 +129,7 @@ pub(crate) fn register(app: &mut App) {
                 }
                 w.insert_resource(ShapeTool::Edit);
                 renzora_undo::record_component_change(w, entity, before, "Edit shape points", None);
+                start_editing_outline(w);
             }),
     );
 }

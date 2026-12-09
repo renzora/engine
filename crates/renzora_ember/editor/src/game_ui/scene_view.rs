@@ -193,7 +193,9 @@ fn fit_to_viewport(
 fn claim_pointer(
     state: Res<NativeCanvasState>,
     hit: Query<&UiCursor, With<CanvasHitLayer>>,
-    handles: Query<&UiInteraction, With<CanvasHandle>>,
+    // The point editing bar's buttons too, or a press on one also reached the
+    // scene behind it.
+    handles: Query<&UiInteraction, Or<(With<CanvasHandle>, With<crate::game_ui::overlay::PointEditButton>)>>,
     selection: Option<Res<EditorSelection>>,
     mut hover: ResMut<OverlayHover2d>,
 ) {
