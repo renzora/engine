@@ -8,9 +8,9 @@ If you have ever written a web page this will feel familiar. If you haven't, the
 
 1. Right-click in the **Assets** panel and choose **New > UI Template**. Name it, for example `hud.html`. The new file already holds a starter `<template>` to build on.
 2. In the **Hierarchy**, click **Add Entity** and pick **UI Canvas**.
-3. With the canvas selected, find **UI Template** in the Inspector and pick your file in the **Template** slot. (Or press **+** in the empty slot to create a new template named after the canvas, in your project's `ui/` folder.)
+3. With the canvas selected, find **UI Template** in the Inspector and pick your file in the **Import HTML** slot. (Or press **+** in the empty slot to create a new template named after the canvas, in your project's `ui/` folder.)
 
-The UI appears in the viewport. Open the template in the code editor, change some text, save, and the UI rebuilds straight away.
+The UI appears in the viewport, and its elements appear under the canvas in the **Hierarchy**. Importing copies the file into the scene: from then on you change the UI there (select an element, or press **Edit as HTML**), and editing the `.html` file does not change the canvas. **Ctrl+Z** takes an import back.
 
 ![A selected UI Canvas in the Inspector, with a template in the UI Template slot](/docs/r1-alpha8/images/ui-canvas-inspector.png)
 
@@ -487,11 +487,14 @@ UI does not have to live in a template file. Each element can be an entity in yo
 
 Such an element still speaks markup. It keeps its own tag, attributes and text (the same ones a template uses), and everything a template can do works on it: `{{ }}` values, `on_press`, `hover:` colours, shapes, glow, gauges. Change an attribute in the Inspector and the element rebuilds from it. A text element's words are in its **Text** section, shown as written, so a `{{ Name }}` stays a `{{ Name }}` there.
 
-There are three ways to get UI into the scene:
+There are four ways to get UI into the scene:
 
 - **Add from the palette.** With nothing selected, or a scene element selected, clicking or dragging a widget from **UI Widgets** adds it to the scene. With a template's element selected it still goes into that template's file.
-- **Open an older scene.** A canvas saved with a template becomes elements in the scene when the scene opens, with its `<property>` defaults filled in, and stops reading the file. The file itself is left alone, and the scene file only changes when you save it. A template that uses something scene UI cannot do yet (see below) stays a template, and the Console says why.
-- **Convert a template.** Pick a template in a canvas's **Template** slot and it shows as a template, as before. Press **Convert to Entities** in the same section to turn it into elements in the scene. **Ctrl+Z** turns it back.
+- **Import a template.** Pick a `.html` in a canvas's **Import HTML** slot, or drop one on the viewport. Its elements are added to the canvas, with its `<property>` defaults filled in.
+- **Open an older scene.** A canvas saved with a template becomes elements in the scene when the scene opens, in the editor and in a game alike. The file itself is left alone, and the scene file only changes when you save it.
+- **Open one from a script.** `hui_spawn` with a `.html` opens a new canvas and imports the template into it.
+
+A template that uses something scene UI cannot do yet (see below) is not imported: the canvas shows it as a live template, read from the file, and the Console says why.
 
 Moving, resizing or turning an element in the viewport writes `left`, `top`, `width`, `height` or `rotate` into it when you let go, and **Ctrl+Z** undoes it. Dragging an element that sits in a row or column moves it to a new place among its siblings, the same as reordering it in the Hierarchy.
 

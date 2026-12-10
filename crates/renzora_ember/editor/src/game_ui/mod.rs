@@ -151,6 +151,12 @@ impl Plugin for GameUiEditorPlugin {
             // switching canvases lags a frame behind the selection.
             (geometry::snapshot_widgets, geometry::track_hover).chain().after(sync_active_canvas).run_if(in_state(SplashState::Editor)).run_if(any_with_component::<CanvasHitLayer>),
         );
+        // panel-systems-ungated: runs only while an Import HTML pick is waiting
+        app.add_systems(
+            Update,
+            scene_ui::import_picked_templates
+                .run_if(any_with_component::<scene_ui::PendingImportPick>),
+        );
         toolbar::register(app);
         overlay::register(app);
         interaction::register(app);
@@ -158,16 +164,6 @@ impl Plugin for GameUiEditorPlugin {
         particle_drop::register(app);
         scene_view::register(app);
         html_view::register(app);
-        // panel-systems-ungated: reads the scene as it arrives, whatever is on screen
-        app.init_resource::<scene_ui::PendingConversions>().add_systems(
-            Update,
-            (
-                scene_ui::queue_arrived_canvases,
-                scene_ui::convert_loaded_templates
-                    .run_if(|p: Res<scene_ui::PendingConversions>| !p.0.is_empty()),
-            )
-                .chain(),
-        );
     }
 }
 

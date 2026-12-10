@@ -589,6 +589,19 @@ pub(super) fn apply_xnode_to(
     // The glow a shape is made with: its own, widened to the hover glow's
     // reach, or a clear one that a hover glow fades into.
     let shape_glow = glow_reach.map(|r| (r, glow.map_or(Color::NONE, |(_, c)| c)));
+    // A free outline, `polygon(...)`, is drawn from the element's `Shape2d`
+    // (see `game_ui::element_shape`). A scene element is given one from its
+    // markup; a box a template builds has no markup to be given it from, so
+    // it gets it here, or it draws its rectangle. That is also how a world
+    // sign's copy of its scene UI keeps the outlines the scene shows, since
+    // the copy is built as a template.
+    if !ctx.scene_node {
+        if let Some(outline) = defs.get("shape").and_then(|s| crate::game_ui::element_shape::outline_from_spec(s)) {
+            if outline.kind == renzora_ui_api::shape::Shape2dKind::Polygon {
+                ec.insert(outline);
+            }
+        }
+    }
     let box_shape = match defs.get("shape") {
         Some(spec) => match shape::ShapeKind::parse(spec) {
             Some(kind) => {

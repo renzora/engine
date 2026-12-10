@@ -1,5 +1,12 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 20:23
+- fix(ui): a world-space canvas and a template draw free polygon outlines (`shape="polygon(...)"`) instead of a rectangle
+
+## 2026-12-10 19:49
+- feat(ui): a `.html` template given to a canvas is imported as UI elements in the scene, in the editor and in a game, including templates opened with `hui_spawn`
+- feat(ui): the canvas inspector's Template slot is now Import HTML, an undoable import, and the Convert to Entities button is gone
+
 ## 2026-12-10 19:31
 - feat(ui): a world-space canvas shows the UI elements under it, so a canvas built in the editor can be switched to world space, and saved world canvases convert to elements on load
 

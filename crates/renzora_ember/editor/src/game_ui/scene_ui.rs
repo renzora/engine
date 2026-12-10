@@ -7,6 +7,9 @@
 //! `Node` while the mouse is down, because rebuilding from markup every frame
 //! of a drag is wasted work, and write the result into the markup once on
 //! release ([`commit_layout`]).
+//!
+//! A `.html` file comes into the scene by import ([`import_template`]); after
+//! that the file is not read for this UI again.
 
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
@@ -68,169 +71,107 @@ pub(crate) fn insert(world: &mut World, parent: Entity, index: Option<usize>, ht
     }
 }
 
-/// Turn the template a canvas shows into scene nodes under it, and stop the
-/// canvas loading the file. One undo step: undo takes the nodes away and puts
-/// the template back.
+/// Import the `.html` at `path` into `canvas` as UI elements, after what it
+/// already holds, and select them. One undo step, which takes them away.
 ///
-/// The `.html` is left as it is on disk. After this the scene is the record of
-/// this UI and the file is no longer read for it.
-pub(crate) fn convert_template_to_entities(world: &mut World, canvas: Entity) {
-    use renzora_ember::game_ui::HtmlTemplatePath;
-    let before_path = world.get::<HtmlTemplatePath>(canvas).cloned();
-    let made = match convert(world, canvas) {
-        Ok(Some(made)) if made.is_empty() => return,
-        Ok(Some(made)) => made,
-        Ok(None) => {
-            console_warn("The template has not loaded yet, so it cannot become scene entities; try again in a moment.");
-            return;
-        }
+/// Read from disk rather than through the asset server, so it happens on the
+/// press and not a few frames later, which is what lets it be an ordinary
+/// spawn on the undo stack. Giving the canvas the path instead would have the
+/// runtime import it later, outside any undo step, and a redo of that field
+/// change would import a second copy.
+pub(crate) fn import_template(world: &mut World, canvas: Entity, path: &str) {
+    let Some(html) = template_html(world, path) else {
+        console_warn(format!("Import HTML: `{path}` could not be read"));
+        return;
+    };
+    match renzora_ember::markup::scene_node::unsupported_in_scene(&html, world.resource::<AssetServer>()) {
         Err(err) => {
-            console_warn(format!("Convert to Entities: {err}"));
+            console_warn(format!("Import HTML: `{path}` does not parse: {err}"));
             return;
         }
-    };
-    let mut cmds: Vec<Box<dyn renzora_undo::UndoCommand>> = Vec::new();
-    cmds.push(Box::new(renzora_undo::ComponentChangeCmd {
-        entity: canvas,
-        before: before_path,
-        after: None,
-        label: "Convert to Entities".into(),
-        after_restore: Some(remove_template_build),
-    }));
-    if let Some(spawned) = renzora_undo::spawned_cmd(world, &made, "Convert to Entities") {
-        cmds.push(Box::new(spawned));
-    }
-    let ctx = renzora_undo::active_context(world);
-    renzora_undo::record(world, ctx.clone(), Box::new(renzora_undo::CompoundCmd { label: "Convert to Entities".into(), cmds }));
-    renzora_undo::seal(world, &ctx);
-    if let Some(sel) = world.get_resource::<EditorSelection>() {
-        sel.set_multiple(made);
-    }
-}
-
-/// A template's text: read from the project when the file is there, so a
-/// conversion does not wait on the asset server, else from the loaded asset
-/// (an engine template beside the executable). `Ok(None)` while it is
-/// loading, an error when it cannot be found at all.
-fn template_html(world: &World, path: &str) -> Result<Option<String>, String> {
-    if let Some(project) = world.get_resource::<renzora_project_api::CurrentProject>() {
-        if let Ok(html) = std::fs::read_to_string(project.path.join(path)) {
-            return Ok(Some(html));
+        Ok(Some(tag)) => {
+            // It still works as a live template, which the runtime builds when
+            // a canvas holds the path; that link is a field change like any
+            // other, so it undoes with the canvas's snapshot.
+            console_warn(format!(
+                "`{path}` uses <{tag}>, which UI elements do not support yet, so the canvas shows it as a live template"
+            ));
+            world.entity_mut(canvas).insert(renzora_ember::game_ui::HtmlTemplatePath(path.to_string()));
+            return;
         }
-    }
-    let server = world.resource::<AssetServer>();
-    let handle: Handle<renzora_ember::markup::parse::HtmlTemplate> = server.load(path.to_string());
-    if let Some(t) = world.resource::<Assets<renzora_ember::markup::parse::HtmlTemplate>>().get(&handle) {
-        return Ok(Some(String::from_utf8_lossy(&t.source).to_string()));
-    }
-    if server.load_state(&handle).is_failed() {
-        return Err(format!("`{path}` could not be found"));
-    }
-    Ok(None)
-}
-
-/// Replace a canvas's template with the same UI as scene nodes. Records
-/// nothing; the callers decide what goes on the undo stack.
-///
-/// `Ok(None)` while the template is still loading. An error, with the canvas
-/// left exactly as it was, when the template does not parse or uses something
-/// a scene node cannot be yet: a template that works is better kept than
-/// converted into one that quietly does less.
-fn convert(world: &mut World, canvas: Entity) -> Result<Option<Vec<Entity>>, String> {
-    use renzora_ember::game_ui::HtmlTemplatePath;
-    use renzora_ember::markup::scene_node;
-    let Some(path) = world.get::<HtmlTemplatePath>(canvas).map(|p| p.0.clone()).filter(|p| !p.is_empty()) else {
-        return Ok(Some(Vec::new()));
-    };
-    let Some(html) = template_html(world, &path)? else {
-        return Ok(None);
-    };
-    match scene_node::unsupported_in_scene(&html, world.resource::<AssetServer>()) {
-        Err(err) => return Err(format!("`{path}` does not parse: {err}")),
-        Ok(Some(tag)) => return Err(format!("`{path}` uses <{tag}>, which scene UI does not support yet; it stays a template")),
         Ok(None) => {}
     }
-    // The path goes first, so the template's hidden build is cleared before the
-    // nodes that replace it arrive.
-    world.entity_mut(canvas).remove::<HtmlTemplatePath>();
-    remove_template_build(world, canvas);
     // A `./` component path in the template counts from the template's folder.
     let dir = path.rsplit_once('/').map(|(dir, _)| dir.to_string());
-    scene_node::import_markup_from(world, canvas, None, &html, dir.as_deref()).map(Some).map_err(|err| {
-        world.entity_mut(canvas).insert(HtmlTemplatePath(path.clone()));
-        format!("`{path}` does not import: {err}")
-    })
-}
-
-/// Canvases that arrived with their template and still wait for it to load.
-#[derive(Resource, Default)]
-pub(crate) struct PendingConversions(pub(crate) Vec<Entity>);
-
-/// Convert the template of every canvas a scene brings in, so a project from
-/// before UI was scene entities opens as scene entities.
-///
-/// "Brings in" is a canvas whose `UiCanvas` and template path were added on
-/// the same frame: a scene load, a paste, a duplicate. Picking a template in
-/// the inspector adds the path to a canvas that already exists, so it links
-/// the file as it always has, and Convert to Entities is still there for it.
-/// That distinction is what keeps undo sound: a pick is a field change that
-/// redo replays, and a field change that also imported would import again on
-/// every redo.
-///
-/// Not an undo step: it is how the scene is read, not an edit, and undoing it
-/// would only bring the template back to be converted again. The scene file
-/// is untouched until it is saved, so a scene never saved keeps its template
-/// and converts each time it opens. A world-space canvas converts the same
-/// way; its sign then draws the scene nodes (see `world_panel`).
-///
-/// [`queue_arrived_canvases`] spots them; this does the work, which needs the
-/// whole world.
-pub(crate) fn convert_loaded_templates(world: &mut World) {
-    let pending = std::mem::take(&mut world.resource_mut::<PendingConversions>().0);
-    let mut waiting = Vec::new();
-    for canvas in pending {
-        if world.get_entity(canvas).is_err() {
-            continue;
-        }
-        match convert(world, canvas) {
-            Ok(Some(made)) if !made.is_empty() => {
-                let name = world.get::<Name>(canvas).map(|n| n.as_str().to_string()).unwrap_or_default();
-                info!("ui: `{name}` now holds its UI as scene entities; save the scene to keep them");
-            }
-            Ok(Some(_)) => {}
-            Ok(None) => waiting.push(canvas),
-            Err(err) => {
-                let name = world.get::<Name>(canvas).map(|n| n.as_str().to_string()).unwrap_or_default();
-                console_warn(format!("The UI on `{name}` stays a template and was not made scene entities: {err}"));
+    match renzora_ember::markup::scene_node::import_markup_from(world, canvas, None, &html, dir.as_deref()) {
+        Ok(made) if !made.is_empty() => {
+            // Not the field's name: `import_picked_template` tells the
+            // inspector's entry apart from this one by label.
+            renzora_undo::record_spawned(world, &made, "Import UI");
+            if let Some(sel) = world.get_resource::<EditorSelection>() {
+                sel.set_multiple(made);
             }
         }
+        Ok(_) => {}
+        Err(err) => console_warn(format!("Import HTML: `{path}` does not import: {err}")),
     }
-    world.resource_mut::<PendingConversions>().0 = waiting;
 }
 
-/// Queue each canvas that arrived with a template for
-/// [`convert_loaded_templates`]. An ordinary system, so its `Added` filter
-/// sees everything since it last ran, whichever system did the adding.
-pub(crate) fn queue_arrived_canvases(
-    arrived: Query<
-        Entity,
-        (Added<renzora_ember::game_ui::UiCanvas>, Added<renzora_ember::game_ui::HtmlTemplatePath>),
-    >,
-    mut pending: ResMut<PendingConversions>,
-) {
-    pending.0.extend(arrived.iter());
+/// On a canvas: a file picked in its Import HTML slot, imported by
+/// [`import_picked_templates`].
+#[derive(Component)]
+pub(crate) struct PendingImportPick(pub String);
+
+/// Run the imports picked in Import HTML slots.
+///
+/// A system of its own, not a command queued by the setter: queued commands
+/// were applied before the inspector recorded its entry for the pick, so
+/// nothing was there to take off, and the first undo undid only the field
+/// while the imported elements stayed. By the time this system runs the
+/// inspector has finished.
+pub(crate) fn import_picked_templates(world: &mut World) {
+    let picks: Vec<(Entity, String)> = world
+        .query::<(Entity, &PendingImportPick)>()
+        .iter(world)
+        .map(|(e, p)| (e, p.0.clone()))
+        .collect();
+    for (canvas, path) in picks {
+        world.entity_mut(canvas).remove::<PendingImportPick>();
+        import_picked_template(world, canvas, &path);
+    }
 }
 
-/// Despawn a canvas's built template: its `Node` children that are not scene
-/// nodes. Re-inserting the path on undo builds it again.
-fn remove_template_build(world: &mut World, canvas: Entity) {
-    let kids: Vec<Entity> = world.get::<Children>(canvas).map(|k| k.to_vec()).unwrap_or_default();
-    for k in kids {
-        if world.get::<Node>(k).is_some() && world.get::<UiMarkup>(k).is_none() {
-            world.entity_mut(k).despawn();
+/// [`import_template`] for a file picked in a canvas's Import HTML slot.
+///
+/// The inspector records every field it sets as a field change whose redo
+/// calls the setter again, and here that would import a second copy on every
+/// redo while the first stayed. So this runs once the inspector has recorded
+/// its entry, takes that entry back off, and leaves the import's own spawn
+/// record as the one undo step: its redo restores the same elements from a
+/// snapshot.
+pub(crate) fn import_picked_template(world: &mut World, canvas: Entity, path: &str) {
+    let ctx = renzora_undo::active_context(world);
+    if let Some(mut stacks) = world.get_resource_mut::<renzora_undo::UndoStacks>() {
+        let (undo, _) = stacks.labels(&ctx);
+        if undo.last().is_some_and(|l| l == IMPORT_FIELD) {
+            stacks.pop_undo(&ctx);
         }
     }
+    import_template(world, canvas, path);
 }
+
+/// The Import HTML slot's field name, which is also the label the inspector
+/// gives the undo entry it records for it.
+pub(crate) const IMPORT_FIELD: &str = "Import HTML";
+
+/// A template's text: from the project, else from beside the executable,
+/// where the engine's own templates are.
+fn template_html(world: &World, path: &str) -> Option<String> {
+    let project = world.get_resource::<renzora_project_api::CurrentProject>().map(|p| p.path.join(path));
+    let engine = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|d| d.join(path)));
+    [project, engine].into_iter().flatten().find_map(|p| std::fs::read_to_string(p).ok())
+}
+
 
 /// `entity`'s place among its parent's children, as a snapshot for undo.
 type Place = (Entity, Option<Entity>, usize);

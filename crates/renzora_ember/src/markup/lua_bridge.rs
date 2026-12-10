@@ -23,7 +23,8 @@ use crate::game_ui::{HtmlTemplatePath, UiCanvas};
 /// A `.bsn` is a prefab, which is how UI built in the scene is reused: make a
 /// prefab of the canvas, and this spawns an instance of it, expanded by the
 /// engine like any prefab a game adds. A `.html` is a template: a new
-/// `UiCanvas` carrying the path, which the loader builds inside it. Either way
+/// `UiCanvas` carrying the path, whose elements are imported into it once the
+/// file loads (`template::import_pending_templates`). Either way
 /// the root is a canvas, so the menu or HUD renders and is camera-targeted
 /// like any other.
 pub fn handle_hui_spawn(trigger: On<ScriptAction>, mut cmd: Commands) {
@@ -47,6 +48,7 @@ pub fn handle_hui_spawn(trigger: On<ScriptAction>, mut cmd: Commands) {
         Name::new("UI Canvas"),
         UiCanvas::default(),
         HtmlTemplatePath(path.clone()),
+        OpenedTemplate(path.clone()),
         Node {
             width: Val::Percent(100.0),
             height: Val::Percent(100.0),
@@ -55,6 +57,14 @@ pub fn handle_hui_spawn(trigger: On<ScriptAction>, mut cmd: Commands) {
         },
     ));
 }
+
+/// The `.html` a `hui_spawn` canvas was opened from, for `hui_despawn`.
+///
+/// The canvas's `HtmlTemplatePath` cannot answer that: the template is
+/// imported as elements once it loads and the path goes with it. Not saved
+/// with the scene: it describes a UI a script opened while the game runs.
+#[derive(Component)]
+pub struct OpenedTemplate(pub String);
 
 /// Whether `hui_spawn` was handed a prefab rather than a template.
 fn is_prefab(path: &str) -> bool {
@@ -66,7 +76,7 @@ fn is_prefab(path: &str) -> bool {
 /// `action("hui_despawn", { name = "main_menu_root" })` closes by name.
 pub fn handle_hui_despawn(
     trigger: On<ScriptAction>,
-    paths: Query<(Entity, &HtmlTemplatePath)>,
+    paths: Query<(Entity, &OpenedTemplate)>,
     instances: Query<(Entity, &renzora_scene_api::SceneInstance)>,
     names: Query<(Entity, &Name)>,
     mut commands: Commands,

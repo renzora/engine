@@ -88,13 +88,11 @@ fn register_editor_entries(app: &mut App) {
     // + render_mode) — see `renzora_ember_editor::game_ui::register`. No separate
     // World UI Panel inspector.
 
-    // Inspector: the template slot on a UI Canvas. Pick an existing `.html` or
-    // create one in place with "+".
+    // Inspector: the HTML slot on a UI Canvas. Pick an existing `.html` to
+    // import its elements into the canvas, or create one in place with "+".
     //
-    // **A canvas is the only thing that can hold a template**, and it holds it
-    // for its whole life. That is the entity's entire purpose in the scene:
-    // "this template appears here, at this reference resolution, in this render
-    // space". Which is why all three of the usual controls are gone:
+    // The section belongs to every canvas, which is why all three of the usual
+    // controls are gone:
     //
     // - `has_fn` answers for any canvas, template or not, so the slot is visible
     //   and pickable on a fresh canvas rather than appearing only once a path
@@ -118,7 +116,7 @@ fn register_editor_entries(app: &mut App) {
         is_enabled_fn: None,
         set_enabled_fn: None,
         fields: vec![FieldDef {
-            name: "Template",
+            name: crate::game_ui::scene_ui::IMPORT_FIELD,
             field_type: FieldType::AssetCreatable {
                 extensions: vec!["html".into()],
                 // "+" (shown only while empty): author a template in place. A world
@@ -148,10 +146,13 @@ fn register_editor_entries(app: &mut App) {
                         create_unique_template(&root, &slug)
                     };
                     if let Some(rel) = rel {
-                        world.entity_mut(entity).insert(HtmlTemplatePath(rel));
+                        crate::game_ui::scene_ui::import_template(world, entity, &rel);
                     }
                 },
             },
+            // Empty unless the canvas shows a live template, which only a
+            // template using a container element still is: an imported file
+            // leaves no link behind to show.
             get_fn: |world, entity| {
                 let path = world
                     .get::<HtmlTemplatePath>(entity)
@@ -159,28 +160,20 @@ fn register_editor_entries(app: &mut App) {
                     .unwrap_or(None);
                 Some(FieldValue::Asset(path))
             },
-            // Always insert (replace) so the binding observer fires and rebuilds
-            // the markup child for the new path.
+            // A pick imports the file's elements into the canvas, as its own
+            // undo step (see `import_template` for why it is not a link).
+            // Clearing the slot drops a live template.
             set_fn: |world, entity, val| {
                 if let FieldValue::Asset(path) = val {
-                    world
-                        .entity_mut(entity)
-                        .insert(HtmlTemplatePath(path.unwrap_or_default()));
+                    match path.filter(|p| !p.is_empty()) {
+                        Some(path) => {
+                            world.entity_mut(entity).insert(crate::game_ui::scene_ui::PendingImportPick(path));
+                        }
+                        None => {
+                            world.entity_mut(entity).remove::<HtmlTemplatePath>();
+                        }
+                    }
                 }
-            },
-        },
-        // Turn the template into UI nodes in the scene, which can be selected
-        // in the hierarchy, edited and saved like any entity. Shown only while
-        // the canvas holds a template.
-        FieldDef {
-            name: "Convert to Entities",
-            field_type: FieldType::Button { icon: "tree-structure" },
-            get_fn: |world, entity| {
-                let has = world.get::<HtmlTemplatePath>(entity).is_some_and(|p| !p.0.is_empty());
-                if has { None } else { Some(FieldValue::Bool(false)) }
-            },
-            set_fn: |world, entity, _| {
-                crate::game_ui::scene_ui::convert_template_to_entities(world, entity);
             },
         },
         // The canvas's scene UI as HTML in the code editor; saving it puts the

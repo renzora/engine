@@ -1,9 +1,13 @@
-//! Runtime: bind a serializable template *path* to the entity tree the
-//! renzora loader builds from the `.html` file.
+//! Runtime: what happens to a `.html` template a canvas is given.
 //!
 //! `HtmlTemplatePath` is defined with the game UI components
 //! (`game_ui::components`), which register it for reflection. This module owns
 //! the loader trigger.
+//!
+//! **Imported, as a rule.** Once the file loads it becomes UI elements in the
+//! scene and the path is dropped ([`import_pending_templates`]). What follows
+//! describes the exception: a template using a container element that a scene
+//! element cannot be yet, which is built live from the file.
 //!
 //! **Single entity model.** `HtmlTemplatePath` sits on the entity the user
 //! spawned. As soon as it's set, an observer waits for the parsed
@@ -34,13 +38,6 @@ struct PendingTemplate(Handle<HtmlTemplate>);
 fn on_template_path_inserted(
     trigger: On<Insert<HtmlTemplatePath>>,
     paths: Query<&HtmlTemplatePath>,
-    // A WORLD-space canvas is a 3D object that carries a template path, but its
-    // markup must NOT build onto the canvas entity — that would add screen-space
-    // `Node` children to a mesh, rendering to the primary UI camera instead of
-    // the canvas's quad. `sync_world_ui_canvases` routes the path to a camera-
-    // bound root of its own. A SCREEN canvas builds normally, so we only skip the
-    // world ones. (Field checks can't be query filters, so we look it up.)
-    canvases: Query<&crate::game_ui::UiCanvas>,
     server: Res<AssetServer>,
     mut commands: Commands,
 ) {
@@ -49,12 +46,74 @@ fn on_template_path_inserted(
     if path.0.is_empty() {
         return;
     }
-    if canvases.get(entity).is_ok_and(|c| c.is_world()) {
-        return;
-    }
     let handle: Handle<HtmlTemplate> = server.load(path.0.clone());
-    commands.entity(entity).insert(PendingTemplate(handle));
+    // A new path is a new file to ask about, which may convert where the
+    // last one could not.
+    commands.entity(entity).insert(PendingTemplate(handle)).remove::<StaysLive>();
 }
+
+/// Turn the template a canvas was given into UI elements in the scene, once
+/// it has loaded, and drop the path: after this the scene is the record of
+/// that UI and the file is not read again.
+///
+/// Every way a canvas gets a template ends here: a saved scene that still
+/// names one, `hui_spawn` of a `.html`, a file dropped on the viewport, the
+/// inspector's import. Doing it in the runtime rather than the editor is what
+/// makes a game load the same UI the editor showed.
+///
+/// A template using a container element (`scroll`, `tabs`, `accordion`,
+/// `popover`, `tree`) cannot become elements yet (see
+/// `scene_node::unsupported_in_scene`), so it is left to
+/// [`finalize_pending_templates`] to build live from the file as before.
+fn import_pending_templates(world: &mut World) {
+    let pending: Vec<(Entity, Handle<HtmlTemplate>)> = world
+        .query_filtered::<(Entity, &PendingTemplate), (With<crate::game_ui::UiCanvas>, With<HtmlTemplatePath>)>()
+        .iter(world)
+        .filter(|(e, _)| world.get::<StaysLive>(*e).is_none())
+        .map(|(e, p)| (e, p.0.clone()))
+        .collect();
+    for (canvas, handle) in pending {
+        let server = world.resource::<AssetServer>().clone();
+        let Some(template) = world.resource::<Assets<HtmlTemplate>>().get(&handle) else {
+            continue;
+        };
+        let html = String::from_utf8_lossy(&template.source).to_string();
+        let dir = crate::markup::loader::template_dir(&server, &handle);
+        let path = server.get_path(&handle).map(|p| p.to_string()).unwrap_or_default();
+        let name = world.get::<Name>(canvas).map(|n| n.as_str().to_string()).unwrap_or_default();
+        match crate::markup::scene_node::unsupported_in_scene(&html, &server) {
+            Ok(None) => {}
+            Ok(Some(tag)) => {
+                info!("ui: `{name}` keeps `{path}` as a live template: <{tag}> cannot be a scene element yet");
+                world.entity_mut(canvas).insert(StaysLive);
+                continue;
+            }
+            Err(err) => {
+                crate::markup::report::console_warn(format!("`{path}` on `{name}` does not parse: {err}"));
+                world.entity_mut(canvas).remove::<(PendingTemplate, HtmlTemplatePath)>();
+                continue;
+            }
+        }
+        // The path goes first, so no live build is started for it, then any
+        // earlier live build (a hot reload's, or the one a saved scene carried
+        // its children of) is cleared before the elements arrive.
+        world.entity_mut(canvas).remove::<(PendingTemplate, HtmlTemplatePath)>();
+        let kids: Vec<Entity> = world.get::<Children>(canvas).map(|k| k.to_vec()).unwrap_or_default();
+        for kid in kids {
+            if world.get::<Node>(kid).is_some() && world.get::<crate::game_ui::components::UiMarkup>(kid).is_none() {
+                world.entity_mut(kid).despawn();
+            }
+        }
+        if let Err(err) = crate::markup::scene_node::import_markup_from(world, canvas, None, &html, dir.as_deref()) {
+            crate::markup::report::console_warn(format!("`{path}` on `{name}` does not import: {err}"));
+        }
+    }
+}
+
+/// On a canvas whose template cannot become scene elements yet, so it is
+/// built live and [`import_pending_templates`] stops asking about it.
+#[derive(Component)]
+struct StaysLive;
 
 /// Each frame, finish loading any `PendingTemplate` entities whose asset has
 /// arrived: clear any pre-existing children, then build the markup tree onto
@@ -75,7 +134,8 @@ fn finalize_pending_templates(
     server: Res<AssetServer>,
     templates: Res<Assets<HtmlTemplate>>,
     mut keeper: ResMut<TemplateHandles>,
-    pending: Query<(Entity, &PendingTemplate, Has<HtmlTemplatePath>)>,
+    pending: Query<(Entity, &PendingTemplate, Has<HtmlTemplatePath>, Has<StaysLive>)>,
+    canvases: Query<&crate::game_ui::UiCanvas>,
     // Scene UI nodes (`UiMarkup`) are the canvas's own content, saved with the
     // scene; only the previous template build is cleared.
     has_node: Query<(), (With<Node>, Without<crate::game_ui::components::UiMarkup>)>,
@@ -84,14 +144,23 @@ fn finalize_pending_templates(
     mut commands: Commands,
 ) {
     let no_overrides: HashMap<String, String> = HashMap::default();
-    for (entity, marker, has_path) in &pending {
-        // The path went away while the file was loading: the editor converts a
-        // template a scene brings in to scene nodes on the frame it arrives,
-        // long before the `.html` finishes loading. Building now would put the
-        // old template beside the nodes that replaced it, two copies sharing
-        // the canvas.
+    for (entity, marker, has_path, stays_live) in &pending {
+        // The path went away while the file was loading (the canvas was
+        // imported, or its template cleared): building now would put the old
+        // template beside what replaced it.
+        //
         if !has_path {
             commands.entity(entity).remove::<PendingTemplate>();
+            continue;
+        }
+        // A world canvas is a 3D object: its live template is built on the
+        // root `world_panel` generates for it, which holds a path of its own,
+        // never on the canvas. The marker stays until the import has looked
+        // at the file, which may be frames after this first sees it.
+        if canvases.get(entity).is_ok_and(|c| c.is_world()) {
+            if stays_live {
+                commands.entity(entity).remove::<PendingTemplate>();
+            }
             continue;
         }
         // Just check the asset is available — `is_loaded_with_dependencies` can
@@ -324,6 +393,8 @@ pub fn plugin(app: &mut App) {
                 // on the same frame an editor save would be.
                 request_reload_for_external_edits,
                 hot_reload_templates,
+                // Before the live build, which is only for what this leaves.
+                import_pending_templates.run_if(any_with_component::<PendingTemplate>),
                 finalize_pending_templates,
             )
                 .chain(),
