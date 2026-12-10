@@ -34,7 +34,7 @@ use bevy::ui::{ComputedNode, ComputedUiTargetCamera, ContentSize, UiTargetCamera
 
 use crate::markup::binding::MarkupBindingHost;
 
-use super::components::{HtmlTemplatePath, UiCanvas};
+use super::components::{HtmlTemplatePath, UiCanvas, UiMarkup};
 
 /// World meters per reference pixel for a world canvas at unit `Transform` scale.
 /// Chosen so a 1280×720 reference reads ~1.6×0.9 m by default; the entity's
@@ -107,9 +107,10 @@ pub(crate) fn register(app: &mut App) {
             // below make a loaded canvas count as one).
             sync_world_ui_canvases.run_if(any_match_filter::<(
                 With<UiCanvas>,
-                With<HtmlTemplatePath>,
                 Or<(Changed<UiCanvas>, Changed<HtmlTemplatePath>)>,
             )>),
+            mark_scene_ui_stale.run_if(any_with_component::<WorldUiPanelLive>),
+            build_scene_ui_copies.run_if(any_with_component::<SceneUiStale>),
             cleanup_orphaned_world_ui,
             drive_world_ui_pointers,
         )
@@ -123,6 +124,7 @@ pub(crate) fn register(app: &mut App) {
     // because the two components load in an unspecified order.
     app.add_observer(mark_canvas_changed_on_canvas_insert);
     app.add_observer(mark_canvas_changed_on_path_insert);
+    app.add_observer(mark_canvas_changed_on_path_remove);
 }
 
 /// Bump a [`UiCanvas`]'s change tick so `sync_world_ui_canvases` reprocesses it.
@@ -352,7 +354,7 @@ fn sync_world_ui_canvases(
         (
             Entity,
             &UiCanvas,
-            &HtmlTemplatePath,
+            Option<&HtmlTemplatePath>,
             Option<&WorldUiPanelLive>,
             Option<&ComputedNode>,
         ),
@@ -360,9 +362,13 @@ fn sync_world_ui_canvases(
     >,
     children: Query<&Children>,
     text_geom: Query<(), With<super::world_ui_mesh::WorldUiTextGeom>>,
-    has_node: Query<(), With<Node>>,
+    // The previous build to clear: a screen template's nodes, never the
+    // canvas's own scene UI, which is what a world canvas now shows.
+    built_node: Query<(), (With<Node>, Without<UiMarkup>)>,
+    scene_nodes: Query<(), With<UiMarkup>>,
 ) {
     for (entity, canvas, template, live, laid_out) in canvases.iter() {
+        let template = template.map(|t| t.0.as_str()).unwrap_or_default();
         // A screen-space canvas is handled by the normal UI pipeline. If it *was*
         // a world canvas (has live pieces), tear them down and hand it back: drop
         // the quad + generated entities and restore a screen root `Node`.
@@ -398,11 +404,21 @@ fn sync_world_ui_canvases(
         // The world template rebuilds fresh on the generated `ui_root` below.
         if let Ok(ch) = children.get(entity) {
             for c in ch.iter() {
-                if has_node.get(c).is_ok() || text_geom.get(c).is_ok() {
+                if built_node.get(c).is_ok() || text_geom.get(c).is_ok() {
                     commands.entity(c).try_despawn();
                 }
             }
         }
+        // The canvas stops being a UI root, but Bevy only clears the camera it
+        // handed its subtree when the root gains a parent. Left in place, the
+        // scene nodes under the sign keep the screen camera and their last
+        // screen layout, and bevy_ui draws them on the screen as well as on
+        // the sign. Removing the propagation takes the inherited values off
+        // every descendant.
+        commands.entity(entity).remove::<(
+            bevy::app::Propagate<ComputedUiTargetCamera>,
+            bevy::app::Propagate<bevy::ui::ComputedUiRenderTargetInfo>,
+        )>();
         // A world canvas is a 3D object, not a screen node — fully un-UI it so
         // bevy_ui stops laying it out (into the screen corner) and lets the mesh
         // render as a plain 3D object. `ComputedNode`/`ContentSize` linger after a
@@ -433,9 +449,10 @@ fn sync_world_ui_canvases(
 
         let size = canvas_size(canvas);
 
-        if template.0.is_empty() {
-            // No template → a plain dark surface (sized by the Transform). The
-            // inspector's "+" authors a template when the user wants one.
+        let shows_scene_ui = template.is_empty()
+            && children.get(entity).is_ok_and(|ch| ch.iter().any(|c| scene_nodes.contains(c)));
+        if template.is_empty() && !shows_scene_ui {
+            // Nothing to show → a plain dark surface (sized by the Transform).
             commands.entity(entity).insert((
                 Mesh3d(meshes.add(Rectangle::new(size.x, size.y))),
                 MeshMaterial3d(materials.add(StandardMaterial {
@@ -510,18 +527,22 @@ fn sync_world_ui_canvases(
                     ..default()
                 },
                 UiTargetCamera(camera),
-                // The template builds here (routed to the offscreen camera), but
-                // its `{{ }}` bindings must resolve against the CANVAS — that's
-                // where the script and any game components live. `MarkupBindingHost`
+                // The UI builds here (routed to the offscreen camera), but its
+                // `{{ }}` bindings must resolve against the canvas, where the
+                // script and any game components live. `MarkupBindingHost`
                 // redirects the build host so `{{ health }}` / `fill="health"`
                 // read the canvas, exactly like a screen canvas reads itself.
-                HtmlTemplatePath(template.0.clone()),
                 MarkupBindingHost(entity),
                 WorldUiRoot,
                 WorldUiPanelOwner(entity),
                 renzora_scene_api::HideInHierarchy,
             ))
             .id();
+        if shows_scene_ui {
+            commands.entity(entity).insert(SceneUiStale);
+        } else {
+            commands.entity(ui_root).insert(HtmlTemplatePath(template.to_string()));
+        }
 
         commands.entity(entity).insert((
             Mesh3d(meshes.add(Rectangle::new(size.x, size.y))),
@@ -561,4 +582,143 @@ fn cleanup_orphaned_world_ui(
             commands.entity(entity).try_despawn();
         }
     }
+}
+
+/// On a world canvas whose scene UI changed since its sign was last drawn.
+///
+/// A world canvas is a 3D object, so the UI under it in the hierarchy is not
+/// laid out where it stands: Bevy lays out only a UI tree whose root has no
+/// parent, and a sign is free to be the child of a cart or a door. The sign
+/// shows a copy instead, built from the scene nodes onto the canvas's
+/// generated root, and the scene nodes stay the record that is edited, undone
+/// and saved. This marker is what says the copy is out of date.
+#[derive(Component)]
+pub(crate) struct SceneUiStale;
+
+/// Mark the world canvas above every scene node that changed: an edit to its
+/// markup, a node added or moved (the `Children` of the parent it left and the
+/// one it joined both change), or a node deleted. A deletion leaves nothing to
+/// walk up from, so it marks every world canvas showing scene UI; deletions
+/// are rare and a rebuild is cheap.
+fn mark_scene_ui_stale(
+    mut commands: Commands,
+    edited: Query<Entity, (With<UiMarkup>, Changed<UiMarkup>)>,
+    restructured: Query<Entity, (Changed<Children>, Or<(With<UiMarkup>, With<UiCanvas>)>)>,
+    mut removed: RemovedComponents<UiMarkup>,
+    mut emptied: RemovedComponents<Children>,
+    parents: Query<&ChildOf>,
+    canvases: Query<(&UiCanvas, Has<WorldUiPanelLive>, Has<HtmlTemplatePath>)>,
+    all_live: Query<Entity, (With<WorldUiPanelLive>, Without<HtmlTemplatePath>)>,
+) {
+    // Stops at the first canvas up the chain: a screen canvas nested in a
+    // world one's hierarchy is its own UI, not part of the sign.
+    let mut mark = |start: Entity| {
+        let mut e = start;
+        loop {
+            if let Ok((canvas, live, has_template)) = canvases.get(e) {
+                if canvas.is_world() && live && !has_template {
+                    commands.entity(e).try_insert(SceneUiStale);
+                }
+                return;
+            }
+            match parents.get(e) {
+                Ok(p) => e = p.parent(),
+                Err(_) => return,
+            }
+        }
+    };
+    for e in edited.iter().chain(restructured.iter()) {
+        mark(e);
+    }
+    for e in emptied.read() {
+        mark(e);
+    }
+    if removed.read().count() > 0 {
+        for canvas in &all_live {
+            commands.entity(canvas).try_insert(SceneUiStale);
+        }
+    }
+}
+
+/// Build the sign's copy of its scene UI: write the nodes out as markup and
+/// build that onto the generated root, as a template would be.
+///
+/// Waits, keeping the marker, while a `template="..."` the markup uses is
+/// still loading, for the reason `finalize_pending_templates` gives.
+fn build_scene_ui_copies(world: &mut World) {
+    use crate::markup::loader::{build_template_onto, template_deps_ready, TemplateHandles};
+    use crate::markup::parse::HtmlTemplate;
+
+    let stale: Vec<(Entity, Entity)> = world
+        .query_filtered::<(Entity, &WorldUiPanelLive), With<SceneUiStale>>()
+        .iter(world)
+        .map(|(canvas, live)| (canvas, live.ui_root))
+        .collect();
+    for (canvas, root) in stale {
+        if world.get_entity(root).is_err() {
+            world.entity_mut(canvas).remove::<SceneUiStale>();
+            continue;
+        }
+        let html = crate::markup::scene_node::export_html(world, canvas);
+        let template = match crate::markup::scene_node::parse_html(&html, world.resource::<AssetServer>()) {
+            Ok(t) => t,
+            Err(err) => {
+                let name = world.get::<Name>(canvas).map(|n| n.as_str().to_string()).unwrap_or_default();
+                crate::markup::report::console_warn(format!("The UI on `{name}` could not be drawn on the sign: {err}"));
+                world.entity_mut(canvas).remove::<SceneUiStale>();
+                continue;
+            }
+        };
+        let ready = world.resource_scope(|world, mut keeper: Mut<TemplateHandles>| {
+            template_deps_ready(
+                &template,
+                None,
+                world.resource::<AssetServer>(),
+                world.resource::<Assets<HtmlTemplate>>(),
+                &mut keeper,
+            )
+        });
+        if !ready {
+            continue;
+        }
+
+        let old: Vec<Entity> = world.get::<Children>(root).map(|k| k.to_vec()).unwrap_or_default();
+        for kid in old {
+            world.entity_mut(kid).despawn();
+        }
+        let mut queue = bevy::ecs::world::CommandQueue::default();
+        {
+            let mut commands = Commands::new(&mut queue, world);
+            let child = commands.spawn(renzora_scene_api::HideInHierarchy).id();
+            commands.entity(root).add_child(child);
+            build_template_onto(
+                &mut commands,
+                world.resource::<AssetServer>(),
+                canvas,
+                child,
+                &template,
+                Handle::default(),
+                world.resource::<Assets<HtmlTemplate>>(),
+                &Default::default(),
+            );
+        }
+        queue.apply(world);
+        world.entity_mut(canvas).remove::<SceneUiStale>();
+    }
+}
+
+/// Re-resolve a world canvas whose template path went away: Convert to
+/// Entities on it, or a scene load converting it, leaves scene nodes to show
+/// in its place. A removal is not a change, so `sync_world_ui_canvases` would
+/// not otherwise see it.
+fn mark_canvas_changed_on_path_remove(
+    trigger: On<Remove<HtmlTemplatePath>>,
+    canvases: Query<(), With<UiCanvas>>,
+    mut commands: Commands,
+) {
+    let entity = trigger.entity;
+    if canvases.get(entity).is_err() {
+        return;
+    }
+    commands.queue(move |world: &mut World| touch_canvas(world, entity));
 }

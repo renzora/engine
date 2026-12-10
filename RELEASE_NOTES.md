@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 19:31
+- feat(ui): a world-space canvas shows the UI elements under it, so a canvas built in the editor can be switched to world space, and saved world canvases convert to elements on load
+
 ## 2026-12-10 18:08
 - refactor(ui): the old game widget kit is removed (its widget data, style and theme components, their inspector entries and the unused `ui_set_*` script actions); game UI is built from markup
 - fix(ui): dragging a UI node to a new parent in the hierarchy no longer resets its position and size

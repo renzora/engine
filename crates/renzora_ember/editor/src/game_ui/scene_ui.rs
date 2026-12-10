@@ -180,8 +180,8 @@ pub(crate) struct PendingConversions(pub(crate) Vec<Entity>);
 /// Not an undo step: it is how the scene is read, not an edit, and undoing it
 /// would only bring the template back to be converted again. The scene file
 /// is untouched until it is saved, so a scene never saved keeps its template
-/// and converts each time it opens. A world-space canvas keeps its template:
-/// scene UI on a 3D panel is not built yet.
+/// and converts each time it opens. A world-space canvas converts the same
+/// way; its sign then draws the scene nodes (see `world_panel`).
 ///
 /// [`queue_arrived_canvases`] spots them; this does the work, which needs the
 /// whole world.
@@ -208,17 +208,17 @@ pub(crate) fn convert_loaded_templates(world: &mut World) {
     world.resource_mut::<PendingConversions>().0 = waiting;
 }
 
-/// Queue each screen canvas that arrived with a template for
+/// Queue each canvas that arrived with a template for
 /// [`convert_loaded_templates`]. An ordinary system, so its `Added` filter
 /// sees everything since it last ran, whichever system did the adding.
 pub(crate) fn queue_arrived_canvases(
     arrived: Query<
-        (Entity, &renzora_ember::game_ui::UiCanvas),
+        Entity,
         (Added<renzora_ember::game_ui::UiCanvas>, Added<renzora_ember::game_ui::HtmlTemplatePath>),
     >,
     mut pending: ResMut<PendingConversions>,
 ) {
-    pending.0.extend(arrived.iter().filter(|(_, c)| !c.is_world()).map(|(e, _)| e));
+    pending.0.extend(arrived.iter());
 }
 
 /// Despawn a canvas's built template: its `Node` children that are not scene
