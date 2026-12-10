@@ -26,9 +26,20 @@
 // The output side (tonemapping, sRGB and Oklab output) is Bevy's own
 // ColorMaterial's, so a shape in the default colour matches a sprite tinted the
 // same.
+//
+// `SHAPE_3D` is set when the shape is drawn in the 3D scene (`ShapeMaterial3d`):
+// the inputs then come from the 3D mesh pipeline, which carries the same uv,
+// vertex colour and view. Only the clip changes, measured in the shape's own
+// frame there, since a 3D world position is not a place on the shape's plane.
 
+@if(!SHAPE_3D)
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
+@if(!SHAPE_3D)
 import bevy_sprite_render::mesh2d::view_bindings::view;
+@if(SHAPE_3D)
+import bevy_pbr::render::forward_io::VertexOutput;
+@if(SHAPE_3D)
+import bevy_pbr::render::mesh_view_bindings::view;
 
 @if(TONEMAP_IN_SHADER)
 import bevy_core_pipeline::tonemapping;
@@ -278,7 +289,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // The clip rectangle's edge is smoothed the same way, by a pixel's width
     // in world units, so a box scrolled half out of its panel is not cut with
     // a stair-stepped edge.
-    let world = in.world_position.xy;
+    var world = in.world_position.xy;
+@if(SHAPE_3D)
+    world = data.xy;
     let world_pixel = max(fwidth(world), vec2<f32>(1e-4));
 
     var color: vec4<f32>;
@@ -307,6 +320,13 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         // How far outside the rectangle, per axis, in pixels.
         let outside = max(params.clip.xy - world, world - params.clip.zw) / world_pixel;
         color.a *= clamp(0.5 - outside.x, 0.0, 1.0) * clamp(0.5 - outside.y, 0.0, 1.0);
+    }
+    // In 3D the shape writes depth (`ShapeMaterial3d`), so a pixel it leaves
+    // clear (the quad's margin, a clip, a fade) must not, or it would hide
+    // whatever is behind it with nothing drawn in its place.
+@if(SHAPE_3D)
+    if color.a < 0.004 {
+        discard;
     }
 
 @if(TONEMAP_IN_SHADER)

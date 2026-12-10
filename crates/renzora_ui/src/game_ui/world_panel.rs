@@ -20,8 +20,11 @@
 //!    for that camera, exactly as it does a screen canvas, so the UI is drawn
 //!    into the image by the 2D shape renderer.
 //!
-//! The canvas itself gains an unlit quad showing the image (texture mode) or has
-//! its laid-out UI emitted as 3D geometry (mesh mode, see `world_ui_mesh`). The
+//! The canvas itself gains an unlit quad showing the image (texture mode), or
+//! in mesh mode has its boxes drawn on it as 3D shapes (`draw2d`, whose layout
+//! camera the root's camera then is: inactive, its image only a size) and its
+//! text as glyph meshes (`world_ui_mesh`), over an invisible quad kept so the
+//! canvas can still be clicked in the viewport. The
 //! runtime pieces are rebuilt from the serialized [`UiCanvas`] on load, so they
 //! survive save/load without being serialized themselves.
 
@@ -492,10 +495,24 @@ fn sync_world_ui_canvases(
             ..default()
         };
         image.resize(extent);
+        let mesh_mode = canvas.is_mesh_mode();
+        if mesh_mode {
+            // Only its size is read, to lay the UI out against: mesh mode
+            // draws the boxes on the canvas itself, never into the image.
+            image.asset_usage = bevy::asset::RenderAssetUsages::MAIN_WORLD;
+        }
         let image_handle = images.add(image);
 
-        let camera = commands
-            .spawn((
+        let camera = if mesh_mode {
+            // A layout camera like `draw2d`'s: never active and neither 2D
+            // nor 3D, so bevy_ui lays the root out and picks against it but
+            // draws none of it. `draw2d::paint` puts the boxes on the canvas.
+            commands.spawn((
+                Camera { is_active: false, order: -30, ..default() },
+                Projection::Orthographic(OrthographicProjection::default_2d()),
+            ))
+        } else {
+            commands.spawn((
                 Camera2d,
                 Camera {
                     // Transparent clear: the quad composites over the scene.
@@ -503,17 +520,20 @@ fn sync_world_ui_canvases(
                     order: -30,
                     ..default()
                 },
-                RenderTarget::Image(image_handle.clone().into()),
                 // It draws nothing itself: the UI root is drawn into the image
                 // by the 2D draw camera `draw2d` pairs with it, and the
                 // scene's own sprites and shapes are not on the sign.
                 bevy::camera::visibility::RenderLayers::none(),
-                renzora_scene_api::IsolatedCamera,
-                renzora_scene_api::HideInHierarchy,
-                WorldUiPanelOwner(entity),
-                Name::new("World UI Canvas Camera"),
             ))
-            .id();
+        }
+        .insert((
+            RenderTarget::Image(image_handle.clone().into()),
+            renzora_scene_api::IsolatedCamera,
+            renzora_scene_api::HideInHierarchy,
+            WorldUiPanelOwner(entity),
+            Name::new("World UI Canvas Camera"),
+        ))
+        .id();
 
         let ui_root = commands
             .spawn((
@@ -544,16 +564,29 @@ fn sync_world_ui_canvases(
             commands.entity(ui_root).insert(HtmlTemplatePath(template.to_string()));
         }
 
-        commands.entity(entity).insert((
-            Mesh3d(meshes.add(Rectangle::new(size.x, size.y))),
-            MeshMaterial3d(materials.add(StandardMaterial {
+        let surface = if mesh_mode {
+            // Drawn as nothing; it is there so the canvas can still be
+            // clicked and outlined in the viewport like any other object.
+            StandardMaterial {
+                base_color: Color::NONE,
+                unlit: true,
+                alpha_mode: AlphaMode::Blend,
+                cull_mode: None,
+                ..default()
+            }
+        } else {
+            StandardMaterial {
                 base_color: Color::WHITE,
                 base_color_texture: Some(image_handle.clone()),
                 unlit: true,
                 alpha_mode: AlphaMode::Blend,
                 cull_mode: None,
                 ..default()
-            })),
+            }
+        };
+        commands.entity(entity).insert((
+            Mesh3d(meshes.add(Rectangle::new(size.x, size.y))),
+            MeshMaterial3d(materials.add(surface)),
             WorldUiPanelLive {
                 camera,
                 ui_root,
@@ -600,15 +633,24 @@ pub(crate) struct SceneUiStale;
 /// one it joined both change), or a node deleted. A deletion leaves nothing to
 /// walk up from, so it marks every world canvas showing scene UI; deletions
 /// are rare and a rebuild is cheap.
+///
+/// A canvas's own `Children` count only when the scene nodes among them
+/// change. A mesh-mode sign keeps its text meshes under it too, and they are
+/// respawned whenever the text moves; counted, each respawn rebuilt the copy,
+/// whose first frame unlaid-out moved the text again, and the sign rebuilt
+/// itself every frame, its shapes flickering in and out with their meshes.
+#[allow(clippy::too_many_arguments)]
 fn mark_scene_ui_stale(
     mut commands: Commands,
     edited: Query<Entity, (With<UiMarkup>, Changed<UiMarkup>)>,
-    restructured: Query<Entity, (Changed<Children>, Or<(With<UiMarkup>, With<UiCanvas>)>)>,
+    restructured: Query<(Entity, &Children, Has<UiMarkup>), (Changed<Children>, Or<(With<UiMarkup>, With<UiCanvas>)>)>,
+    scene_nodes: Query<(), With<UiMarkup>>,
     mut removed: RemovedComponents<UiMarkup>,
     mut emptied: RemovedComponents<Children>,
     parents: Query<&ChildOf>,
     canvases: Query<(&UiCanvas, Has<WorldUiPanelLive>, Has<HtmlTemplatePath>)>,
     all_live: Query<Entity, (With<WorldUiPanelLive>, Without<HtmlTemplatePath>)>,
+    mut canvas_nodes: Local<bevy::ecs::entity::EntityHashMap<Vec<Entity>>>,
 ) {
     // Stops at the first canvas up the chain: a screen canvas nested in a
     // world one's hierarchy is its own UI, not part of the sign.
@@ -627,10 +669,21 @@ fn mark_scene_ui_stale(
             }
         }
     };
-    for e in edited.iter().chain(restructured.iter()) {
+    for e in &edited {
+        mark(e);
+    }
+    for (e, kids, is_node) in &restructured {
+        if !is_node {
+            let nodes: Vec<Entity> = kids.iter().filter(|k| scene_nodes.contains(*k)).collect();
+            if canvas_nodes.get(&e) == Some(&nodes) {
+                continue;
+            }
+            canvas_nodes.insert(e, nodes);
+        }
         mark(e);
     }
     for e in emptied.read() {
+        canvas_nodes.remove(&e);
         mark(e);
     }
     if removed.read().count() > 0 {

@@ -14,6 +14,9 @@
 //! also gets a [`ShapeFrame`], which is how the 2D view's point editor finds
 //! the points of an entity that has no `Transform`.
 //!
+//! On a world canvas in mesh mode ([`Sign`]) the same parts are placed on the
+//! canvas in the 3D scene and marked [`ShapeIn3d`], all but the text.
+//!
 //! Every value is written only when it differs. A shape rebuilds its mesh and
 //! material when its `Shape2d` changes, and the editor's viewport redraws when
 //! anything with a transform changes, so a still UI must cost neither.
@@ -34,12 +37,12 @@ use bevy::ui::{
 
 use renzora_scene_api::HideInHierarchy;
 use renzora_ui_api::shape::{
-    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeFrame, ShapeGlow, ShapeGradient,
+    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeFrame, ShapeGlow, ShapeGradient, ShapeIn3d,
     ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTextureRegion, StrokeAlign, MAX_SHADOWS,
 };
 
 use super::text::UiTextProxy;
-use super::{DrawnAs2d, GameUiDrawSet};
+use super::{DrawnAs2d, DrawnIn3d, GameUiDrawSet};
 use crate::markup::shape::{BoxShape, ShapeKind};
 
 /// How far apart in depth two neighbouring boxes in the stacking order are.
@@ -104,7 +107,11 @@ pub(crate) fn register(app: &mut App) {
         PostUpdate,
         sync_paint
             .in_set(GameUiDrawSet)
-            .run_if(any_with_component::<DrawnAs2d>.or_eager(any_with_component::<UiDrawProxies>)),
+            .run_if(
+                any_with_component::<DrawnAs2d>
+                    .or_eager(any_with_component::<DrawnIn3d>)
+                    .or_eager(any_with_component::<UiDrawProxies>),
+            ),
     );
 }
 
@@ -167,14 +174,133 @@ type ProxyState<'a> = (
     Option<&'a ShapeTexture>,
     Option<&'a ShapeClip>,
     Option<&'a ShapeTextureRegion>,
+    Option<&'a ShapeIn3d>,
 );
+
+/// How much a sign's shapes' sort distance moves per unit of depth in the
+/// stacking order, in world units (see [`Sign`]). The smallest step between
+/// two parts, a twentieth of [`STACK_STEP`], is then a tenth of a millimetre,
+/// well clear of the rounding in two transforms of the same point, and a sign
+/// of a hundred boxes spans 20 centimetres of sort distance.
+const SIGN_SORT_PER_DEPTH: f32 = 0.2;
+
+/// How far apart two neighbouring boxes on a sign are along its normal: a
+/// quarter of one of the sign's pixels per box. A sign's shapes write depth
+/// (see `ShapeMaterial3d`), so each part must stand far enough in front of
+/// the one under it that the depth buffer still tells them apart some tens
+/// of metres away; the closest two, a twentieth of a box apart, are 16
+/// micrometres apart on a default sign. A sign of a hundred boxes stands
+/// about three centimetres deep.
+const SIGN_LIFT_PER_DEPTH: f32 = 0.25 / STACK_STEP;
+
+/// A world canvas in mesh mode, which its boxes are drawn on in 3D.
+pub(crate) struct Sign {
+    /// From the layout's pixels as [`world_transform`] gives them (y up, the
+    /// top-left corner at the origin) to the 3D world.
+    to_world: Mat4,
+    /// The sign's centre in those pixels. Every shape on the sign is sorted
+    /// from here, so none sorts behind another merely for being nearer an
+    /// edge that leans away from the camera.
+    centre: Vec3,
+    /// The stacking index of the sign's lowest box. A box's depth on a sign
+    /// is counted from here, in whole steps, not from zero.
+    ///
+    /// bevy_ui numbers its stacking order across every UI in the app, the
+    /// editor's own included, so a sign's boxes can sit hundreds of steps up,
+    /// and move whenever another UI gains or loses a node. Counted from zero,
+    /// the lift stood the whole UI out in front of its sign, drawn visibly
+    /// larger, and every shift rewrote every shape's place and sort, which
+    /// rebuilt its mesh and made the sign flicker.
+    base: u32,
+    /// Just past the deepest part on the sign, counted from `base`. Shapes
+    /// sort by their depth less this, always below zero, so that the sign's
+    /// text (`world_ui_mesh`), sorted from the same centre with no bias, draws
+    /// over all of them.
+    top: f32,
+}
+
+impl Sign {
+    /// The sign `panel` is, when it can be drawn on. `stack` is its lowest
+    /// and highest box's stacking index (see [`stack_range`]).
+    pub(crate) fn of(panel: (&crate::game_ui::UiCanvas, &GlobalTransform), stack: (u32, u32)) -> Option<Self> {
+        use crate::game_ui::world_panel::{canvas_resolution, canvas_size};
+        let (canvas, global) = panel;
+        let (base, highest) = stack;
+        let res = canvas_resolution(canvas).as_vec2();
+        let per_px = canvas_size(canvas) / res;
+        let to_local = Mat4::from_translation(Vec3::new(-res.x * 0.5 * per_px.x, res.y * 0.5 * per_px.y, 0.0))
+            * Mat4::from_scale(Vec3::new(per_px.x, per_px.y, per_px.x * SIGN_LIFT_PER_DEPTH));
+        let to_world = global.to_matrix() * to_local;
+        let top = (highest.saturating_sub(base) + 1) as f32 * STACK_STEP;
+        let centre = Vec3::new(res.x * 0.5, -res.y * 0.5, 0.0);
+        to_world.is_finite().then_some(Self { to_world, centre, base, top })
+    }
+
+    /// A box's depth on the sign, from its stacking index.
+    fn depth(&self, stack: u32) -> f32 {
+        stack.saturating_sub(self.base) as f32 * STACK_STEP
+    }
+
+    /// Where a part placed at `flat` in the layout's pixels sits in the 3D
+    /// world, and how it is sorted.
+    fn place(&self, flat: &Transform) -> (GlobalTransform, ShapeIn3d) {
+        let flat = flat.to_matrix();
+        let global = GlobalTransform::from(bevy::math::Affine3A::from_mat4(self.to_world * flat));
+        let depth = flat.w_axis.z;
+        let in_3d = ShapeIn3d {
+            sort_point: flat.inverse().transform_point3(self.centre),
+            sort_bias: (depth - self.top) * SIGN_SORT_PER_DEPTH,
+        };
+        (global, in_3d)
+    }
+
+    /// `clip`, from the layout's pixels into the frame of a part placed at
+    /// `flat`, which is what a 3D shape's [`ShapeClip`] is measured in.
+    fn clip_in_frame(flat: &Transform, clip: Rect) -> Rect {
+        let to_frame = flat.to_matrix().inverse();
+        let a = to_frame.transform_point3(clip.min.extend(0.0)).truncate();
+        let b = to_frame.transform_point3(clip.max.extend(0.0)).truncate();
+        Rect::from_corners(a, b)
+    }
+}
+
+/// The lowest and highest stacking index of any box under `root`, for
+/// [`Sign::of`].
+fn stack_range(
+    root: Entity,
+    children: &Query<&Children>,
+    boxes: &Query<BoxLook, Without<UiDrawProxyOf>>,
+    stack: &mut Vec<Entity>,
+) -> (u32, u32) {
+    let (mut bottom, mut top) = (u32::MAX, 0u32);
+    stack.clear();
+    stack.push(root);
+    while let Some(node) = stack.pop() {
+        if let Ok(kids) = children.get(node) {
+            stack.extend(kids.iter());
+        }
+        if let Some(i) = boxes.get(node).ok().and_then(|b| b.stack.get()) {
+            bottom = bottom.min(i);
+            top = top.max(i);
+        }
+    }
+    (bottom.min(top), top)
+}
+
+/// Where one part of a box goes: its place in the layout's pixels, and, on a
+/// sign, its place in the 3D world and how it sorts there.
+struct Placed {
+    transform: Transform,
+    global: GlobalTransform,
+    in_3d: Option<ShapeIn3d>,
+}
 
 /// Bring every drawn box's hidden entities up to date, and take them away
 /// from boxes no longer drawn as 2D.
 #[allow(clippy::too_many_arguments)]
 fn sync_paint(
     mut commands: Commands,
-    canvases: Query<(Entity, &DrawnAs2d)>,
+    canvases: Query<(Entity, Option<&DrawnAs2d>, Option<&DrawnIn3d>), Or<(With<DrawnAs2d>, With<DrawnIn3d>)>>,
     children: Query<&Children>,
     // Apart from the proxies, which write the `Shape2d` a box reads.
     boxes: Query<BoxLook, Without<UiDrawProxyOf>>,
@@ -186,15 +312,24 @@ fn sync_paint(
     focus: Option<Res<InputFocus>>,
     targets: Query<&RenderTarget>,
     materials: super::widget_materials::WidgetMaterialAssets,
+    panels: Query<(&crate::game_ui::UiCanvas, &GlobalTransform, Option<&RenderLayers>), Without<UiDrawProxyOf>>,
     mut visited: Local<EntityHashSet>,
     mut stack: Local<Vec<Entity>>,
-    mut wants: Local<Vec<Want>>,
-    mut roles: Local<Vec<Role>>,
+    mut scratch: Local<(Vec<Want>, Vec<Role>)>,
 ) {
+    let (wants, roles) = &mut *scratch;
     visited.clear();
-    for (canvas, drawn_as) in &canvases {
-        let layers = drawn_as.render_layers();
-        let detail = pairs.world_detail(drawn_as.layer);
+    for (canvas, flat, in_3d) in &canvases {
+        let (layers, detail, sign) = match (flat, in_3d) {
+            (Some(drawn_as), _) => (drawn_as.render_layers(), pairs.world_detail(drawn_as.layer), None),
+            (None, Some(in_3d)) => {
+                let Ok((settings, global, panel_layers)) = panels.get(in_3d.panel) else { continue };
+                let range = stack_range(canvas, &children, &boxes, &mut stack);
+                let Some(sign) = Sign::of((settings, global), range) else { continue };
+                (panel_layers.cloned().unwrap_or_default(), None, Some(sign))
+            }
+            (None, None) => continue,
+        };
         stack.clear();
         stack.push(canvas);
         while let Some(node) = stack.pop() {
@@ -215,14 +350,15 @@ fn sync_paint(
                 .and_then(|v| v.camera)
                 .and_then(|c| targets.get(c).ok())
                 .and_then(|t| t.as_image());
-            box_wants(&look, &images, &layouts, &materials, camera_view, focused, &mut wants);
+            box_wants(&look, &images, &layouts, &materials, camera_view, focused, wants);
             // `None` when clipped away entirely; a box with no clip is
             // `Some(None)`.
             let clip = look.clip.map_or(Some(None), world_clip);
             let shown =
                 look.visibility.get() && !look.computed.is_empty() && look.stack.get().is_some() && clip.is_some();
             let clip = clip.flatten();
-            let depth = look.stack.get().unwrap_or(0) as f32 * STACK_STEP;
+            let stack_index = look.stack.get().unwrap_or(0);
+            let depth = sign.as_ref().map_or(stack_index as f32 * STACK_STEP, |s| s.depth(stack_index));
             let world = Affine2::from(*look.transform);
             // A field's text is cut off at its content box as well.
             let field_clip = look.field.map(|_| {
@@ -248,18 +384,31 @@ fn sync_paint(
                 }
             }
 
+            // Text on a sign is drawn by `world_ui_mesh`, as glyph meshes:
+            // the glyph sprites here draw only in 2D.
+            if sign.is_some() {
+                wants.retain(|w| w.shape.is_some());
+            }
             let existing: &[Entity] = look.proxies.map(|p| p.0.as_slice()).unwrap_or(&[]);
             roles.clear();
             roles.extend(wants.iter().map(|w| w.role));
             for want in wants.drain(..) {
                 let transform = world_transform(world, want.offset, depth + want.role.depth());
-                let clip = if want.in_field { field_clip.or(clip) } else { clip };
+                let mut clip = if want.in_field { field_clip.or(clip) } else { clip };
+                let placed = match &sign {
+                    Some(sign) => {
+                        let (global, in_3d) = sign.place(&transform);
+                        clip = clip.map(|c| Sign::clip_in_frame(&transform, c));
+                        Placed { transform: global.compute_transform(), global, in_3d: Some(in_3d) }
+                    }
+                    None => Placed { transform, global: GlobalTransform::from(transform), in_3d: None },
+                };
                 let found = existing.iter().copied().find(|e| proxies.get(*e).is_ok_and(|p| *p.0 == want.role));
                 match found {
                     Some(proxy) => {
-                        update_proxy(&mut commands, &mut proxies, proxy, want, transform, shown, &layers, clip);
+                        update_proxy(&mut commands, &mut proxies, proxy, want, placed, shown, &layers, clip);
                     }
-                    None => spawn_proxy(&mut commands, node, want, transform, shown, &layers, clip),
+                    None => spawn_proxy(&mut commands, node, want, placed, shown, &layers, clip),
                 }
             }
             // Parts the box no longer draws.
@@ -289,20 +438,20 @@ fn update_proxy(
     proxies: &mut Query<ProxyState, With<UiDrawProxyOf>>,
     proxy: Entity,
     want: Want,
-    transform: Transform,
+    placed: Placed,
     shown: bool,
     layers: &RenderLayers,
     clip: Option<Rect>,
 ) {
-    let Ok((_, shape, mut current, mut global, mut visibility, mut current_layers, texture, current_clip, region)) =
+    let Ok((_, shape, mut current, mut global, mut visibility, mut current_layers, texture, current_clip, region, in_3d)) =
         proxies.get_mut(proxy)
     else {
         return;
     };
-    if *current != transform {
-        *current = transform;
+    if *global != placed.global {
+        *current = placed.transform;
         // Propagation has run for this frame already (see `GameUiDrawSet`).
-        *global = GlobalTransform::from(transform);
+        *global = placed.global;
     }
     visibility.set_if_neq(if shown { Visibility::Inherited } else { Visibility::Hidden });
     if *current_layers != *layers {
@@ -344,13 +493,23 @@ fn update_proxy(
         }
         (None, None) => {}
     }
+    match (in_3d, placed.in_3d) {
+        (Some(have), Some(wanted)) if *have == wanted => {}
+        (_, Some(wanted)) => {
+            ec.insert((wanted, NoFrustumCulling));
+        }
+        (Some(_), None) => {
+            ec.remove::<(ShapeIn3d, NoFrustumCulling)>();
+        }
+        (None, None) => {}
+    }
 }
 
 fn spawn_proxy(
     commands: &mut Commands,
     node: Entity,
     want: Want,
-    transform: Transform,
+    placed: Placed,
     shown: bool,
     layers: &RenderLayers,
     clip: Option<Rect>,
@@ -358,8 +517,8 @@ fn spawn_proxy(
     let mut ec = commands.spawn((
         want.role,
         UiDrawProxyOf(node),
-        transform,
-        GlobalTransform::from(transform),
+        placed.transform,
+        placed.global,
         if shown { Visibility::Inherited } else { Visibility::Hidden },
         layers.clone(),
         // Not scene content: kept out of the hierarchy, the scene file, the
@@ -382,6 +541,11 @@ fn spawn_proxy(
     }
     if let Some(region) = want.region {
         ec.insert(region);
+    }
+    // The shape's mesh is rewritten in place as it changes, which leaves an
+    // entity's culling bounds behind, and a sign's shapes are few.
+    if let Some(in_3d) = placed.in_3d {
+        ec.insert((in_3d, NoFrustumCulling));
     }
 }
 
@@ -1082,6 +1246,81 @@ mod tests {
         // A part 10 below the centre, in the box's y-down pixels, is lower.
         let t = world_transform(world, Vec2::new(0.0, 10.0), 0.0);
         assert_eq!(t.translation.y, -50.0);
+    }
+
+    fn sign_at(at: Vec3) -> Sign {
+        let canvas = crate::game_ui::UiCanvas {
+            reference_width: 800.0,
+            reference_height: 400.0,
+            render_space: "world".into(),
+            render_mode: "mesh".into(),
+            ..default()
+        };
+        Sign::of((&canvas, &GlobalTransform::from_translation(at)), (0, 99)).expect("a finite sign")
+    }
+
+    #[test]
+    fn a_sign_is_placed_the_same_wherever_its_boxes_fall_in_the_apps_stacking_order() {
+        let canvas = crate::game_ui::UiCanvas {
+            reference_width: 800.0,
+            reference_height: 400.0,
+            render_space: "world".into(),
+            render_mode: "mesh".into(),
+            ..default()
+        };
+        let global = GlobalTransform::from_translation(Vec3::new(0.0, 1.0, -3.0));
+        // The same two boxes, once low in the order and once after the
+        // editor's own UI gained 700 nodes underneath them.
+        let place = |base: u32| {
+            let sign = Sign::of((&canvas, &global), (base, base + 5)).expect("a finite sign");
+            let flat = world_transform(Affine2::from_translation(Vec2::new(30.0, 20.0)), Vec2::ZERO, sign.depth(base + 3));
+            sign.place(&flat)
+        };
+        assert_eq!(place(10), place(710));
+        // Lying on the sign, not stood out in front of it.
+        let (global_at, _) = place(710);
+        assert!(global_at.translation().z - -3.0 < 0.01);
+    }
+
+    #[test]
+    fn a_box_on_a_sign_lies_on_the_sign_centred_and_y_up() {
+        let sign = sign_at(Vec3::new(5.0, 2.0, 0.0));
+        let per_px = crate::game_ui::world_panel::canvas_size(&crate::game_ui::UiCanvas {
+            reference_width: 800.0,
+            reference_height: 400.0,
+            ..default()
+        }) / Vec2::new(800.0, 400.0);
+        // The layout's centre is the sign's.
+        let (global, _) = sign.place(&world_transform(Affine2::from_translation(Vec2::new(400.0, 200.0)), Vec2::ZERO, 0.0));
+        assert!((global.translation() - Vec3::new(5.0, 2.0, 0.0)).length() < 1e-5);
+        // The top-left corner is up and to the left.
+        let (global, _) = sign.place(&world_transform(Affine2::IDENTITY, Vec2::ZERO, 0.0));
+        let expected = Vec3::new(5.0 - 400.0 * per_px.x, 2.0 + 200.0 * per_px.y, 0.0);
+        assert!((global.translation() - expected).length() < 1e-5);
+    }
+
+    #[test]
+    fn every_shape_on_a_sign_sorts_from_its_centre_in_stacking_order_below_its_text() {
+        let sign = sign_at(Vec3::new(0.0, 1.0, -3.0));
+        let low = world_transform(Affine2::from_translation(Vec2::new(30.0, 20.0)), Vec2::ZERO, 0.2);
+        let high = world_transform(Affine2::from_translation(Vec2::new(700.0, 350.0)), Vec2::ZERO, 0.4);
+        let (low_global, low_sort) = sign.place(&low);
+        let (high_global, high_sort) = sign.place(&high);
+        // Both measured from the sign's centre, wherever they are on it.
+        for (global, sort) in [(low_global, low_sort), (high_global, high_sort)] {
+            let at = global.transform_point(sort.sort_point);
+            assert!((at - Vec3::new(0.0, 1.0, -3.0)).length() < 1e-4, "{at}");
+        }
+        assert!(low_sort.sort_bias < high_sort.sort_bias, "the box above sorts later");
+        assert!(high_sort.sort_bias < 0.0, "text, sorted with no bias, draws over every shape");
+    }
+
+    #[test]
+    fn a_clip_on_a_sign_is_in_the_parts_own_frame() {
+        let flat = world_transform(Affine2::from_translation(Vec2::new(100.0, 50.0)), Vec2::ZERO, 0.0);
+        // A clip given in the layout's y-up pixels, around the box's centre.
+        let clip = Sign::clip_in_frame(&flat, Rect::new(90.0, -60.0, 110.0, -40.0));
+        assert_eq!(clip, Rect::new(-10.0, -10.0, 10.0, 10.0));
     }
 
     #[test]

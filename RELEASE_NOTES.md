@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 22:20
+- feat(ui): a world canvas in mesh mode draws its UI with the same shapes as a screen canvas (corners, borders, gradients, pictures), sharp at any distance
+- feat(ui): `renzora::ui::shape::ShapeIn3d` draws a 2D shape in the 3D scene
+
 ## 2026-12-10 21:50
 - fix(scripting): what a Rust script draws in its `Draw` hook shows on its canvas (it was cleared every frame)
 

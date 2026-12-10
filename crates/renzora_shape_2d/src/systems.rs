@@ -8,11 +8,24 @@ use bevy::sprite_render::MeshMaterial2d;
 use renzora_project_api::{CurrentProject, TextureFilter};
 use renzora_scene_api::{PickBounds2d, PickOutline2d};
 
+use bevy::ecs::system::SystemParam;
+
+#[cfg(feature = "render_3d")]
+use crate::material::ShapeMaterial3d;
 use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
 use crate::mesh::shape_mesh;
 use crate::{
-    Shape2d, ShapeBuildSet, ShapeClip, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture, ShapeTextureRegion,
+    Shape2d, ShapeBuildSet, ShapeClip, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture,
+    ShapeTextureRegion,
 };
+
+/// The material assets of both kinds.
+#[derive(SystemParam)]
+struct Materials<'w> {
+    flat: ResMut<'w, Assets<ShapeMaterial>>,
+    #[cfg(feature = "render_3d")]
+    scene: ResMut<'w, Assets<ShapeMaterial3d>>,
+}
 
 /// The mesh and material this entity's shape owns.
 ///
@@ -24,7 +37,7 @@ use crate::{
 #[derive(Component)]
 pub(crate) struct ShapeHandles {
     mesh: Handle<Mesh>,
-    material: Handle<ShapeMaterial>,
+    material: MaterialHandle,
     /// When the shape, texture and clip it was built from last changed. The
     /// builder runs twice a frame (see [`ShapeLateBuildSet`]), and each run
     /// sees changes since its own last run, so a shape changed early in the
@@ -33,8 +46,22 @@ pub(crate) struct ShapeHandles {
     built: BuiltFrom,
 }
 
-/// The shape's, its texture's, its clip's and its texture region's.
-type BuiltFrom = (Tick, Option<Tick>, Option<Tick>, Option<Tick>);
+/// The material a shape owns, in the 2D scene or the 3D one ([`ShapeIn3d`]).
+enum MaterialHandle {
+    Flat(Handle<ShapeMaterial>),
+    #[cfg(feature = "render_3d")]
+    Scene(Handle<ShapeMaterial3d>),
+}
+
+/// The shape's, its texture's, its clip's, its texture region's and its
+/// [`ShapeIn3d`]'s.
+type BuiltFrom = (Tick, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>);
+
+/// Everything a shape's mesh and material can be put on the entity as.
+#[cfg(feature = "render_3d")]
+type Drawn = (Mesh2d, MeshMaterial2d<ShapeMaterial>, Mesh3d, MeshMaterial3d<ShapeMaterial3d>);
+#[cfg(not(feature = "render_3d"))]
+type Drawn = (Mesh2d, MeshMaterial2d<ShapeMaterial>);
 
 pub(crate) fn register(app: &mut App) {
     app.configure_sets(PostUpdate, ShapeBuildSet.before(TransformSystems::Propagate))
@@ -43,7 +70,8 @@ pub(crate) fn register(app: &mut App) {
         .configure_sets(PostUpdate, ShapeLateBuildSet.after(ShapeBuildSet).before(AssetEventSystems))
         .add_systems(PostUpdate, (build_shapes.in_set(ShapeBuildSet), build_shapes.in_set(ShapeLateBuildSet)))
         .add_observer(on_shape_removed)
-        .add_observer(on_outline_only);
+        .add_observer(on_outline_only)
+        .add_observer(on_left_3d);
 }
 
 type Unbuilt = (
@@ -53,6 +81,7 @@ type Unbuilt = (
         Changed<ShapeTexture>,
         Changed<ShapeClip>,
         Changed<ShapeTextureRegion>,
+        Changed<ShapeIn3d>,
     )>,
     // Its owner draws it (see `ShapeOutlineOnly`).
     Without<ShapeOutlineOnly>,
@@ -69,11 +98,12 @@ fn build_shapes(
             Option<Ref<ShapeTexture>>,
             Option<Ref<ShapeClip>>,
             Option<Ref<ShapeTextureRegion>>,
+            Option<Ref<ShapeIn3d>>,
         ),
         Unbuilt,
     >,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<ShapeMaterial>>,
+    mut materials: Materials,
     asset_server: Res<AssetServer>,
     project: Option<Res<CurrentProject>>,
     mut commands: Commands,
@@ -82,19 +112,30 @@ fn build_shapes(
         return;
     }
     let filter = project.map(|p| p.config.rendering_2d.image_filter).unwrap_or_default();
-    for (entity, shape, handles, bounds, texture, clip, region) in &mut shapes {
+    for (entity, shape, handles, bounds, texture, clip, region, in_3d) in &mut shapes {
         let built: BuiltFrom = (
             shape.last_changed(),
             texture.as_ref().map(|t| t.last_changed()),
             clip.as_ref().map(|c| c.last_changed()),
             region.as_ref().map(|r| r.last_changed()),
+            in_3d.as_ref().map(|s| s.last_changed()),
         );
         if handles.as_ref().is_some_and(|h| h.built == built) {
             continue;
         }
+        // Without 3D rendering a 3D shape is not drawn at all, rather than
+        // drawn flat into the 2D scene where it does not belong.
+        let in_3d = in_3d.map(|s| *s);
+        if in_3d.is_some() && !cfg!(feature = "render_3d") {
+            continue;
+        }
         let shape = &*shape;
         let outline = shape.outline();
-        let mesh = shape_mesh(shape, &outline);
+        #[cfg_attr(not(feature = "render_3d"), allow(unused_mut))]
+        let mut mesh = shape_mesh(shape, &outline);
+        if let Some(s) = in_3d {
+            renzora_ui_api::shape::centre_mesh_on(&mut mesh, s.sort_point);
+        }
         let mut params = ShapeParams::of(shape);
         if let Some(clip) = clip {
             params.clip = Vec4::new(clip.0.min.x, clip.0.min.y, clip.0.max.x, clip.0.max.y);
@@ -109,28 +150,52 @@ fn build_shapes(
         let material = ShapeMaterial { params, outline: ShapeOutline::of(&outline), texture };
 
         let mut ec = commands.entity(entity);
-        match handles {
+        // Handles of the other kind (the shape moved between 2D and 3D) are
+        // dropped and made afresh.
+        let reuse = handles.filter(|h| matches!(h.material, MaterialHandle::Flat(_)) == in_3d.is_none());
+        match reuse {
             Some(mut h) => {
                 h.built = built;
                 if let Some(mut m) = meshes.get_mut(&h.mesh) {
                     *m = mesh;
                 }
-                if let Some(mut m) = materials.get_mut(&h.material) {
-                    *m = material;
-                }
                 // Inserted again in case something replaced them (a copy's
                 // stale handles, a script). This only runs on a frame the
                 // shape changed, so it costs nothing while it sits still.
-                ec.insert((Mesh2d(h.mesh.clone()), MeshMaterial2d(h.material.clone())));
+                match &h.material {
+                    MaterialHandle::Flat(handle) => {
+                        if let Some(mut m) = materials.flat.get_mut(handle) {
+                            *m = material;
+                        }
+                        ec.insert((Mesh2d(h.mesh.clone()), MeshMaterial2d(handle.clone())));
+                    }
+                    #[cfg(feature = "render_3d")]
+                    MaterialHandle::Scene(handle) => {
+                        let bias = in_3d.map_or(0.0, |s| s.sort_bias);
+                        if let Some(mut m) = materials.scene.get_mut(handle) {
+                            *m = ShapeMaterial3d::new(material, bias);
+                        }
+                        ec.insert((Mesh3d(h.mesh.clone()), MeshMaterial3d(handle.clone())));
+                    }
+                }
             }
             None => {
+                ec.remove::<Drawn>();
                 let mesh = meshes.add(mesh);
-                let material = materials.add(material);
-                ec.insert((
-                    Mesh2d(mesh.clone()),
-                    MeshMaterial2d(material.clone()),
-                    ShapeHandles { mesh, material, built },
-                ));
+                let material = match in_3d {
+                    #[cfg(feature = "render_3d")]
+                    Some(s) => {
+                        let handle = materials.scene.add(ShapeMaterial3d::new(material, s.sort_bias));
+                        ec.insert((Mesh3d(mesh.clone()), MeshMaterial3d(handle.clone())));
+                        MaterialHandle::Scene(handle)
+                    }
+                    _ => {
+                        let handle = materials.flat.add(material);
+                        ec.insert((Mesh2d(mesh.clone()), MeshMaterial2d(handle.clone())));
+                        MaterialHandle::Flat(handle)
+                    }
+                };
+                ec.insert(ShapeHandles { mesh, material, built });
             }
         }
 
@@ -164,7 +229,7 @@ fn load_texture(asset_server: &AssetServer, path: &str, filter: TextureFilter) -
 /// removed Shape 2D card does not leave its last mesh drawn.
 fn on_shape_removed(trigger: On<Remove<Shape2d>>, mut commands: Commands) {
     if let Ok(mut ec) = commands.get_entity(trigger.entity) {
-        ec.try_remove::<(Mesh2d, MeshMaterial2d<ShapeMaterial>, ShapeHandles, PickOutline2d, PickBounds2d)>();
+        ec.try_remove::<(Drawn, ShapeHandles, PickOutline2d, PickBounds2d)>();
     }
 }
 
@@ -174,6 +239,15 @@ fn on_shape_removed(trigger: On<Remove<Shape2d>>, mut commands: Commands) {
 /// shape it never shows.
 fn on_outline_only(trigger: On<Add<ShapeOutlineOnly>>, mut commands: Commands) {
     if let Ok(mut ec) = commands.get_entity(trigger.entity) {
-        ec.try_remove::<(Mesh2d, MeshMaterial2d<ShapeMaterial>, ShapeHandles, PickOutline2d, PickBounds2d)>();
+        ec.try_remove::<(Drawn, ShapeHandles, PickOutline2d, PickBounds2d)>();
+    }
+}
+
+/// A shape taken out of the 3D scene is built again for the 2D one. Removing
+/// a component is not a change the builder's filter sees, so the handles go,
+/// and a shape without them is always built.
+fn on_left_3d(trigger: On<Remove<ShapeIn3d>>, mut commands: Commands) {
+    if let Ok(mut ec) = commands.get_entity(trigger.entity) {
+        ec.try_remove::<(Drawn, ShapeHandles)>();
     }
 }

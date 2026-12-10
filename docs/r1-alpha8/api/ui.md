@@ -129,7 +129,9 @@ fn glowing_button() -> Shape2d {
 | Name | Kind | What it is |
 |---|---|---|
 | `renzora::ui::shape::ShapeTexture` | component | An image to fill the shape with, given as a loaded handle. Wins over the `texture` path on `Shape2d`. Not saved: it is for images made or loaded at run time |
-| `renzora::ui::shape::ShapeClip` | component | A world-space rectangle the shape is cut to, edges smoothed. Not saved |
+| `renzora::ui::shape::ShapeClip` | component | A world-space rectangle the shape is cut to, edges smoothed (in the shape's own frame when it has `ShapeIn3d`). Not saved |
+| `renzora::ui::shape::ShapeIn3d` | component | Draw the shape in the 3D scene, with the same material and shader. `sort_point` (in the shape's own frame) is where its distance from the camera is measured, and `sort_bias` is added to it, larger drawing on top: shapes lying in one plane give the same point and stack by bias. Drawn only in a build with 3D rendering. Not saved |
+| `renzora::ui::shape::centre_mesh_on` | function | Make a point the centre of a mesh's bounds without changing what it draws (two unused vertices), which is where a 3D camera sorts a blended mesh from. How the glyph meshes on a sign sort from the sign's centre like its shapes |
 | `renzora::ui::shape::ShapeTextureRegion` | component | The part of the texture each repeat shows (`uv_start` to `uv_end`, 0 to 1; a start past the end flips that axis), and an optional `ShapeSlice`. How a sprite-sheet frame or a cropped image is drawn. Not saved |
 | `renzora::ui::shape::ShapeSlice` | struct | A nine-slice for `ShapeTextureRegion`: border widths in world units (`border`) and as a share of the region (`border_uv`), each left, top, right, bottom, and how long one copy of the edges and the middle is (`sides_repeat`, `center_repeat`; 0 stretches) |
 | `renzora::ui::shape::ShapeBuildSet` | system set | Where shapes are turned into meshes and materials, in `PostUpdate` before transforms propagate. Change a `Shape2d` before it to see the change the same frame |

@@ -13,6 +13,12 @@ renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_scene_api = { path = "../api/renzora_scene_api" }
 bevy = { workspace = true }
 
+[features]
+# Shapes drawn in the 3D scene (`ShapeIn3d`, game UI on a world canvas in mesh
+# mode). Their material implements `bevy::pbr::Material`, which a 2D-only lean
+# export does not compile; `renzora_runtime`'s `render_3d` forwards this.
+render_3d = []
+
 [dev-dependencies]
 # tests/shaders.rs compiles shape2d.wesl against Bevy's own shader libraries
 # with the material validator's compiler (editor-gated).

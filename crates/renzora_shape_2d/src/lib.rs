@@ -28,6 +28,11 @@
 //! A shape draws in the hierarchy's 2D order like a sprite does
 //! (`renzora_engine::sprite_order` numbers every `Mesh2d`), which is why its
 //! material is always blended: only the blended 2D phase is sorted by it.
+//!
+//! A shape marked `ShapeIn3d` is drawn in the 3D scene instead, by
+//! `ShapeMaterial3d`: the same bindings and the same shader on the 3D mesh
+//! pipeline (the `render_3d` feature). That is how game UI on a world canvas
+//! in mesh mode is drawn.
 
 pub mod material;
 mod mesh;
@@ -40,7 +45,7 @@ use bevy::prelude::*;
 // that named them here working.
 pub use renzora_ui_api::shape::{curve, outline, style};
 pub use renzora_ui_api::shape::{
-    GradientKind, GradientStop, PointCurve, PointMode, Shape2d, Shape2dKind, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeGlow, ShapeLateBuildSet, ShapeOutlineOnly,
+    GradientKind, GradientStop, PointCurve, PointMode, Shape2d, Shape2dKind, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeGlow, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
     ShapeGradient, ShapePointsEditing, ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTextureRegion, StrokeAlign,
     MAX_GRADIENT_STOPS, MAX_SHADOWS,
 };
@@ -60,6 +65,8 @@ impl Plugin for Shape2dPlugin {
         }
         bevy::asset::embedded_asset!(app, "shape2d.wesl");
         app.add_plugins(bevy::sprite_render::Material2dPlugin::<ShapeMaterial>::default());
+        #[cfg(feature = "render_3d")]
+        app.add_plugins(bevy::pbr::MaterialPlugin::<material::ShapeMaterial3d>::default());
         app.init_resource::<renzora_ui_api::shape::ShapeRenderer>();
         systems::register(app);
     }

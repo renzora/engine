@@ -105,6 +105,7 @@ render_3d = [
     "renzora_dylib?/render_3d",
     "renzora_particles?/render_3d",
     "renzora_planar_reflection?/render_3d",
+    "renzora_shape_2d?/render_3d",
 ]
 # The node-graph material system. Its own capability: ~1 MiB that a game using
 # only StandardMaterial never touches. Auto-detected from `.material` assets.

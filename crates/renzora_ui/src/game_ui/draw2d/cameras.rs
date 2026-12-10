@@ -257,6 +257,11 @@ pub(crate) fn route_canvases(
     let default_camera = default_ui_camera(&sources, primary.iter().next());
     for (canvas, settings, owner, target, remembered, wants, drawn, in_window) in &canvases {
         if !draws_its_tree(settings, owner, &owners) {
+            // A screen canvas turned into a world one: it is a 3D object now,
+            // and kept marked it would go on being painted on its old layer.
+            if drawn.is_some() || remembered.is_some() || in_window {
+                commands.entity(canvas).remove::<(DrawnAs2d, DrawSource, InGameWindow)>();
+            }
             continue;
         }
         let existing = target.map(|t| t.entity());

@@ -46,12 +46,22 @@
 //! A canvas that holds something this cannot draw is left to bevy_ui's own
 //! drawing, whole (`classify`): a node graph, which only editor panels hold.
 //! So is every canvas when no 2D shape renderer is installed (a dedicated
-//! server; an export keeps 2D whenever it has game UI), and a world canvas in
-//! mesh mode, which turns its layout into 3D geometry instead. bevy_ui then
-//! draws plain boxes, pictures and text, and none of the shapes.
+//! server; an export keeps 2D whenever it has game UI). bevy_ui then draws
+//! plain boxes, pictures and text, and none of the shapes.
+//!
+//! # World canvases
 //!
 //! A world canvas in texture mode is drawn like a screen one, into the image
 //! on its quad (see `cameras`).
+//!
+//! One in mesh mode ([`DrawnIn3d`]) is laid out the same way, against an
+//! image it never draws into, and `paint` places each box's shapes on the
+//! canvas itself in the 3D scene, marked [`ShapeIn3d`](renzora_ui_api::shape::ShapeIn3d)
+//! so the shape renderer draws them with the 3D twin of the same material.
+//! Every shape on one sign is measured from the sign's centre and stacked by
+//! a sort bias in bevy_ui's order, so they keep their order from any angle.
+//! Its text is not a sprite (sprites draw only in 2D): it is SDF glyph meshes
+//! from `world_ui_mesh`, drawn over every shape on the sign.
 
 mod cameras;
 mod classify;
@@ -77,6 +87,15 @@ impl DrawnAs2d {
     pub fn render_layers(self) -> bevy::camera::visibility::RenderLayers {
         bevy::camera::visibility::RenderLayers::layer(renzora_viewport_api::GAME_UI_DRAW_LAYER_BASE + self.layer)
     }
+}
+
+/// On the UI root of a world canvas in mesh mode: its boxes are drawn as
+/// shapes lying on the canvas (`panel`) in the 3D scene, by the same `paint`
+/// as every other canvas, rather than into an image. Written by `classify`;
+/// not saved.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DrawnIn3d {
+    pub panel: Entity,
 }
 
 /// Where the 2D copies of game UI are brought up to date: after bevy_ui's

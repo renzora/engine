@@ -287,8 +287,68 @@ pub struct ShapeTexture(pub Handle<Image>);
 /// Draws only the part of the shape inside this rectangle, in world units on
 /// the shape's own plane. Game UI clips a box's contents to it this way
 /// (`overflow: clip`). Not reflected and never saved, like [`ShapeTexture`].
+///
+/// On a shape drawn in 3D ([`ShapeIn3d`]) the rectangle is in the shape's own
+/// frame instead, the units its `size` is in: a 3D world position says
+/// nothing about where on its sign a pixel is.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct ShapeClip(pub Rect);
+
+/// On a shape drawn in the 3D scene rather than the 2D one, with the same
+/// material and shader. Game UI on a world canvas in mesh mode is drawn this
+/// way: every box is a shape lying on the sign's plane, so a sign has the
+/// same rounded corners, gradients, glows and pictures as a screen menu.
+///
+/// A 3D camera sorts blended meshes by the distance to each mesh's centre,
+/// and the shapes on one sign all lie in one plane with their centres spread
+/// over it: seen at an angle, a button nearer the far edge than its panel's
+/// centre would sort behind its panel and vanish. So each shape names
+/// `sort_point`, in its own frame, where the renderer measures it from (game
+/// UI gives every shape on a sign the sign's centre), and `sort_bias`, added
+/// to that distance, puts them in stacking order: larger draws later, on top.
+///
+/// Drawn only in a build with 3D rendering. Not reflected and never saved.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct ShapeIn3d {
+    pub sort_point: Vec3,
+    pub sort_bias: f32,
+}
+
+/// Make `point` the centre of `mesh`'s bounds without changing what it draws:
+/// two more vertices, used by no triangle, at the bounds' corners reflected
+/// through it.
+///
+/// A 3D camera sorts a blended mesh by its bounds' centre, and Bevy works
+/// that out from every position in the mesh, used or not, so this is how a
+/// mesh is sorted from a point of its owner's choosing (see [`ShapeIn3d`]).
+/// The bounds grow to cover the reflection; an entity holding the mesh is
+/// best marked `NoFrustumCulling` if the mesh is rewritten in place, as its
+/// culling bounds are not.
+pub fn centre_mesh_on(mesh: &mut Mesh, point: Vec3) {
+    use bevy::mesh::VertexAttributeValues as V;
+    let Some(V::Float32x3(positions)) = mesh.attribute_mut(Mesh::ATTRIBUTE_POSITION) else {
+        return;
+    };
+    let Some(first) = positions.first().copied() else {
+        return;
+    };
+    let (lo, hi) = positions.iter().fold((Vec3::from(first), Vec3::from(first)), |(lo, hi), p| {
+        (lo.min(Vec3::from(*p)), hi.max(Vec3::from(*p)))
+    });
+    positions.push((2.0 * point - lo).to_array());
+    positions.push((2.0 * point - hi).to_array());
+    // Every other attribute needs as many entries; what they hold is never
+    // read, since no triangle uses these vertices.
+    let others: Vec<_> = mesh.attributes().map(|(a, _)| a.id).filter(|id| *id != Mesh::ATTRIBUTE_POSITION.id).collect();
+    for id in others {
+        match mesh.attribute_mut(id) {
+            Some(V::Float32x3(v)) => v.extend([[0.0; 3]; 2]),
+            Some(V::Float32x2(v)) => v.extend([[0.0; 2]; 2]),
+            Some(V::Float32x4(v)) => v.extend([[0.0; 4]; 2]),
+            _ => {}
+        }
+    }
+}
 
 /// Which part of the texture each repeat of it shows, and whether that part is
 /// nine-sliced. Without it a repeat is the whole texture.
@@ -412,6 +472,23 @@ pub fn register_types(app: &mut App) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mesh_centred_on_a_point_keeps_its_triangles_and_every_attribute_in_step() {
+        let mut mesh = Mesh::from(Rectangle::new(2.0, 2.0));
+        let triangles = mesh.indices().map(|i| i.len());
+        let point = Vec3::new(10.0, -4.0, 1.0);
+        centre_mesh_on(&mut mesh, point);
+        assert_eq!(mesh.indices().map(|i| i.len()), triangles, "nothing more is drawn");
+        let Some(bevy::mesh::VertexAttributeValues::Float32x3(p)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else {
+            panic!("no positions");
+        };
+        let (lo, hi) = p.iter().fold((Vec3::MAX, Vec3::MIN), |(lo, hi), v| (lo.min(Vec3::from(*v)), hi.max(Vec3::from(*v))));
+        assert!(((lo + hi) * 0.5 - point).length() < 1e-5);
+        // Every attribute still has one entry per vertex.
+        let n = mesh.count_vertices();
+        assert!(mesh.attributes().all(|(_, v)| v.len() == n));
+    }
 
     /// A shape saved by the first release, before curves and the effects,
     /// still loads, and looks as it did: fully opaque, no effects.

@@ -221,6 +221,96 @@ impl Material2d for ShapeMaterial {
     }
 }
 
+#[cfg(feature = "render_3d")]
+pub use three::ShapeMaterial3d;
+
+/// The same material for a shape drawn in the 3D scene ([`crate::ShapeIn3d`]):
+/// the same bindings and the same shader, which `SHAPE_3D` switches onto the
+/// 3D mesh pipeline's inputs.
+///
+/// A type of its own rather than [`ShapeMaterial`] implementing both material
+/// traits: each trait prepares a GPU copy of every asset of its type, so one
+/// type for both would give every 2D shape a 3D bind group it never draws
+/// with, and every 3D one a 2D group.
+#[cfg(feature = "render_3d")]
+mod three {
+    use super::*;
+    use bevy::mesh::MeshVertexBufferLayoutRef;
+    use bevy::pbr::{Material, MaterialPipeline, MaterialPipelineKey};
+    use bevy::render::render_resource::{RenderPipelineDescriptor, SpecializedMeshPipelineError};
+
+    #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
+    pub struct ShapeMaterial3d {
+        #[uniform(0)]
+        pub params: ShapeParams,
+        #[uniform(3)]
+        pub outline: ShapeOutline,
+        #[texture(1)]
+        #[sampler(2)]
+        pub texture: Option<Handle<Image>>,
+        /// [`crate::ShapeIn3d::sort_bias`].
+        pub sort_bias: f32,
+    }
+
+    impl ShapeMaterial3d {
+        pub fn new(flat: ShapeMaterial, sort_bias: f32) -> Self {
+            let ShapeMaterial { params, outline, texture } = flat;
+            Self { params, outline, texture, sort_bias }
+        }
+    }
+
+    impl Material for ShapeMaterial3d {
+        fn fragment_shader() -> ShaderRef {
+            SHADER.into()
+        }
+
+        /// Blended for the smoothed edge, as in 2D.
+        fn alpha_mode(&self) -> AlphaMode {
+            AlphaMode::Blend
+        }
+
+        fn depth_bias(&self) -> f32 {
+            self.sort_bias
+        }
+
+        /// A shape is a flat card with see-through edges: it has no depth of
+        /// its own to give a prepass, and a shadow of the whole quad would be
+        /// a dark rectangle.
+        fn enable_prepass() -> bool {
+            false
+        }
+
+        fn enable_shadows() -> bool {
+            false
+        }
+
+        fn specialize(
+            _pipeline: &MaterialPipeline,
+            descriptor: &mut RenderPipelineDescriptor,
+            _layout: &MeshVertexBufferLayoutRef,
+            _key: MaterialPipelineKey<Self>,
+        ) -> Result<(), SpecializedMeshPipelineError> {
+            if let Some(fragment) = descriptor.fragment.as_mut() {
+                fragment.shader_defs.push("SHAPE_3D".into());
+            }
+            // Seen from behind as well, like a sign's back.
+            descriptor.primitive.cull_mode = None;
+            // Blended, yet writing depth. A blended mesh normally writes none,
+            // and is ordered against the scene's other see-through things by
+            // its sort distance alone: the editor's floor grid passes through
+            // a sign's centre and sorts from about the same point, so it drew
+            // over the sign or under it by turns as the camera moved, and
+            // showed through it. Written depth hides whatever is behind the
+            // shape, whichever is drawn first. The shader discards what it
+            // leaves wholly clear, so only the shape itself hides anything.
+            if let Some(depth) = descriptor.depth_stencil.as_mut() {
+                depth.depth_write_enabled = Some(true);
+            }
+            Ok(())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

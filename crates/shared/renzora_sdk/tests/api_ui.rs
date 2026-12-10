@@ -89,9 +89,21 @@ mod drawing {
     use super::{bevy, renzora};
     use bevy::prelude::*;
     use renzora::ui::shape::{
-        Shape2d, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeLateBuildSet, ShapeOutlineOnly, ShapePointsEditing,
-        ShapeRenderer, ShapeSlice, ShapeTexture, ShapeTextureRegion,
+        Shape2d, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
+        ShapePointsEditing, ShapeRenderer, ShapeSlice, ShapeTexture, ShapeTextureRegion,
     };
+
+    /// A card lying on a sign in the 3D scene, measured from the sign's centre
+    /// 40 units to its left, and drawn over what the sign holds under it.
+    fn on_a_sign(commands: &mut Commands) {
+        let card = Shape2d::rect(Vec2::new(80.0, 40.0));
+        commands.spawn((card, ShapeIn3d { sort_point: Vec3::new(-40.0, 0.0, 0.0), sort_bias: 0.01 }));
+    }
+
+    fn sorted_from_the_origin(mut mesh: Mesh) -> Mesh {
+        renzora::ui::shape::centre_mesh_on(&mut mesh, Vec3::ZERO);
+        mesh
+    }
 
     fn portrait(commands: &mut Commands, picture: Handle<Image>, window: Rect) {
         let mut frame = Shape2d::rect(Vec2::new(128.0, 128.0));
