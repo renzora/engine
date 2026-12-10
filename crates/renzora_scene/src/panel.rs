@@ -17,7 +17,7 @@ pub(crate) fn open_scene(world: &mut World, path: &std::path::Path) {
     // If a tab already has this scene open, just activate it.
     if let Some(ref rel) = relative {
         let existing_idx = world
-            .get_resource::<renzora_ui::DocumentTabState>()
+            .get_resource::<renzora_shell_api::DocumentTabState>()
             .and_then(|ts| {
                 ts.tabs
                     .iter()
@@ -32,7 +32,7 @@ pub(crate) fn open_scene(world: &mut World, path: &std::path::Path) {
                 }
             }
             let ids = world
-                .get_resource_mut::<renzora_ui::DocumentTabState>()
+                .get_resource_mut::<renzora_shell_api::DocumentTabState>()
                 .and_then(|mut ts| ts.activate_tab(idx));
             if let Some((old_id, new_id)) = ids {
                 world.insert_resource(renzora_project_api::TabSwitchRequest {
@@ -49,7 +49,7 @@ pub(crate) fn open_scene(world: &mut World, path: &std::path::Path) {
     // rather than firing a `TabSwitchRequest` because the target tab has no
     // buffer yet — the standard switch handler would reset to an empty scene.
     let old_tab_id = world
-        .get_resource::<renzora_ui::DocumentTabState>()
+        .get_resource::<renzora_shell_api::DocumentTabState>()
         .and_then(|ts| ts.active_tab_id());
 
     if let Some(old_id) = old_tab_id {
@@ -89,7 +89,7 @@ pub(crate) fn open_scene(world: &mut World, path: &std::path::Path) {
         .file_stem()
         .map(|s| s.to_string_lossy().to_string())
         .unwrap_or_else(|| "Scene".into());
-    if let Some(mut tabs) = world.get_resource_mut::<renzora_ui::DocumentTabState>() {
+    if let Some(mut tabs) = world.get_resource_mut::<renzora_shell_api::DocumentTabState>() {
         let idx = tabs.add_tab(name, relative.clone());
         tabs.active_tab = idx;
     }

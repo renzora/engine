@@ -513,8 +513,8 @@ fn theme_or_settings_changed(
 fn header_visuals_stale(
     theme: Option<Res<renzora_theme::ThemeManager>>,
     undo: Option<Res<renzora_undo::UndoStacks>>,
-    tabs: Option<Res<renzora_ui::DocumentTabState>>,
-    maximized: Option<Res<renzora_ui::ViewportMaximized>>,
+    tabs: Option<Res<renzora_shell_api::DocumentTabState>>,
+    maximized: Option<Res<renzora_shell_api::ViewportMaximized>>,
     buttons: Query<(), (With<HeaderAction>, Changed<UiInteraction>)>,
 ) -> bool {
     theme.is_some_and(|t| t.is_changed())

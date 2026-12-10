@@ -6,7 +6,7 @@
 
 use bevy::prelude::*;
 
-use crate::{Shape2d, Shape2dKind};
+use super::{Shape2d, Shape2dKind};
 
 /// How many points an ellipse gets, from how big it is: about one per 4 world
 /// units of edge. The renderer smooths the edge to a pixel at any zoom, which
@@ -90,7 +90,7 @@ impl Shape2d {
     /// The outline in the entity's local frame, counter-clockwise.
     ///
     /// A free polygon is returned as authored apart from its winding (and its
-    /// curved edges, traced as short straight pieces, see [`crate::curve`]):
+    /// curved edges, traced as short straight pieces, see [`crate::shape::curve`]):
     /// points added in either
     /// direction draw the same shape, and the triangulation below expects one
     /// winding.

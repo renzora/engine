@@ -30,7 +30,7 @@ use bevy::ui::{
 };
 
 use renzora_scene_api::HideInHierarchy;
-use renzora_shape_api::{
+use renzora_ui_api::shape::{
     GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeFrame, ShapeGlow, ShapeGradient,
     ShapeShadow, ShapeStroke, ShapeTexture, StrokeAlign, MAX_SHADOWS,
 };

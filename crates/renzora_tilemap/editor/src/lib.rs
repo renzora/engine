@@ -57,7 +57,7 @@ use renzora_tilemap::{
     GridShape, TileObject, TileObjectCell, TileObjectCollider, TilemapLayer, TilemapPaintLayer, TilemapTile,
     TilesetHandle, TilesetImages,
 };
-use renzora_ui::AssetDragPayload;
+use renzora_editor_api::AssetDragPayload;
 
 use footing::{most_common_floor_lift, read_tile_footing, TileFooting};
 use palette::Palette;

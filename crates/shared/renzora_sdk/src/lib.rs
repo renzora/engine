@@ -54,10 +54,6 @@ pub use renzora_physics_api::{physics, scene_query, slide, vehicle};
 // effect, so a script can spawn a hit spark or an explosion itself.
 pub use renzora_particles_api as particles;
 
-// `renzora::shape`: filled 2D shapes, so a script can draw a health ring or
-// a slanted banner, and game UI can paint a button, without the renderer.
-pub use renzora_shape_api as shape;
-
 // `renzora::WorldEnvironment`, `renzora::Sun`, `renzora::WindState`,
 // `renzora::SplinePath` and their modules, flat, the way they were.
 pub use renzora_world_api::*;
@@ -139,9 +135,18 @@ pub use renzora_diagnostics_api::diagnostics;
 #[cfg(feature = "text_mesh")]
 pub use renzora_text_mesh as text_mesh;
 
-// `renzora::ui`: the UI framework (panels, widgets, theme, reactive bindings),
-// embedded in `renzora_dylib` so the editor and every native plugin share one
-// copy of its theme, stylesheet and registries. Native plugins import it from
-// here; engine crates depend on `renzora_ember` directly.
-#[cfg(feature = "ui")]
-pub use renzora_ember as ui;
+/// `renzora::ui`: everything UI, under one name.
+///
+/// The contract (`renzora_ui_api`) is always here: canvases, UI elements as
+/// markup, and filled 2D shapes (`renzora::ui::shape`), so a script can draw a
+/// health ring or a slanted banner without the UI framework. Under the `ui`
+/// feature the framework itself (panels, widgets, theme, markup, reactive
+/// bindings) is here too, embedded in `renzora_dylib` so the editor and every
+/// native plugin share one copy of its theme, stylesheet and registries.
+///
+/// Engine crates depend on the contract, or on the framework, directly.
+pub mod ui {
+    pub use renzora_ui_api::*;
+    #[cfg(feature = "ui")]
+    pub use renzora_ember::*;
+}

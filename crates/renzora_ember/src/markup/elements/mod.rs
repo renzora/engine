@@ -182,6 +182,11 @@ const TAGS: &[(&str, ElementKind)] = &[
     ("tree", ElementKind::Tree),
 ];
 
+/// Every element's tag name.
+pub(crate) fn tag_names() -> impl Iterator<Item = &'static str> {
+    TAGS.iter().map(|(name, _)| *name)
+}
+
 impl ElementKind {
     /// The element a tag name stands for.
     pub(crate) fn from_tag(tag: &str) -> Option<Self> {
@@ -230,6 +235,16 @@ impl Attrs {
     }
     fn flag(&self, key: &str) -> bool {
         self.0.get(key).is_some_and(|v| !matches!(v.trim(), "" | "false" | "0"))
+    }
+    /// Whether a two-state element (switch, checkbox, toggle) starts on.
+    ///
+    /// `on="true"` is this markup's own word, but anyone who has written HTML
+    /// reaches for `checked`, and a value-bound element for `value`; both were
+    /// ignored and the element started off. Those two are read strictly, as
+    /// a yes, so a `value="off"` does not count as on.
+    fn starts_on(&self) -> bool {
+        let yes = |v: &String| matches!(v.trim().to_ascii_lowercase().as_str(), "true" | "on" | "1" | "yes" | "checked");
+        self.flag("on") || ["checked", "value"].iter().any(|k| self.0.get(*k).is_some_and(yes))
     }
     fn has(&self, key: &str) -> bool {
         self.0.contains_key(key)
@@ -394,6 +409,18 @@ mod tests {
         assert!(ElementKind::Tree.takes_children());
         assert!(!ElementKind::Dropdown.takes_children());
         assert!(!ElementKind::Card.takes_children());
+    }
+
+    #[test]
+    fn a_two_state_element_starts_on_by_any_of_its_spellings() {
+        let attrs = |k: &str, v: &str| Attrs([(k.to_string(), v.to_string())].into_iter().collect());
+        assert!(attrs("on", "true").starts_on());
+        assert!(attrs("checked", "true").starts_on());
+        assert!(attrs("checked", "checked").starts_on());
+        assert!(attrs("value", "true").starts_on());
+        assert!(!attrs("value", "off").starts_on());
+        assert!(!attrs("checked", "false").starts_on());
+        assert!(!Attrs::default().starts_on());
     }
 
     #[test]

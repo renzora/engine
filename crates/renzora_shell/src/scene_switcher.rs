@@ -85,11 +85,11 @@ pub(crate) fn build_scene_switcher(
     // The document's type glyph in its type colour, the same mark the asset
     // browser gives that kind of file, so a material reads as a material before
     // its name is read.
-    let kind = renzora_ui::DocTabKind::Scene;
+    let kind = renzora_shell_api::DocTabKind::Scene;
     let icon = icon_text(commands, &fonts.phosphor, kind.icon(), kind.color(), 14.0);
     commands.entity(icon).insert(PASS_THROUGH);
     bind_text(commands, icon, |w: &Rx| {
-        let name = active_doc(w).map(|t| t.kind.icon()).unwrap_or(renzora_ui::DocTabKind::Scene.icon());
+        let name = active_doc(w).map(|t| t.kind.icon()).unwrap_or(renzora_shell_api::DocTabKind::Scene.icon());
         renzora_ember::phosphor_map::icon_glyph(name)
             .unwrap_or(ICON_FALLBACK)
             .to_string()
@@ -97,7 +97,7 @@ pub(crate) fn build_scene_switcher(
     bind_text_color(commands, icon, |w: &Rx| {
         rgb(active_doc(w)
             .map(|t| t.kind.color())
-            .unwrap_or_else(|| renzora_ui::DocTabKind::Scene.color()))
+            .unwrap_or_else(|| renzora_shell_api::DocTabKind::Scene.color()))
     });
     let doc = label(commands, font, text_primary());
     bind_text(commands, doc, |w: &Rx| active_doc(w).map(doc_label).unwrap_or_default());
@@ -193,8 +193,8 @@ fn label(commands: &mut Commands, font: &bevy::text::FontSource, color: (u8, u8,
 }
 
 /// The active document, of any kind.
-fn active_doc<'w>(w: &Rx<'w>) -> Option<&'w renzora_ui::DocumentTab> {
-    w.get_resource::<renzora_ui::DocumentTabState>()
+fn active_doc<'w>(w: &Rx<'w>) -> Option<&'w renzora_shell_api::DocumentTab> {
+    w.get_resource::<renzora_shell_api::DocumentTabState>()
         .and_then(|s| s.tabs.get(s.active_tab))
 }
 
@@ -207,8 +207,8 @@ fn doc_modified(w: &Rx) -> bool {
 /// its file name with the extension (`gold.material`), because a material, a
 /// script and a shader can share a stem and the extension is what tells them
 /// apart. A document with no file yet falls back to its name.
-fn doc_label(t: &renzora_ui::DocumentTab) -> String {
-    if t.kind == renzora_ui::DocTabKind::Scene {
+fn doc_label(t: &renzora_shell_api::DocumentTab) -> String {
+    if t.kind == renzora_shell_api::DocTabKind::Scene {
         return t.name.clone();
     }
     t.scene_path
@@ -241,7 +241,7 @@ fn file_stem(p: &Path) -> String {
 struct OpenDoc {
     id: u64,
     label: String,
-    kind: renzora_ui::DocTabKind,
+    kind: renzora_shell_api::DocTabKind,
     active: bool,
     modified: bool,
     closable: bool,
@@ -352,40 +352,40 @@ pub(crate) struct SwitcherCloseDoc(u64);
 pub(crate) struct SwitcherGroup(&'static str);
 
 /// The kinds, in the order the Open column groups them.
-const KIND_ORDER: [renzora_ui::DocTabKind; 8] = [
-    renzora_ui::DocTabKind::Scene,
-    renzora_ui::DocTabKind::Material,
-    renzora_ui::DocTabKind::Shader,
-    renzora_ui::DocTabKind::Script,
-    renzora_ui::DocTabKind::Particle,
-    renzora_ui::DocTabKind::TerrainGraph,
-    renzora_ui::DocTabKind::Ui,
-    renzora_ui::DocTabKind::Other,
+const KIND_ORDER: [renzora_shell_api::DocTabKind; 8] = [
+    renzora_shell_api::DocTabKind::Scene,
+    renzora_shell_api::DocTabKind::Material,
+    renzora_shell_api::DocTabKind::Shader,
+    renzora_shell_api::DocTabKind::Script,
+    renzora_shell_api::DocTabKind::Particle,
+    renzora_shell_api::DocTabKind::TerrainGraph,
+    renzora_shell_api::DocTabKind::Ui,
+    renzora_shell_api::DocTabKind::Other,
 ];
 
-fn kind_key(kind: renzora_ui::DocTabKind) -> &'static str {
+fn kind_key(kind: renzora_shell_api::DocTabKind) -> &'static str {
     match kind {
-        renzora_ui::DocTabKind::Scene => "scene",
-        renzora_ui::DocTabKind::Material => "material",
-        renzora_ui::DocTabKind::Particle => "particle",
-        renzora_ui::DocTabKind::Script => "script",
-        renzora_ui::DocTabKind::Shader => "shader",
-        renzora_ui::DocTabKind::TerrainGraph => "terrain_graph",
-        renzora_ui::DocTabKind::Ui => "ui",
-        renzora_ui::DocTabKind::Other => "other",
+        renzora_shell_api::DocTabKind::Scene => "scene",
+        renzora_shell_api::DocTabKind::Material => "material",
+        renzora_shell_api::DocTabKind::Particle => "particle",
+        renzora_shell_api::DocTabKind::Script => "script",
+        renzora_shell_api::DocTabKind::Shader => "shader",
+        renzora_shell_api::DocTabKind::TerrainGraph => "terrain_graph",
+        renzora_shell_api::DocTabKind::Ui => "ui",
+        renzora_shell_api::DocTabKind::Other => "other",
     }
 }
 
-fn kind_title(kind: renzora_ui::DocTabKind) -> String {
+fn kind_title(kind: renzora_shell_api::DocTabKind) -> String {
     let (key, fallback) = match kind {
-        renzora_ui::DocTabKind::Scene => ("scene_switcher.group.scenes", "Scenes"),
-        renzora_ui::DocTabKind::Material => ("scene_switcher.group.materials", "Materials"),
-        renzora_ui::DocTabKind::Particle => ("scene_switcher.group.particles", "Particles"),
-        renzora_ui::DocTabKind::Script => ("scene_switcher.group.scripts", "Scripts"),
-        renzora_ui::DocTabKind::Shader => ("scene_switcher.group.shaders", "Shaders"),
-        renzora_ui::DocTabKind::TerrainGraph => ("scene_switcher.group.terrain_graphs", "Terrain Graphs"),
-        renzora_ui::DocTabKind::Ui => ("scene_switcher.group.ui", "UI"),
-        renzora_ui::DocTabKind::Other => ("scene_switcher.group.other", "Other"),
+        renzora_shell_api::DocTabKind::Scene => ("scene_switcher.group.scenes", "Scenes"),
+        renzora_shell_api::DocTabKind::Material => ("scene_switcher.group.materials", "Materials"),
+        renzora_shell_api::DocTabKind::Particle => ("scene_switcher.group.particles", "Particles"),
+        renzora_shell_api::DocTabKind::Script => ("scene_switcher.group.scripts", "Scripts"),
+        renzora_shell_api::DocTabKind::Shader => ("scene_switcher.group.shaders", "Shaders"),
+        renzora_shell_api::DocTabKind::TerrainGraph => ("scene_switcher.group.terrain_graphs", "Terrain Graphs"),
+        renzora_shell_api::DocTabKind::Ui => ("scene_switcher.group.ui", "UI"),
+        renzora_shell_api::DocTabKind::Other => ("scene_switcher.group.other", "Other"),
     };
     renzora_lang_api::t_or(key, fallback)
 }
@@ -481,7 +481,7 @@ fn build_switcher_body(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .id();
     let right_head = column_header(commands, fonts, &renzora_lang_api::t("scene_switcher.open"), |w| {
         let q = view(w).map(|v| v.query.clone()).unwrap_or_default();
-        w.get_resource::<renzora_ui::DocumentTabState>()
+        w.get_resource::<renzora_shell_api::DocumentTabState>()
             .map(|s| s.tabs.iter().filter(|t| matches(&q, &doc_label(t))).count())
             .unwrap_or(0)
     });
@@ -579,7 +579,7 @@ fn scenes_snapshot(w: &Rx) -> KeyedSnapshot {
         build: Box::new(move |c, f, i| {
             let (path, name, boot) = rows[i].clone();
             let path_for_boot = path.clone();
-            let kind = renzora_ui::DocTabKind::Scene;
+            let kind = renzora_shell_api::DocTabKind::Scene;
             let row = menu_item_styled(c, f, kind.icon(), &name, kind.color(), text_primary(), move |w| {
                 w.insert_resource(renzora_project_api::OpenScenePathRequested(path.clone()));
             });
@@ -652,9 +652,9 @@ fn scenes_snapshot(w: &Rx) -> KeyedSnapshot {
 
 fn open_snapshot(w: &Rx) -> KeyedSnapshot {
     let empty = || KeyedSnapshot { items: Vec::new(), build: Box::new(|_, _, _| Entity::PLACEHOLDER) };
-    let (Some(v), Some(s)) = (view(w), w.get_resource::<renzora_ui::DocumentTabState>()) else { return empty() };
+    let (Some(v), Some(s)) = (view(w), w.get_resource::<renzora_shell_api::DocumentTabState>()) else { return empty() };
     enum Item {
-        Group(renzora_ui::DocTabKind, usize, bool),
+        Group(renzora_shell_api::DocTabKind, usize, bool),
         Doc(OpenDoc),
     }
     let mut items: Vec<Item> = Vec::new();
@@ -728,7 +728,7 @@ fn muted_note(commands: &mut Commands, fonts: &EmberFonts, text: &str) -> Entity
 }
 
 /// A foldable group header: caret, type colour, name, count.
-fn group_header(commands: &mut Commands, fonts: &EmberFonts, kind: renzora_ui::DocTabKind, count: usize, folded: bool) -> Entity {
+fn group_header(commands: &mut Commands, fonts: &EmberFonts, kind: renzora_shell_api::DocTabKind, count: usize, folded: bool) -> Entity {
     let row = commands
         .spawn((
             Node {

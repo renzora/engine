@@ -13,9 +13,8 @@
 //! - [`widgets`] — reusable UI components (buttons, toggles, …).
 //!
 //! Add [`EmberPlugin`] to register the theme + dock + widget systems. The
-//! [`markup`] runtime (folded in from the former `renzora_hui`) installs itself
-//! via `renzora::add!` so it runs in games and the editor alike. Migrating in
-//! next: `cinder` (particle UI).
+//! [`markup`] runtime is a plugin of its own, declared at Runtime scope, so it
+//! runs in games and the editor alike.
 
 use bevy::prelude::*;
 use bevy::ui::{CalculatedClip, ComputedStackIndex, UiSystems};
@@ -37,9 +36,8 @@ pub use interaction::{UiInteraction, UiInteractionReactions};
 pub mod ui_cursor;
 pub use ui_cursor::UiCursor;
 // The in-game `.html` UI runtime. Gated so the lean export can drop it (and its
-// `renzora_game_ui` + `bevy_hui` deps) for a game with no markup UI. Its
-// `MarkupPlugin` self-registers via `renzora::add!`, so gating the module out
-// also drops that registration. The foundational `cursor_icon`/`icons` systems
+// parser) for a game with no markup UI. The generated plugin list carries the
+// same gate, so gating the module out also drops its `MarkupPlugin`. The foundational `cursor_icon`/`icons` systems
 // it used to install are now installed by `EmberPlugin` (below) so they run with
 // or without markup — every widget needs them.
 // The in-game UI canvas + widget library (folded in from the former

@@ -400,7 +400,7 @@ fn open_spec(world: &mut World, spec: CreateSpec, target: Entity) {
         .map(|p| p.path.clone())
     else {
         // No project open — nothing to create *into*.
-        if let Some(mut toasts) = world.get_resource_mut::<renzora_ui::Toasts>() {
+        if let Some(mut toasts) = world.get_resource_mut::<renzora_shell_api::Toasts>() {
             toasts.warning(renzora_lang_api::t("hierarchy.create.no_project"));
         }
         return;
@@ -576,7 +576,7 @@ fn create_overlay_buttons(
     checks: Query<&Bound<bool>>,
     pick: Res<FolderPick>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
-    mut toasts: Option<ResMut<renzora_ui::Toasts>>,
+    mut toasts: Option<ResMut<renzora_shell_api::Toasts>>,
     mut commands: Commands,
 ) {
     let Some(pending) = pending else { return };

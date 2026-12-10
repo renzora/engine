@@ -12,7 +12,7 @@
 //! by one in the 2D view (concave is fine, see [`outline::triangulate`]). A
 //! free polygon's edges can curve, shaped by handles on its points the way a
 //! vector drawing program's paths are (see [`curve`]). The data is in the
-//! contract crate `renzora_shape_api`; this crate draws it.
+//! UI contract, `renzora_ui_api::shape`; this crate draws it.
 //!
 //! **The component is the saved truth; the mesh is derived.** Bevy's `Mesh2d`
 //! holds a handle, which does not survive a save, so [`Shape2d`] stores what
@@ -35,11 +35,11 @@ mod systems;
 
 use bevy::prelude::*;
 
-// The data lives in the contract (`renzora::shape`) so game UI and scripts can
-// build shapes without linking the renderer; these keep every path that named
-// them here working.
-pub use renzora_shape_api::{curve, outline, style};
-pub use renzora_shape_api::{
+// The data lives in the UI contract (`renzora::ui::shape`) so game UI and
+// scripts can build shapes without linking the renderer; these keep every path
+// that named them here working.
+pub use renzora_ui_api::shape::{curve, outline, style};
+pub use renzora_ui_api::shape::{
     GradientKind, GradientStop, PointCurve, PointMode, Shape2d, Shape2dKind, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeGlow, ShapeLateBuildSet, ShapeOutlineOnly,
     ShapeGradient, ShapePointsEditing, ShapeShadow, ShapeStroke, ShapeTexture, StrokeAlign, MAX_GRADIENT_STOPS, MAX_SHADOWS,
 };
@@ -51,7 +51,7 @@ pub struct Shape2dPlugin;
 
 impl Plugin for Shape2dPlugin {
     fn build(&self, app: &mut App) {
-        renzora_shape_api::register_types(app);
+        renzora_ui_api::register_types(app);
         // A dedicated server draws nothing, and has no render app to add a
         // material to.
         if app.world().contains_resource::<renzora_project_api::DedicatedServer>() {
@@ -59,7 +59,7 @@ impl Plugin for Shape2dPlugin {
         }
         bevy::asset::embedded_asset!(app, "shape2d.wesl");
         app.add_plugins(bevy::sprite_render::Material2dPlugin::<ShapeMaterial>::default());
-        app.init_resource::<renzora_shape_api::ShapeRenderer>();
+        app.init_resource::<renzora_ui_api::shape::ShapeRenderer>();
         systems::register(app);
     }
 }

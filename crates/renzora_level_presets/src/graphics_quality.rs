@@ -30,7 +30,7 @@ use renzora_viewport_api::GraphicsQuality;
 fn suggest_low_tier_on_integrated_gpu(
     integrated: Option<Res<renzora_render_api::GpuIsIntegrated>>,
     project: Option<Res<CurrentProject>>,
-    toasts: Option<ResMut<renzora_ui::Toasts>>,
+    toasts: Option<ResMut<renzora_shell_api::Toasts>>,
     mut done: Local<bool>,
 ) {
     if *done {

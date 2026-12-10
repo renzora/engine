@@ -854,7 +854,7 @@ fn chrome_input(
 
     // The window manager owns the button now and never hands back the release,
     // so the button would read as held and the next `just_pressed` would never
-    // come. `renzora_ui::window_chrome` has the long version of this; `reset`
+    // come. `renzora_editor_framework::window_chrome` has the long version of this; `reset`
     // rather than `release` so no button under the cursor sees a synthetic
     // click.
     if handed_to_wm {

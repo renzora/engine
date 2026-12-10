@@ -47,7 +47,7 @@ impl<'a> VerboseHtmlError<'a> {
         for err in self.trace.iter() {
             match err {
                 HtmlError::Tag(input, error_kind) => {
-                    let line_num = get_line_num(&source, input);
+                    let line_num = get_line_num(source, input);
                     write!(
                         &mut out,
                         "\n{}[{}] of kind {:?}",
@@ -57,7 +57,7 @@ impl<'a> VerboseHtmlError<'a> {
                     );
                 }
                 HtmlError::Ctx(input, ctx) => {
-                    let (before, after, line_num) = get_line_parts_and_num(&source, input);
+                    let (before, after, line_num) = get_line_parts_and_num(source, input);
 
                     write!(
                         &mut out,

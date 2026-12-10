@@ -1,4 +1,6 @@
-use crate::{adaptor::LoadContextAdaptor, data::HtmlTemplate, error::ParseError, parse::parse_template};
+//! `.html` and `.xml` files as [`HtmlTemplate`] assets.
+
+use super::{adaptor::LoadContextAdaptor, data::HtmlTemplate, error::ParseError, syntax::parse_template};
 use bevy::{
     asset::{io::Reader, AssetLoader},
     prelude::*,
@@ -31,7 +33,7 @@ impl AssetLoader for HtmlAssetLoader {
             .await
             .map_err(|err| ParseError::FailedToRead(err.to_string()))?;
         let mut adapter = LoadContextAdaptor { load_context };
-        match parse_template::<crate::error::VerboseHtmlError>(&bytes, &mut adapter) {
+        match parse_template::<super::error::VerboseHtmlError>(&bytes, &mut adapter) {
             Ok((_, template)) => Ok(template),
             Err(err) => match err {
                 nom::Err::Incomplete(_) => Err(ParseError::Incomplete),

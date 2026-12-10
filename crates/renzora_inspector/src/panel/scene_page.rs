@@ -81,9 +81,9 @@ fn file_stem(path: &str) -> String {
 /// The active scene document, as `(name, project-relative path if saved)`.
 fn active_scene(world: &World) -> Option<(String, Option<String>)> {
     world
-        .get_resource::<renzora_ui::DocumentTabState>()
+        .get_resource::<renzora_shell_api::DocumentTabState>()
         .and_then(|s| s.tabs.get(s.active_tab))
-        .filter(|t| t.kind == renzora_ui::DocTabKind::Scene)
+        .filter(|t| t.kind == renzora_shell_api::DocTabKind::Scene)
         .map(|t| (t.name.clone(), t.scene_path.clone()))
 }
 
@@ -117,7 +117,7 @@ pub(crate) fn scene_facts(world: &World, start_camera: Option<String>) -> SceneF
 /// the start camera. The counts are left out on purpose (module doc).
 pub(crate) fn hash_scene(world: &World, facts_inputs: (Option<Entity>, Option<&str>), h: &mut impl std::hash::Hasher) {
     use std::hash::Hash;
-    if let Some(s) = world.get_resource::<renzora_ui::DocumentTabState>() {
+    if let Some(s) = world.get_resource::<renzora_shell_api::DocumentTabState>() {
         if let Some(t) = s.tabs.get(s.active_tab) {
             t.id.hash(h);
             t.name.hash(h);
@@ -418,14 +418,22 @@ fn short_count(n: u64) -> String {
 ///
 /// Scene entities are the named ones that are not editor UI (`Node`) and not
 /// editor helpers marked hidden from the Hierarchy, which is what the
-/// Hierarchy itself lists.
+/// Hierarchy itself lists. A game UI element is a `Node` too, but it is scene
+/// content, saved and listed in the Hierarchy, so its `UiMarkup` counts it in.
 #[allow(clippy::type_complexity)]
 pub(crate) fn refresh_scene_stats(
     time: Res<Time>,
     mut last: Local<f32>,
     fresh: Query<(), Added<SceneStat>>,
     mut texts: Query<(&SceneStat, &mut Text)>,
-    scene: Query<Option<&Mesh3d>, (With<Name>, Without<Node>, Without<renzora_scene_api::HideInHierarchy>)>,
+    scene: Query<
+        Option<&Mesh3d>,
+        (
+            With<Name>,
+            Or<(Without<Node>, With<renzora_ui_api::UiMarkup>)>,
+            Without<renzora_scene_api::HideInHierarchy>,
+        ),
+    >,
     meshes: Res<Assets<Mesh>>,
 ) {
     if texts.is_empty() {

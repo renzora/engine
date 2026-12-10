@@ -7,7 +7,7 @@
 //! edited so it can locate the byte range in `HtmlTemplate::source` to patch.
 
 use bevy::prelude::*;
-use bevy_hui::prelude::HtmlTemplate;
+use crate::markup::parse::HtmlTemplate;
 
 /// Attached to every entity spawned by the renzora_hui loader.
 ///

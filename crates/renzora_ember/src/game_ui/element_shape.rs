@@ -34,7 +34,7 @@ use bevy::ecs::world::DeferredWorld;
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
 
-use renzora_shape_api::{PointCurve, PointMode, Shape2d, Shape2dKind, ShapeOutlineOnly};
+use renzora_ui_api::shape::{PointCurve, PointMode, Shape2d, Shape2dKind, ShapeOutlineOnly};
 
 use crate::game_ui::components::UiMarkup;
 use crate::markup::shape::ShapeKind;

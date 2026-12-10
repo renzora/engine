@@ -1872,7 +1872,7 @@ fn ambient_light_entry() -> InspectorEntry {
 /// and stand in for them.
 fn is_scene_ui_node(world: &World, entity: Entity) -> bool {
     world
-        .get::<renzora_ember::game_ui::components::UiMarkup>(entity)
+        .get::<renzora_ui_api::UiMarkup>(entity)
         .is_some()
 }
 

@@ -78,7 +78,7 @@ On disk it is two folders:
 | `renzora_animation_api` | `.anim` clips, property keyframes, skeleton drawing, sprite sheets |
 | `renzora_physics_api` | The physics contract |
 | `renzora_particles_api` | The particle components a scene holds and a script drives |
-| `renzora_shape_api` | Filled 2D shapes as data: `Shape2d`, its outline geometry and its paint |
+| `renzora_ui_api` | The UI contract: canvases (`UiCanvas`), UI elements as markup (`UiMarkup`), and filled 2D shapes (`Shape2d`, its outline geometry and its paint) |
 | `renzora_world_api` | The world's shared state: environment, sun and similar |
 | `renzora_save_api` | Saved games |
 | `renzora_bus_api` | Named events and services between plugins that share no Rust types |

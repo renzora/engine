@@ -26,7 +26,7 @@ use bevy::text::{ComputedTextBlock, TextColor, TextLayoutInfo};
 use bevy::ui::widget::TextShadow;
 use bevy::ui::ComputedNode;
 
-use renzora_shape_api::ShapeClip;
+use renzora_ui_api::shape::ShapeClip;
 
 use super::paint::UiDrawProxyOf;
 

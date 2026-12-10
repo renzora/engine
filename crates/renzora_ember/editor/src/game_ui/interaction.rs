@@ -110,7 +110,7 @@ fn canvas_interact(
     mut palette_drag: ResMut<crate::game_ui::palette::PaletteDrag>,
     hover: Option<Res<renzora_viewport_api::OverlayHover2d>>,
     (editing, point_bar): (
-        Query<(), With<renzora_shape_api::ShapePointsEditing>>,
+        Query<(), With<renzora_ui_api::shape::ShapePointsEditing>>,
         Query<&UiInteraction, With<crate::game_ui::overlay::PointEditButton>>,
     ),
     mut commands: Commands,

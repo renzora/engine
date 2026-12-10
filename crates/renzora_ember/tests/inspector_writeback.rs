@@ -10,7 +10,7 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use bevy_hui::prelude::{HtmlTemplate, LoaderPlugin};
+use renzora_ember::markup::parse::{HtmlTemplate, LoaderPlugin};
 use renzora_ember::markup::provenance::MarkupSource;
 use renzora_ember::markup::writeback::write_attr_to_markup;
 

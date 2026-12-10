@@ -47,7 +47,7 @@ pub struct ScriptPerf {
     /// for scripts that don't handle RPCs.
     pub last_on_rpc: Duration,
     /// Most recent `on_ui` (markup-UI callback). Zero for scripts
-    /// that don't bind to bevy_hui widgets.
+    /// that don't handle UI events.
     pub last_on_ui: Duration,
 
     /// Number of hook calls that returned an error this session.

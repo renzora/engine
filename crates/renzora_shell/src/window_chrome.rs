@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
 use renzora_ember::UiInteraction;
-use renzora_ui::window_chrome::{WindowAction, WindowActionQueue};
+use renzora_shell_api::window_chrome::{WindowAction, WindowActionQueue};
 
 use crate::save_prompts::ExitRequest;
 

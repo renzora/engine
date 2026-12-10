@@ -1,10 +1,39 @@
-//! Every path and example on docs/r1-alpha8/api/shape.md, compiled. A failure here means the page needs the same change.
+//! Every path and example on docs/r1-alpha8/api/ui.md, compiled. A failure here means the page needs the same change.
 #![allow(unused_imports, dead_code, unused_variables)]
 
 use renzora_sdk as renzora;
 use renzora::bevy;
 
-use renzora::shape::{
+mod canvases {
+    use super::renzora;
+    use renzora::ui::{CanvasScaleMode, UiCanvas};
+
+    fn drawn_at(canvas: &UiCanvas, target_w: f32, target_h: f32) -> f32 {
+        let _ = canvas.is_world();
+        let mode: CanvasScaleMode = canvas.scale_mode();
+        mode.scale_for(canvas.reference_width, canvas.reference_height, target_w, target_h)
+    }
+}
+
+mod elements {
+    use super::{bevy, renzora};
+    use bevy::prelude::*;
+    use renzora::ui::{UiAttr, UiMarkup};
+
+    fn warning_label(commands: &mut Commands, canvas: Entity) {
+        let mut label = UiMarkup::new("text");
+        label.set("font_color", "#F59E0B");
+        label.text = "Low fuel".into();
+        commands.spawn((Name::new("warning"), label, ChildOf(canvas)));
+    }
+
+    fn colour(markup: &UiMarkup) -> Option<&str> {
+        let _first: Option<&UiAttr> = markup.attrs.first();
+        markup.get("font_color")
+    }
+}
+
+use renzora::ui::shape::{
     GradientKind, GradientStop, Shape2d, Shape2dKind, ShapeGlow, ShapeGradient, ShapeShadow, ShapeStroke, StrokeAlign,
     MAX_GRADIENT_STOPS, MAX_SHADOWS,
 };
@@ -12,7 +41,7 @@ use renzora::shape::{
 mod the_shape {
     use super::{bevy, renzora};
     use bevy::prelude::*;
-    use renzora::shape::{Shape2d, Shape2dKind};
+    use renzora::ui::shape::{Shape2d, Shape2dKind};
     use renzora::ScriptCtx;
 
     fn spawn_banner(ctx: &mut ScriptCtx, position: Vec3) {
@@ -25,7 +54,7 @@ mod the_shape {
 mod paint {
     use super::{bevy, renzora};
     use bevy::prelude::*;
-    use renzora::shape::{GradientKind, GradientStop, Shape2d};
+    use renzora::ui::shape::{GradientKind, GradientStop, Shape2d};
 
     fn glowing_button() -> Shape2d {
         let mut shape = Shape2d::rect(Vec2::new(270.0, 70.0));
@@ -47,8 +76,8 @@ mod paint {
 mod geometry {
     use super::{bevy, renzora};
     use bevy::prelude::*;
-    use renzora::shape::outline::contains;
-    use renzora::shape::Shape2d;
+    use renzora::ui::shape::outline::contains;
+    use renzora::ui::shape::Shape2d;
 
     fn hit(shape: &Shape2d, at: Vec2) -> bool {
         let _ = (shape.bounds(), shape.reach(), shape.to_polygon());
@@ -59,7 +88,7 @@ mod geometry {
 mod drawing {
     use super::{bevy, renzora};
     use bevy::prelude::*;
-    use renzora::shape::{
+    use renzora::ui::shape::{
         Shape2d, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeLateBuildSet, ShapeOutlineOnly, ShapePointsEditing,
         ShapeRenderer, ShapeTexture,
     };

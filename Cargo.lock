@@ -1144,18 +1144,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "bevy_hui"
-version = "0.6.0"
-dependencies = [
- "bevy",
- "bevy_picking",
- "nom 7.1.3",
- "owo-colors",
- "test-case",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "bevy_image"
 version = "0.20.0-dev"
 dependencies = [
@@ -6538,7 +6526,6 @@ dependencies = [
  "renzora_scripting_api",
  "renzora_shell_api",
  "renzora_theme",
- "renzora_ui",
  "renzora_undo",
  "renzora_viewport_api",
  "rfd",
@@ -7130,7 +7117,7 @@ dependencies = [
  "renzora_scene_api",
  "renzora_shell_api",
  "renzora_theme",
- "renzora_ui",
+ "renzora_ui_api",
  "renzora_viewport_api",
  "renzora_world_api",
  "rfd",
@@ -7143,10 +7130,10 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "bevy",
- "bevy_hui",
  "crossbeam-channel",
  "image",
  "nom 7.1.3",
+ "owo-colors",
  "raw-window-handle",
  "renzora_lang_api",
  "renzora_log_api",
@@ -7159,14 +7146,16 @@ dependencies = [
  "renzora_scripting_api",
  "renzora_shader",
  "renzora_shader_api",
- "renzora_shape_api",
  "renzora_shell_api",
  "renzora_text_mesh",
  "renzora_theme",
+ "renzora_ui_api",
  "renzora_viewport_api",
  "ron",
  "serde",
  "tempfile",
+ "test-case",
+ "thiserror 1.0.69",
  "toml 0.8.23",
  "uuid",
 ]
@@ -7176,15 +7165,14 @@ name = "renzora_ember_editor"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "bevy_hui",
  "image",
  "renzora_editor_api",
  "renzora_ember",
  "renzora_particles_api",
  "renzora_project_api",
  "renzora_scene_api",
- "renzora_shape_api",
  "renzora_shell_api",
+ "renzora_ui_api",
  "renzora_undo",
  "renzora_viewport_api",
 ]
@@ -7387,7 +7375,7 @@ dependencies = [
  "renzora_scene_api",
  "renzora_scripting",
  "renzora_shell_api",
- "renzora_ui",
+ "renzora_ui_api",
  "renzora_undo",
  "renzora_viewport_api",
  "rfd",
@@ -7504,7 +7492,7 @@ dependencies = [
  "renzora_scripting_api",
  "renzora_shell_api",
  "renzora_theme",
- "renzora_ui",
+ "renzora_ui_api",
  "renzora_undo",
  "renzora_viewport_api",
  "renzora_world_api",
@@ -7560,12 +7548,12 @@ dependencies = [
  "renzora_project_api",
  "renzora_render_api",
  "renzora_scene_api",
+ "renzora_shell_api",
  "renzora_solari_api",
  "renzora_ssil",
  "renzora_ssr",
  "renzora_terrain",
  "renzora_tonemapping",
- "renzora_ui",
  "renzora_viewport_api",
  "renzora_world_api",
  "serde",
@@ -7769,7 +7757,7 @@ dependencies = [
  "renzora_log_api",
  "renzora_navmesh",
  "renzora_project_api",
- "renzora_ui",
+ "renzora_shell_api",
  "vleue_navigator",
 ]
 
@@ -8024,7 +8012,6 @@ dependencies = [
  "renzora_postprocess",
  "renzora_project_api",
  "renzora_render_api",
- "renzora_ui",
 ]
 
 [[package]]
@@ -8268,7 +8255,6 @@ dependencies = [
  "renzora_shader",
  "renzora_shell_api",
  "renzora_splash",
- "renzora_ui",
  "renzora_undo",
  "renzora_viewport",
  "renzora_viewport_api",
@@ -8346,10 +8332,10 @@ dependencies = [
  "renzora_save_api",
  "renzora_scripting_api",
  "renzora_shader_api",
- "renzora_shape_api",
  "renzora_shell_api",
  "renzora_solari_api",
  "renzora_text_mesh",
+ "renzora_ui_api",
  "renzora_world_api",
 ]
 
@@ -8428,8 +8414,8 @@ dependencies = [
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_shader",
- "renzora_shape_api",
  "renzora_test_harness",
+ "renzora_ui_api",
 ]
 
 [[package]]
@@ -8445,15 +8431,6 @@ dependencies = [
  "renzora_shape_2d",
  "renzora_undo",
  "renzora_viewport_api",
-]
-
-[[package]]
-name = "renzora_shape_api"
-version = "0.1.0"
-dependencies = [
- "bevy",
- "renzora_scene_api",
- "serde",
 ]
 
 [[package]]
@@ -8494,7 +8471,6 @@ dependencies = [
  "renzora_scene_api",
  "renzora_shell_api",
  "renzora_theme",
- "renzora_ui",
  "renzora_viewport",
  "renzora_viewport_api",
  "rfd",
@@ -8587,7 +8563,6 @@ dependencies = [
  "renzora_scene_api",
  "renzora_shader_api",
  "renzora_shell_api",
- "renzora_ui",
  "renzora_viewport_api",
  "renzora_webfs",
  "rfd",
@@ -8620,7 +8595,6 @@ dependencies = [
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_shell_api",
- "renzora_ui",
  "renzora_undo",
 ]
 
@@ -8853,7 +8827,6 @@ dependencies = [
  "renzora_scene_api",
  "renzora_shell_api",
  "renzora_tilemap",
- "renzora_ui",
  "renzora_undo",
  "renzora_viewport_api",
 ]
@@ -8878,11 +8851,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "renzora_ui"
+name = "renzora_ui_api"
 version = "0.1.0"
 dependencies = [
  "bevy",
- "renzora_editor_api",
+ "renzora_scene_api",
  "serde",
 ]
 
@@ -8901,7 +8874,6 @@ dependencies = [
  "renzora_render_api",
  "renzora_scene_api",
  "renzora_shell_api",
- "renzora_ui",
 ]
 
 [[package]]
@@ -8952,7 +8924,6 @@ dependencies = [
  "renzora_shell_api",
  "renzora_terrain",
  "renzora_theme",
- "renzora_ui",
  "renzora_undo",
  "renzora_viewport_api",
  "renzora_world_api",

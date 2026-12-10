@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use bevy::ui::UiTransform;
 use renzora_editor_api::EditorSelection;
 use renzora_ember::game_ui::components::UiMarkup;
+use renzora_ember::markup::report::console_warn;
 
 /// Whether `entity` is a scene UI node.
 pub(crate) fn is_scene_node(world: &World, entity: Entity) -> bool {
@@ -80,11 +81,11 @@ pub(crate) fn convert_template_to_entities(world: &mut World, canvas: Entity) {
         Ok(Some(made)) if made.is_empty() => return,
         Ok(Some(made)) => made,
         Ok(None) => {
-            warn!("ui convert: the template has not loaded yet; try again in a moment");
+            console_warn("The template has not loaded yet, so it cannot become scene entities; try again in a moment.");
             return;
         }
         Err(err) => {
-            warn!("ui convert: {err}");
+            console_warn(format!("Convert to Entities: {err}"));
             return;
         }
     };
@@ -118,8 +119,8 @@ fn template_html(world: &World, path: &str) -> Result<Option<String>, String> {
         }
     }
     let server = world.resource::<AssetServer>();
-    let handle: Handle<bevy_hui::prelude::HtmlTemplate> = server.load(path.to_string());
-    if let Some(t) = world.resource::<Assets<bevy_hui::prelude::HtmlTemplate>>().get(&handle) {
+    let handle: Handle<renzora_ember::markup::parse::HtmlTemplate> = server.load(path.to_string());
+    if let Some(t) = world.resource::<Assets<renzora_ember::markup::parse::HtmlTemplate>>().get(&handle) {
         return Ok(Some(String::from_utf8_lossy(&t.source).to_string()));
     }
     if server.load_state(&handle).is_failed() {
@@ -153,7 +154,9 @@ fn convert(world: &mut World, canvas: Entity) -> Result<Option<Vec<Entity>>, Str
     // nodes that replace it arrive.
     world.entity_mut(canvas).remove::<HtmlTemplatePath>();
     remove_template_build(world, canvas);
-    scene_node::import_markup(world, canvas, None, &html).map(Some).map_err(|err| {
+    // A `./` component path in the template counts from the template's folder.
+    let dir = path.rsplit_once('/').map(|(dir, _)| dir.to_string());
+    scene_node::import_markup_from(world, canvas, None, &html, dir.as_deref()).map(Some).map_err(|err| {
         world.entity_mut(canvas).insert(HtmlTemplatePath(path.clone()));
         format!("`{path}` does not import: {err}")
     })
@@ -196,7 +199,10 @@ pub(crate) fn convert_loaded_templates(world: &mut World) {
             }
             Ok(Some(_)) => {}
             Ok(None) => waiting.push(canvas),
-            Err(err) => warn!("ui: {err}"),
+            Err(err) => {
+                let name = world.get::<Name>(canvas).map(|n| n.as_str().to_string()).unwrap_or_default();
+                console_warn(format!("The UI on `{name}` stays a template and was not made scene entities: {err}"));
+            }
         }
     }
     world.resource_mut::<PendingConversions>().0 = waiting;
@@ -343,12 +349,12 @@ pub(crate) fn commit_layout(world: &mut World, entity: Entity, gesture: Gesture)
 /// The outline as it was when the editing of its points began, which the
 /// point editing bar's ✕ puts back.
 #[derive(Resource, Default)]
-pub(crate) struct PointsBeforeEditing(Option<(Entity, renzora_shape_api::Shape2d)>);
+pub(crate) struct PointsBeforeEditing(Option<(Entity, renzora_ui_api::shape::Shape2d)>);
 
 /// Note the outline as the editing of its points begins.
 pub(crate) fn note_points_before_editing(
-    trigger: On<Add<renzora_shape_api::ShapePointsEditing>>,
-    shapes: Query<&renzora_shape_api::Shape2d>,
+    trigger: On<Add<renzora_ui_api::shape::ShapePointsEditing>>,
+    shapes: Query<&renzora_ui_api::shape::Shape2d>,
     mut start: ResMut<PointsBeforeEditing>,
 ) {
     start.0 = shapes.get(trigger.entity).ok().map(|s| (trigger.entity, s.clone()));
@@ -359,7 +365,7 @@ pub(crate) fn note_points_before_editing(
 pub(crate) fn restore_points_before_editing(world: &mut World, entity: Entity) {
     let start = world.get_resource_mut::<PointsBeforeEditing>().and_then(|mut s| s.0.take());
     let Some((_, shape)) = start.filter(|(e, _)| *e == entity) else { return };
-    let before = world.get::<renzora_shape_api::Shape2d>(entity).cloned();
+    let before = world.get::<renzora_ui_api::shape::Shape2d>(entity).cloned();
     if before.as_ref().is_none_or(|b| *b == shape) {
         return;
     }
@@ -370,7 +376,7 @@ pub(crate) fn restore_points_before_editing(world: &mut World, entity: Entity) {
 /// When the editing of a scene node's outline points ends (see
 /// `ShapePointsEditing`), fit its box to the outline.
 pub(crate) fn fit_after_point_editing(
-    trigger: On<Remove<renzora_shape_api::ShapePointsEditing>>,
+    trigger: On<Remove<renzora_ui_api::shape::ShapePointsEditing>>,
     mut commands: Commands,
 ) {
     let entity = trigger.entity;
@@ -390,7 +396,7 @@ pub(crate) fn fit_after_point_editing(
 fn fit_box_to_outline(world: &mut World, entity: Entity) {
     use renzora_ember::game_ui::element_shape;
     let (Some(shape), Some(before), Some(node), Some(computed)) = (
-        world.get::<renzora_shape_api::Shape2d>(entity).cloned(),
+        world.get::<renzora_ui_api::shape::Shape2d>(entity).cloned(),
         world.get::<UiMarkup>(entity).cloned(),
         world.get::<Node>(entity).cloned(),
         world.get::<bevy::ui::ComputedNode>(entity),

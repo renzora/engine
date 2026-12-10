@@ -239,7 +239,7 @@ pub fn register_native_hierarchy(app: &mut App) {
                 // panel; script/material drops target the row under
                 // the cursor. Grouped so the tuple stays under bevy's arity cap.
                 scene_drop::arm_hier_scene_drop
-                    .run_if(resource_exists::<renzora_ui::asset_drag::AssetDragPayload>),
+                    .run_if(resource_exists::<renzora_editor_api::AssetDragPayload>),
                 scene_drop::commit_hier_scene_drop,
                 asset_drop::arm_hier_asset_drop.run_if(asset_drop::hier_asset_drop_live),
                 asset_drop::commit_hier_asset_drop,

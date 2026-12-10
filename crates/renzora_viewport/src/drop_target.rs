@@ -27,7 +27,7 @@ use bevy::window::SystemCursorIcon;
 use renzora_viewport_api::{DropCursorRequest, ViewportSettings, ViewportView};
 use renzora_material_api::MaterialTarget;
 use renzora_editor_framework::EditorCommands;
-use renzora_ui::asset_drag::AssetDragPayload;
+use renzora_editor_api::AssetDragPayload;
 
 use crate::ViewportState;
 

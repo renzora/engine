@@ -32,11 +32,11 @@ impl<T> SlotMap<T> {
     }
 
     pub fn get(&self, id: SlotId) -> Option<&T> {
-        self.data.get(*id).map(|v| v.as_ref()).flatten()
+        self.data.get(*id).and_then(|v| v.as_ref())
     }
 
     pub fn get_mut(&mut self, id: SlotId) -> Option<&mut T> {
-        self.data.get_mut(*id).map(|v| v.as_mut()).flatten()
+        self.data.get_mut(*id).and_then(|v| v.as_mut())
     }
 
     pub fn remove(&mut self, id: SlotId) -> Option<T> {

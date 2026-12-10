@@ -427,13 +427,13 @@ impl EffectFileCache {
     }
 }
 
-fn accepts(payload: &renzora_ui::AssetDragPayload, cache: &mut EffectFileCache) -> bool {
+fn accepts(payload: &renzora_editor_api::AssetDragPayload, cache: &mut EffectFileCache) -> bool {
     payload.is_detached && payload.matches_extensions(&EXTENSIONS) && cache.is_effect(&payload.path)
 }
 
 fn drop_effect(
     mouse: Res<ButtonInput<MouseButton>>,
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
     zones: Query<(&renzora_ember::UiCursor, &DropZone)>,
     cmds: Option<Res<EditorCommands>>,
@@ -472,7 +472,7 @@ fn drop_effect(
 /// Light the drop zone's border while an effect file is dragged over it. Uses
 /// the same test as [`drop_effect`], so it never lights for a drop it refuses.
 fn drop_highlight(
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     mut zones: Query<(&renzora_ember::UiCursor, &mut BorderColor), With<DropZone>>,
     mut cache: Local<EffectFileCache>,
 ) {
@@ -520,8 +520,8 @@ impl Plugin for PostProcessEditorPlugin {
                     in_state(SplashState::Editor)
                         .and_then(renzora_ember::dock::panel_active("inspector"))
                         .and_then(
-                            resource_exists::<renzora_ui::AssetDragPayload>
-                                .or_eager(resource_removed::<renzora_ui::AssetDragPayload>),
+                            resource_exists::<renzora_editor_api::AssetDragPayload>
+                                .or_eager(resource_removed::<renzora_editor_api::AssetDragPayload>),
                         ),
                 ),
                 drop_highlight.run_if(
@@ -529,7 +529,7 @@ impl Plugin for PostProcessEditorPlugin {
                         .and_then(renzora_ember::dock::panel_active("inspector"))
                         .and_then(
                             any_with_component::<DropZone>
-                                .or_eager(resource_removed::<renzora_ui::AssetDragPayload>),
+                                .or_eager(resource_removed::<renzora_editor_api::AssetDragPayload>),
                         ),
                 ),
             )

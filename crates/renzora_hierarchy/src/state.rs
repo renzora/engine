@@ -122,7 +122,7 @@ pub(crate) type HierarchyCandidate = (
     Without<bevy::input::gamepad::Gamepad>,
     Or<(
         Without<bevy::ui::Node>,
-        With<renzora_ember::game_ui::UiCanvas>,
+        With<renzora_ui_api::UiCanvas>,
         With<renzora_ember::game_ui::UiWidget>,
     )>,
 );

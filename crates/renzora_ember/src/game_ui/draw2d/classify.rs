@@ -66,7 +66,7 @@ pub(crate) fn register(app: &mut App) {
 /// Mark every screen canvas that can be drawn as 2D, and unmark the rest.
 fn classify_canvases(
     mut commands: Commands,
-    renderer: Option<Res<renzora_shape_api::ShapeRenderer>>,
+    renderer: Option<Res<renzora_ui_api::shape::ShapeRenderer>>,
     canvases: Query<(Entity, &UiCanvas, Has<Wants2d>)>,
     children: Query<&Children>,
     shape_widgets: Query<(), ShapeWidgets>,

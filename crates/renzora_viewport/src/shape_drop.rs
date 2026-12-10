@@ -11,7 +11,7 @@ use bevy::window::PrimaryWindow;
 
 use renzora_viewport_api::{SnapSettings, ViewportSettings};
 use renzora_scene_api::{EditorCamera, ShapeRegistry};
-use renzora_ui::shape_drag::{
+use renzora_shell_api::shape_drag::{
     PendingShapeDrop, ShapeDragPreview, ShapeDragPreviewState, ShapeDragState,
 };
 use renzora_undo::{self, SpawnShapeCmd, UndoContext};

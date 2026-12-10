@@ -100,7 +100,7 @@ pub(crate) fn hier_context_menu(
     ui: Query<
         (),
         Or<(
-            With<renzora_ember::game_ui::UiCanvas>,
+            With<renzora_ui_api::UiCanvas>,
             With<renzora_ember::game_ui::UiWidget>,
         )>,
     >,
@@ -589,7 +589,7 @@ fn instance_scene(world: &mut World, parent: Entity) {
         .get_resource::<renzora_project_api::CurrentProject>()
         .and_then(|p| {
             world
-                .get_resource::<renzora_ui::DocumentTabState>()
+                .get_resource::<renzora_shell_api::DocumentTabState>()
                 .and_then(|t| t.tabs.get(t.active_tab).and_then(|tab| tab.scene_path.clone()))
                 .map(|rel| p.resolve_path(&rel))
         });
@@ -610,7 +610,7 @@ fn instance_scene(world: &mut World, parent: Entity) {
         );
         world.insert_resource(cache);
         if cycle {
-            if let Some(mut toasts) = world.get_resource_mut::<renzora_ui::Toasts>() {
+            if let Some(mut toasts) = world.get_resource_mut::<renzora_shell_api::Toasts>() {
                 toasts.warning(renzora_lang_api::t("hierarchy.toast.cannot_add_self"));
             }
             return;

@@ -202,10 +202,10 @@ fn run_pass(world: &mut World, pass: Pass) {
             .unwrap_or_default()
     };
 
-    // UI markup callbacks received since last frame (e.g. a bevy_hui button
-    // `on_press` with no Rust binding). Each fires every script's
-    // `on_ui(name, args, entity)` hook. Resource may be absent if `renzora_hui`
-    // isn't loaded — then there's nothing to dispatch.
+    // UI markup callbacks received since last frame (e.g. a markup button's
+    // `on_press`). Each fires every script's `on_ui(name, args, entity)` hook.
+    // The resource is absent when the game has no markup UI, and then there is
+    // nothing to dispatch.
     let pending_ui_callbacks: Vec<renzora_scripting_api::UiCallback> = if !frame {
         Vec::new()
     } else {

@@ -3,7 +3,7 @@
 //! Split out of the runtime crate because that crate depended on
 //! `renzora_editor_framework` unconditionally: the inspector code was behind a
 //! `cfg(feature = "editor")`, but the *dependency* was not optional, so the
-//! editor framework (and `renzora_ui`, `renzora_theme` with it) compiled into
+//! editor framework (and `renzora_theme` with it) compiled into
 //! every shipped game. Making the dep optional would not have been enough —
 //! cargo unifies features across a `--workspace` build, so the editor binary
 //! enabling the feature would enable it for the runtime binary too. Two crates

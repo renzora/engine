@@ -95,7 +95,7 @@ const CREDITS: &[Credit] = &[
     Credit {
         name: "bevy_hui",
         by: "Lorenz Mielke",
-        desc: "Pseudo-HTML UI templating",
+        desc: "The HTML markup parser game UI templates are read with",
         url: "https://github.com/Lommix/bevy_hui",
     },
     Credit {

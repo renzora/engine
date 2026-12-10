@@ -614,7 +614,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
 /// Show the drop indicator while a detached drag carrying at least one tileset
 /// image hovers the panel.
 fn tileset_drop_indicator(
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     root: Query<&UiCursor, With<TilemapPanelRoot>>,
     mut overlays: Query<&mut Node, With<TilesetDropIndicator>>,
 ) {
@@ -2053,7 +2053,7 @@ fn update_solid_marks(
 fn select_tiles_from_atlas(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     active: Res<ActiveTilemap>,
     images: Res<Assets<Image>>,
     layers: Query<(&TilemapLayer, &TilesetHandle)>,
@@ -2183,7 +2183,7 @@ fn select_tiles_from_atlas(
 /// Drag the corner handle to grow the selection from its fixed top-left corner.
 fn resize_selection(
     handles: Query<&UiInteraction, With<SelectionHandle>>,
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     active: Res<ActiveTilemap>,
     images: Res<Assets<Image>>,
     layers: Query<(&TilemapLayer, &TilesetHandle)>,

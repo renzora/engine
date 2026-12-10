@@ -1,61 +1,14 @@
-//! Custom window chrome for borderless Bevy windows.
-//!
-//! Provides:
-//! - [`WindowAction`] — a result emitted by UI that the Bevy plugin consumes.
-//! - [`WindowChromePlugin`] — applies emitted [`WindowAction`]s to the
-//!   primary Bevy [`Window`] and owns the maximize-state mirror.
+//! Custom window chrome for the borderless editor window: carries out the
+//! [`WindowAction`]s the title bar's buttons and the window's edges queue, and
+//! keeps the maximize-state mirror. The requests themselves are data in
+//! `renzora_shell_api::window_chrome`, so anything can ask without this plugin.
 
 use bevy::app::AppExit;
-use bevy::math::CompassOctant;
 use bevy::prelude::*;
 use bevy::window::{Monitor, PrimaryWindow, Window};
+use renzora_shell_api::window_chrome::{WindowAction, WindowActionQueue, WindowActionSet};
 
-/// Queue of window actions emitted during UI rendering.
-/// Drained by [`apply_window_actions`] every frame.
-#[derive(Resource, Default)]
-pub struct WindowActionQueue {
-    actions: Vec<WindowAction>,
-    /// Mirror of the window's maximized state (winit doesn't expose a getter).
-    pub maximized: bool,
-}
-
-impl WindowActionQueue {
-    pub fn push(&mut self, action: WindowAction) {
-        if !matches!(action, WindowAction::None) {
-            self.actions.push(action);
-        }
-    }
-}
-
-/// Request emitted by window-chrome widgets.
-#[derive(Clone, Copy)]
-pub enum WindowAction {
-    None,
-    Minimize,
-    ToggleMaximize,
-    Close,
-    StartDrag,
-    StartResize(CompassOctant),
-}
-
-/// The set [`apply_window_actions`] runs in.
-///
-/// Exists so the fast-exit reaper can be ordered **after** it.
-/// [`WindowAction::Close`] becomes an `AppExit` in this system, in `Last`; the
-/// reaper that turns an `AppExit` into an immediate `process::exit` is also in
-/// `Last`. Unordered, the two race, and losing that race means the message is
-/// written after its only reader has already run — the frame ends, the runner
-/// sees the exit and unwinds the whole `World` instead, which stalls for
-/// seconds while wgpu, the editor bundle and every plugin dylib tear down.
-///
-/// That was a real, shipped symptom twice: `renzora_shell`'s exit flow works
-/// around it by writing `AppExit` from `Update` instead of using this queue, and
-/// the splash's close button — which does use the queue — paused for seconds
-/// before quitting. A workaround per caller is not a fix; the ordering is.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub struct WindowActionSet;
-
-/// Register the chrome plugin — call this once on your editor App.
+/// Register the chrome plugin: call this once on your editor App.
 pub struct WindowChromePlugin;
 
 impl Plugin for WindowChromePlugin {
@@ -77,15 +30,15 @@ fn apply_window_actions(
     mut mouse: ResMut<ButtonInput<MouseButton>>,
     mut exit: MessageWriter<AppExit>,
 ) {
-    if queue.actions.is_empty() {
+    if queue.is_empty() {
         return;
     }
-    let actions = std::mem::take(&mut queue.actions);
+    let actions = queue.take();
     let Ok(mut window) = windows.single_mut() else {
         return;
     };
-    // Set when this frame handed a drag or resize to the window manager. See
-    // `release_mouse` below for why that has to be followed by forgetting the
+    // Set when this frame handed a drag or resize to the window manager. See the
+    // note after the loop for why that has to be followed by forgetting the
     // button.
     let mut handed_to_wm = false;
     for action in actions {
@@ -123,17 +76,16 @@ fn apply_window_actions(
     //
     // `start_drag_move` / `start_drag_resize` hand the press to the WM's own
     // move/resize loop (on X11, `_NET_WM_MOVERESIZE`). The app keeps running and
-    // keeps drawing, but it does not see the mouse-up that ends the drag — so
+    // keeps drawing, but it does not see the mouse-up that ends the drag, so
     // `ButtonInput<MouseButton>` stays "left is held", the handle stays pressed,
     // and the next press on it never registers, so no drag/resize starter
-    // fires again. The symptom is
-    // exact: you can drag the window once, and the second drag does nothing
-    // until you click somewhere first (that click is what finally produces a
-    // release Bevy can see).
+    // fires again. The symptom is exact: you can drag the window once, and the
+    // second drag does nothing until you click somewhere first (that click is
+    // what finally produces a release Bevy can see).
     //
     // So forget the button here. `reset` rather than `release`, because a
     // synthetic `just_released` would read as a completed click to every button
-    // under the cursor — including the one the press started on.
+    // under the cursor, including the one the press started on.
     if handed_to_wm {
         mouse.reset(MouseButton::Left);
     }
@@ -145,7 +97,7 @@ fn apply_window_actions(
 struct MaximizedStateSeeded(bool);
 
 /// Seed the maximized mirror once at startup: if the window already fills a
-/// monitor, treat it as maximized (so the control's icon + first click are
+/// monitor, treat it as maximized (so the control's icon and first click are
 /// correct). Bevy doesn't expose winit's maximized getter, so we infer it.
 fn init_maximized_state(
     mut done: ResMut<MaximizedStateSeeded>,
@@ -164,4 +116,3 @@ fn init_maximized_state(
         (w - m.physical_width as i32).abs() < 48 && (h - m.physical_height as i32).abs() < 48
     });
 }
-

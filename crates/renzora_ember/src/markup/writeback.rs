@@ -23,7 +23,7 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use bevy_hui::prelude::{AttrSpan, HtmlTemplate, Span, XNode};
+use crate::markup::parse::{AttrSpan, HtmlTemplate, Span, XNode};
 
 use crate::game_ui::components::UiMarkup;
 use crate::markup::provenance::MarkupSource;

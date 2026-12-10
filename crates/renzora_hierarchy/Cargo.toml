@@ -14,6 +14,7 @@ renzora_editor_api = { path = "../api/renzora_editor_api" }
 renzora_undo = { path = "../renzora_undo" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
 renzora_ember = { path = "../renzora_ember" }
+renzora_ui_api = { path = "../api/renzora_ui_api" }
 bevy = { workspace = true }
 # The create-file menu plugins register.
 renzora_render_api = { path = "../api/renzora_render_api" }
@@ -21,7 +22,6 @@ renzora_material_api = { path = "../api/renzora_material_api" }
 renzora_scripting = { path = "../renzora_scripting" }
 renzora_physics = { path = "../renzora_physics" }
 renzora_engine = { path = "../renzora_engine" }
-renzora_ui = { path = "../renzora_ui" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = "0.15"

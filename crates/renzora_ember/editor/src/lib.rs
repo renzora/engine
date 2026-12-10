@@ -1,14 +1,13 @@
-//! Editor-only markup editor (folded in from renzora_hui) — the HTML-template editor integration
-//! (entity preset, hierarchy icons, template-path inspector) plus the bevy_ui
+//! The editor half of ember's markup and game UI: the HTML-template editor
+//! integration (hierarchy icons, template-path inspector) plus the bevy_ui
 //! style-component inspectors (Node/Background/Border/TextFont/TextColor/
 //! ImageNode) with markup writeback.
 //!
-//! `renzora_hui` compiles lean (no `editor` feature, no egui-phosphor). This
-//! crate holds the editor registrations, which read/write the `pub`
-//! `renzora_hui` runtime types (`HtmlTemplatePath`, `MarkupSource`,
-//! `MarkupImage`) and call `renzora_ember::markup::writeback::write_attr_to_markup`.
-//! Registered `renzora::add!(HuiEditorPlugin, Editor)` and linked only by the
-//! editor bundle.
+//! Ember itself compiles lean, so a shipped game carries none of this. This
+//! crate holds the editor registrations, which read/write ember's markup types
+//! (`HtmlTemplatePath`, `MarkupSource`, `MarkupImage`) and call
+//! `renzora_ember::markup::writeback::write_attr_to_markup`. Declared at Editor
+//! scope in its manifest and linked only by the editor bundle.
 //!
 //! No `renzora_ember` dep: the HUI editor surface is pure editor-contract
 //! (`InspectorEntry`/`EntityPreset`/`ComponentIconEntry`) — there is no native

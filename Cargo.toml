@@ -31,11 +31,10 @@ members = [
     # own workspace root. It generates the plugin `path` dependencies, and cargo
     # refuses to load a workspace with a dangling one, so as a member it could
     # not be built to repair the very tree it maintains. See `xtask/Cargo.toml`.
-    # Third-party crates built on Bevy, carried in the tree and pointed at
-    # `bevy/` (CLAUDE.md §8). `crates/` holds only Renzora's own crates. Listed
-    # explicitly, not globbed, so `bevy_oxr`, its own vendored workspace, is not
-    # picked up.
-    "vendor/bevy_hui",
+    # Third-party crates built on Bevy are carried in `vendor/`, pointed at
+    # `bevy/` (CLAUDE.md §8), and built only as dependencies. One that should be
+    # a member is listed here explicitly, not globbed, so `bevy_oxr`, its own
+    # vendored workspace, is not picked up.
 ]
 # Trees that come in as git subtrees and build only as dependencies: Bevy (its
 # own workspace) and the single-crate subtrees, which would otherwise be claimed
@@ -310,9 +309,6 @@ bevy = { path = "bevy", default-features = false, features = [
     # `docker/windows/Dockerfile` carries a cross-compile workaround — that hack
     # can go with it.
 ] }
-# Individual Bevy sub-crates that some crates depend on directly (not via the
-# `bevy` umbrella), from the same `bevy/` tree.
-bevy_picking = { path = "bevy/crates/bevy_picking", default-features = false }
 
 [package]
 name = "renzora_app"

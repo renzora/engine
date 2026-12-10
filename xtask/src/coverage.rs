@@ -69,7 +69,6 @@ use std::process::{Command, ExitCode};
 /// first-party number under ~100k lines we do not own.
 const VENDORED: &[&str] = &[
     "bevy_gauge",
-    "bevy_hui",
     "bevy_mod_outline",
     "vleue_navigator",
     "polyanya",

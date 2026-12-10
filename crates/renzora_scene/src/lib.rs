@@ -9,7 +9,7 @@ use renzora_project_api::{CurrentProject, NewSceneRequested, OpenSceneRequested,
 use renzora_camera::OrbitCameraState;
 use renzora_editor_framework::SplashState;
 use renzora_engine::scene_io;
-use renzora_ui::{DocTabKind, DocumentTabState};
+use renzora_shell_api::{DocTabKind, DocumentTabState};
 use renzora_keybindings::{EditorAction, KeyBindings};
 use renzora_shader::material::GraphMaterial;
 use renzora_splash::{
@@ -514,7 +514,7 @@ fn save_scene_system(world: &mut World) {
     // focused. So only a scene tab maps Save → "this path"; an asset tab saves
     // the project's actual scene instead.
     let (active_is_scene, tab_scene_path) = world
-        .get_resource::<renzora_ui::DocumentTabState>()
+        .get_resource::<renzora_shell_api::DocumentTabState>()
         .and_then(|tabs| tabs.tabs.get(tabs.active_tab))
         .map(|tab| (matches!(tab.kind, DocTabKind::Scene | DocTabKind::Other), tab.scene_path.clone()))
         .unwrap_or((true, None));
@@ -555,7 +555,7 @@ fn save_scene_system(world: &mut World) {
     // Clear the active tab's modified flag only when it's the scene we just saved
     // (an asset tab's own editor owns its dirty state).
     if active_is_scene {
-        if let Some(mut tabs) = world.get_resource_mut::<renzora_ui::DocumentTabState>() {
+        if let Some(mut tabs) = world.get_resource_mut::<renzora_shell_api::DocumentTabState>() {
             let active = tabs.active_tab;
             if let Some(tab) = tabs.tabs.get_mut(active) {
                 tab.is_modified = false;
@@ -634,7 +634,7 @@ fn save_as_scene_system(world: &mut World) {
         };
 
         // Update active tab
-        if let Some(mut tabs) = world.get_resource_mut::<renzora_ui::DocumentTabState>() {
+        if let Some(mut tabs) = world.get_resource_mut::<renzora_shell_api::DocumentTabState>() {
             let active = tabs.active_tab;
             if let Some(tab) = tabs.tabs.get_mut(active) {
                 tab.is_modified = false;
@@ -676,7 +676,7 @@ fn new_scene_system(world: &mut World) {
     // its buffer, despawns it, and lands on the new tab. The new tab is
     // pathless and buffer-less, so `handle_tab_switch` restores it as a fresh
     // empty scene — exactly what "New Scene" should show.
-    let Some(mut tabs) = world.get_resource_mut::<renzora_ui::DocumentTabState>() else {
+    let Some(mut tabs) = world.get_resource_mut::<renzora_shell_api::DocumentTabState>() else {
         return;
     };
     let idx = tabs.add_tab("Untitled Scene".into(), None);
@@ -2522,7 +2522,7 @@ mod short_name_tests {
 /// register editor-only types.
 fn toast_skipped_scene_types(
     trigger: On<scene_io::SceneLoadedWithSkippedTypes>,
-    mut toasts: ResMut<renzora_ui::Toasts>,
+    mut toasts: ResMut<renzora_shell_api::Toasts>,
 ) {
     let event = trigger.event();
     if event.skipped.is_empty() {

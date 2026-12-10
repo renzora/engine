@@ -57,7 +57,6 @@ const MARKER: &str = "panel-systems-ungated:";
 /// Vendored third-party crates — never scanned.
 const SKIP_DIRS: &[&str] = &[
     "bevy_heavy",
-    "bevy_hui",
     "bevy_oxr",
     "bevy_transform_interpolation",
     "avian",

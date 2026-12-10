@@ -33,7 +33,7 @@ renzora test [args]     # arguments are passed on
 |---|---|
 | `sync` | `cargo renzora sync --check`: the committed plugin lists match what the generator would write |
 | `versions` | `scripts/check-versions.sh`: every copy of the engine version agrees (see [Releases](/docs/r1-alpha8/contributing/releases#the-version-is-one-string)) |
-| `test` | `cargo renzora check-bevy`, then `cargo test --workspace --no-fail-fast --exclude bevy_hui` |
+| `test` | `cargo renzora check-bevy`, then `cargo test --workspace --no-fail-fast` |
 | `wasm` | `cargo check` of the web runtime and the web editor for `wasm32-unknown-unknown` |
 | `gpu` | the render-touching crates' tests on Mesa's software Vulkan, with `RENZORA_GPU_TESTS=1` |
 | `clippy` | clippy over the workspace with `-D warnings`, then over `xtask` and `tools/updater` |
@@ -41,13 +41,13 @@ renzora test [args]     # arguments are passed on
 The clippy job's workspace command:
 
 ```sh
-cargo clippy --workspace --no-deps --exclude bevy_hui -- \
+cargo clippy --workspace --no-deps -- \
     -D warnings \
     -A clippy::too_many_arguments \
     -A clippy::type_complexity
 ```
 
-`bevy_hui` is the one vendored crate that is still a workspace member; Bevy itself and the other vendored subtrees are excluded from the workspace entirely, so `--workspace` never reaches them. New first-party crates are covered automatically, because the member globs pick them up.
+No vendored crate is a workspace member: Bevy itself and the vendored subtrees are excluded from the workspace entirely, so `--workspace` never reaches them. New first-party crates are covered automatically, because the member globs pick them up.
 
 `--no-fail-fast` makes the test job report every failing crate rather than stopping at the first. CI builds without debug info or incremental artefacts to fit a runner's disk.
 

@@ -52,14 +52,14 @@ pub fn editor_camera_local_pose_for(world: &mut World, entity: Entity) -> Option
 /// silent no-op. Returns `true` if the target moved.
 pub fn snap_entity_to_editor_camera(world: &mut World, entity: Entity) -> bool {
     let Some(pose) = editor_camera_local_pose_for(world, entity) else {
-        if let Some(mut toasts) = world.get_resource_mut::<renzora_ui::Toasts>() {
+        if let Some(mut toasts) = world.get_resource_mut::<renzora_shell_api::Toasts>() {
             toasts.warning("No active editor camera to snap to");
         }
         return false;
     };
 
     let Some(mut transform) = world.get_mut::<Transform>(entity) else {
-        if let Some(mut toasts) = world.get_resource_mut::<renzora_ui::Toasts>() {
+        if let Some(mut toasts) = world.get_resource_mut::<renzora_shell_api::Toasts>() {
             toasts.warning("Selected entity has no transform to snap");
         }
         return false;
@@ -67,7 +67,7 @@ pub fn snap_entity_to_editor_camera(world: &mut World, entity: Entity) -> bool {
     transform.translation = pose.translation;
     transform.rotation = pose.rotation;
 
-    if let Some(mut toasts) = world.get_resource_mut::<renzora_ui::Toasts>() {
+    if let Some(mut toasts) = world.get_resource_mut::<renzora_shell_api::Toasts>() {
         toasts.info("Snapped camera to viewport");
     }
     true

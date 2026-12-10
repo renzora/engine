@@ -1,8 +1,8 @@
-//! Parse every shipped `.html` template through bevy_hui's own parser so markup
-//! syntax errors are caught in CI without needing the GPU editor.
+//! Parse every shipped `.html` template through the markup parser so syntax
+//! errors are caught in CI without needing the GPU editor.
 
 use bevy::prelude::*;
-use bevy_hui::prelude::{parse_template, AssetServerAdaptor, VerboseHtmlError};
+use renzora_ember::markup::parse::{parse_template, AssetServerAdaptor, VerboseHtmlError};
 
 /// Collect every `.html` under a directory (recursively).
 fn html_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -30,7 +30,7 @@ fn all_ui_templates_parse() {
     html_files(&ui_dir, &mut files);
     assert!(!files.is_empty(), "no .html templates found under {ui_dir:?}");
 
-    // bevy_hui's parser resolves referenced asset paths through an
+    // The parser resolves referenced asset paths through an
     // AssetLoadAdaptor; AssetServerAdaptor needs a real AssetServer, so spin up
     // the minimal app that provides one.
     let mut app = App::new();

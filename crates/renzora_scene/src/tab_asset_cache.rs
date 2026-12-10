@@ -64,7 +64,7 @@ use renzora_shell_api::TabClosed;
 use renzora_scene_api::MeshInstanceData;
 use renzora_scene_api::{EditorCamera, HideInHierarchy};
 use renzora_shader::material::GraphMaterial;
-use renzora_ui::DocumentTabState;
+use renzora_shell_api::DocumentTabState;
 
 /// Per-tab pin set. `gltfs` keeps GLB assets path-deduped and reusable;
 /// `live` is a flat untyped catch-all populated at despawn time by

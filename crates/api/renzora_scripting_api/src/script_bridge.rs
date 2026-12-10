@@ -177,9 +177,9 @@ pub struct ScriptNetLifecycleInbox {
 
 /// A UI markup callback awaiting dispatch to scripts' `on_ui(name, args)` hook.
 ///
-/// Produced by `renzora_hui` when a `bevy_hui` template node fires an event
-/// (e.g. `on_press="start_game"`) that has no Rust-side `HtmlFunctions`
-/// binding — the name then falls through to scripts instead.
+/// Produced by ember's markup runtime when a UI node fires an event (e.g.
+/// `on_press="start_game"`) that nothing on the engine side handles, so the
+/// name falls through to scripts.
 #[derive(Clone, Debug)]
 pub struct UiCallback {
     /// The markup callback name (the value of `on_press` / `on_change` / …).
@@ -191,11 +191,11 @@ pub struct UiCallback {
     pub entity_bits: u64,
 }
 
-/// Inbox bridge for UI markup callbacks. `renzora_hui` pushes a [`UiCallback`]
-/// when a template event fires; `renzora_scripting` drains it each frame and
-/// invokes every script's `on_ui(name, args)` hook (broadcast, same semantics
-/// as [`ScriptRpcInbox`]). Lives in core so scripting depends on neither
-/// `renzora_hui` nor `bevy_hui`.
+/// Inbox bridge for UI markup callbacks. Ember's markup runtime pushes a
+/// [`UiCallback`] when a UI event fires; `renzora_scripting` drains it each
+/// frame and invokes every script's `on_ui(name, args)` hook (broadcast, same
+/// semantics as [`ScriptRpcInbox`]). Lives in the contract so scripting does not
+/// depend on the UI crate.
 #[derive(Resource, Default)]
 pub struct ScriptUiInbox {
     pub pending: Vec<UiCallback>,
@@ -343,7 +343,7 @@ pub enum DrawCmd {
 /// `on_draw(g)` hooks. `renzora_scripting` fills it (keyed by the script's own
 /// entity); the UI vector renderer in `renzora_ember`'s game_ui drains it into a
 /// pooled set of shape entities under the entity's draw surface. Lives in core so
-/// scripting depends on neither `renzora_ember` nor `bevy_hui`.
+/// scripting does not depend on `renzora_ember`.
 #[derive(Resource, Default)]
 pub struct ScriptDrawBuffer {
     pub per_entity: std::collections::HashMap<Entity, Vec<DrawCmd>>,

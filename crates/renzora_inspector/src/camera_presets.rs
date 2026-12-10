@@ -265,7 +265,7 @@ fn editor_pose_or_warn(w: &mut World) -> Option<Transform> {
     match editor_camera_world_pose(w) {
         Some(gt) => Some(gt.compute_transform()),
         None => {
-            if let Some(mut t) = w.get_resource_mut::<renzora_ui::Toasts>() {
+            if let Some(mut t) = w.get_resource_mut::<renzora_shell_api::Toasts>() {
                 t.warning(renzora_lang_api::t("comp.camera_presets.no_camera"));
             }
             None
@@ -299,7 +299,7 @@ fn capture_preset_click(
                 p.presets.push(CameraPreset::from_transform(name, &pose));
             }
             renzora_undo::record_component_change(w, entity, before, "Capture camera preset", None);
-            if let Some(mut t) = w.get_resource_mut::<renzora_ui::Toasts>() {
+            if let Some(mut t) = w.get_resource_mut::<renzora_shell_api::Toasts>() {
                 t.info(renzora_lang_api::t("comp.camera_presets.captured"));
             }
         });
@@ -354,7 +354,7 @@ fn snap_preset_click(
             pr.translation = pose.translation;
             pr.rotation = pose.rotation;
             renzora_undo::record_component_change(w, entity, before, "Snap camera preset", None);
-            if let Some(mut t) = w.get_resource_mut::<renzora_ui::Toasts>() {
+            if let Some(mut t) = w.get_resource_mut::<renzora_shell_api::Toasts>() {
                 t.info(renzora_lang_api::t("comp.camera_presets.snapped"));
             }
         });

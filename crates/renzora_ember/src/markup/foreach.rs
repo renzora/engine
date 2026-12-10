@@ -13,7 +13,7 @@
 //! `{{ }}` bindings already re-read their host's components every frame.
 
 use bevy::prelude::*;
-use bevy_hui::prelude::HtmlTemplate;
+use crate::markup::parse::HtmlTemplate;
 use renzora_scene_api::EntityGroup;
 
 use crate::markup::loader::build_for_children;

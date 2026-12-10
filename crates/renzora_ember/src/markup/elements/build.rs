@@ -118,12 +118,12 @@ pub(super) fn build(
             Built::fixed(w)
         }
         ElementKind::Switch => {
-            let w = toggle_switch(commands, a.flag("on"));
+            let w = toggle_switch(commands, a.starts_on());
             bind_bool(commands, w, source);
             Built::fixed(w)
         }
         ElementKind::Checkbox => {
-            let w = checkbox(commands, a.flag("on"));
+            let w = checkbox(commands, a.starts_on());
             bind_bool(commands, w, source);
             Built::fixed(w)
         }
@@ -179,7 +179,7 @@ pub(super) fn build(
         }
 
         // ── Interactive, with their own state ───────────────────────────────
-        ElementKind::Toggle => Built::fixed(toggle(commands, a.flag("on"))),
+        ElementKind::Toggle => Built::fixed(toggle(commands, a.starts_on())),
         ElementKind::Stepper => {
             Built::fixed(number_stepper(commands, ui, a.number("value", 0.0), a.number("step", 1.0)))
         }

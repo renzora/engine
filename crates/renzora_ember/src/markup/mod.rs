@@ -1,11 +1,8 @@
-//! Markup runtime — author UI as hot-reloadable `.html` compiled into a `bevy_ui`
-//! entity tree. Folded in from the former `renzora_hui` crate; ember is now the
-//! single UI crate.
+//! Markup runtime: author UI as hot-reloadable `.html` compiled into a `bevy_ui`
+//! entity tree. Ember is the single UI crate.
 //!
-//! Uses **only the parser** half of the vendored `bevy_hui` fork (under
-//! `vendor/bevy_hui/`) to read `.html` into a typed AST; [`loader`] then walks it
-//! and spawns one entity per node with standard bevy_ui components attached
-//! directly. **No bevy_hui runtime.** See `docs/renzora_markup.md`.
+//! [`parse`] reads `.html` into a typed tree; [`loader`] then walks it and spawns
+//! one entity per node with standard bevy_ui components attached directly.
 
 use bevy::prelude::*;
 
@@ -26,10 +23,14 @@ pub mod interactions;
 pub mod loader;
 pub mod lua_bridge;
 pub mod motion;
+/// Reading `.html` markup into a typed tree.
+pub mod parse;
 pub mod provenance;
+pub mod report;
 pub mod scene_node;
 pub mod shape;
 pub mod template;
+pub mod tokens;
 pub mod transitions;
 pub mod typography;
 pub mod vector;
@@ -81,10 +82,9 @@ pub fn starter_template(boilerplate: bool) -> String {
     .to_string()
 }
 
-/// The markup runtime plugin (formerly `renzora_hui::HuiPlugin`). Registered via
-/// `renzora::add!` at Runtime scope so it runs in both the editor viewport and
-/// shipped games — anywhere markup UI is used. The lean export strips this whole
-/// module (and `renzora_game_ui`/`bevy_hui`) via the `game_ui` feature; the
+/// The markup runtime plugin. Runtime scope, so it runs in both the editor
+/// viewport and shipped games, anywhere markup UI is used. The lean export
+/// strips this whole module (parser included) via the `game_ui` feature; the
 /// foundational `cursor_icon`/`icons` systems it once installed now live in
 /// `EmberPlugin` so they run with or without markup.
 #[derive(Default)]
@@ -92,9 +92,8 @@ pub struct MarkupPlugin;
 
 impl Plugin for MarkupPlugin {
     fn build(&self, app: &mut App) {
-        // Parser-side only: registers `HtmlTemplate` as an asset + its `.html`
-        // loader. We do NOT add bevy_hui's Build/Transition/Binding runtime.
-        app.add_plugins(bevy_hui::prelude::LoaderPlugin);
+        // Registers `HtmlTemplate` as an asset and its `.html` loader.
+        app.add_plugins(parse::LoaderPlugin);
 
         app.init_resource::<renzora_scripting_api::ScriptUiInbox>()
             .add_observer(lua_bridge::handle_hui_spawn)
@@ -119,6 +118,7 @@ impl Plugin for MarkupPlugin {
         shape::plugin(app);
         scene_node::plugin(app);
         camera_view::plugin(app);
+        tokens::plugin(app);
         // `cursor_icon` + `icons` are now installed by `EmberPlugin` (they're
         // foundational to all widgets, not just markup) — see ember/src/lib.rs.
     }

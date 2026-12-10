@@ -11,7 +11,7 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use renzora_editor_framework::{EditorCommands, EditorSelection};
-use renzora_ui::asset_drag::AssetDragPayload;
+use renzora_editor_api::AssetDragPayload;
 
 const HTML_EXTENSIONS: &[&str] = &["html"];
 

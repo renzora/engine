@@ -102,7 +102,7 @@ pub fn bake_navmesh_to_disk(world: &mut World) {
 /// Resolve the active scene's absolute path from the editor's document tabs.
 fn get_active_scene_absolute_path(world: &World) -> Option<PathBuf> {
     let project = world.get_resource::<renzora_project_api::CurrentProject>()?;
-    let tabs = world.get_resource::<renzora_ui::DocumentTabState>()?;
+    let tabs = world.get_resource::<renzora_shell_api::DocumentTabState>()?;
     let tab = tabs.tabs.get(tabs.active_tab)?;
     let scene_rel = tab.scene_path.as_ref()?;
     Some(project.resolve_path(scene_rel))

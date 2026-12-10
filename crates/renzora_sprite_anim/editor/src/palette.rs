@@ -224,7 +224,7 @@ fn sync_grid_overlay(
 fn select_cells_from_sheet(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     grid: Res<SheetGrid>,
     sheet: Res<CurrentSheet>,
     image: Query<&UiCursor, With<SheetImageNode>>,

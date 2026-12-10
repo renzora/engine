@@ -1,7 +1,7 @@
 //! `gradient="..."` and `shadow="..."` — native bevy_ui decoration attributes.
 //!
-//! Both are parsed at build time from `node.defs` (renzora_hui custom
-//! attributes; bevy_hui's parser leaves unknown attrs as property strings) and
+//! Both are parsed at build time from `node.defs` (the parser leaves an
+//! attribute it does not know as a property string) and
 //! stamped as standard components — no per-frame system.
 //!
 //! ## `gradient`

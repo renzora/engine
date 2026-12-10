@@ -50,7 +50,6 @@ members = [
     "crates/shared/*",         # what hands the contracts out
     "crates/renzora_*",        # every engine crate
     "crates/renzora_*/editor", # nested editor halves of split crates
-    "vendor/bevy_hui",         # the one vendored crate that is a member
 ]
 exclude = [
     "bevy",

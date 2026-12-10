@@ -1,7 +1,7 @@
 //! Editor-only half of `renzora_navmesh` (the dual-mode crate split).
 //!
-//! `renzora_navmesh` compiles lean (no `editor` cargo feature, no renzora_ui /
-//! renzora_ember). The editor-only pieces that used to live behind
+//! `renzora_navmesh` compiles lean (no `editor` cargo feature, no editor
+//! framework or UI framework). The editor-only pieces that used to live behind
 //! `#[cfg(feature = "editor")]` in the main crate moved here: the NavMesh
 //! inspector entries, the spawn preset, the panel UI, and the
 //! bake-to-disk workflow.

@@ -28,8 +28,8 @@ use renzora_material_api::{MaterialRef, MaterialResolved, MaterialTarget};
 use renzora_editor_framework::{EditorCommands, EditorSelection};
 use renzora_ember::widgets::PointerOverOverlay;
 use renzora_scripting::ScriptComponent;
-use renzora_ui::asset_drag::AssetDragPayload;
-use renzora_ui::Toasts;
+use renzora_editor_api::AssetDragPayload;
+use renzora_shell_api::Toasts;
 use renzora_undo::{record, SnapshotCmd, UndoContext};
 
 use super::components::{HierPinClick, HierRowArea};

@@ -180,7 +180,7 @@ fn color_to_srgb_array(c: Color) -> [f32; 3] {
 }
 
 /// `"100%"` / `"50px"` / `"auto"` / `"10vw"` etc. — the same format the
-/// bevy_hui parser accepts via `parse_val`. We re-implement here so the
+/// markup parser accepts via `parse_val`. We re-implement here so the
 /// inspector doesn't depend on parser internals.
 fn val_to_string(v: Val) -> String {
     match v {
@@ -325,7 +325,7 @@ fn string_to_border_radius(s: &str) -> Option<BorderRadius> {
     })
 }
 
-// Enum string labels match the bevy_hui parser's `tag(...)` values exactly
+// Enum string labels match the markup parser's `tag(...)` values exactly
 // so a roundtrip (read string → set bevy enum → write string) is lossless.
 
 const FLEX_DIRECTION_OPTIONS: &[&str] = &["row", "column", "row_reverse", "column_reverse"];
@@ -889,7 +889,7 @@ mod tests {
     use super::*;
 
     /// The two-value form means what the markup parser makes of it
-    /// (`vertical horizontal`, as in CSS, pinned in bevy_hui's own
+    /// (`vertical horizontal`, as in CSS, pinned in the parser's own
     /// `parse_ui_rect` tests), so typing it in the Inspector and rebuilding
     /// from the markup agree.
     #[test]

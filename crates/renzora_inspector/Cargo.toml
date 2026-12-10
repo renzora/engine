@@ -13,8 +13,8 @@ renzora_lang_api = { path = "../api/renzora_lang_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }
 renzora_theme = { path = "../renzora_theme" }
 renzora_ember = { path = "../renzora_ember" }
+renzora_ui_api = { path = "../api/renzora_ui_api" }
 renzora_scripting = { path = "../renzora_scripting", default-features = false }
-renzora_ui = { path = "../renzora_ui" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
 renzora_undo = { path = "../renzora_undo" }
 renzora_camera = { path = "../renzora_camera" }

@@ -253,8 +253,8 @@ const BOTTOM_DOCK_REVEAL_BAND: f32 = 48.0;
 /// too, and the gesture — drag out of the bottom panel, aim at the viewport — is
 /// the identical one.
 pub(crate) fn bottom_dock_drag_reveal(
-    asset_drag: Option<Res<renzora_ui::AssetDragPayload>>,
-    shape_drag: Option<Res<renzora_ui::ShapeDragState>>,
+    asset_drag: Option<Res<renzora_editor_api::AssetDragPayload>>,
+    shape_drag: Option<Res<renzora_shell_api::ShapeDragState>>,
     settings: Option<Res<renzora_editor_framework::EditorSettings>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     wraps: Query<(&ComputedNode, &UiGlobalTransform), With<DockAreaWrap>>,
@@ -330,8 +330,8 @@ pub(crate) fn bottom_dock_drag_reveal(
 /// is still hidden by one that has ended and has to be given back. These are
 /// the only two states in which the system does anything.
 pub(crate) fn bottom_dock_drag_reveal_live(
-    asset_drag: Option<Res<renzora_ui::AssetDragPayload>>,
-    shape_drag: Option<Res<renzora_ui::ShapeDragState>>,
+    asset_drag: Option<Res<renzora_editor_api::AssetDragPayload>>,
+    shape_drag: Option<Res<renzora_shell_api::ShapeDragState>>,
     hide: Res<BottomDockDragHide>,
 ) -> bool {
     hide.restore.is_some()

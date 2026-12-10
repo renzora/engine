@@ -18,7 +18,7 @@ Each part of the engine has its own reference page, listing every name it offers
 | [Physics](/docs/r1-alpha8/api/physics) | `renzora::physics`, `vehicle`, `scene_query`, `slide` | Bodies, colliders, contacts, queries, vehicles |
 | [Animation](/docs/r1-alpha8/api/animation) | root | `.anim` clips, property keyframes, sprite sheets |
 | [Particles](/docs/r1-alpha8/api/particles) | `renzora::particles` | Placing and driving particle effects |
-| [Shapes](/docs/r1-alpha8/api/shape) | `renzora::shape` | Filled 2D shapes: outline, gradient, stroke, glow, shadows |
+| [UI](/docs/r1-alpha8/api/ui) | `renzora::ui` | Canvases, UI elements as markup, and filled 2D shapes (`renzora::ui::shape`): outline, gradient, stroke, glow, shadows |
 | [Audio](/docs/r1-alpha8/api/audio) | `renzora::audio` | Sounds, voices, buses, audio backends |
 | [World](/docs/r1-alpha8/api/world) | root | Sky, sun, wind, splines, terrain tools |
 | [Render](/docs/r1-alpha8/api/render) | root | Post effects, render passes, global illumination settings, the ground grid |
@@ -113,7 +113,7 @@ See [Physics](/docs/r1-alpha8/gameplay/physics).
 |---|---|
 | `renzora::AnimClip`, `renzora::SpriteImages` | `.anim` clips and multi-sheet sprites |
 | `renzora::particles::{ParticleSystem, ParticlePlayback}` | Placing and driving a particle effect |
-| `renzora::shape::{Shape2d, Shape2dKind}` | A filled 2D shape and the kinds of outline it can have |
+| `renzora::ui::shape::{Shape2d, Shape2dKind}` | A filled 2D shape and the kinds of outline it can have |
 | `renzora::audio::{SoundId, VoiceId}` | Handles to playing sounds |
 
 ### World and rendering
@@ -147,7 +147,7 @@ See [Physics](/docs/r1-alpha8/gameplay/physics).
 | `renzora::plugin!` | Declares a native plugin. See [Native Plugins](/docs/r1-alpha8/extending/native-plugins) |
 | `renzora::serde`, `renzora::serde_json` | The engine's own copies. Use these, never your own `serde` dependency |
 | `renzora::bevy` | Bevy itself, so `use renzora::bevy::prelude::*;` needs no separate dependency |
-| `renzora::ui` | The UI framework, for panels and widgets |
+| `renzora::ui` | The UI contract (canvases, elements, shapes), and the UI framework for panels and widgets |
 | `renzora::EditorSelection`, `renzora::FieldDef`, `renzora::Inspectable` | The editor contract: selection, inspector fields. In editor builds. See [Editor Features from Code](/docs/r1-alpha8/extending/editor-api) |
 
 ## Finding everything else

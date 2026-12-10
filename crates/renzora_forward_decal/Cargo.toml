@@ -9,7 +9,7 @@ crate-type = ["rlib"]
 
 # No `editor` feature. It had one, gating the inspector — but the dependency it
 # gated was NOT optional, so `renzora_editor_framework` (and through it
-# renzora_ui and renzora_theme) compiled into every game export regardless. A
+# renzora_theme) compiled into every game export regardless. A
 # feature could not have fixed that on its own either: cargo unifies features
 # across a `--workspace` build, so the editor binary asking for it would switch
 # it on for the runtime binary too. Splitting the crate is what actually

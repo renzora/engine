@@ -597,7 +597,7 @@ pub fn write_layout(json: &str) -> std::io::Result<()> {
 }
 
 /// The ribbon workspace layouts, in ribbon order (Scene … Debug). Ports
-/// `renzora_ui::layouts` (the visible, non-asset layouts) into the shell's
+/// `renzora_shell_api::layouts` (the visible, non-asset layouts) into the shell's
 /// egui-free dock model.
 pub fn workspace_layouts() -> Vec<(String, DockTree)> {
     vec![
@@ -629,7 +629,7 @@ pub fn workspace_layouts() -> Vec<(String, DockTree)> {
 /// workspace would be a second, independent instance of the same panel sitting
 /// right above it.
 fn layout_scripting() -> DockTree {
-    // Mirrors `renzora_ui::layouts::layout_scripting` — see the note there for
+    // Mirrors `renzora_shell_api::layouts::layout_scripting` — see the note there for
     // why Problems is on the left and the editor owns the middle column.
     DockTree::horizontal(
         DockTree::vertical(

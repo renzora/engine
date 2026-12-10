@@ -29,7 +29,7 @@ const SIDE_MIN_NO_WINDOW_BUTTONS: f32 = 130.0;
 /// bar's own padding.
 const CENTER_EXTRAS: f32 = 70.0;
 
-use renzora_ui::window_chrome::WindowAction;
+use renzora_shell_api::window_chrome::WindowAction;
 
 use crate::play_controls::build_play_group;
 use crate::ribbon::{ribbon_snapshot, WorkspaceAddBtn, WorkspaceDropZone, RIBBON_W};

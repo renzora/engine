@@ -264,7 +264,7 @@ pub(crate) fn apply_scene_reloads(world: &mut World) {
 
 /// The active scene tab's absolute path and whether it has unsaved changes.
 fn active_scene(world: &World) -> Option<(std::path::PathBuf, bool)> {
-    let tabs = world.get_resource::<renzora_ui::DocumentTabState>()?;
+    let tabs = world.get_resource::<renzora_shell_api::DocumentTabState>()?;
     let tab = tabs.tabs.get(tabs.active_tab)?;
     let rel = tab.scene_path.as_deref()?;
     let project = world.get_resource::<CurrentProject>()?;

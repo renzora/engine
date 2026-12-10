@@ -22,7 +22,7 @@ use renzora_ember::UiInteraction;
 // the macOS zoom dot keeps one appearance whatever the window state.
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))]
 use renzora_ember::reactive::tracked::bind_text;
-use renzora_ui::window_chrome::{WindowAction, WindowActionQueue};
+use renzora_shell_api::window_chrome::{WindowAction, WindowActionQueue};
 
 use super::style::*;
 

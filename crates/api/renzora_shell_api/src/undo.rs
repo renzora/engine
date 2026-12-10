@@ -10,8 +10,7 @@
 //! drawer, a shape library, a node-graph editor; and the one thing every one of
 //! them must do is make its edits undoable. That was impossible while the whole
 //! of undo lived in `renzora_undo`, which a plugin cannot link: it depends on
-//! `renzora_editor_framework`, `renzora_ui`, `renzora_ember` and
-//! `renzora_engine`.
+//! `renzora_editor_framework`, `renzora_ember` and `renzora_engine`.
 //!
 //! Those dependencies turn out to belong to the *concrete commands* — spawn a
 //! shape, reparent, retitle a document tab — not to the machinery. The trait,
@@ -64,8 +63,9 @@ pub struct UndoStacks {
     /// Set by [`record`] whenever a `Scene` edit lands, cleared by the editor
     /// once it has marked the active document tab modified.
     ///
-    /// A flag rather than the write itself: the tab lives in `renzora_ui`, which
-    /// this crate cannot reach and a plugin cannot link. Leaving a bool for the
+    /// A flag rather than the write itself: it was written when the tab state
+    /// lived in a crate this one could not reach, and it still keeps recording
+    /// an edit free of knowing a document tab exists. Leaving a bool for the
     /// editor to drain keeps the seam pure data — no callback to register, no
     /// function pointer to install, and a plugin that records an edit marks the
     /// scene dirty without knowing a document tab exists.

@@ -2,7 +2,7 @@
 name = "renzora_ember_editor"
 version = "0.1.0"
 edition = "2021"
-description = "Editor-only markup editor (folded in from renzora_hui): the HTML-template entity preset + hierarchy icons + template-path inspector, and the bevy_ui style-component inspectors (Node/Background/Border/TextFont/TextColor/ImageNode) with markup writeback. Declared as an Editor-scope plugin in this manifest and linked only by the editor bundle."
+description = "Editor-only markup editor: the HTML-template entity preset + hierarchy icons + template-path inspector, and the bevy_ui style-component inspectors (Node/Background/Border/TextFont/TextColor/ImageNode) with markup writeback. Declared as an Editor-scope plugin in this manifest and linked only by the editor bundle."
 
 [dependencies]
 renzora_editor_api = { path = "../../api/renzora_editor_api" }
@@ -10,13 +10,12 @@ renzora_shell_api = { path = "../../api/renzora_shell_api" }
 renzora_viewport_api = { path = "../../api/renzora_viewport_api" }
 renzora_scene_api = { path = "../../api/renzora_scene_api" }
 renzora_project_api = { path = "../../api/renzora_project_api" }
-renzora_shape_api = { path = "../../api/renzora_shape_api" }
+renzora_ui_api = { path = "../../api/renzora_ui_api" }
 # The built-in effect a UI element's Particles section starts from.
 renzora_particles_api = { path = "../../api/renzora_particles_api" }
 bevy = { workspace = true }
 renzora_ember = { path = ".." }
 renzora_undo = { path = "../../renzora_undo" }
-bevy_hui = { path = "../../../vendor/bevy_hui" }
 image = { version = "0.25", default-features = false }
 
 [lints]

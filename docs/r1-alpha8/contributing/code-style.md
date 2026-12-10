@@ -13,7 +13,7 @@ CI has no `cargo fmt --check` gate; it is a courtesy that keeps diffs reviewable
 CI denies every clippy warning, with two exceptions that are inherent to Bevy systems and queries:
 
 ```sh
-cargo clippy --workspace --no-deps --exclude bevy_hui -- \
+cargo clippy --workspace --no-deps -- \
     -D warnings \
     -A clippy::too_many_arguments \
     -A clippy::type_complexity

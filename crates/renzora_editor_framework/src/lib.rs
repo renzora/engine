@@ -1,7 +1,9 @@
 //! Renzora Editor — pluggable editor shell with docking panel system.
 //!
-//! The UI framework (docking, panels, widgets, theme) lives in `renzora_ui`.
-//! This crate adds the Bevy plugin that wires it all together.
+//! The UI framework (docking, panels, widgets, theme) lives in `renzora_ember`,
+//! and the editor's window state (document tabs, toasts, floating panels) in
+//! `renzora_shell_api`. This crate adds the Bevy plugin that wires it all
+//! together.
 
 pub mod bevy_inspectors;
 pub mod camera;
@@ -13,9 +15,18 @@ pub mod model_thumbnail_registry;
 pub mod scene_thumbnail_registry;
 pub mod sdk;
 pub mod settings;
+pub mod window_chrome;
 
-// Re-export full UI API so downstream crates can use `renzora_editor_framework::DockTree` etc.
-pub use renzora_ui::*;
+// The editor's window state, at the `renzora_editor_framework::*` paths it has
+// always had. It was a crate of its own, `renzora_ui`, until it moved into the
+// shell contract.
+pub use renzora_editor_api::AssetDragPayload;
+pub use renzora_shell_api::{
+    document_tabs, floating, panel, shape_drag, toast, tree, viewport_maximize, DocTabAction, DocTabKind,
+    DocumentTab, DocumentTabState, EditorContext, EditorPanel, FloatingPanel, FloatingPanels, PanelLocation,
+    PanelRegistry, PendingShapeDrop, ShapeDragPreview, ShapeDragPreviewState, ShapeDragState, Toasts,
+    TreeDropZone, ViewportMaximized,
+};
 
 // Editor CONTRACT moved into `renzora` core (Operation Merge fold). Re-exported
 // here at the SAME `renzora_editor_framework::*` paths so this crate's own framework code
@@ -142,8 +153,6 @@ impl GizmoSpace {
 use bevy::prelude::*;
 use renzora_theme::ThemeManager;
 
-// Module and type names come through `pub use renzora_ui::*` above.
-// Use fully-qualified `renzora_ui::module::fn` for sub-module function calls.
 
 /// Whether the editor overlay is active or hidden.
 #[derive(States, Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -233,7 +242,7 @@ impl Plugin for RenzoraEditorPlugin {
             .init_resource::<renzora_shell_api::ShellPanelRegistry>()
             .init_resource::<FloatingPanels>()
             .init_resource::<DocumentTabState>()
-            .init_resource::<renzora_ui::EditorContext>()
+            .init_resource::<renzora_shell_api::EditorContext>()
             .init_resource::<EditorSelection>()
             .init_resource::<EditorCommands>()
             .init_resource::<InspectorRegistry>()
@@ -308,8 +317,8 @@ impl Plugin for RenzoraEditorPlugin {
             .init_resource::<AssetBrowserExtensionFilter>()
             .init_resource::<HierarchyExpandRequests>()
             .init_resource::<AutoSelectFirstHierarchyEntity>()
-            .init_resource::<renzora_ui::Toasts>()
-            .add_plugins(renzora_ui::window_chrome::WindowChromePlugin)
+            .init_resource::<renzora_shell_api::Toasts>()
+            .add_plugins(window_chrome::WindowChromePlugin)
             .add_systems(PostStartup, camera::spawn_ui_camera)
             // Drain queued `EditorCommands` (panel actions — visibility/lock
             // toggles, undo/redo, etc.) under the native (bevy_ui) shell.
@@ -446,7 +455,7 @@ fn enforce_entity_ids(
         NamedEntity,
         (
             Without<bevy::ui::Node>,
-            Without<renzora_ember::game_ui::components::UiMarkup>,
+            Without<renzora_ui_api::UiMarkup>,
             Without<renzora_scene_api::HideInHierarchy>,
         ),
     >,
@@ -833,7 +842,7 @@ fn collect_descendants(
 /// Observer: show toast notifications when scripts are hot-reloaded.
 fn show_script_reload_toasts(
     trigger: On<renzora_shell_api::ScriptsReloaded>,
-    mut toasts: ResMut<renzora_ui::Toasts>,
+    mut toasts: ResMut<renzora_shell_api::Toasts>,
 ) {
     let event = trigger.event();
     match event.names.len() {
@@ -852,7 +861,7 @@ fn show_script_reload_toasts(
 /// the editor bundle, so the `renzora.dll`-defined event crosses the boundary.
 fn show_hot_plugin_toasts(
     trigger: On<renzora_shell_api::HotPluginNotice>,
-    mut toasts: ResMut<renzora_ui::Toasts>,
+    mut toasts: ResMut<renzora_shell_api::Toasts>,
 ) {
     let notice = trigger.event();
     match notice.outcome {
@@ -1123,8 +1132,8 @@ fn persist_open_tabs(
 /// Open (or focus an existing) document tab for the given asset path, then
 /// switch to the layout appropriate for its kind. Called by the asset browser
 /// when the user double-clicks a file.
-pub fn open_asset_tab(world: &mut World, path: &std::path::Path, kind: renzora_ui::DocTabKind) {
-    use renzora_ui::{DocTabKind, DocumentTabState};
+pub fn open_asset_tab(world: &mut World, path: &std::path::Path, kind: renzora_shell_api::DocTabKind) {
+    use renzora_shell_api::{DocTabKind, DocumentTabState};
 
     let rel = world
         .get_resource::<renzora_project_api::CurrentProject>()
@@ -1336,7 +1345,7 @@ mod tests {
     /// them a `Node` as well as after.
     #[test]
     fn scene_ui_elements_keep_their_names() {
-        use renzora_ember::game_ui::components::UiMarkup;
+        use renzora_ui_api::UiMarkup;
         let (mut world, pass) = world_with_pass();
         let (heading, panel) = in_order(&mut world);
         world.entity_mut(panel).insert((Name::new("welcome"), UiMarkup::new("node")));

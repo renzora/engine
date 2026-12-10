@@ -1,5 +1,5 @@
 //! Filled 2D shapes, as data: what a shape is, its outline, and how it is
-//! painted. Plugins and scripts see it as `renzora::shape`.
+//! painted. Plugins and scripts see it as `renzora::ui::shape`.
 //!
 //! A sprite is an image in a rectangle. A level that is not built from tiles
 //! also wants ground with a sloped, uneven top, a cave mouth, a platform cut at
@@ -12,11 +12,13 @@
 //! one shape for both is what lets a button's outline be edited point by
 //! point, and its glow keyframed on the Timeline, exactly as a 2D shape's are.
 //!
-//! **A layer of the contract.** The renderer (mesh, material, shader) stays in
-//! `renzora_shape_2d`; this crate holds only what a scene saves and what the
+//! **Part of the UI contract, not a contract of its own.** A shape is the one
+//! thing a level piece and a UI element are both drawn as, so it lives with the
+//! rest of the UI vocabulary instead of beside it. The renderer (mesh, material,
+//! shader) is not here; this module holds only what a scene saves and what the
 //! editor, the UI and scripts need to read or build. The type paths are pinned
 //! to `renzora_shape_2d`, where the types were first saved, so every scene
-//! written before the split loads unchanged.
+//! written before they moved loads unchanged.
 
 pub mod curve;
 pub mod outline;

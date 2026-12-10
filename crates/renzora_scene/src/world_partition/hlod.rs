@@ -252,7 +252,7 @@ pub(crate) fn poll_hlod_bake(world: &mut World) {
         ),
     );
     if changed {
-        if let Some(mut tabs) = world.get_resource_mut::<renzora_ui::DocumentTabState>() {
+        if let Some(mut tabs) = world.get_resource_mut::<renzora_shell_api::DocumentTabState>() {
             let active = tabs.active_tab;
             if let Some(tab) = tabs.tabs.get_mut(active) {
                 tab.is_modified = true;

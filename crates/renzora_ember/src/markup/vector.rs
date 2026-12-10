@@ -1,9 +1,8 @@
 //! `vector="..."` — vector-graphics widgets for markup, rendered with ember's
 //! own WGSL [`UiMaterial`] widgets (gauge / chart / waveform) + `bevy_text`.
 //!
-//! These were originally drawn with an external vector-graphics crate; Stage 2
-//! of the `renzora_hui` → `renzora_ember` merge re-points them onto ember's
-//! existing, proven widget shaders so that heavy dependency can be dropped.
+//! These were originally drawn with an external vector-graphics crate; they
+//! use ember's own widget shaders so that heavy dependency could be dropped.
 //!
 //! ## Primitives (`vector=`)
 //! Radial (share `start`/`sweep` in degrees, `inset` px from the edge):

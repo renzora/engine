@@ -128,7 +128,7 @@ pub(crate) struct InspectorFilter;
 /// up this frame with an asset being dragged, the first thing each checks.
 pub(crate) fn asset_dropped(
     mouse: Res<ButtonInput<MouseButton>>,
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
 ) -> bool {
     payload.is_some() && mouse.just_released(MouseButton::Left)
 }

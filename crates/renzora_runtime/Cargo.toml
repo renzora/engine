@@ -403,7 +403,7 @@ renzora_terrain = { path = "../renzora_terrain", optional = true }
 renzora_lighting = { path = "../renzora_lighting" }
 renzora_animation = { path = "../renzora_animation", optional = true }
 # `default-features = false` so the lean export can strip ember's `game_ui`
-# markup module (+ its `renzora_game_ui`/`bevy_hui` deps); the `game_ui` feature
+# markup module and its parser; the `game_ui` feature
 # below forwards `renzora_ember/game_ui`. Normal builds keep it via `default`.
 renzora_ember = { path = "../renzora_ember", default-features = false, optional = true }
 # Moved out of the generated block and made strippable under `particles`.

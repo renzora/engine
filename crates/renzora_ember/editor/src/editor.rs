@@ -2,16 +2,11 @@
 //! hierarchy's "+ Add Entity" overlay, identifiable in the tree, and editable
 //! (template path) in the inspector.
 //!
-//! Dragging/positioning needs no work here: `spawn_html_template_at` creates the
-//! instance as an absolutely-positioned `UiWidget`, which the existing canvas
-//! editor selects and drags like any other widget, and `renzora_hui`'s observer
-//! keeps the actual markup under a child `HtmlNode` so bevy_hui never resets the
-//! instance's position. So this module is just editor registrations.
+//! This module is just editor registrations.
 
 use bevy::prelude::*;
-use bevy_hui::prelude::Tags;
 use renzora_editor_api::{AppEditorExt, ComponentIconEntry, FieldDef, FieldType, FieldValue, InspectorEntry};
-use renzora_ember::game_ui::{UiCanvas, UiWidget};
+use renzora_ember::game_ui::UiCanvas;
 
 use renzora_ember::markup::HtmlTemplatePath;
 
@@ -20,30 +15,6 @@ pub struct HuiEditorPlugin;
 impl Plugin for HuiEditorPlugin {
     fn build(&self, app: &mut App) {
         register_editor_entries(app);
-        // Reacts only to `Added<Tags>`, so with no bevy_hui node anywhere it
-        // has nothing to do and nothing to miss.
-        app.add_systems(Update, tag_built_nodes.run_if(any_with_component::<Tags>));
-    }
-}
-
-/// As each bevy_hui node is built (`Tags` is inserted on every node, including
-/// the markup root that lands on the `HtmlNode` child), tag it as a `UiWidget`
-/// so the canvas editor's hit-test finds it. The canvas selects/drags the
-/// visible markup, not the transparent instance overlay — clicks land on the
-/// real widget, transparent gaps fall through. Hot-reload safe: bevy_hui
-/// re-inserts `Tags` on rebuild, re-firing `Added<Tags>`.
-///
-/// Insertion ordering: bevy_hui sets `ChildOf` before `Tags`, so when game_ui's
-/// reparent observers fire there's no `UiWidget` on the node yet (they no-op),
-/// and by the time we add `UiWidget` here there's no `Changed<ChildOf>` — so
-/// `apply_parent_layout` never overwrites bevy_hui's Node. No explicit
-/// exemption marker needed.
-fn tag_built_nodes(
-    mut commands: Commands,
-    built: Query<Entity, Added<Tags>>,
-) {
-    for entity in &built {
-        commands.entity(entity).insert(UiWidget::default());
     }
 }
 

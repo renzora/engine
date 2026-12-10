@@ -179,7 +179,7 @@ const UI_MARKUP_TYPE_PATH: &str = "renzora::ui::UiMarkup";
 /// markup. Everything else on the node (its name, transform, scripts, the
 /// user's own components) is saved as usual.
 fn is_built_from_ui_markup(type_path: &str) -> bool {
-    ["bevy_ui::", "bevy_ui_render::", "bevy_text::", "bevy_picking::", "bevy_hui::", "renzora_ember::"]
+    ["bevy_ui::", "bevy_ui_render::", "bevy_text::", "bevy_picking::", "renzora_ember::"]
         .iter()
         .any(|p| type_path.starts_with(p))
 }

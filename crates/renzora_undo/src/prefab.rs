@@ -12,7 +12,7 @@ use renzora_engine::scene_io::prefab;
 use crate::{active_context, execute, seal, UndoCommand};
 
 fn toast(world: &mut World, ok: bool, message: String) {
-    if let Some(mut toasts) = world.get_resource_mut::<renzora_ui::Toasts>() {
+    if let Some(mut toasts) = world.get_resource_mut::<renzora_shell_api::Toasts>() {
         if ok {
             toasts.success(message);
         } else {

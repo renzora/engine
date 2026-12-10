@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use renzora_scene_api::EditorCamera;
 use renzora_project_api::CurrentProject;
 use renzora_editor_framework::EditorSelection;
-use renzora_ui::{DocumentTabState, Toasts};
+use renzora_shell_api::{DocumentTabState, Toasts};
 
 use crate::ViewportState;
 

@@ -6,10 +6,10 @@
 //! [`ToastQueue`] is where every toast goes, and [`drain_toasts`] is the only
 //! thing that draws them: stacked bottom-right above the status bar, a few at a
 //! time, each gone after its time or on a click. The editor shell forwards
-//! `renzora_ui::Toasts` into it, and the marketplace its own notices.
+//! `renzora_shell_api::Toasts` into it, and the marketplace its own notices.
 //!
 //! It lives here, beside the card, because the editor had a queue and no
-//! renderer. `renzora_ui::Toasts` lost its drawing in the move off egui and
+//! renderer. `renzora_shell_api::Toasts` lost its drawing in the move off egui and
 //! nothing replaced it, so every toast queued since ("Snapped camera to
 //! viewport", "Reloaded script", a move's reference count) was silently
 //! dropped, while the marketplace drew its own in the same corner. One renderer

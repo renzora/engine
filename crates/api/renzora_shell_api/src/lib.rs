@@ -4,7 +4,9 @@
 //! Inspector's pages and categories (`inspector_pages`), plus the editor's
 //! extension points plugins write to: undo/redo (`undo`), the create-file menus
 //! (`create_menu`), and the Assets and Hierarchy right-click actions
-//! (`asset_actions`, `entity_actions`).
+//! (`asset_actions`, `entity_actions`). It also holds the editor's own window
+//! state: open documents, floating panels, the toast queue, the window chrome's
+//! requests.
 //!
 //! A layer of the contract hierarchy, moved out of `renzora`. Not gated and not
 //! editor-only: ember builds its panels from these registries in shipped games
@@ -47,3 +49,34 @@ pub use asset_actions::{AssetAction, AssetActionRegistry, AssetActionScope, Regi
 // entity. Here for the same reason as `asset_actions`.
 pub mod entity_actions;
 pub use entity_actions::{EntityAction, EntityActionRegistry, RegisterEntityAction};
+
+// ── The editor's own window state (formerly the crate `renzora_ui`) ─────────
+// Data the dock, the document tabs and the window chrome share across the
+// editor's crates. It lived in a crate called `renzora_ui`, which made it look
+// like the UI framework; it is editor chrome, so it is here.
+
+// Open documents: scenes, scripts, materials and the rest, one tab each.
+pub mod document_tabs;
+// Panels detached into windows of their own.
+pub mod floating;
+// The editor's panel registry and where each panel docks.
+pub mod panel;
+// A shape dragged from the Shape Library onto the viewport.
+pub mod shape_drag;
+// The toast queue.
+pub mod toast;
+// Where a drag over the Hierarchy would drop.
+pub mod tree;
+// Whether a viewport fills the editor.
+pub mod viewport_maximize;
+// What the borderless window's own buttons and edges ask for. The plugin that
+// carries the requests out is `renzora_editor_framework::window_chrome`.
+pub mod window_chrome;
+
+pub use document_tabs::{DocTabAction, DocTabKind, DocumentTab, DocumentTabState, EditorContext};
+pub use floating::{FloatingPanel, FloatingPanels};
+pub use panel::{EditorPanel, PanelLocation, PanelRegistry};
+pub use shape_drag::{PendingShapeDrop, ShapeDragPreview, ShapeDragPreviewState, ShapeDragState};
+pub use toast::Toasts;
+pub use tree::TreeDropZone;
+pub use viewport_maximize::ViewportMaximized;

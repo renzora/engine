@@ -1,7 +1,8 @@
-use crate::adaptor::AssetLoadAdaptor;
-use crate::animation::{AnimationDirection, Atlas};
-use crate::prelude::*;
-use crate::util::{SlotId, SlotMap};
+use super::adaptor::AssetLoadAdaptor;
+use super::components::{
+    AnimationDirection, Atlas, OnUiChange, OnUiEnter, OnUiExit, OnUiPress, OnUiSpawn, TemplateProperties,
+};
+use super::util::{SlotId, SlotMap};
 use bevy::ecs::system::EntityCommands;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
@@ -23,6 +24,9 @@ impl Span {
     }
     pub fn len(&self) -> u32 {
         self.end.saturating_sub(self.start)
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
     }
     pub fn as_range(&self) -> std::ops::Range<usize> {
         (self.start as usize)..(self.end as usize)
@@ -73,7 +77,7 @@ pub struct XNode {
     pub watch: Option<String>,
     pub id: Option<String>,
     pub name: Option<String>,
-    /// `template="path"` — when set, the renzora_hui loader expands the
+    /// `template="path"`: when set, the markup loader expands the
     /// markup at that path onto this entity using `node.defs` as overrides
     /// and `node.children` as slot content. Distinct from `NodeType::Custom`
     /// (file-stem registry lookup) so call sites can pick which resolution
@@ -156,20 +160,26 @@ pub struct AttrTokens {
 
 impl AttrTokens {
     pub fn compile(&self, props: &TemplateProperties, loader: &mut impl AssetLoadAdaptor) -> Option<Attribute> {
-        let Some(prop_val) = props.get(&self.key) else {
-            return None;
-        };
+        let prop_val = props.get(&self.key)?;
 
-        let (_, attr) = match crate::parse::attribute_from_parts::<nom::error::Error<&[u8]>>(
+        let (_, attr) = match super::syntax::attribute_from_parts::<nom::error::Error<&[u8]>>(
             self.prefix.as_ref().map(|s| s.as_bytes()),
             self.ident.as_bytes(),
             prop_val.as_bytes(),
             loader
         ) {
             Ok(val) => val,
+            // Kept with its prefix, as the parser keeps an uncompiled one, so
+            // a `focus:background="{c}"` is not applied all the time.
             Err(_) => (
                 "".as_bytes(),
-                Attribute::PropertyDefinition(self.ident.to_owned(), prop_val.to_owned()),
+                Attribute::PropertyDefinition(
+                    match &self.prefix {
+                        Some(p) => format!("{p}:{}", self.ident),
+                        None => self.ident.to_owned(),
+                    },
+                    prop_val.to_owned(),
+                ),
             ),
         };
 
@@ -196,19 +206,19 @@ impl Action {
     pub fn self_insert(self, mut cmd: EntityCommands) {
         match self {
             Action::OnPress(fn_id) => {
-                cmd.insert(crate::prelude::OnUiPress(fn_id));
+                cmd.insert(OnUiPress(fn_id));
             }
             Action::OnEnter(fn_id) => {
-                cmd.insert(crate::prelude::OnUiEnter(fn_id));
+                cmd.insert(OnUiEnter(fn_id));
             }
             Action::OnExit(fn_id) => {
-                cmd.insert(crate::prelude::OnUiExit(fn_id));
+                cmd.insert(OnUiExit(fn_id));
             }
             Action::OnSpawn(fn_id) => {
-                cmd.insert(crate::prelude::OnUiSpawn(fn_id));
+                cmd.insert(OnUiSpawn(fn_id));
             }
             Action::OnChange(fn_id) => {
-                cmd.insert(crate::prelude::OnUiChange(fn_id));
+                cmd.insert(OnUiChange(fn_id));
             }
         }
     }
@@ -315,11 +325,6 @@ pub enum StyleAttr {
     ImageColor(Color),
     ImageScaleMode(NodeImageMode),
     ImageRegion(Rect),
-
-    // -----
-    // picking
-    #[cfg(feature = "picking")]
-    Pickable((bool, bool)),
 }
 
 impl Default for StyleAttr {

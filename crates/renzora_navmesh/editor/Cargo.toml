@@ -11,7 +11,7 @@ renzora_log_api = { path = "../../api/renzora_log_api" }
 bevy = { workspace = true }
 renzora_navmesh = { path = ".." }
 renzora_ember = { path = "../../renzora_ember" }
-renzora_ui = { path = "../../renzora_ui" }
+renzora_shell_api = { path = "../../api/renzora_shell_api" }
 vleue_navigator = { path = "../../../vendor/vleue_navigator", features = ["debug-with-gizmos"] }
 
 [lints]

@@ -329,7 +329,7 @@ fn open_add_component(world: &mut World) {
         let mut e = Some(entity);
         let mut found = false;
         while let Some(cur) = e {
-            if world.get::<renzora_ember::game_ui::UiCanvas>(cur).is_some() {
+            if world.get::<renzora_ui_api::UiCanvas>(cur).is_some() {
                 found = true;
                 break;
             }

@@ -26,7 +26,7 @@
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::ui::widget::NodeImageMode;
-use bevy_hui::prelude::{
+use crate::markup::parse::{
     Action, AssetServerAdaptor, AttrTokens, Attribute, HtmlTemplate, NodeType, OnUiChange,
     OnUiEnter, OnUiExit, OnUiPress, OnUiSpawn, StyleAttr, TemplateProperties, XNode,
 };
@@ -54,7 +54,23 @@ pub fn build_template_onto(
     template_handle: Handle<HtmlTemplate>,
     templates: &Assets<HtmlTemplate>,
     overrides: &HashMap<String, String>,
-    slot_children: Option<&[XNode]>,
+) {
+    expand_template(commands, server, host, entity, template, template_handle, templates, overrides, None);
+}
+
+/// [`build_template_onto`], with the caller's children to put at the
+/// template's `<slot/>`, when it is expanded from inside another template.
+#[allow(clippy::too_many_arguments)]
+fn expand_template(
+    commands: &mut Commands,
+    server: &AssetServer,
+    host: Entity,
+    entity: Entity,
+    template: &HtmlTemplate,
+    template_handle: Handle<HtmlTemplate>,
+    templates: &Assets<HtmlTemplate>,
+    overrides: &HashMap<String, String>,
+    slot: Option<SlotFill>,
 ) {
     let mut props = TemplateProperties::default();
     // Defaults first, then overrides win.
@@ -69,7 +85,7 @@ pub fn build_template_onto(
         server,
         templates,
         props: &props,
-        slot_children,
+        slot,
         template_handle: &template_handle,
         host,
         scene_node: false,
@@ -88,12 +104,29 @@ pub fn build_template_onto(
     }
 }
 
+/// What a component's `<slot/>` is filled with: the children written inside
+/// the element that used the component, and everything needed to build them
+/// as part of the template they were written in.
+///
+/// They belong to the caller, not the component: their text sits in the
+/// caller's content map, a `{prop}` in them is the caller's, and their
+/// provenance is a path in the caller's file. Building them with the
+/// component's own scope read their words from the wrong map.
+#[derive(Copy, Clone)]
+struct SlotFill<'a> {
+    nodes: &'a [XNode],
+    template: &'a HtmlTemplate,
+    ctx: &'a BuildCtx<'a>,
+    /// Where the element that used the component sits in `template`.
+    path: &'a [u32],
+}
+
 #[derive(Copy, Clone)]
 struct BuildCtx<'a> {
     server: &'a AssetServer,
     templates: &'a Assets<HtmlTemplate>,
     props: &'a TemplateProperties,
-    slot_children: Option<&'a [XNode]>,
+    slot: Option<SlotFill<'a>>,
     /// Asset handle the *current* template was loaded from. `template="..."`
     /// expansions swap this with the inner template's handle in their child
     /// context so provenance keeps pointing at the right `.html`.
@@ -121,18 +154,11 @@ fn spawn_subtree(
 ) {
     // `<slot/>` — drop the caller's children here instead of spawning ourselves.
     if matches!(node.node_type, NodeType::Slot) {
-        if let Some(slot_kids) = ctx.slot_children {
-            // Use the OUTER context for the slot children's properties (their
-            // scope is the caller, not the component template). Slot children
-            // *originate* from the caller's template, so they don't carry a
-            // provenance path under *this* node — the loader that invoked us
-            // already paid the cost to attribute them.
-            let outer_ctx = BuildCtx {
-                slot_children: None,
-                ..*ctx
-            };
-            for slot_child in slot_kids {
-                spawn_subtree(commands, &outer_ctx, parent, slot_child, template, node_path.clone());
+        if let Some(fill) = ctx.slot {
+            for (i, slot_child) in fill.nodes.iter().enumerate() {
+                let mut path = fill.path.to_vec();
+                path.push(i as u32);
+                spawn_subtree(commands, fill.ctx, parent, slot_child, fill.template, path);
             }
         }
         return;
@@ -147,8 +173,13 @@ fn spawn_subtree(
     // is filled by its ember widget. None recurse their markup children here.
     // A container element (`<tabs>`, `<accordion>`) does: its children are
     // spawned as usual and then moved into the widget as its content.
+    //
+    // A `template="..."` node's children were already placed by the expansion,
+    // at the component's `<slot/>`; spawning them here as well showed text
+    // written inside a component twice.
     let leaf_element = element_kind(node).is_some_and(|k| !k.takes_children());
-    if is_for_node(node) || is_input_node(node) || is_icon_node(node) || leaf_element {
+    let expanded = node.template.is_some();
+    if expanded || is_for_node(node) || is_input_node(node) || is_icon_node(node) || leaf_element {
         return;
     }
     for (i, grand) in node.children.iter().enumerate() {
@@ -234,7 +265,7 @@ pub fn build_for_children(
         server,
         templates,
         props: &props,
-        slot_children: None,
+        slot: None,
         template_handle,
         host,
         scene_node: false,
@@ -275,19 +306,23 @@ impl TemplateHandles {
 /// has to bail half-way through with "template not loaded yet."
 pub fn template_deps_ready(
     template: &HtmlTemplate,
+    base: Option<&str>,
     server: &AssetServer,
     templates: &Assets<HtmlTemplate>,
     keeper: &mut TemplateHandles,
 ) -> bool {
+    /// `base` is the folder of the template `nodes` belong to.
     fn walk(
         nodes: &[XNode],
+        base: Option<&str>,
         server: &AssetServer,
         templates: &Assets<HtmlTemplate>,
         keeper: &mut TemplateHandles,
         seen: &mut bevy::platform::collections::HashSet<String>,
     ) -> bool {
         for node in nodes {
-            if let Some(path) = &node.template {
+            if let Some(written) = &node.template {
+                let path = &component_path(base, written);
                 // Cache the handle so the asset doesn't get dropped between
                 // our load and the next frame's check. Idempotent: subsequent
                 // visits reuse the same handle.
@@ -299,21 +334,73 @@ pub fn template_deps_ready(
                 if !seen.insert(path.clone()) {
                     continue;
                 }
+                // A file that will never load must not hold the build back
+                // for ever: that left the whole UI waiting with nothing said.
+                // It is reported, and the element using it stays an empty box.
+                if let bevy::asset::LoadState::Failed(err) = server.load_state(handle.id()) {
+                    report_failed_component(path, &err.to_string());
+                    continue;
+                }
                 let Some(sub) = templates.get(&handle) else {
                     return false;
                 };
-                if !walk(&sub.root, server, templates, keeper, seen) {
+                let sub_dir = path.rsplit_once('/').map(|(dir, _)| dir.to_string());
+                if !walk(&sub.root, sub_dir.as_deref(), server, templates, keeper, seen) {
                     return false;
                 }
             }
-            if !walk(&node.children, server, templates, keeper, seen) {
+            // A component's slot content is still the caller's markup, so its
+            // paths count from the caller's folder.
+            if !walk(&node.children, base, server, templates, keeper, seen) {
                 return false;
             }
         }
         true
     }
     let mut seen = bevy::platform::collections::HashSet::default();
-    walk(&template.root, server, templates, keeper, &mut seen)
+    walk(&template.root, base, server, templates, keeper, &mut seen)
+}
+
+/// The folder a template was loaded from, as an asset path (`ui/menus`), for
+/// the `./` and `../` component paths in it. `None` for markup that has no file
+/// (a scene element), whose relative paths count from the project.
+pub(crate) fn template_dir(server: &AssetServer, handle: &Handle<HtmlTemplate>) -> Option<String> {
+    if handle == &Handle::default() {
+        return None;
+    }
+    let path = server.get_path(handle.id())?;
+    let parent = path.path().parent()?;
+    Some(parent.to_string_lossy().replace('\\', "/"))
+}
+
+/// A `template="..."` path as the asset server wants it. One starting `./` or
+/// `../` counts from `base`, the folder of the template that uses it, so a set
+/// of components can refer to each other wherever the set is kept. Anything
+/// else is already a project path.
+pub fn component_path(base: Option<&str>, path: &str) -> String {
+    let path = path.trim();
+    if !(path.starts_with("./") || path.starts_with("../")) {
+        return path.to_string();
+    }
+    let mut parts: Vec<&str> = base.unwrap_or("").split('/').filter(|p| !p.is_empty()).collect();
+    for seg in path.split('/') {
+        match seg {
+            "" | "." => {}
+            // Above the project root there is nothing to climb to.
+            ".." => {
+                parts.pop();
+            }
+            s => parts.push(s),
+        }
+    }
+    parts.join("/")
+}
+
+/// Tell the author a `template="..."` file could not be loaded, and why.
+fn report_failed_component(path: &str, why: &str) {
+    crate::markup::report::warn_once(format!(
+        "The UI component `{path}` could not be loaded, so the element using it is empty: {why}"
+    ));
 }
 
 /// The name a built node gets: `#id`, else `name="..."`, else its tag.
@@ -355,7 +442,7 @@ pub(crate) fn build_scene_node(
         server,
         templates,
         props: &props,
-        slot_children: None,
+        slot: None,
         template_handle: &handle,
         host,
         scene_node: true,
@@ -379,17 +466,20 @@ fn apply_xnode_to(
     // collapse onto this entity. Property overrides come from `node.defs`
     // (every unknown attribute), slot children come from `node.children` —
     // identical semantics to the registry path, just resolved differently.
-    if let Some(template_path) = &node.template {
+    if let Some(written_path) = &node.template {
+        let template_path = &component_path(template_dir(ctx.server, ctx.template_handle).as_deref(), written_path);
         let handle: Handle<HtmlTemplate> = ctx.server.load(template_path);
         // `template_deps_ready` already gated us — the asset *should* be in
         // `Assets<HtmlTemplate>` by the time we get here. Bail gracefully if
         // the gate missed an edge case (e.g. hot-reload races); the parent
         // build will be retried next frame and pick it up.
         let Some(component_template) = ctx.templates.get(&handle) else {
-            warn!(
-                "renzora_hui: template `{}` not loaded yet — re-try next frame",
-                template_path
-            );
+            match ctx.server.load_state(handle.id()) {
+                bevy::asset::LoadState::Failed(err) => {
+                    report_failed_component(template_path, &err.to_string());
+                }
+                _ => warn!("markup: template `{template_path}` not loaded yet; re-try next frame"),
+            }
             return;
         };
         // `<node template="x" label="HP" fill="72%">` → `node.defs = { label,
@@ -416,7 +506,17 @@ fn apply_xnode_to(
             template_handle: ctx.template_handle.clone(),
             node_path: node_path.to_vec(),
         });
-        build_template_onto(
+        // Slot content written inside a scene element is part of that
+        // element's markup, not scene entities of its own: it is built like the
+        // component around it, hidden and named, and remade with it.
+        let slot_ctx = BuildCtx { scene_node: false, ..*ctx };
+        let fill = SlotFill {
+            nodes: &node.children,
+            template,
+            ctx: &slot_ctx,
+            path: node_path,
+        };
+        expand_template(
             commands,
             ctx.server,
             ctx.host,
@@ -425,7 +525,7 @@ fn apply_xnode_to(
             handle,
             ctx.templates,
             &overrides,
-            Some(&node.children),
+            Some(fill),
         );
         return;
     }
@@ -492,13 +592,10 @@ fn apply_xnode_to(
         // `options=` resolves first.
     } else if let NodeType::Custom(name) = &node.node_type {
         // Bare `<custom_tag>` with no `template=` attribute. The file-stem
-        // registry that used to resolve these is gone — components must be
-        // referenced by explicit path now. Warn so any un-migrated demo
-        // template surfaces clearly instead of silently rendering an empty box.
-        warn!(
-            "renzora_hui: <{name}> is not a built-in element — use \
-             `<node template=\"path/to/{name}.html\" ...>` instead"
-        );
+        // registry that used to resolve these is gone: components are
+        // referenced by explicit path. Most unknown tags are a slip of the
+        // keyboard, so the Console names the tag that was most likely meant.
+        crate::markup::report::warn_once(crate::markup::report::unknown_tag_message(name));
         return;
     }
 
@@ -560,9 +657,46 @@ fn apply_xnode_to(
         }
     }
 
+    // Design tokens (see `tokens.rs`): `$name` values, and the attribute sets
+    // `class` and `text_style` name. The parser could not read a `$accent` as
+    // a colour, so every such attribute is in `defs`; resolved here, each goes
+    // back through the parser and lands where it would have if written out.
+    let mut tags = node.tags.clone();
+    for (key, value) in token_attributes(node, &defs) {
+        let (prefix, ident) = match key.split_once(':') {
+            Some((p, k)) => (Some(p), k),
+            None => (None, key.as_str()),
+        };
+        match parse_attribute(prefix, ident, &value, &mut adapter) {
+            Some(Attribute::Style(s)) => {
+                apply_style(
+                    &s,
+                    &mut layout,
+                    &mut background,
+                    &mut border_color,
+                    &mut border_radius_rect,
+                    &mut font_size,
+                    &mut font_color,
+                );
+                compiled_styles.push(s);
+                defs.remove(&key);
+            }
+            Some(Attribute::Path(p)) => image_src = Some(p),
+            Some(Attribute::PropertyDefinition(k, v)) => {
+                defs.insert(k, v);
+            }
+            Some(Attribute::Tag(k, v)) => {
+                tags.insert(k, v);
+            }
+            _ => {}
+        }
+    }
+    // Every style the element has, written, compiled from a `{prop}` or from
+    // a token, in the order they apply.
+    let styles: Vec<StyleAttr> = node.styles.iter().cloned().chain(compiled_styles).collect();
+
     // `border_radius` lives on `Node`; map `UiRect` (top,right,bottom,left) to
-    // the adjacent corners (top→top_left, right→top_right, …) — same mapping
-    // bevy_hui's apply_computed uses.
+    // the adjacent corners (top→top_left, right→top_right, …).
     if let Some(r) = border_radius_rect {
         layout.border_radius.top_left = r.top.into();
         layout.border_radius.top_right = r.right.into();
@@ -582,7 +716,7 @@ fn apply_xnode_to(
 
     let mut ec = commands.entity(entity);
     ec.insert(layout);
-    for style in node.styles.iter().chain(&compiled_styles) {
+    for style in &styles {
         apply_component_style(style, &mut ec);
     }
     if let Some(kind) = element_kind(node) {
@@ -603,7 +737,7 @@ fn apply_xnode_to(
 
     // `show="{{ cond }}"` — conditional visibility. Stamp a `ShowBinding` the
     // binding system evaluates each frame (Display::None when falsy).
-    if let Some(expr) = node.tags.get("show") {
+    if let Some(expr) = tags.get("show") {
         ec.insert(crate::markup::binding::ShowBinding::new(
             expr.clone(),
             ctx.host,
@@ -743,7 +877,7 @@ fn apply_xnode_to(
     }
 
     // `hover:` / `pressed:` color overrides + tween timing → `Interactive`.
-    // bevy_hui parses these into `StyleAttr::Hover/Pressed(inner)`; collect the
+    // The parser makes these `StyleAttr::Hover/Pressed(inner)`; collect the
     // background/border ones so `transitions::apply_interactive` can swap/ease
     // them on interaction. (Base colors are the already-computed `background` /
     // `border_color`.)
@@ -755,7 +889,7 @@ fn apply_xnode_to(
         let mut pressed_border = None;
         let mut pressed_text = None;
         let mut tween = 0.0_f32;
-        for style in &node.styles {
+        for style in &styles {
             match style {
                 StyleAttr::Hover(inner) => match inner.as_ref() {
                     StyleAttr::Background(c) => hover_bg = Some(*c),
@@ -823,7 +957,7 @@ fn apply_xnode_to(
     // `draggable="true"` (parsed into `node.tags`) opts the entity into the
     // drag system. Any value except `"false"` counts as truthy — same loose
     // semantics HTML's own `draggable` attr uses.
-    if let Some(v) = node.tags.get("draggable") {
+    if let Some(v) = tags.get("draggable") {
         if v != "false" {
             ec.insert(Draggable);
         }
@@ -831,7 +965,7 @@ fn apply_xnode_to(
 
     // `drag_item` — a drag-and-drop source. Payload is the binding host (the
     // item entity inside a `<for>`). Needs UiButton for UiInteraction.
-    if defs.contains_key("drag_item") || node.tags.contains_key("drag_item") {
+    if defs.contains_key("drag_item") || tags.contains_key("drag_item") {
         ec.insert(crate::markup::dnd::DragItem { payload: ctx.host });
         ec.insert(crate::game_ui::components::UiButton);
         // Pass so the item still receives UiInteraction (for pickup) but doesn't
@@ -846,7 +980,7 @@ fn apply_xnode_to(
         }
     }
     // `dropzone drop_group="basket" on_drop="..."` — a drop target.
-    if defs.contains_key("dropzone") || node.tags.contains_key("dropzone") {
+    if defs.contains_key("dropzone") || tags.contains_key("dropzone") {
         ec.insert(crate::markup::dnd::DropZone {
             drop_group: defs.get("drop_group").cloned(),
             on_drop: defs.get("on_drop").cloned(),
@@ -885,7 +1019,7 @@ fn apply_xnode_to(
     // Movement, fades and animations (see `motion.rs`): parsed here, ahead of
     // the shape, because a shape's paint layer is sized for the largest glow
     // it will ever show, and a hover glow can be larger than its own.
-    let fx_duration = node.styles.iter().find_map(|s| match s {
+    let fx_duration = styles.iter().find_map(|s| match s {
         StyleAttr::Duration(d) | StyleAttr::Delay(d) => Some(*d),
         _ => None,
     });
@@ -1027,7 +1161,7 @@ fn apply_xnode_to(
     }
 
     // Event listeners (`on_press="..."`, `on_enter="..."`, `on_exit="..."`,
-    // `on_spawn`, `on_change`) get attached as bevy_hui's prelude components.
+    // `on_spawn`, `on_change`) get attached as the parser's `OnUi*` components.
     // `interactions.rs` then watches `Changed<UiInteraction>` on these entities
     // and forwards the names into `renzora::ScriptUiInbox` so every script's
     // `on_ui(name, args, entity)` Lua hook fires.
@@ -1108,17 +1242,16 @@ fn apply_xnode_to(
                 // The parser files `font` as a style, not a plain attribute, so
                 // it is read from there first; looking only in `defs` found
                 // nothing and every `font=` was silently ignored.
-                let own_font = node
-                    .styles
+                let own_font = styles
                     .iter()
                     .find_map(|s| match s {
-                        StyleAttr::Font(bevy_hui::prelude::FontReference::Handle(h)) => {
+                        StyleAttr::Font(crate::markup::parse::FontReference::Handle(h)) => {
                             Some(bevy::text::FontSource::Handle(h.clone()))
                         }
                         // No extension: a family name, which picks the face
                         // matching `font_weight` / `font_style` from every font
                         // loaded (a project's `fonts/` folder is).
-                        StyleAttr::Font(bevy_hui::prelude::FontReference::Path(p)) => {
+                        StyleAttr::Font(crate::markup::parse::FontReference::Path(p)) => {
                             Some(bevy::text::FontSource::Family(p.trim().into()))
                         }
                         _ => None,
@@ -1469,13 +1602,69 @@ fn parse_progress_direction(v: &str) -> Option<crate::game_ui::components::Progr
 }
 
 /// Resolve one `AttrTokens` (a `key="{prop}"` style attribute) using the
-/// current property scope. Wraps bevy_hui's `AttrTokens::compile`.
+/// current property scope. Wraps `AttrTokens::compile`.
 fn compile_attr(
     tokens: &AttrTokens,
     props: &TemplateProperties,
     adapter: &mut AssetServerAdaptor,
 ) -> Option<Attribute> {
     tokens.compile(props, adapter)
+}
+
+/// Parse one attribute written as `prefix:key="value"`, as the template parser
+/// would have. Goes through `AttrTokens::compile`, the parser's own entry for
+/// a value known only at build time, with the value as its one property.
+fn parse_attribute(
+    prefix: Option<&str>,
+    key: &str,
+    value: &str,
+    adapter: &mut AssetServerAdaptor,
+) -> Option<Attribute> {
+    const SLOT: &str = "__value";
+    let mut props = TemplateProperties::default();
+    props.insert(SLOT.to_string(), value.to_string());
+    crate::markup::parse::AttrTokens {
+        prefix: prefix.map(str::to_string),
+        ident: key.to_string(),
+        key: SLOT.to_string(),
+    }
+    .compile(&props, adapter)
+}
+
+/// The attributes design tokens give an element, as `(key, value)` with the
+/// tokens resolved: first those of the attribute sets its `class` and
+/// `text_style` name, leaving out any the element writes itself (its own
+/// always win), then each of its own attributes that names a `$token`.
+fn token_attributes(node: &XNode, defs: &HashMap<String, String>) -> Vec<(String, String)> {
+    let class = defs.get("class").map(String::as_str);
+    let text_style = defs.get("text_style").map(String::as_str);
+    let has_tokens = defs.iter().any(|(k, v)| v.contains('$') && k != "text_style");
+    if class.is_none() && text_style.is_none() && !has_tokens {
+        return Vec::new();
+    }
+    let tokens = crate::markup::tokens::current();
+    let mut out = Vec::new();
+    if class.is_some() || text_style.is_some() {
+        let written: bevy::platform::collections::HashSet<String> = node
+            .attr_spans
+            .iter()
+            .map(|a| match &a.prefix {
+                Some(p) => format!("{p}:{}", a.key_ident),
+                None => a.key_ident.clone(),
+            })
+            .collect();
+        for (k, v) in tokens.sets_for(class, text_style) {
+            if !written.contains(&k) {
+                out.push((k, v));
+            }
+        }
+    }
+    for (k, v) in defs {
+        if v.contains('$') && k != "class" && k != "text_style" {
+            out.push((k.clone(), tokens.resolve(v)));
+        }
+    }
+    out
 }
 
 /// Replace build-time `{key}` occurrences in `s` with `props[key]`.
@@ -1528,7 +1717,7 @@ pub(crate) fn substitute_text(s: &str, props: &TemplateProperties) -> String {
         if let Some(v) = props.get(key) {
             out.push_str(v);
         }
-        // If unknown, drop silently (matches bevy_hui's behaviour).
+        // If unknown, drop silently.
     }
     out
 }

@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 /// Children are the entity's children; a `UiMarkup` describes only its own tag.
 ///
 /// The type path is fixed so the scene saver can recognise it by name: it keeps
-/// a UI node's markup and drops what was built from it, without depending on
-/// this crate.
+/// a UI node's markup and drops what was built from it. It also keeps scenes
+/// loading now the type lives in the contract rather than the UI framework.
 #[derive(Component, Clone, Debug, Default, PartialEq, Reflect, Serialize, Deserialize)]
 #[reflect(Component, Default, Serialize, Deserialize)]
 #[type_path = "renzora::ui"]

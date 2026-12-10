@@ -118,7 +118,7 @@ impl Plugin for ShellPlugin {
         app.add_systems(
             Update,
             toasts::forward_toasts
-                .run_if(|t: Option<Res<renzora_ui::Toasts>>| t.is_some_and(|t| !t.is_empty())),
+                .run_if(|t: Option<Res<renzora_shell_api::Toasts>>| t.is_some_and(|t| !t.is_empty())),
         );
         // Restore the persisted per-workspace dock layout if one exists, else use
         // the built-in defaults. When restoring, append any *new* built-in
@@ -352,7 +352,7 @@ impl Plugin for ShellPlugin {
                     // Acts only when the active document changes, and switching
                     // documents is a write to `DocumentTabState`.
                     sync_workspace_to_active_doc
-                        .run_if(resource_exists_and_changed::<renzora_ui::DocumentTabState>),
+                        .run_if(resource_exists_and_changed::<renzora_shell_api::DocumentTabState>),
                     sync_active_doc_to_workspace,
                     persist_dock_layout,
                 ),

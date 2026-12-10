@@ -15,7 +15,7 @@
 //! was removed must stop having an effect, not linger from the build before.
 
 use bevy::prelude::*;
-use bevy_hui::prelude::{AssetServerAdaptor, HtmlTemplate, NodeType, VerboseHtmlError, XNode};
+use crate::markup::parse::{AssetServerAdaptor, HtmlTemplate, NodeType, VerboseHtmlError, XNode};
 
 use crate::game_ui::components::{UiAttr, UiMarkup};
 use crate::markup::loader::{build_scene_node, template_deps_ready, TemplateHandles};
@@ -32,7 +32,7 @@ pub(crate) fn parse_markup(markup: &UiMarkup, server: &AssetServer) -> Result<Ht
 
 pub(crate) fn parse_html(html: &str, server: &AssetServer) -> Result<HtmlTemplate, String> {
     let mut adaptor = AssetServerAdaptor { server };
-    bevy_hui::prelude::parse_template::<VerboseHtmlError>(html.as_bytes(), &mut adaptor)
+    crate::markup::parse::parse_template::<VerboseHtmlError>(html.as_bytes(), &mut adaptor)
         .map(|(_, template)| template)
         .map_err(|err| format!("{err:?}"))
 }
@@ -46,7 +46,7 @@ pub(crate) fn parse_html(html: &str, server: &AssetServer) -> Result<HtmlTemplat
 /// of their own. Children that do have markup are scene nodes and stay.
 fn forget_built(commands: &mut Commands, entity: Entity, shape_layer: Option<Entity>, generated: &[Entity]) {
     use crate::markup::{binding, dnd, transitions, widgets};
-    use bevy_hui::prelude::{OnUiChange, OnUiEnter, OnUiExit, OnUiPress, OnUiSpawn};
+    use crate::markup::parse::{OnUiChange, OnUiEnter, OnUiExit, OnUiPress, OnUiSpawn};
 
     for &child in generated {
         commands.entity(child).try_despawn();
@@ -156,7 +156,7 @@ fn rebuild_scene_nodes(
                 continue;
             }
         };
-        if !template_deps_ready(&template, &server, &templates, &mut keeper) {
+        if !template_deps_ready(&template, None, &server, &templates, &mut keeper) {
             commands.entity(entity).insert(AwaitingTemplate);
             continue;
         }
@@ -225,7 +225,7 @@ fn tag_of(node: &XNode, source: &[u8]) -> String {
 /// were written, `{{ }}` bindings and `hover:` prefixes included, and its text.
 pub(crate) fn markup_of(node: &XNode, template: &HtmlTemplate) -> UiMarkup {
     let src = &template.source;
-    let slice = |s: bevy_hui::prelude::Span| {
+    let slice = |s: crate::markup::parse::Span| {
         String::from_utf8_lossy(src.get(s.start as usize..s.end as usize).unwrap_or_default()).to_string()
     };
     let attrs = node
@@ -239,8 +239,30 @@ pub(crate) fn markup_of(node: &XNode, template: &HtmlTemplate) -> UiMarkup {
             value: slice(a.value),
         })
         .collect();
-    let text = node.content_span.map(slice).map(|t| t.trim().to_string()).unwrap_or_default();
+    let text = match node.template.is_some() {
+        // What is written inside a component is its slot content, which is
+        // markup of its own, not words. It is kept as written, children and
+        // all, and parses back into the element's children on every build,
+        // where the component's `<slot/>` takes them. Keeping only the text
+        // between the tags lost it the moment the template became scene UI.
+        true => inner_markup(node, src),
+        false => node.content_span.map(slice).map(|t| t.trim().to_string()).unwrap_or_default(),
+    };
     UiMarkup { tag: tag_of(node, src), attrs, text }
+}
+
+/// Everything between an element's opening and closing tags, as written. Empty
+/// for a self-closing element.
+fn inner_markup(node: &XNode, src: &[u8]) -> String {
+    let open_end = node.open_tag_close.start as usize;
+    let end = node.element.end as usize;
+    if src.get(open_end) != Some(&b'>') || end <= open_end {
+        return String::new();
+    }
+    let Some(body) = src.get(open_end + 1..end) else { return String::new() };
+    // The closing tag is the last `</` in the element.
+    let close = body.windows(2).rposition(|w| w == b"</").unwrap_or(body.len());
+    String::from_utf8_lossy(&body[..close]).trim().to_string()
 }
 
 /// The name an imported node gets in the hierarchy: its `id`, else its
@@ -268,6 +290,20 @@ fn import_name(markup: &UiMarkup) -> String {
 /// on it, and the file it names is built inside that node, as it would be in a
 /// template.
 pub fn import_markup(world: &mut World, parent: Entity, index: Option<usize>, html: &str) -> Result<Vec<Entity>, String> {
+    import_markup_from(world, parent, index, html, None)
+}
+
+/// [`import_markup`] of a template file kept in the folder `dir` (an asset
+/// path, `ui/menus`). A `./` or `../` component path in it counts from that
+/// folder, so it is written into the scene as the project path it means: the
+/// scene has no folder of its own for it to count from.
+pub fn import_markup_from(
+    world: &mut World,
+    parent: Entity,
+    index: Option<usize>,
+    html: &str,
+    dir: Option<&str>,
+) -> Result<Vec<Entity>, String> {
     let server = world.resource::<AssetServer>().clone();
     let template = parse_html(&as_template(html), &server)?;
     if template.root.is_empty() {
@@ -282,7 +318,7 @@ pub fn import_markup(world: &mut World, parent: Entity, index: Option<usize>, ht
     // text: named first, `<text>{amount}</text>` became a node called
     // `{amount}` showing "142", and its HTML view then carried a `name=` the
     // template never had.
-    let mut props = bevy_hui::prelude::TemplateProperties::default();
+    let mut props = crate::markup::parse::TemplateProperties::default();
     for (k, v) in &template.properties {
         props.insert(k.clone(), v.clone());
     }
@@ -291,7 +327,8 @@ pub fn import_markup(world: &mut World, parent: Entity, index: Option<usize>, ht
         world: &mut World,
         node: &XNode,
         template: &HtmlTemplate,
-        props: &bevy_hui::prelude::TemplateProperties,
+        props: &crate::markup::parse::TemplateProperties,
+        dir: Option<&str>,
     ) -> Entity {
         let mut markup = markup_of(node, template);
         if !props.is_empty() {
@@ -300,18 +337,29 @@ pub fn import_markup(world: &mut World, parent: Entity, index: Option<usize>, ht
             }
             markup.text = crate::markup::loader::substitute_text(&markup.text, props);
         }
+        if dir.is_some() {
+            if let Some(path) = markup.get("template") {
+                let resolved = crate::markup::loader::component_path(dir, path);
+                markup.set("template", resolved);
+            }
+            // Slot content is kept as markup, so a component used inside it
+            // is rewritten the same way.
+            if node.template.is_some() && markup.text.contains("template=\"") {
+                markup.text = rewrite_component_paths(&markup.text, dir);
+            }
+        }
         let name = import_name(&markup);
         let entity = world.spawn((Name::new(name), markup)).id();
         // An included template's slot content is that template's, not nodes
         // of this scene: it is built inside the include from its markup.
         if node.template.is_none() {
-            let kids: Vec<Entity> = node.children.iter().map(|c| spawn(world, c, template, props)).collect();
+            let kids: Vec<Entity> = node.children.iter().map(|c| spawn(world, c, template, props, dir)).collect();
             world.entity_mut(entity).add_children(&kids);
         }
         entity
     }
 
-    let tops: Vec<Entity> = template.root.iter().map(|n| spawn(world, n, &template, &props)).collect();
+    let tops: Vec<Entity> = template.root.iter().map(|n| spawn(world, n, &template, &props, dir)).collect();
     let mut all: Vec<Entity> = world.get::<Children>(parent).map(|k| k.to_vec()).unwrap_or_default();
     let at = index.unwrap_or(all.len()).min(all.len());
     all.splice(at..at, tops.iter().copied());
@@ -320,6 +368,24 @@ pub fn import_markup(world: &mut World, parent: Entity, index: Option<usize>, ht
     // sidesteps it.
     world.entity_mut(parent).replace_children(&all);
     Ok(tops)
+}
+
+/// Every `template="./..."` or `template="../..."` in `html` as the project
+/// path it means from the folder `dir`.
+fn rewrite_component_paths(html: &str, dir: Option<&str>) -> String {
+    const KEY: &str = "template=\"";
+    let mut out = String::with_capacity(html.len());
+    let mut rest = html;
+    while let Some(at) = rest.find(KEY) {
+        let value_start = at + KEY.len();
+        out.push_str(&rest[..value_start]);
+        let after = &rest[value_start..];
+        let end = after.find('"').unwrap_or(after.len());
+        out.push_str(&crate::markup::loader::component_path(dir, &after[..end]));
+        rest = &after[end..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The first element in `html` that a scene node cannot be yet, by tag, or
@@ -417,9 +483,9 @@ fn write_element(world: &World, e: Entity, depth: usize, out: &mut String) {
     // The element's outline is its `Shape2d`, which may have been edited
     // since its `shape` was written: written out from the shape, so the view
     // reads back as the same outline (see `game_ui::element_shape`).
-    if let Some(shape) = world.get::<renzora_shape_api::Shape2d>(e) {
+    if let Some(shape) = world.get::<renzora_ui_api::shape::Shape2d>(e) {
         use crate::game_ui::element_shape::{largest_px, spec_from_outline};
-        use renzora_shape_api::Shape2dKind;
+        use renzora_ui_api::shape::Shape2dKind;
         markup.set("shape", spec_from_outline(shape));
         // Its rounding goes in `border_radius`, the attribute it came from;
         // left as written while it still says the same, so a per-corner
@@ -708,7 +774,7 @@ mod tests {
         let e = tops[0];
         assert!(world.get::<Text>(e).is_some());
         assert!(world.get::<crate::markup::binding::TextBinding>(e).is_some());
-        assert!(world.get::<bevy_hui::prelude::OnUiPress>(e).is_some());
+        assert!(world.get::<crate::markup::parse::OnUiPress>(e).is_some());
     }
 
     #[test]
@@ -724,6 +790,74 @@ mod tests {
         .unwrap();
         let kid = app.world().get::<Children>(tops[0]).unwrap()[0];
         assert_eq!(app.world().get::<UiMarkup>(kid).unwrap().text, "Settings {{ Player.name }}");
+    }
+
+    /// `$tokens`, a `class` and a `text_style` all reach the built element,
+    /// and the element's own attributes win over a class's.
+    #[test]
+    fn design_tokens_build_into_the_element() {
+        let file = r##"
+accent = "#FF0000"
+pad = "12px"
+[class.card]
+padding = "$pad"
+background = "#00FF00"
+[class.tall]
+height = "90px"
+[type.h1]
+font_size = "40"
+"##;
+        crate::markup::tokens::install_for_test(crate::markup::tokens::UiTokens::parse(file, "Dark").unwrap());
+        let mut app = app();
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let tops = import_markup(
+            app.world_mut(),
+            canvas,
+            None,
+            r##"<node class="card tall" background="$accent" hover:background="$accent" /><text text_style="$type.h1">Hi</text>"##,
+        )
+        .unwrap();
+        app.update();
+        let world = app.world();
+        let node = world.get::<Node>(tops[0]).unwrap();
+        assert_eq!(node.padding.left, Val::Px(12.0), "the class's token resolves");
+        assert_eq!(node.height, Val::Px(90.0), "every class named applies");
+        // The token's red, not the class's green.
+        let is_red = |c: Color| {
+            let c = c.to_srgba();
+            c.red > 0.99 && c.green < 0.01
+        };
+        assert!(is_red(world.get::<BackgroundColor>(tops[0]).unwrap().0), "own attributes win");
+        let hover = world.get::<crate::markup::transitions::Interactive>(tops[0]).unwrap();
+        assert!(hover.hover_bg.is_some_and(is_red), "a prefixed token applies under its prefix");
+        assert_eq!(world.get::<TextFont>(tops[1]).unwrap().font_size, TextFont::from_font_size(40.0).font_size);
+    }
+
+    #[test]
+    fn relative_component_paths_count_from_the_template_folder() {
+        use crate::markup::loader::component_path;
+        assert_eq!(component_path(Some("ui/menus"), "./card.html"), "ui/menus/card.html");
+        assert_eq!(component_path(Some("ui/menus"), "../parts/bar.html"), "ui/parts/bar.html");
+        assert_eq!(component_path(Some("ui"), "../../x.html"), "x.html");
+        assert_eq!(component_path(None, "./card.html"), "card.html");
+        assert_eq!(component_path(Some("ui/menus"), "ui/other.html"), "ui/other.html");
+
+        // Converting writes the project path in, slot content included.
+        let mut app = app();
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let tops = import_markup_from(
+            app.world_mut(),
+            canvas,
+            None,
+            r#"<node template="./card.html" title="A"><node template="../parts/icon.html" /><text>inside</text></node>"#,
+            Some("ui/menus"),
+        )
+        .unwrap();
+        let markup = app.world().get::<UiMarkup>(tops[0]).unwrap();
+        assert_eq!(markup.get("template"), Some("ui/menus/card.html"));
+        assert!(markup.text.contains(r#"template="ui/parts/icon.html""#), "{}", markup.text);
+        assert!(markup.text.contains("<text>inside</text>"), "slot content is kept: {}", markup.text);
+        assert!(app.world().get::<Children>(tops[0]).is_none_or(|k| k.is_empty()), "slot content is not scene nodes");
     }
 
     #[test]
@@ -814,7 +948,7 @@ mod tests {
     /// to the attribute itself remakes it.
     #[test]
     fn an_edited_outline_goes_out_in_the_html_view_and_comes_back() {
-        use renzora_shape_api::{Shape2d, Shape2dKind, ShapeOutlineOnly};
+        use renzora_ui_api::shape::{Shape2d, Shape2dKind, ShapeOutlineOnly};
         let mut app = app();
         crate::game_ui::element_shape::register(&mut app);
         let canvas = app.world_mut().spawn(Node::default()).id();

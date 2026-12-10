@@ -600,7 +600,7 @@ pub(crate) fn hierarchy_badge_click(
 /// first (`open_asset_tab` re-derives the relative form itself).
 fn open_entity_asset(world: &mut World, entity: Entity, kind: BadgeKind) {
     use renzora_editor_framework::open_asset_tab;
-    use renzora_ui::DocTabKind;
+    use renzora_shell_api::DocTabKind;
 
     let resolve = |rel: &str, world: &World| -> std::path::PathBuf {
         world

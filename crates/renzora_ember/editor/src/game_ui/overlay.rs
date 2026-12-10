@@ -297,8 +297,8 @@ const POINT_BAR_LIFT: f32 = 10.0;
 fn position_point_edit_bar(
     state: Res<NativeCanvasState>,
     editing: Query<
-        (Entity, &renzora_shape_api::Shape2d, &bevy::ui::ComputedNode),
-        With<renzora_shape_api::ShapePointsEditing>,
+        (Entity, &renzora_ui_api::shape::Shape2d, &bevy::ui::ComputedNode),
+        With<renzora_ui_api::shape::ShapePointsEditing>,
     >,
     mut bar: Query<&mut Node, With<PointEditBar>>,
 ) {
@@ -341,7 +341,7 @@ fn position_point_edit_bar(
 /// outline); ✕ puts the outline back first.
 fn point_edit_click(
     q: Query<(&UiInteraction, &PointEditButton), Changed<UiInteraction>>,
-    editing: Query<Entity, With<renzora_shape_api::ShapePointsEditing>>,
+    editing: Query<Entity, With<renzora_ui_api::shape::ShapePointsEditing>>,
     mut commands: Commands,
 ) {
     for (interaction, btn) in &q {
@@ -355,7 +355,7 @@ fn point_edit_click(
                     crate::game_ui::scene_ui::restore_points_before_editing(w, entity);
                 }
                 if let Ok(mut e) = w.get_entity_mut(entity) {
-                    e.remove::<renzora_shape_api::ShapePointsEditing>();
+                    e.remove::<renzora_ui_api::shape::ShapePointsEditing>();
                 }
             });
         }
@@ -433,7 +433,7 @@ struct HoverGroupLabel;
 #[allow(clippy::too_many_arguments)]
 fn position_hover(
     state: Res<NativeCanvasState>,
-    editing: Query<(), With<renzora_shape_api::ShapePointsEditing>>,
+    editing: Query<(), With<renzora_ui_api::shape::ShapePointsEditing>>,
     names: Query<&Name>,
     sources: Query<&renzora_ember::markup::provenance::MarkupSource>,
     mut hover: Query<(&mut Node, &mut Visibility), (With<HoverBox>, Without<HoverGroupBox>)>,
@@ -775,7 +775,7 @@ struct SelLabel;
 /// are what is being dragged then, and resize handles over them are in the way.
 fn position_sel_boxes(
     state: Res<NativeCanvasState>,
-    editing: Query<(), With<renzora_shape_api::ShapePointsEditing>>,
+    editing: Query<(), With<renzora_ui_api::shape::ShapePointsEditing>>,
     mut q: Query<(&SelBox, &mut Node, &mut UiTransform)>,
 ) {
     let zoom = state.zoom;

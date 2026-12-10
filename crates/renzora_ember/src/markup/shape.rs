@@ -290,6 +290,12 @@ pub fn parse_glow(value: &str) -> Option<(f32, Color)> {
 #[derive(Component)]
 pub struct ShapeLayer {
     pub owner: Entity,
+    /// How far past the box the layer was made to reach, in logical px. The
+    /// shape is drawn inset by this much. It is kept here rather than taken
+    /// from [`BoxShape::reach`] each frame because a hover glow changes that
+    /// reach while the layer keeps its size: a box whose glow only shows on
+    /// hover was drawn stretched over the room kept for the glow.
+    pub reach: f32,
 }
 
 /// The layer entity of a box, so the box can find it again.
@@ -364,9 +370,17 @@ fn pack_paint(solid: Option<Color>, gradient: Option<&ShapeGradient>) -> ([Vec4;
 }
 
 /// Work out the shader parameters for one box. `layer_size` is the layer's
-/// physical size and `scale` converts logical px to physical.
-pub fn shape_params(shape: &BoxShape, layer_size: Vec2, scale: f32, image_size: Option<Vec2>) -> BoxShapeParams {
-    let pad = shape.reach() * scale;
+/// physical size, `reach` how far (logical px) it was made to reach past the
+/// box (see [`ShapeLayer::reach`]), and `scale` converts logical px to
+/// physical.
+pub fn shape_params(
+    shape: &BoxShape,
+    layer_size: Vec2,
+    reach: f32,
+    scale: f32,
+    image_size: Option<Vec2>,
+) -> BoxShapeParams {
+    let pad = reach * scale;
     let round = shape.round.max(0.0) * scale;
     let half = (layer_size * 0.5 - Vec2::splat(pad)).max(Vec2::splat(1.0));
     // Rounding grows the outline outwards, so build it that much smaller and
@@ -487,7 +501,7 @@ fn attach_shape_layers(
                 ZIndex(-1),
                 MaterialNode(handle),
                 Pickable::IGNORE,
-                ShapeLayer { owner: entity },
+                ShapeLayer { owner: entity, reach },
                 renzora_scene_api::HideInHierarchy,
                 Name::new("shape-layer"),
             ))
@@ -526,7 +540,7 @@ fn sync_shape_layers(
             .as_ref()
             .and_then(|h| images.get(h))
             .map(|img| img.size_f32());
-        let params = shape_params(shape, size, scale, image_size);
+        let params = shape_params(shape, size, layer.reach, scale, image_size);
         let unchanged = materials
             .get(&handle.0)
             .is_some_and(|m| m.params == params && m.image == shape.image);

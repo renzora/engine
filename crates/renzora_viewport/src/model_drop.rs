@@ -51,7 +51,7 @@ use renzora_scene_api::{EditorCamera, MeshInstanceData};
 use renzora_project_api::CurrentProject;
 use renzora_animation::AnimatorComponent;
 use renzora_editor_framework::EditorSelection;
-use renzora_ui::asset_drag::AssetDragPayload;
+use renzora_editor_api::AssetDragPayload;
 
 use crate::glb_compat;
 use crate::model_cameras::PendingImportedCameras;

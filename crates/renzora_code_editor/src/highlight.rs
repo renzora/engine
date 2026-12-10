@@ -24,7 +24,7 @@ pub enum Language {
     /// Renzora's scene format (Bevy Scene Notation). Rust-like: `//`/`/* */`
     /// comments, `entity`/`resource` keywords, PascalCase component type paths.
     Bsn,
-    /// Markup UI (ember/`bevy_hui` `.html` templates). Tag-structured; tokenized
+    /// Markup UI (ember's `.html` templates). Tag-structured; tokenized
     /// by [`highlight_html_line`] rather than the generic identifier path.
     Html,
     PlainText,

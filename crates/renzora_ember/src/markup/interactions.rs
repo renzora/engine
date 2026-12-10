@@ -1,6 +1,6 @@
 //! Markup interaction → script `on_ui` bridge.
 //!
-//! The loader (`loader.rs`) attaches bevy_hui's `OnUiPress` / `OnUiEnter` /
+//! The loader (`loader.rs`) attaches the parser's `OnUiPress` / `OnUiEnter` /
 //! `OnUiExit` components to entities whose markup uses `on_press="..."` etc.
 //! This module owns the bevy_ui-side: it watches `Changed<UiInteraction>` and
 //! turns each transition into a [`renzora::UiCallback`] queued for
@@ -12,7 +12,7 @@
 //! state machine with no script at all. Everything else routes to scripts.
 
 use bevy::prelude::*;
-use bevy_hui::prelude::{OnUiEnter, OnUiExit, OnUiPress};
+use crate::markup::parse::{OnUiEnter, OnUiExit, OnUiPress};
 use renzora_scripting_api::{ScriptAction, ScriptUiInbox, UiCallback};
 use std::collections::HashMap;
 
@@ -25,7 +25,7 @@ use crate::UiInteraction;
 /// - `anim:door.open=true` / `=false` sets a bool parameter
 /// - `anim:hero.speed=2.5` sets a float parameter
 ///
-/// No commas and no brackets, because bevy_hui splits an event attribute on
+/// No commas and no brackets, because the parser splits an event attribute on
 /// commas: `on_press="anim:hero.cheer, play_sound"` is two handlers, the
 /// animator action and a script callback. The first `.` separates entity from
 /// parameter, which is safe because the editor turns punctuation in entity
@@ -90,7 +90,7 @@ impl AnimAction {
 /// Forward each Pressed / Hovered / None interaction transition: animator
 /// actions straight to the animator, every other name to scripts via
 /// [`ScriptUiInbox`]. Press fires `on_press`, hover fires `on_enter`, leaving
-/// hover fires `on_exit`, matching bevy_hui's original semantics.
+/// hover fires `on_exit`.
 pub fn forward_ui_interactions(
     interactions: Query<
         (
@@ -127,7 +127,7 @@ pub fn forward_ui_interactions(
                 }
                 continue;
             }
-            // Trimmed: bevy_hui splits the attribute on commas and keeps the
+            // Trimmed: the parser splits the attribute on commas and keeps the
             // spaces, so `on_press="anim:hero.cheer, press_play"` handed scripts
             // " press_play", which an `if name == "press_play"` never matched.
             inbox.pending.push(UiCallback {

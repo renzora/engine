@@ -150,9 +150,9 @@ impl Plugin for ViewportPlugin {
             .init_resource::<model_drop::PendingGltfLoads>()
             .init_resource::<model_drop::ModelDragPreviewState>()
             .init_resource::<model_drop::ModelPlaceholderAssets>()
-            .init_resource::<renzora_ui::ShapeDragState>()
+            .init_resource::<renzora_shell_api::ShapeDragState>()
             .init_resource::<renzora_editor_api::Shape2dDrag>()
-            .init_resource::<renzora_ui::ShapeDragPreviewState>()
+            .init_resource::<renzora_shell_api::ShapeDragPreviewState>()
             .init_resource::<drop_target::ArmedViewportDrop>()
             .init_resource::<renzora_viewport_api::DropCursorRequest>()
             .init_resource::<renzora_viewport_api::AssetDropClaimedByUi>()
@@ -275,7 +275,7 @@ impl Plugin for ViewportPlugin {
                     sprite_drop::sort_dropped_sprites_at_feet
                         .run_if(any_with_component::<sprite_drop::SortAtFeetPending>),
                 ),
-                shape_drop::handle_shape_spawn.run_if(|s: Res<renzora_ui::ShapeDragState>| s.pending_drop.is_some()),
+                shape_drop::handle_shape_spawn.run_if(|s: Res<renzora_shell_api::ShapeDragState>| s.pending_drop.is_some()),
                 (handle_view_shortcuts, handle_play_shortcuts).run_if(shortcut_may_fire),
                 hide_cursor_for_brushes,
                 (
@@ -375,12 +375,12 @@ impl Plugin for ViewportPlugin {
         // message buffer before the close is written, and then the fast exit is
         // missed entirely — the runner unwinds the whole `World` instead and the
         // window sits there for seconds. See
-        // `renzora_ui::window_chrome::WindowActionSet`.
+        // `renzora_shell_api::window_chrome::WindowActionSet`.
         #[cfg(not(target_arch = "wasm32"))]
         app.add_systems(
             Last,
             external_runtime::kill_on_app_exit
-                .after(renzora_ui::window_chrome::WindowActionSet),
+                .after(renzora_shell_api::window_chrome::WindowActionSet),
         );
 
         // The shadow budget's render-world half: see `ShadowBudget`.

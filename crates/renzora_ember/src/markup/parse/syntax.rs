@@ -1,10 +1,9 @@
-use crate::adaptor::AssetLoadAdaptor;
-use crate::animation::{AnimationDirection, Atlas};
-use crate::data::{
-    Action, AttrSpan, AttrTokens, Attribute, FontReference, HtmlTemplate, Span, StyleAttr, XNode,
+use super::adaptor::AssetLoadAdaptor;
+use super::components::{AnimationDirection, Atlas};
+use super::data::{
+    Action, AttrSpan, AttrTokens, Attribute, FontReference, HtmlTemplate, NodeType, Span, StyleAttr, XNode,
 };
-use crate::prelude::NodeType;
-use crate::util::SlotMap;
+use super::util::SlotMap;
 use bevy::math::{Rect, UVec2, Vec2};
 use bevy::platform::collections::HashMap;
 use bevy::prelude::EaseFunction;
@@ -380,7 +379,7 @@ where
     let (input, _) = trim_comments0(input)?;
 
     let (input, value) = map(take_while(|b: u8| b != b'<'), |c: &[u8]| {
-        (c.len() > 0).then_some(c)
+        (!c.is_empty()).then_some(c)
     })(input)?;
 
     let (input, (end_prefix, end_name)) = parse_xml_end(input)?;
@@ -459,19 +458,20 @@ fn parse_uncompiled<'a>(
     let result: IResult<&[u8], &[u8]> = delimited(tag("{"), is_not("}"), tag("}"))(value);
     match result {
         Ok((_, prop)) => {
-            // `{{ ... }}` is a renzora_hui *runtime* binding, not a build-time
-            // `{prop}` ref. The delimited match above grabs the outer `{`, so a
-            // double brace leaves a leading `{` in `prop` — detect that and bail
-            // so the normal attribute match (and the property fallback) handles
-            // it. `show="{{ ... }}"` etc. then route through their own paths.
+            // `{{ ... }}` is a *runtime* binding (`markup::binding`), not a
+            // build-time `{prop}` ref. The delimited match above grabs the outer
+            // `{`, so a double brace leaves a leading `{` in `prop`: detect that
+            // and bail so the normal attribute match (and the property fallback)
+            // handles it. `show="{{ ... }}"` etc. then route through their own
+            // paths.
             if prop.first() == Some(&b'{') {
                 return None;
             }
-            return Some(Attribute::Uncompiled(AttrTokens {
+            Some(Attribute::Uncompiled(AttrTokens {
                 prefix: prefix.map(|p| String::from_utf8_lossy(p).to_string()),
                 ident: String::from_utf8_lossy(key).to_string(),
                 key: String::from_utf8_lossy(prop).to_string(),
-            }));
+            }))
         }
         Err(_) => None,
     }
@@ -517,8 +517,8 @@ where
         b"name" => {
             // Plain `name="foo"` — gets attached as a Bevy `Name` so scripts can
             // find / hide / show / target the entity by that label. Distinct
-            // from `id`, which historically does the same thing inside bevy_hui
-            // but gets a `#` prefix when rendered into the hierarchy.
+            // from `id`, which does the same thing but gets a `#` prefix when
+            // rendered into the hierarchy.
             let (_, val) = as_string(value)?;
             Ok((key, Attribute::Name(val)))
         }
@@ -530,7 +530,7 @@ where
             Ok((key, Attribute::Template(val)))
         }
         b"draggable" => {
-            // `draggable="true"` opts the node into renzora_hui's drag system.
+            // `draggable="true"` opts the node into markup's drag system.
             // Routed through the existing tags map so we don't grow `Attribute`
             // every time something new wants a marker — the loader keys off
             // `node.tags.get("draggable")`.
@@ -650,16 +650,16 @@ where
         b"column_gap" => map(parse_val, StyleAttr::ColumnGap)(value)?,
 
         // grid
-        b"grid_auto_flow" => map(parse_auto_flow, |v| StyleAttr::GridAutoFlow(v))(value)?,
-        b"grid_auto_rows" => map(many0(parse_grid_track), |v| StyleAttr::GridAutoRows(v))(value)?,
-        b"grid_auto_columns" => map(many0(parse_grid_track), |v| StyleAttr::GridAutoColumns(v))(value)?,
-        b"grid_template_rows" => map(many0(parse_grid_track_repeated), |v| StyleAttr::GridTemplateRows(v))(value)?,
-        b"grid_template_columns" => map(many0(parse_grid_track_repeated), |v| StyleAttr::GridTemplateColumns(v))(value)?,
-        b"grid_row" => map(parse_grid_placement, |v| StyleAttr::GridRow(v))(value)?,
-        b"grid_column" => map(parse_grid_placement, |v| StyleAttr::GridColumn(v))(value)?,
+        b"grid_auto_flow" => map(parse_auto_flow, StyleAttr::GridAutoFlow)(value)?,
+        b"grid_auto_rows" => map(many0(parse_grid_track), StyleAttr::GridAutoRows)(value)?,
+        b"grid_auto_columns" => map(many0(parse_grid_track), StyleAttr::GridAutoColumns)(value)?,
+        b"grid_template_rows" => map(many0(parse_grid_track_repeated), StyleAttr::GridTemplateRows)(value)?,
+        b"grid_template_columns" => map(many0(parse_grid_track_repeated), StyleAttr::GridTemplateColumns)(value)?,
+        b"grid_row" => map(parse_grid_placement, StyleAttr::GridRow)(value)?,
+        b"grid_column" => map(parse_grid_placement, StyleAttr::GridColumn)(value)?,
 
         //slices
-        b"image_mode" => map(parse_image_scale_mode, |v| StyleAttr::ImageScaleMode(v))(value)?,
+        b"image_mode" => map(parse_image_scale_mode, StyleAttr::ImageScaleMode)(value)?,
 
         //shadow
         b"shadow_color" => map(parse_color, StyleAttr::ShadowColor)(value)?,
@@ -676,9 +676,6 @@ where
         b"fps" => map(parse_number, StyleAttr::FPS)(value)?,
         b"frames" => map(parse_number_vec, StyleAttr::Frames)(value)?,
 
-        #[cfg(feature = "picking")]
-        b"pickable" => map(parse_pickable, |v| StyleAttr::Pickable(v))(value)?,
-
         _ => {
             let err = E::from_error_kind(
                 ident,
@@ -692,7 +689,15 @@ where
         Some(b"pressed") => Ok((input, StyleAttr::Pressed(Box::new(style)))),
         Some(b"hover") => Ok((input, StyleAttr::Hover(Box::new(style)))),
         Some(b"active") => Ok((input, StyleAttr::Active(Box::new(style)))),
-        _ => Ok((input, style)),
+        None => Ok((input, style)),
+        // A prefix this parser has no style state for (`focus:`, `disabled:`,
+        // a typo). Returning the bare style applied a `focus:background` all
+        // the time; as an error, the caller keeps it as a prefixed property
+        // for whoever understands the prefix.
+        Some(_) => {
+            let err = E::from_error_kind(ident, ErrorKind::NoneOf);
+            Err(nom::Err::Error(E::add_context(ident, "Not a style prefix", err)))
+        }
     }
 }
 
@@ -1096,7 +1101,7 @@ where
                 )),
                 |(size, columns, rows, padding, offset)| {
                     Some(Atlas {
-                        size: size,
+                        size,
                         columns: columns as u32,
                         rows: rows as u32,
                         padding: Some(padding),
@@ -1113,7 +1118,7 @@ where
                 )),
                 |(size, columns, rows, padding)| {
                     Some(Atlas {
-                        size: size,
+                        size,
                         columns: columns as u32,
                         rows: rows as u32,
                         padding: Some(padding),
@@ -1130,7 +1135,7 @@ where
                 )),
                 |(size, columns, rows, offset)| {
                     Some(Atlas {
-                        size: size,
+                        size,
                         columns: columns as u32,
                         rows: rows as u32,
                         padding: None,
@@ -1146,7 +1151,7 @@ where
                 )),
                 |(size, columns, rows)| {
                     Some(Atlas {
-                        size: size,
+                        size,
                         columns: columns as u32,
                         rows: rows as u32,
                         padding: None,
@@ -1584,7 +1589,7 @@ where
                 ),
                 tag(")"),
             ),
-            |v| GridPlacement::span(v),
+            GridPlacement::span,
         )(input),
         // end(5)
         b"end" => map(
@@ -1597,7 +1602,7 @@ where
                 ),
                 tag(")"),
             ),
-            |v| GridPlacement::end(v),
+            GridPlacement::end,
         )(input),
         // start(5)
         b"start" => map(
@@ -1610,7 +1615,7 @@ where
                 ),
                 tag(")"),
             ),
-            |v| GridPlacement::start(v),
+            GridPlacement::start,
         )(input),
         // start_span(5,5)
         b"start_span" => map(
@@ -1720,21 +1725,6 @@ where
             map(terminated(parse_float, tag("s")), |v| v),
             map(terminated(parse_float, tag("ms")), |v| v / 1000.),
             map(parse_float, |v| v),
-        )),
-    )(input)
-}
-
-#[cfg(feature = "picking")]
-fn parse_pickable<'a, E>(input: &'a [u8]) -> IResult<&'a [u8], (bool, bool), E>
-where
-    E: ParseError<&'a [u8]> + ContextError<&'a [u8]>,
-{
-    context(
-        "is not valid pickable `should_block_lower: bool is_hoverable: bool`.
-                 Try `true false` to make blocking inactive object or `false true` to make object picking-transparent",
-        tuple((
-            preceded(multispace0, parse_bool),
-            preceded(multispace0, parse_bool),
         )),
     )(input)
 }
@@ -1952,7 +1942,7 @@ where
     E: ParseError<&'a [u8]> + ContextError<&'a [u8]>,
 {
     let (_, str) = parse_str(input)?;
-    match u8::from_str_radix(format!("{}", str).as_str(), 16) {
+    match u8::from_str_radix(str, 16) {
         Ok(byte) => Ok(("".as_bytes(), byte)),
         Err(_) => Err(nom::Err::Error(E::from_error_kind(
             input,
@@ -1979,7 +1969,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::error::VerboseHtmlError;
+    use crate::markup::parse::error::VerboseHtmlError;
     use nom::error::VerboseError;
     use test_case::test_case;
 
@@ -2319,5 +2309,32 @@ mod tests {
             assert!(child.element.start > root.element.start);
             assert!(child.element.end < root.element.end);
         }
+    }
+
+    /// A style behind a prefix the parser has no state for is kept as a
+    /// prefixed property, never applied as the element's own style.
+    #[test]
+    fn test_unknown_style_prefix_is_not_applied() {
+        struct NullAdaptor;
+        impl AssetLoadAdaptor for NullAdaptor {
+            fn load<'a, A: bevy::asset::Asset>(
+                &mut self,
+                _path: impl Into<bevy::asset::AssetPath<'a>>,
+            ) -> bevy::asset::Handle<A> {
+                bevy::asset::Handle::default()
+            }
+        }
+        let src = br##"<template><node background="#111111" focus:background="#222222" hover:background="#333333" /></template>"##;
+        let (_, template) =
+            parse_template::<VerboseHtmlError>(src, &mut NullAdaptor).expect("parse ok");
+        let root = &template.root[0];
+        let plain: Vec<&StyleAttr> = root
+            .styles
+            .iter()
+            .filter(|s| matches!(s, StyleAttr::Background(_)))
+            .collect();
+        assert_eq!(plain.len(), 1, "only the unprefixed background applies: {:?}", root.styles);
+        assert!(root.styles.iter().any(|s| matches!(s, StyleAttr::Hover(_))));
+        assert_eq!(root.defs.get("focus:background").map(String::as_str), Some("#222222"));
     }
 }

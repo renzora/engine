@@ -22,7 +22,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-use crate::Shape2d;
+use super::Shape2d;
 
 /// How the outline bends at one point. See the module docs.
 #[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -381,7 +381,7 @@ impl Shape2d {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::outline::{signed_area, triangulate};
+    use crate::shape::outline::{signed_area, triangulate};
 
     fn square() -> Shape2d {
         Shape2d::polygon(vec![Vec2::new(-1.0, -1.0), Vec2::new(1.0, -1.0), Vec2::new(1.0, 1.0), Vec2::new(-1.0, 1.0)])

@@ -340,7 +340,7 @@ impl Plugin for AssetBrowserPlugin {
                 .run_if(in_state(SplashState::Editor)),
         );
         // Force the resize cursor while hovering/dragging the divider. In PostUpdate
-        // so it wins over renzora_hui's Update cursor system (which would otherwise
+        // so it wins over ember's Update cursor system (which would otherwise
         // reset to Default once the cursor leaves the thin splitter mid-drag).
         app.add_systems(
             PostUpdate,

@@ -1,6 +1,6 @@
 //! Fonts + text/icon helpers shared by every ember component and the editor
-//! chrome. Inter (the default UI font) and Noto Sans are embedded; the Phosphor
-//! icon font is reused from `renzora_hui` (folded into ember later).
+//! chrome. Inter (the default UI font), Noto Sans and the Phosphor icon font
+//! are embedded.
 
 use bevy::prelude::*;
 use bevy::text::{Font, FontSize, FontSource};

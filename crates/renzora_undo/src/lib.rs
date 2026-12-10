@@ -41,7 +41,7 @@ pub use duplicate::duplicate_entities_with_undo;
 /// Flip the active document tab's `is_modified` flag so the Save button
 /// enables. The save handlers in `renzora_scene` clear it back to false.
 fn mark_active_scene_tab_modified(world: &mut World) {
-    if let Some(mut tabs) = world.get_resource_mut::<renzora_ui::DocumentTabState>() {
+    if let Some(mut tabs) = world.get_resource_mut::<renzora_shell_api::DocumentTabState>() {
         let active = tabs.active_tab;
         if let Some(tab) = tabs.tabs.get_mut(active) {
             if !tab.is_modified {
@@ -82,7 +82,7 @@ impl Plugin for UndoPlugin {
             .add_systems(
                 Update,
                 route_undo_context.run_if(
-                    resource_changed_or_removed::<renzora_ui::EditorContext>
+                    resource_changed_or_removed::<renzora_shell_api::EditorContext>
                         .or_eager(resource_changed_or_removed::<renzora_ember::dock::FocusedPanel>)
                         .or_eager(resource_changed::<UndoStacks>),
                 ),
@@ -175,11 +175,11 @@ fn seal_gesture(world: &mut World) {
 /// off `EditorContext`, a stale focus id can never send edits to the wrong
 /// stack.
 fn route_undo_context(
-    editor_ctx: Option<Res<renzora_ui::EditorContext>>,
+    editor_ctx: Option<Res<renzora_shell_api::EditorContext>>,
     focused: Option<Res<renzora_ember::dock::FocusedPanel>>,
     mut stacks: ResMut<UndoStacks>,
 ) {
-    use renzora_ui::{DocTabKind, EditorContext};
+    use renzora_shell_api::{DocTabKind, EditorContext};
     let from_ctx = match editor_ctx.as_deref() {
         Some(EditorContext::Asset { path, kind }) => match kind {
             DocTabKind::Material => UndoContext::MaterialGraph(path.clone()),
@@ -231,7 +231,8 @@ fn shortcut_input(
 /// it; this wrapper adds the two things that cannot live there.
 ///
 /// [`UndoExhausted`] is a message defined in this crate and read by the editor,
-/// and the document-tab write needs `renzora_ui`. The contract-crate half
+/// and a plugin recording an edit should not have to know document tabs exist.
+/// The contract-crate half
 /// instead sets `UndoStacks::scene_edited`, which [`drain_scene_edited`] turns
 /// into the same tab write one frame later — the arrangement `record` has used
 /// since it started being called from plugins.
@@ -259,8 +260,7 @@ pub fn redo_once(world: &mut World) {
 /// Drain the flag [`renzora_shell_api::undo::record`] sets on a `Scene` edit into the
 /// active document tab.
 ///
-/// The contract crate cannot reach `renzora_ui::DocumentTabState`, and a plugin
-/// recording an edit should not have to know a document tab exists — so `record`
+/// A plugin recording an edit should not have to know a document tab exists, so `record`
 /// leaves a bool and this runs one frame later to act on it. The only visible
 /// difference from doing it inline is that the Save button enables on the next
 /// frame rather than the same one.

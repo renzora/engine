@@ -566,7 +566,7 @@ fn build_clip_drop_zone(commands: &mut Commands, fonts: &EmberFonts, entity: Ent
 
 /// Every `.anim` in the drag, so a multi-select from the asset browser adds
 /// all of its clips in one drop.
-fn dragged_clips(payload: &renzora_ui::AssetDragPayload) -> Vec<std::path::PathBuf> {
+fn dragged_clips(payload: &renzora_editor_api::AssetDragPayload) -> Vec<std::path::PathBuf> {
     payload
         .paths
         .iter()
@@ -577,7 +577,7 @@ fn dragged_clips(payload: &renzora_ui::AssetDragPayload) -> Vec<std::path::PathB
 
 fn add_clip_drop(
     mouse: Res<ButtonInput<MouseButton>>,
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
     zones: Query<(&renzora_ember::UiCursor, &AddClipDropZone)>,
     cmds: Option<Res<EditorCommands>>,
@@ -621,7 +621,7 @@ fn add_clip_drop(
 /// agree with [`add_clip_drop`]: a well that lights up but refuses the drop is
 /// worse than one that never lights.
 fn add_clip_drop_highlight(
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     mut zones: Query<(&renzora_ember::UiCursor, &mut BorderColor, &mut BackgroundColor), With<AddClipDropZone>>,
 ) {
     for (rcp, mut bc, mut bg) in &mut zones {

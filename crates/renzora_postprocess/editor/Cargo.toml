@@ -12,8 +12,6 @@ bevy = { workspace = true }
 renzora_render_api = { path = "../../api/renzora_render_api" }
 renzora_postprocess = { path = ".." }
 renzora_ember = { path = "../../renzora_ember" }
-# `AssetDragPayload`, the file being dragged from the Assets panel.
-renzora_ui = { path = "../../renzora_ui" }
 
 [lints]
 workspace = true

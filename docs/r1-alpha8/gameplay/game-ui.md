@@ -224,6 +224,96 @@ The easiest way to add one is to drag a `.vfx` or `.particle` file from the Asse
 
 An effect made for a 2D scene plays at its own size in UI pixels. One made for 3D plays too, through the 2D renderer: its particles are flat quads in their own colours and texture, a metre comes out as 64 pixels, and a mesh or a project material it names is not drawn. Particles show only on a canvas drawn as 2D (see [How a canvas is drawn](#how-a-canvas-is-drawn)), and an element's `opacity` does not fade them yet.
 
+## Design tokens
+
+Keep your UI's colours, sizes and spacing in one file, `ui/tokens.toml`, and use them in any attribute by name with a `$`. Change the file and save, and every UI using it updates.
+
+```toml
+accent = "#7C3AED"
+surface = "#11151C"
+radius = "12px"
+
+[space]
+sm = "8px"
+md = "16px"
+```
+
+```html
+<node background="$surface" border_radius="$radius" padding="$space.sm $space.md">
+    <button background="$accent" hover:background="$accent">...</button>
+</node>
+```
+
+A name inside a table is written with a dot: `$space.md`. A token can use other tokens (`border = "$accent"`). A name the file does not have is reported in the Console, with the closest one it does have.
+
+### Classes and text styles
+
+A table of attributes is a named set you can apply in one go. `class="..."` applies `[class.<name>]` sets (several names, separated by spaces), and `text_style="$..."` applies the table it names:
+
+```toml
+[class.card]
+padding = "$space.md"
+background = "$surface"
+border_radius = "$radius"
+
+[type.h1]
+font_size = "32"
+font_weight = "700"
+```
+
+```html
+<node class="card">
+    <text text_style="$type.h1">Settings</text>
+</node>
+```
+
+An element's own attributes always win over its class and text style, and a text style wins over a class. A set can carry prefixed attributes too (`"hover:background" = "#7BB0FF"`).
+
+### Per-theme tokens
+
+A `[theme.<Name>]` table overrides tokens while the game's UI theme (the project's `ui_theme`) is that theme. It changes only what it names:
+
+```toml
+[theme.Light]
+surface = "#FFFFFF"
+
+[theme.Light.class.card]
+border_color = "#D0D7E2"
+```
+
+An exported game carries `ui/tokens.toml` with it.
+
+## Components
+
+A template can use another template as a part, which is how you write a card, a stat bar or a menu button once and use it everywhere. Put `template="..."` on an element and the file it names is built there. Every other attribute you write on that element is a property the component reads as `{name}`, and what you write inside the element goes where the component has its `<slot/>`:
+
+```html
+<!-- ui/components/card.html -->
+<template>
+    <property name="title">Card</property>
+    <node padding="16px" background="#1B2233" border_radius="10px" flex_direction="column" row_gap="8px">
+        <text font_size="18" font_color="#FFFFFF">{title}</text>
+        <slot/>
+    </node>
+</template>
+```
+
+```html
+<node template="ui/components/card.html" title="Inventory">
+    <text font_color="#C7D0DC">12 items</text>
+</node>
+```
+
+A path starting with `./` or `../` counts from the folder of the template that uses it, so a set of components can refer to each other wherever you keep the set: inside `ui/menus/main.html`, `template="./card.html"` is `ui/menus/card.html` and `template="../parts/bar.html"` is `ui/parts/bar.html`. Any other path counts from the project folder. When a template becomes scene entities, its relative paths are written in as the project paths they mean.
+
+The text inside is built once, at the slot, with the properties of the template it was written in. When the template becomes scene entities, the component element keeps what is written inside it, so the card still shows it.
+
+If the file cannot be loaded (a wrong path, or markup that does not parse), the Console says which file and why, and the element that uses it stays empty.
+
+### Widget elements
+
+Besides the tags above, every widget in the **UI Widgets** palette can be written as a tag: `<dropdown>`, `<slider>`, `<switch>`, `<checkbox>`, `<toggle>`, `<tabs>`, `<progress>` and so on. A switch, checkbox or toggle starts on with `on="true"`, `checked="true"` or `value="true"`.
+
 ## Showing live values
 
 Put a value inside double braces and the text re-reads it every frame:
@@ -438,6 +528,16 @@ if let Some(mut nav) = ctx.get_resource_mut::<renzora::ui::markup::gamepad_nav::
     nav.enabled = false;
 }
 ```
+
+## When the UI does not do what you wrote
+
+The **Console** tells you about mistakes in UI markup, each one once:
+
+- A tag that does not exist, with the one you most likely meant: `<buton> is not a UI tag. Did you mean <button>?`
+- A component file that cannot be loaded, and why.
+- A template that stays a template instead of becoming scene entities, and why.
+
+An attribute behind a prefix the UI does not know, such as `focsu:background`, does nothing; it is never applied as if the prefix were not there.
 
 ## Exporting
 

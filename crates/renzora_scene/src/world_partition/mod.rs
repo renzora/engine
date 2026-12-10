@@ -44,13 +44,13 @@ const MAX_CONCURRENT_CELL_LOADS: usize = 4;
 /// their files, and rewriting them would only churn the disk.
 fn scene_has_unsaved_changes(world: &World) -> bool {
     world
-        .get_resource::<renzora_ui::DocumentTabState>()
+        .get_resource::<renzora_shell_api::DocumentTabState>()
         .and_then(|tabs| tabs.tabs.get(tabs.active_tab))
         .is_some_and(|tab| tab.is_modified)
 }
 
 fn mark_scene_modified(world: &mut World) {
-    if let Some(mut tabs) = world.get_resource_mut::<renzora_ui::DocumentTabState>() {
+    if let Some(mut tabs) = world.get_resource_mut::<renzora_shell_api::DocumentTabState>() {
         let active = tabs.active_tab;
         if let Some(tab) = tabs.tabs.get_mut(active) {
             tab.is_modified = true;
@@ -210,7 +210,7 @@ pub(crate) fn partition_from_hierarchy(world: &mut World, clicked: Entity) {
     match wp::partition_entities(world, &selected) {
         Ok(report) => {
             let tab = world
-                .get_resource::<renzora_ui::DocumentTabState>()
+                .get_resource::<renzora_shell_api::DocumentTabState>()
                 .and_then(|t| t.active_tab_id());
             if let (Some(tab), Some(mut cache)) =
                 (tab, world.get_resource_mut::<crate::tab_asset_cache::TabAssetCache>())

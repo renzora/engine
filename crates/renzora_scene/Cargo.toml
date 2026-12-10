@@ -26,7 +26,6 @@ renzora_engine = { path = "../renzora_engine" }
 renzora_keybindings = { path = "../renzora_keybindings" }
 renzora_camera = { path = "../renzora_camera" }
 renzora_splash = { path = "../renzora_splash" }
-renzora_ui = { path = "../renzora_ui" }
 renzora_viewport = { path = "../renzora_viewport" }
 renzora_shader = { path = "../renzora_shader" }
 # The Mesh section's Model slot (`asset_drop_field`).

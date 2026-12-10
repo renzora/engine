@@ -393,7 +393,7 @@ where
     }
 
     // Note: there used to be a "tag-name → .html" index here for the old
-    // `<cursor>` / `<chip>` magic where the bevy_hui registry resolved
+    // `<cursor>` / `<chip>` magic where a template registry resolved
     // components by file stem. That mechanism is gone — markup now reuses
     // templates exclusively via `<node template="path">`, which is a quoted
     // string. The BFS below already follows quoted asset paths, so no
@@ -431,6 +431,10 @@ where
     for key in project_theme_keys(project_dir) {
         try_pack(&key, &mut packer, &mut visited, &mut queue, &mut on_packed);
     }
+    // The UI's design tokens, which templates name by `$token`, never by
+    // path (see `renzora_ember::markup::tokens`). Packed when the project has
+    // them; without them every `$accent` in a shipped game resolves to nothing.
+    try_pack("ui/tokens.toml", &mut packer, &mut visited, &mut queue, &mut on_packed);
 
     // Rust scripts are entry points too, and they are the one kind that never
     // enters the archive itself.
@@ -1261,7 +1265,7 @@ const ASSET_EXTENSIONS: &[&str] = &[
     ".rhai",
     // Data
     ".json",
-    // UI markup (bevy_hui templates)
+    // UI markup (`.html` templates)
     ".html",
     // Fonts
     ".ttf",

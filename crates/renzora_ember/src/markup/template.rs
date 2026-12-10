@@ -19,7 +19,7 @@
 
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use bevy_hui::prelude::HtmlTemplate;
+use crate::markup::parse::HtmlTemplate;
 pub use crate::game_ui::HtmlTemplatePath;
 
 use crate::markup::loader::{build_template_onto, template_deps_ready, TemplateHandles};
@@ -105,7 +105,8 @@ fn finalize_pending_templates(
         // `PendingTemplate` and we retry next tick. Avoids the half-built
         // state where a node has `template="x.html"` but x.html hasn't loaded
         // yet, leading to a bare placeholder in the output.
-        if !template_deps_ready(template, &server, &templates, &mut keeper) {
+        let dir = crate::markup::loader::template_dir(&server, &marker.0);
+        if !template_deps_ready(template, dir.as_deref(), &server, &templates, &mut keeper) {
             continue;
         }
 
@@ -142,7 +143,7 @@ fn finalize_pending_templates(
         commands.entity(entity).add_child(child);
 
         info!(
-            "renzora_hui: building template `{}` under canvas {entity} (root {child})",
+            "markup: building template `{}` under canvas {entity} (root {child})",
             server
                 .get_path(&marker.0)
                 .map(|p| p.to_string())
@@ -162,7 +163,6 @@ fn finalize_pending_templates(
             marker.0.clone(),
             &templates,
             &no_overrides,
-            None,
         );
         // Keep the root template's asset alive past this build so editing the
         // file emits `AssetEvent::Modified` and hot-reload can react. Without an
@@ -307,9 +307,7 @@ pub fn rebuild_all(world: &mut World) {
     }
 }
 
-/// Runtime plugin: the path→tree binding. Adds **only** what's needed for
-/// async load + finalize; bevy_hui's `BuildPlugin`/`TransitionPlugin`/etc. are
-/// no longer registered in this crate's plugin.
+/// Runtime plugin: the path→tree binding, async load and finalize.
 pub fn plugin(app: &mut App) {
     app.init_resource::<TemplateHandles>()
         .init_resource::<TemplateReloadRequests>()

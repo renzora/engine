@@ -19,7 +19,6 @@ renzora_tilemap = { path = ".." }
 renzora_physics = { path = "../../renzora_physics", default-features = false }
 renzora_undo = { path = "../../renzora_undo" }
 renzora_ember = { path = "../../renzora_ember" }
-renzora_ui = { path = "../../renzora_ui" }
 
 [lints]
 workspace = true

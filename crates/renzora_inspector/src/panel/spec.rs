@@ -182,7 +182,7 @@ pub(crate) fn c32(col: renzora_theme::ThemeColor) -> (u8, u8, u8) {
     (r, g, b)
 }
 
-/// Replicates `renzora_ui::category_colors`: maps a component category to its
+/// Maps a component category to its
 /// themed (accent, header_bg). So lights get an amber header, environment a
 /// blue-grey one, etc. — not all the same.
 pub(crate) fn category_rgb(

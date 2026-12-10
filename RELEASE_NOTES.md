@@ -1,5 +1,28 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 12:14
+- refactor(ui): the HTML markup parser is part of `renzora_ember`, and the vendored `bevy_hui` crate is gone
+- refactor(editor): the editor's window-state types moved from `renzora_ui` into `renzora_shell_api`, and the `renzora_ui` crate is gone
+
+## 2026-12-10 11:48
+- refactor(ui): a new UI contract, `renzora_ui_api`, holds canvases, UI elements and 2D shapes; plugins reach shapes at `renzora::ui::shape` instead of `renzora::shape`
+
+## 2026-12-10 10:55
+- feat(ui): design tokens in `ui/tokens.toml`, usable in any UI attribute as `$name`, with per-theme overrides
+- feat(ui): `class="card"` and `text_style="$type.h1"` apply a named set of attributes kept in `ui/tokens.toml`
+- feat(ui): a component path starting with `./` or `../` counts from the folder of the template that uses it, including when a template is converted to scene entities
+
+## 2026-12-10 10:44
+- fix(ui): a shape with a hover glow is drawn at its own size, not stretched over the room kept for the glow
+- fix(ui): text written inside a component shows once, not twice, in a UI still built from its template
+- fix(ui): an unknown UI tag is reported in the Console with the tag it most likely meant
+- fix(ui): the Console says when a UI template cannot become scene entities, and why
+- fix(ui): a component whose file cannot be loaded says so in the Console instead of leaving its box silently empty
+- fix(ui): what is written inside a component is not lost when its template becomes scene entities
+- fix(ui): a switch, checkbox or toggle also starts on with `checked="true"` or `value="true"`
+- fix(inspector): the scene entity count includes game UI elements
+- fix(ui): a style prefix the parser does not know no longer applies its value all the time
+
 ## 2026-12-09 20:57
 - fix(ui): game UI shapes no longer disappear from the viewport after pressing Play or switching to the Game tab and back
 

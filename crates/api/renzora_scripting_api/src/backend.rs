@@ -106,8 +106,8 @@ pub trait ScriptBackend: Send + Sync {
         Ok(Vec::new())
     }
 
-    /// Execute the `on_ui(name, args)` hook for a UI markup callback (a
-    /// `bevy_hui` template event with no Rust binding). `entity_bits` is the
+    /// Execute the `on_ui(name, args)` hook for a UI markup callback (a UI
+    /// event nothing on the engine side handled). `entity_bits` is the
     /// firing node's `Entity::to_bits()`, passed through as the third arg.
     /// Returns commands produced by the script.
     ///

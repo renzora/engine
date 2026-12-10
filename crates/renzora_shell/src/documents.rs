@@ -23,7 +23,7 @@ use crate::ShellLayouts;
 /// return to the document you were last in *there* (see
 /// [`sync_active_doc_to_workspace`]).
 ///
-/// Kept here rather than in [`renzora_ui::DocumentTabState`] because it's a
+/// Kept here rather than in [`renzora_shell_api::DocumentTabState`] because it's a
 /// property of this session's navigation, not of the document set: nothing
 /// persists it, and every activation route (the switcher, an asset browser
 /// double-click, the inspector's edit button) is observed the same way: by
@@ -39,7 +39,7 @@ pub(crate) struct DocTabMru(Vec<u64>);
 /// old scene. `handle_tab_switch` caches the leaving document and restores this
 /// one's buffered scene.
 pub(crate) fn activate_doc_tab(w: &mut World, id: u64) {
-    let Some(mut state) = w.get_resource_mut::<renzora_ui::DocumentTabState>() else {
+    let Some(mut state) = w.get_resource_mut::<renzora_shell_api::DocumentTabState>() else {
         return;
     };
     let Some(idx) = state.tabs.iter().position(|t| t.id == id) else {
@@ -62,7 +62,7 @@ pub(crate) fn activate_doc_tab(w: &mut World, id: u64) {
 /// Whether document `id` may be closed. The model refuses the last document
 /// overall *and* the last scene, the latter so Asset mode always has a scene to
 /// return to; offering a close it would quietly decline is worse than none.
-pub(crate) fn doc_closable(state: &renzora_ui::DocumentTabState, id: u64) -> bool {
+pub(crate) fn doc_closable(state: &renzora_shell_api::DocumentTabState, id: u64) -> bool {
     let scenes = state.tabs.iter().filter(|t| !t.kind.is_asset()).count();
     state.tabs.len() > 1
         && state
@@ -86,7 +86,7 @@ pub(crate) fn request_close_doc(world: &mut World, id: u64) {
         return;
     }
     let modified = world
-        .get_resource::<renzora_ui::DocumentTabState>()
+        .get_resource::<renzora_shell_api::DocumentTabState>()
         .and_then(|s| s.tabs.iter().find(|t| t.id == id))
         .map(|t| t.is_modified);
     match modified {
@@ -94,7 +94,7 @@ pub(crate) fn request_close_doc(world: &mut World, id: u64) {
         Some(true) => world.insert_resource(TabCloseRequest { id }),
         Some(false) => {
             let mut queue = CommandQueue::default();
-            world.resource_scope(|world, mut state: Mut<renzora_ui::DocumentTabState>| {
+            world.resource_scope(|world, mut state: Mut<renzora_shell_api::DocumentTabState>| {
                 let mut commands = Commands::new(&mut queue, world);
                 close_doc_tab_by_id(&mut state, id, &mut commands);
             });
@@ -111,7 +111,7 @@ pub(crate) fn request_close_doc(world: &mut World, id: u64) {
 /// (`Scripting-Asset`) names. Stripping the `-Asset` suffix reads that mapping
 /// off the data instead of hard-coding the exception, and it keeps the
 /// `scene_layout_names_are_unique` invariant those tables are tested against.
-fn kind_in_workspace(kind: renzora_ui::DocTabKind, workspace: &str) -> bool {
+fn kind_in_workspace(kind: renzora_shell_api::DocTabKind, workspace: &str) -> bool {
     kind.layout_name() == Some(workspace)
         || kind
             .asset_layout_name()
@@ -119,7 +119,7 @@ fn kind_in_workspace(kind: renzora_ui::DocTabKind, workspace: &str) -> bool {
             == Some(workspace)
 }
 
-/// Follow the active document: point [`renzora_ui::EditorContext`] at it and
+/// Follow the active document: point [`renzora_shell_api::EditorContext`] at it and
 /// switch the workspace its kind maps to.
 ///
 /// This runs for *every* activation (the switcher, a programmatic open such as
@@ -136,11 +136,11 @@ fn kind_in_workspace(kind: renzora_ui::DocTabKind, workspace: &str) -> bool {
 /// scene entities are never touched; this is purely a layout switch).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sync_workspace_to_active_doc(
-    state: Option<Res<renzora_ui::DocumentTabState>>,
+    state: Option<Res<renzora_shell_api::DocumentTabState>>,
     mut layouts: ResMut<ShellLayouts>,
     mut dock: ResMut<Dock>,
     mut dirty: ResMut<DockDirty>,
-    context: Option<ResMut<renzora_ui::EditorContext>>,
+    context: Option<ResMut<renzora_shell_api::EditorContext>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
     mut mru: ResMut<DocTabMru>,
     mut commands: Commands,
@@ -163,7 +163,7 @@ pub(crate) fn sync_workspace_to_active_doc(
     // document. Written only when it actually differs: it's a change-detected
     // resource, and several panels reload on any change to it.
     if let Some(mut context) = context {
-        let next = renzora_ui::EditorContext::from_tab(tab);
+        let next = renzora_shell_api::EditorContext::from_tab(tab);
         if *context != next {
             *context = next;
         }
@@ -198,7 +198,7 @@ pub(crate) fn sync_workspace_to_active_doc(
     // above. Done there, the code editor was added to the layout we were on
     // the way out of.
     match tab.kind {
-        renzora_ui::DocTabKind::Script | renzora_ui::DocTabKind::Shader => {
+        renzora_shell_api::DocTabKind::Script | renzora_shell_api::DocTabKind::Shader => {
             if let (Some(rel), Some(project)) = (tab.scene_path.as_ref(), project) {
                 commands.insert_resource(renzora_project_api::OpenCodeEditorFile {
                     path: project.resolve_path(rel),
@@ -208,7 +208,7 @@ pub(crate) fn sync_workspace_to_active_doc(
         }
         // A UI template's document *is* a canvas, so returning to it re-selects
         // that canvas and reveals the viewport it is drawn and edited in.
-        renzora_ui::DocTabKind::Ui => {
+        renzora_shell_api::DocTabKind::Ui => {
             if let (Some(rel), Some(project)) = (tab.scene_path.as_ref(), project) {
                 commands.insert_resource(renzora_project_api::OpenUiTemplateFile {
                     path: project.resolve_path(rel),
@@ -253,7 +253,7 @@ fn focus_panel(dock: &mut Dock, dirty: &mut DockDirty, panel: &str) {
 /// active document alone: there is nothing there to bring forward.
 pub(crate) fn sync_active_doc_to_workspace(
     layouts: Res<ShellLayouts>,
-    state: Option<ResMut<renzora_ui::DocumentTabState>>,
+    state: Option<ResMut<renzora_shell_api::DocumentTabState>>,
     mru: Res<DocTabMru>,
     mut last: Local<Option<usize>>,
     mut commands: Commands,
@@ -306,8 +306,8 @@ pub(crate) fn sync_active_doc_to_workspace(
 /// pointing at the file it actually has open rather than at a dead path.
 pub(crate) fn doc_tabs_follow_asset_path(
     trigger: On<renzora_scene_api::AssetPathChanged>,
-    state: Option<ResMut<renzora_ui::DocumentTabState>>,
-    context: Option<ResMut<renzora_ui::EditorContext>>,
+    state: Option<ResMut<renzora_shell_api::DocumentTabState>>,
+    context: Option<ResMut<renzora_shell_api::EditorContext>>,
 ) {
     let ev = trigger.event();
     if let Some(mut state) = state {
@@ -326,7 +326,7 @@ pub(crate) fn doc_tabs_follow_asset_path(
     }
     // Asset-mode panels load straight from this path, so it has to move too.
     if let Some(mut context) = context {
-        if let renzora_ui::EditorContext::Asset { path, .. } = &mut *context {
+        if let renzora_shell_api::EditorContext::Asset { path, .. } = &mut *context {
             if let Some(new_path) = ev.rewrite(path) {
                 *path = new_path;
             }
@@ -340,7 +340,7 @@ pub(crate) fn doc_tabs_follow_asset_path(
 /// content, so without this the old scene would linger under a different
 /// active document.
 pub(crate) fn close_doc_tab_by_id(
-    state: &mut renzora_ui::DocumentTabState,
+    state: &mut renzora_shell_api::DocumentTabState,
     id: u64,
     commands: &mut Commands,
 ) {

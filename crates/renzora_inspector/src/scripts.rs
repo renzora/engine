@@ -1273,7 +1273,7 @@ fn detach_script(world: &mut World, entity: Entity, script_id: u32) {
 
 fn add_script_drop(
     mouse: Res<ButtonInput<MouseButton>>,
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
     zones: Query<(&renzora_ember::UiCursor, &AddScriptDropZone)>,
     cmds: Option<Res<EditorCommands>>,
@@ -1309,7 +1309,7 @@ fn add_script_drop(
 /// Outline the drop target while a compatible script is dragged over it; at
 /// rest it has no outline at all.
 fn add_script_drop_highlight(
-    payload: Option<Res<renzora_ui::AssetDragPayload>>,
+    payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     mut zones: Query<(&renzora_ember::UiCursor, &mut BorderColor), With<AddScriptDropZone>>,
     engine: Option<Res<renzora_scripting::ScriptEngine>>,
 ) {
