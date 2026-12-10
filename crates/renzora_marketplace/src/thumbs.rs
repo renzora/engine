@@ -16,7 +16,7 @@ use std::sync::Mutex;
 
 use bevy::prelude::*;
 use crossbeam_channel::{unbounded, Receiver, Sender};
-use renzora_ember::widgets::{add_gpu_image, GpuImageSizes};
+use renzora_ui::widgets::{add_gpu_image, GpuImageSizes};
 use serde::{Deserialize, Serialize};
 
 /// The companion job kind.

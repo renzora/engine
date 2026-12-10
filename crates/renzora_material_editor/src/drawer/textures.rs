@@ -6,14 +6,14 @@
 
 use bevy::prelude::*;
 use bevy::ui::widget::ImageNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_editor_framework::AssetDragPayload;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::theme::{accent, faint_bg, hover_bg, placeholder, rgb, text_muted, text_primary};
-use renzora_ember::widgets::HoverTint;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::theme::{accent, faint_bg, hover_bg, placeholder, rgb, text_muted, text_primary};
+use renzora_ui::widgets::HoverTint;
+use renzora_ui::UiInteraction;
 
 use renzora_shader::material::texture_slots::{self, TextureSlot};
 

@@ -3,12 +3,12 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_with};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::OverlaySurface;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_with};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::OverlaySurface;
+use renzora_ui::UiInteraction;
 
 use super::lifecycle::Init;
 use super::panes::{build_centre, build_left_pane, build_right_rail};
@@ -25,7 +25,7 @@ const WINDOW_FRACTION: f32 = 90.0;
 /// Build the import window: a centred panel with a tab bar, a left list pane, a
 /// large centre viewport and a right properties rail, over a full-screen scrim.
 ///
-/// The scrim, not the panel, is the [`ModalSurface`](renzora_ember::widgets::ModalSurface)
+/// The scrim, not the panel, is the [`ModalSurface`](renzora_ui::widgets::ModalSurface)
 /// — it is what stops clicks reaching the editor around the panel's edges, and
 /// the scroll and popup systems test for a modal *ancestor*, so it has to be the
 /// root for the panel's contents to count as being inside one.
@@ -53,8 +53,8 @@ pub(super) fn spawn_modal(commands: &mut Commands, fonts: &EmberFonts, init: &In
             GlobalZIndex(900),
             BLOCK,
             OverlaySurface,
-            renzora_ember::widgets::ModalSurface,
-            renzora_ember::UiCursor::default(),
+            renzora_ui::widgets::ModalSurface,
+            renzora_ui::UiCursor::default(),
             UiInteraction::default(),
             ImportRoot,
             Name::new("import-scrim"),
@@ -127,7 +127,7 @@ fn splitter(commands: &mut Commands, side: Side) -> Entity {
             // and starts a selection while you are dragging the column.
             BLOCK,
             Splitter(side),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::ColResize),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::ColResize),
         ))
         .id();
     let line = commands
@@ -299,10 +299,10 @@ fn build_header_commit(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
 /// The window's close control: an × in the title bar's right corner, the
 /// shared dialog close button so it matches every overlay's.
 fn build_header_close(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    let btn = renzora_ember::widgets::close_button(commands, fonts);
+    let btn = renzora_ui::widgets::close_button(commands, fonts);
     commands.entity(btn).insert((
         CancelBtn,
-        renzora_ember::widgets::HoverTooltip::new("Close without importing"),
+        renzora_ui::widgets::HoverTooltip::new("Close without importing"),
     ));
     btn
 }

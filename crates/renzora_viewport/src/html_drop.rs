@@ -83,7 +83,7 @@ fn find_canvas_for_template(world: &mut World, abs_path: &std::path::Path) -> Op
     let rel = world
         .get_resource::<renzora_project_api::CurrentProject>()
         .and_then(|p| p.make_relative(abs_path));
-    let mut q = world.query::<(Entity, &renzora_ember::game_ui::HtmlTemplatePath)>();
+    let mut q = world.query::<(Entity, &renzora_ui::game_ui::HtmlTemplatePath)>();
     q.iter(world)
         .find(|(_, t)| {
             let stored = t.0.replace('\\', "/");
@@ -97,7 +97,7 @@ fn spawn_html_template(world: &mut World, abs_path: PathBuf) {
     // Drop → a clean `UiCanvas` with the template stored in its `HtmlTemplatePath`
     // field (no nested instance/wrapper). Select the canvas so its inspector — with
     // the Template row and the Render Space (screen/world) dropdown — is right there.
-    let canvas = renzora_ember::game_ui::spawn::spawn_ui_canvas_with_template(world, &abs_path);
+    let canvas = renzora_ui::game_ui::spawn::spawn_ui_canvas_with_template(world, &abs_path);
     if let Some(sel) = world.get_resource::<EditorSelection>() {
         sel.set(Some(canvas));
     }

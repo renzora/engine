@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 /// framework, so scenes saved before it moved into the contract load unchanged.
 #[derive(Component, Clone, Debug, Reflect, Serialize, Deserialize)]
 #[reflect(Component, Serialize, Deserialize)]
-#[type_path = "renzora_ember::game_ui::components::canvas"]
+#[type_path = "renzora_ui::game_ui::components::canvas"]
 pub struct UiCanvas {
     /// Render order: higher values draw on top.
     pub sort_order: i32,

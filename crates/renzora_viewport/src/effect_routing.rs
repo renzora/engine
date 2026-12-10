@@ -11,7 +11,7 @@
 //! components every toggle — the source of the render-lifecycle crashes).
 //!
 //! Note: the UI authoring viewport mode reuses the editor camera as its
-//! 3D backdrop (see `renzora_ember::game_ui::canvas`), so it inherits the
+//! 3D backdrop (see `renzora_ui::game_ui::canvas`), so it inherits the
 //! EditorCamera route — no dedicated UI canvas preview camera exists.
 
 use bevy::prelude::*;

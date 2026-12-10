@@ -141,9 +141,9 @@ pub fn camera_preview_panel_mounted(
 /// is the other way there is something to switch or clear.
 #[allow(clippy::type_complexity)]
 pub fn preview_activation_may_change(
-    dock: Option<Res<renzora_ember::dock::Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
-    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
+    fixed: Option<Res<renzora_ui::dock::FixedDock>>,
+    wins: Option<Res<renzora_ui::dock::DockWindows>>,
     state: Option<Res<CameraPreviewState>>,
     new_cameras: Query<(), Added<CameraPreviewMarker>>,
 ) -> bool {
@@ -157,9 +157,9 @@ pub fn preview_activation_may_change(
 /// Toggles the Camera Preview camera on/off with panel visibility and despawns
 /// the preview camera entity when the panel closes.
 pub fn sync_camera_preview_activation(
-    dock: Option<Res<renzora_ember::dock::Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
-    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
+    fixed: Option<Res<renzora_ui::dock::FixedDock>>,
+    wins: Option<Res<renzora_ui::dock::DockWindows>>,
     mut preview_cameras: Query<&mut Camera, With<CameraPreviewMarker>>,
     preview_entities: Query<Entity, With<CameraPreviewMarker>>,
     mut preview_state: Option<ResMut<CameraPreviewState>>,
@@ -168,7 +168,7 @@ pub fn sync_camera_preview_activation(
     let mounted = dock.as_ref().is_some_and(|d| d.tree.contains_panel("camera_preview"));
     // Render only while the panel is the visible tab somewhere; a background tab
     // still counts as mounted, and kept a second full scene render going.
-    let visible = renzora_ember::dock::panel_visible_anywhere(
+    let visible = renzora_ui::dock::panel_visible_anywhere(
         "camera_preview",
         dock.as_deref(),
         fixed.as_deref(),

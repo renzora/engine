@@ -17,10 +17,10 @@
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::font::{icon_glyph, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::bind_bg;
-use renzora_ember::theme::{hover_bg, rgb, text_primary};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_glyph, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::bind_bg;
+use renzora_ui::theme::{hover_bg, rgb, text_primary};
+use renzora_ui::UiInteraction;
 
 use super::fields::{build_field_row, build_field_row_with_label};
 use super::spec::{field_label_loc, FieldKind, FieldSpec};
@@ -152,7 +152,7 @@ fn build_header(
     commands.entity(row).insert((
         BackgroundColor(Color::NONE),
         UiInteraction::default(),
-        renzora_ember::cursor_icon::HoverCursor(SystemCursorIcon::Pointer),
+        renzora_ui::cursor_icon::HoverCursor(SystemCursorIcon::Pointer),
         GroupHeader {
             label,
             open,

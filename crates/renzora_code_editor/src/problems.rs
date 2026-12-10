@@ -7,13 +7,13 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 
 use renzora_editor_framework::SplashState;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
 
 use renzora_diagnostics_api::content_problems::{ContentProblems, ProblemSeverity};
 

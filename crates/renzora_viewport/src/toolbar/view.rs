@@ -7,15 +7,15 @@ use bevy::window::SystemCursorIcon;
 
 use renzora_viewport_api::{ViewportMode, ViewportSettings, ViewportView};
 use renzora_editor_framework::GizmoSpace;
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_glyph, icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{rgb, tab_active, text_muted, text_primary};
-use renzora_ember::widgets::{
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_glyph, icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{rgb, tab_active, text_muted, text_primary};
+use renzora_ui::widgets::{
     dropdown_compact, popup_anchor, popup_panel, EmberDropdownOption, Popup,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use super::camera::HeaderClick;
 use super::display::DisplayTrigger;
@@ -259,7 +259,7 @@ pub(super) fn space_toggle(commands: &mut Commands, fonts: &EmberFonts, slot: us
             BackgroundColor(rgb(tab_active())),
             UiInteraction::default(),
             HoverCursor(SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(space_label(GizmoSpace::World)),
+            renzora_ui::widgets::HoverTooltip::new(space_label(GizmoSpace::World)),
             SpaceToggleSlot(slot),
             SpaceToggleGlyphRef(glyph),
             Name::new("vp-space-toggle"),
@@ -290,7 +290,7 @@ pub(super) fn update_space_toggle(
     mut buttons: Query<(
         &SpaceToggleSlot,
         &SpaceToggleGlyphRef,
-        &mut renzora_ember::widgets::HoverTooltip,
+        &mut renzora_ui::widgets::HoverTooltip,
     )>,
     mut texts: Query<&mut Text>,
 ) {

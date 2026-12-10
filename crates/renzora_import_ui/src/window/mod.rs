@@ -139,7 +139,7 @@ pub(crate) fn register(app: &mut App) {
                 // that, where a skipped system's own `is_changed` would reach
                 // back to whatever another dialog picked while it slept.
                 interaction::dest_folder_sync
-                    .run_if(resource_exists_and_changed::<renzora_ember::widgets::FolderPick>),
+                    .run_if(resource_exists_and_changed::<renzora_ui::widgets::FolderPick>),
                 // The corner toast spawns and despawns itself, so it gets the
                 // same build-or-teardown gate as the window.
                 (toast::manage_import_toast, toast::toast_dismiss_click).run_if(toast_wanted),

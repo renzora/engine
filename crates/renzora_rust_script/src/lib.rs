@@ -210,6 +210,12 @@ impl Plugin for RustScriptPlugin {
                         .run_if(scripts_should_run),
                 )
                 .add_systems(
+                    Update,
+                    hooks::dispatch_draw_hooks
+                        .in_set(renzora_scripting::ScriptingSet::DebugDraw)
+                        .run_if(scripts_should_run),
+                )
+                .add_systems(
                     FixedUpdate,
                     hooks::dispatch_fixed_hooks
                         .in_set(renzora_scripting::ScriptingSet::ScriptExecution)
@@ -312,6 +318,15 @@ impl Plugin for RustScriptPlugin {
                 hooks::dispatch_hooks
                     .after(renzora_scripting::ScriptingSet::PreScript)
                     .before(renzora_scripting::ScriptingSet::ScriptExecution)
+                    .run_if(scripts_should_run),
+            )
+            // After `ScriptExecution`, where the Lua executor replaces the
+            // whole draw buffer; see `dispatch_draw_hooks`. The canvas renderer
+            // runs after this set.
+            .add_systems(
+                Update,
+                hooks::dispatch_draw_hooks
+                    .in_set(renzora_scripting::ScriptingSet::DebugDraw)
                     .run_if(scripts_should_run),
             )
             // In the scripting executor's fixed set, so it runs before that

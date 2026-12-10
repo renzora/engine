@@ -32,11 +32,11 @@ use bevy::prelude::*;
 use bevy::ui::{ComputedNode, UiGlobalTransform};
 
 use renzora_editor_framework::EditorSettings;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_display, bind_text};
-use renzora_ember::theme::{rgb, text_muted};
-use renzora_ember::widgets::{ModalSurface, OverlaySurface};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_display, bind_text};
+use renzora_ui::theme::{rgb, text_muted};
+use renzora_ui::widgets::{ModalSurface, OverlaySurface};
 
 use crate::external_runtime::{ExternalRuntime, RuntimePhase};
 
@@ -183,8 +183,8 @@ fn place_game_window(
     mut runtime: ResMut<ExternalRuntime>,
     mut state: ResMut<GameEmbedState>,
     settings: Option<Res<EditorSettings>>,
-    dock: Option<Res<renzora_ember::dock::Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
+    fixed: Option<Res<renzora_ui::dock::FixedDock>>,
     surfaces: Query<(&ComputedNode, &UiGlobalTransform, &InheritedVisibility), With<GameSurface>>,
     overlays: Query<EditorSurface, Floating>,
     windows: Query<&bevy::window::RawHandleWrapper, With<bevy::window::PrimaryWindow>>,

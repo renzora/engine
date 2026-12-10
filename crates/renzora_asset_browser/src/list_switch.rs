@@ -13,13 +13,13 @@ use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_text, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{accent, rgb, text_muted, text_primary};
-use renzora_ember::widgets::HoverTooltip;
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_text, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{accent, rgb, text_muted, text_primary};
+use renzora_ui::widgets::HoverTooltip;
+use renzora_ui::UiInteraction;
 
 use crate::state::{ListSwitchKnob, NativeAssets, TreeTab, TreeTabBtn};
 
@@ -78,8 +78,8 @@ pub(crate) fn build_list_header(commands: &mut Commands, fonts: &EmberFonts) -> 
                 border_radius: BorderRadius::all(Val::Px(12.0)),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::faint_bg())),
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BackgroundColor(rgb(renzora_ui::theme::faint_bg())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
             Name::new("assets-list-switch"),
         ))
         .id();
@@ -137,7 +137,7 @@ pub(crate) fn build_list_header(commands: &mut Commands, fonts: &EmberFonts) -> 
             },
             |w, e, (active, hovered): &(bool, bool)| {
                 let c = if *active {
-                    rgb(renzora_ember::theme::on_accent())
+                    rgb(renzora_ui::theme::on_accent())
                 } else if *hovered {
                     rgb(text_primary())
                 } else {

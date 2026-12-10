@@ -110,7 +110,7 @@ impl Default for InPlaceImports {
 /// took.
 ///
 /// This is the seam a crate that cannot link `renzora_import` uses — a native
-/// plugin links only `bevy`, `renzora` and `renzora_ember`, so pushing a path is
+/// plugin links only `bevy`, `renzora` and `renzora_ui`, so pushing a path is
 /// the only way it can ask for a real import rather than leaving loose files in
 /// the project. See the resource's own documentation.
 #[cfg(not(target_arch = "wasm32"))]
@@ -471,7 +471,7 @@ fn import_status_segments(world: &World) -> Vec<renzora_shell_api::ShellStatusSe
         return Vec::new();
     };
     if let overlay::ImportProgress::Working { current, total, label } = &state.progress {
-        let (r, g, b) = renzora_ember::theme::accent();
+        let (r, g, b) = renzora_ui::theme::accent();
         let text = if label.is_empty() {
             format!("Importing {}/{}", current, total)
         } else {

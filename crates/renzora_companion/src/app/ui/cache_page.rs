@@ -2,8 +2,8 @@
 //! thumbnail cache it keeps in step with it (see `app::cache`).
 
 use bevy::prelude::*;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::theme::*;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::theme::*;
 
 use super::{button, card, mono, text, Page, UiAction};
 use crate::app::cache::{thumbnailed, CacheRequest, ProjectCache, Thumbnailed};

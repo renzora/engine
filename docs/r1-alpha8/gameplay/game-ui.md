@@ -494,7 +494,7 @@ There are four ways to get UI into the scene:
 - **Open an older scene.** A canvas saved with a template becomes elements in the scene when the scene opens, in the editor and in a game alike. The file itself is left alone, and the scene file only changes when you save it.
 - **Open one from a script.** `hui_spawn` with a `.html` opens a new canvas and imports the template into it.
 
-A template that uses something scene UI cannot do yet (see below) is not imported: the canvas shows it as a live template, read from the file, and the Console says why.
+A template that uses something scene UI cannot do yet (see below) is not imported: the canvas shows it as a live template, read from the file, and the Console says why. A live template is edited in its `.html` file (double-click it in the Assets panel to open it in the Code Editor), and saving the file updates the canvas. The Inspector, the viewport and the Hierarchy leave its nodes alone: a move, a delete or a new element aimed at one says in the Console that it belongs to the file, and changes nothing.
 
 Moving, resizing or turning an element in the viewport writes `left`, `top`, `width`, `height` or `rotate` into it when you let go, and **Ctrl+Z** undoes it. Dragging an element that sits in a row or column moves it to a new place among its siblings, the same as reordering it in the Hierarchy.
 

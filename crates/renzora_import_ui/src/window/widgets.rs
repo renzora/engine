@@ -3,18 +3,18 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::toggle_switch;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::toggle_switch;
+use renzora_ui::UiInteraction;
 
 use crate::overlay::ImportOverlayState;
 
-pub(crate) fn hover_cursor() -> renzora_ember::cursor_icon::HoverCursor {
-    renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer)
+pub(crate) fn hover_cursor() -> renzora_ui::cursor_icon::HoverCursor {
+    renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer)
 }
 
 pub(super) fn txt(commands: &mut Commands, fonts: &EmberFonts, s: &str, size: f32, color: (u8, u8, u8)) -> Entity {

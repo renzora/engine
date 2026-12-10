@@ -8,12 +8,12 @@
 
 use bevy::picking::Pickable;
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_editor_framework::{EditorCommands, EditorSelection, HierarchyOrder, TreeDropZone};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::theme::rgb;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::theme::rgb;
+use renzora_ui::UiInteraction;
 use renzora_undo::{record, CompoundCmd, ReparentCmd, SetHierarchyOrderCmd, UndoCommand, UndoContext};
 
 use crate::cache::HierarchyTreeCache;
@@ -235,7 +235,7 @@ pub(crate) fn hier_drag_tooltip(
                 ..default()
             },
             BackgroundColor(Color::srgba(0.11, 0.11, 0.14, 0.94)),
-            BorderColor::all(rgb(renzora_ember::theme::accent())),
+            BorderColor::all(rgb(renzora_ui::theme::accent())),
             GlobalZIndex(10_000),
             Pickable::IGNORE,
             HierDragTooltip,
@@ -246,7 +246,7 @@ pub(crate) fn hier_drag_tooltip(
         .spawn((
             Text::new(text),
             ui_font(&fonts.ui, 11.0),
-            TextColor(rgb(renzora_ember::theme::text_primary())),
+            TextColor(rgb(renzora_ui::theme::text_primary())),
             bevy::text::TextLayout::no_wrap(),
             Pickable::IGNORE,
             HierDragTooltipText,
@@ -274,69 +274,6 @@ fn would_cycle(world: &World, entity: Entity, new_parent: Entity) -> bool {
 
 /// Apply a drop — reparent (`AsChild`) or reorder (`Before`/`After`), recording
 /// an undoable `Reorder` compound. Guarded against cycles and editor-UI nodes.
-/// Reorder markup rows by rewriting the `.html`, which is the only edit that
-/// survives the next rebuild.
-///
-/// The tree's three drop zones map straight onto the writeback's "insert before
-/// this sibling, or append":
-///
-/// - `AsChild`  → into `target`, last.
-/// - `Before`   → into `target`'s parent, ahead of `target`.
-/// - `After`    → into `target`'s parent, ahead of whatever follows `target`
-///   (or last, when nothing does).
-///
-/// One entity only. A multi-row drag would need each move applied against the
-/// file state the previous one left behind, and every span after a splice has
-/// shifted — so the honest thing is to move the first and leave the rest, rather
-/// than write three moves computed against stale offsets.
-fn apply_markup_drop(
-    world: &mut World,
-    drag_entities: &[Entity],
-    target: Entity,
-    zone: TreeDropZone,
-) {
-    let Some(&entity) = drag_entities.first() else {
-        return;
-    };
-    // Dropping a node into itself or its own subtree is not a move.
-    if target == entity || is_descendant_of(world, target, entity) {
-        return;
-    }
-    let parent_of = |w: &World, e: Entity| w.get::<ChildOf>(e).map(|c| c.parent());
-    let (parent, before) = match zone {
-        TreeDropZone::AsChild => (target, None),
-        TreeDropZone::Before => match parent_of(world, target) {
-            Some(p) => (p, Some(target)),
-            None => return,
-        },
-        TreeDropZone::After => {
-            let Some(p) = parent_of(world, target) else {
-                return;
-            };
-            let next = world.get::<Children>(p).and_then(|kids| {
-                let i = kids.iter().position(|c| c == target)?;
-                kids.get(i + 1).copied()
-            });
-            (p, next)
-        }
-    };
-    renzora_ember::markup::writeback::move_node_in_markup(world, entity, parent, before);
-}
-
-/// Walk `ChildOf` upward from `e` looking for `ancestor`.
-fn is_descendant_of(world: &World, mut e: Entity, ancestor: Entity) -> bool {
-    for _ in 0..256 {
-        if e == ancestor {
-            return true;
-        }
-        match world.get::<ChildOf>(e) {
-            Some(c) => e = c.parent(),
-            None => return false,
-        }
-    }
-    false
-}
-
 fn apply_drop(
     cmds: &EditorCommands,
     drag_entities: Vec<Entity>,
@@ -344,16 +281,14 @@ fn apply_drop(
     zone: TreeDropZone,
 ) {
     cmds.push(move |world: &mut World| {
-        // A node built from a `.html` is reordered by rewriting the file, not by
-        // moving `ChildOf`. Its live tree is rebuilt from source on the next
-        // load or hot-reload, so a plain reparent here would look like it
-        // worked and then vanish — which is why these rows were hidden from the
-        // tree at all until it learned to edit the template behind them.
-        if drag_entities
-            .iter()
-            .any(|e| world.get::<renzora_ember::markup::provenance::MarkupSource>(*e).is_some())
-        {
-            apply_markup_drop(world, &drag_entities, target, zone);
+        // A node of a live template is rebuilt from its `.html` on the next
+        // load, so a reparent here would look like it worked and then vanish.
+        // It is moved in its file; the user is told so.
+        let mut live = false;
+        for e in &drag_entities {
+            live |= renzora_ui::markup::edit::refuse_live_template_edit(world, *e);
+        }
+        if live {
             return;
         }
         // Snapshot old parents + every root order before mutating.

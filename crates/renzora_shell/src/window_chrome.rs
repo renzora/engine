@@ -9,7 +9,7 @@
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 use renzora_shell_api::window_chrome::{WindowAction, WindowActionQueue};
 
 use crate::save_prompts::ExitRequest;
@@ -71,7 +71,7 @@ pub(crate) fn sync_web_fullscreen_icon(
         .and_then(|w| w.document())
         .is_some_and(|d| d.fullscreen_element().is_some());
     let Some(want) =
-        renzora_ember::phosphor_map::icon_glyph(if is_fs { "corners-in" } else { "corners-out" })
+        renzora_ui::phosphor_map::icon_glyph(if is_fs { "corners-in" } else { "corners-out" })
     else {
         return;
     };
@@ -103,7 +103,7 @@ pub(crate) struct MaximizeIcon;
 /// Keep the maximize button's glyph in sync with the window's maximized state.
 pub(crate) fn update_maximize_icon(
     queue: Option<Res<WindowActionQueue>>,
-    mut q: Query<&mut renzora_ember::icons::Icon, With<MaximizeIcon>>,
+    mut q: Query<&mut renzora_ui::icons::Icon, With<MaximizeIcon>>,
 ) {
     let maximized = queue.is_some_and(|q| q.maximized);
     let want = if maximized { "arrows-in-simple" } else { "square" };
@@ -227,14 +227,14 @@ pub(crate) fn build_resize_zones(commands: &mut Commands) -> Vec<Entity> {
                     // whatever panel is docked against it: the press is this
                     // zone's alone, and panels can see the gesture is in flight
                     // rather than reading it as a press on their content.
-                    renzora_ember::resize::ResizeHandle,
+                    renzora_ui::resize::ResizeHandle,
                     WindowResizeZone(octant),
-                    renzora_ember::cursor_icon::HoverCursor(cursor),
+                    renzora_ui::cursor_icon::HoverCursor(cursor),
                     Name::new("resize-zone"),
                 ))
                 .id();
             // Resizing makes no sense while maximized — hide the grips then.
-            renzora_ember::reactive::tracked::bind_display(commands, id, |w| {
+            renzora_ui::reactive::tracked::bind_display(commands, id, |w| {
                 !w.get_resource::<WindowActionQueue>().map(|q| q.maximized).unwrap_or(false)
             });
             id

@@ -24,7 +24,7 @@ use bevy::render::render_resource::{Extent3d, TextureFormat, TextureUsages};
 use renzora_grid::{InfiniteGrid, InfiniteGridSettings};
 
 use renzora_scene_api::{EditorLocked, HideInHierarchy, IsolatedCamera};
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 /// Its own layer. See the registry in the contract crate for what is already
 /// taken — sharing one with another preview means seeing its contents, because

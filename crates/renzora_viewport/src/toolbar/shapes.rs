@@ -11,13 +11,13 @@ use bevy::window::SystemCursorIcon;
 
 use renzora_scene_api::ShapeRegistry;
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::theme::{rgb, text_primary};
-use renzora_ember::widgets::{
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::theme::{rgb, text_primary};
+use renzora_ui::widgets::{
     icon_popup_trigger, popup_anchor, popup_panel_aligned, scroll_area, Popup, PopupAlign,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 use renzora_theme::ThemeManager;
 use renzora_undo::{execute, SpawnShapeCmd, UndoContext};
 

@@ -11,7 +11,7 @@
 
 // What the debug panels read. Here rather than in `renzora_shader` /
 // `renzora_scripting` because those panels are a native plugin now, and a plugin
-// reaches only `bevy`, `renzora` and `renzora_ember`. Collection stays with the
+// reaches only `bevy`, `renzora` and `renzora_ui`. Collection stays with the
 // crates doing the work; both re-export their old path. `MaterialPerfStats` and
 // friends are panel vocabulary, so callers name the module.
 #[cfg(feature = "diagnostics")]

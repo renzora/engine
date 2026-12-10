@@ -4,8 +4,8 @@
 //! already on screen opens instantly.
 
 use bevy::prelude::*;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::UiInteraction;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::UiInteraction;
 
 use crate::avatars::{absolute_url, AvatarCache, AvatarUrl};
 
@@ -58,8 +58,8 @@ pub(crate) fn open_clicks(
                 GlobalZIndex(9600),
                 BLOCK,
                 UiInteraction::default(),
-                renzora_ember::UiCursor::default(),
-                renzora_ember::widgets::OverlaySurface,
+                renzora_ui::UiCursor::default(),
+                renzora_ui::widgets::OverlaySurface,
                 // `request_avatars` fetches every on-screen AvatarUrl, so the
                 // full-size image downloads through the shared cache.
                 AvatarUrl(url.clone()),
@@ -81,7 +81,7 @@ pub(crate) fn open_clicks(
                 PASS_THROUGH,
             ))
             .id();
-        renzora_ember::reactive::tracked::bind_with(
+        renzora_ui::reactive::tracked::bind_with(
             &mut commands,
             img_e,
             move |w| w.get_resource::<AvatarCache>().and_then(|c| c.get(&url)),

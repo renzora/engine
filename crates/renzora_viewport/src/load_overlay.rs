@@ -21,9 +21,9 @@ use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
 use renzora_project_api::PlayModeState;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_display, bind_text};
-use renzora_ember::theme::{accent, panel_bg, rgb, text_primary};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_display, bind_text};
+use renzora_ui::theme::{accent, panel_bg, rgb, text_primary};
 
 use crate::model_drop::PendingGltfLoads;
 

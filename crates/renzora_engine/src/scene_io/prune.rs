@@ -86,11 +86,11 @@ fn scene_entity_is_ui(dyn_ent: &DynamicEntity) -> bool {
 
 /// Whether a serialized scene entity is a game-UI `UiCanvas` root. Legitimate
 /// game UI lives under one of these; matched by reflected type-path so this crate
-/// needn't depend on `renzora_ember`.
+/// needn't depend on `renzora_ui`.
 fn scene_entity_is_canvas(dyn_ent: &DynamicEntity) -> bool {
     dyn_ent.components.iter().any(|c| {
         c.get_represented_type_info()
-            .map(|ti| ti.type_path() == "renzora_ember::game_ui::components::canvas::UiCanvas")
+            .map(|ti| ti.type_path() == "renzora_ui::game_ui::components::canvas::UiCanvas")
             .unwrap_or(false)
     })
 }

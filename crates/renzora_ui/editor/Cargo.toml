@@ -1,0 +1,32 @@
+[package]
+name = "renzora_ui_editor"
+version = "0.1.0"
+edition = "2021"
+description = "Editor-only game UI editing: the canvas editor, the HTML import and view, hierarchy icons, and the inspectors that edit a UI element's markup. Declared as an Editor-scope plugin in this manifest and linked only by the editor bundle."
+
+[dependencies]
+renzora_editor_api = { path = "../../api/renzora_editor_api" }
+renzora_shell_api = { path = "../../api/renzora_shell_api" }
+renzora_viewport_api = { path = "../../api/renzora_viewport_api" }
+renzora_scene_api = { path = "../../api/renzora_scene_api" }
+renzora_project_api = { path = "../../api/renzora_project_api" }
+renzora_ui_api = { path = "../../api/renzora_ui_api" }
+# The built-in effect a UI element's Particles section starts from.
+renzora_particles_api = { path = "../../api/renzora_particles_api" }
+bevy = { workspace = true }
+renzora_ui = { path = ".." }
+renzora_undo = { path = "../../renzora_undo" }
+image = { version = "0.25", default-features = false }
+
+[lints]
+workspace = true
+
+# The plugins this crate declares. Read by `cargo renzora sync`, which
+# links the crate into the engine and installs each one from the generated
+# plugin lists; nothing in the crate's own code is involved.
+[[package.metadata.renzora.plugin]]
+type = "HuiEditorBundlePlugin"
+scope = "Editor"
+[[package.metadata.renzora.plugin]]
+type = "game_ui::GameUiEditorPlugin"
+scope = "Editor"

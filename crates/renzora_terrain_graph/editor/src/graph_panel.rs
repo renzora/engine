@@ -19,16 +19,16 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::UiCursor;
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::UiCursor;
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     comment_search_entry, graph_comment_view, graph_node_view, graph_wire_view, node_graph_view, search_menu, GraphEdit,
     HoverTooltip, NodeGraphView, SearchEntry, TooltipAnchorAbove,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 use renzora_terrain_graph::catalog::{categories, node_def, NodeDef, PinKind, NODES};
 use renzora_terrain_graph::format::GraphComment;
 
@@ -263,7 +263,7 @@ pub fn tool_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, labe
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new(tip),
             Name::new("terrain-graph-tool"),
         ))
@@ -272,14 +272,14 @@ pub fn tool_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, labe
         let hot = matches!(w.get::<UiInteraction>(btn), Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed));
         match (primary, hot) {
             (true, false) => rgb(accent()),
-            (true, true) => renzora_ember::theme::mix(accent(), text_primary(), 0.15),
+            (true, true) => renzora_ui::theme::mix(accent(), text_primary(), 0.15),
             (false, true) => rgb(hover_bg()),
             (false, false) => Color::NONE,
         }
     });
     let icon_color = if primary { on_accent() } else if label.is_some() { accent() } else { text_muted() };
     let glyph = icon_text(commands, &fonts.phosphor, icon, icon_color, 14.0);
-    commands.entity(glyph).insert(renzora_ember::interaction::PASS_THROUGH);
+    commands.entity(glyph).insert(renzora_ui::interaction::PASS_THROUGH);
     let mut kids = vec![glyph];
     if let Some(label) = label {
         let t = commands
@@ -287,7 +287,7 @@ pub fn tool_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, labe
                 Text::new(label),
                 ui_font(&fonts.ui, 12.0),
                 TextColor(rgb(if primary { on_accent() } else { text_primary() })),
-                renzora_ember::interaction::PASS_THROUGH,
+                renzora_ui::interaction::PASS_THROUGH,
             ))
             .id();
         kids.push(t);
@@ -677,7 +677,7 @@ pub struct TerrainGraphPanel;
 
 impl Plugin for TerrainGraphPanel {
     fn build(&self, app: &mut App) {
-        use renzora_ember::panel::RegisterPanelContent;
+        use renzora_ui::panel::RegisterPanelContent;
         app.register_panel_content(PANEL, false, build).systems(
             Update,
             (toolbar_click, view_op_click, add_node_open, context_menu_open, fit_on_switch, graph_sync)

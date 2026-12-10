@@ -163,7 +163,7 @@ pub const CAPABILITIES: &[Capability] = &[
         // `is_editor_process()`, so a game could never show it — it was simply
         // linked in regardless.
         //
-        // `editor_tools` is the same story one crate over: `renzora_ember`
+        // `editor_tools` is the same story one crate over: `renzora_ui`
         // depended on `arboard` and on the `image` decoder stack (plus `moxcms`)
         // for its code editor and file-browser thumbnails, non-optionally, so a
         // shipped game carried both. Nothing a game renders goes through either.
@@ -802,7 +802,7 @@ pub const CAPABILITIES: &[Capability] = &[
         section: "ui",
         label: "User interface",
         help: "The whole UI layer: bevy_ui, bevy_ui_render, bevy_ui_widgets, bevy_text and the \
-               `renzora_ember` widget framework. Turning it off also drops the text-shaping stack \
+               `renzora_ui` widget framework. Turning it off also drops the text-shaping stack \
                behind bevy_text — parley, swash, harfrust, fontique, skrifa, read-fonts — which is \
                several MB of pure dead weight for a game that draws no text. Only for a game with \
                no on-screen UI at all; keeping Game UI or 3D text brings it back.",
@@ -1159,11 +1159,13 @@ fn detection_types(id: &str) -> &'static [&'static str] {
         // node, a font. Without these a game whose whole UI came from its
         // script exported with `bevy_ui` and `bevy_text` stripped and failed
         // to compile.
+        // `renzora_ember` is the UI crate's name before 2026-12-10, which a
+        // scene saved earlier still carries until it is saved again.
         "ui" => &[
-            "bevy_ui::", "renzora_ember::", "UiCanvas", "bevy::ui::", "bevy::text::",
+            "bevy_ui::", "renzora_ui::", "renzora_ember::", "UiCanvas", "bevy::ui::", "bevy::text::",
             "Node {", "Node::default()", "ImageNode", "Text::new(", "TextFont", "UiRect::",
         ],
-        "game_ui" => &["renzora_ember::game_ui", "UiCanvas", "HtmlTemplatePath"],
+        "game_ui" => &["renzora_ui::game_ui", "renzora_ember::game_ui", "UiCanvas", "HtmlTemplatePath"],
 
         // ── Heavy UI widgets ─────────────────────────────────────────────────
         //
@@ -1615,7 +1617,7 @@ pub fn disabled_runtime_features(state: &HashMap<String, bool>) -> Vec<String> {
     // the UI tree that still pulled `bevy_text`, so a UI-stripped runtime had to
     // drop it too. It is a native plugin now, and the glyph machinery it shares
     // with the UI emitter is the `renzora_text_mesh` crate, which only
-    // `renzora_ember` (and `renzora_sdk`, see `strip_sdk_layers`) depends on, and
+    // `renzora_ui` (and `renzora_sdk`, see `strip_sdk_layers`) depends on, and
     // ember is already gone when UI is off. The dependency is expressed in the
     // manifests now, so there is nothing to enforce here.
     //
@@ -2154,7 +2156,7 @@ mod tests {
             &[
                 ("scenes/main.bsn", "entity 1 {\n bevy_ecs::name::Name: \"root\",\n}\n"),
                 ("scripts/hud.lua", "function on_draw(g)\n  g:circle(10, 10, 5)\nend\n"),
-                ("ui/hud.html", "<node canvas width=\"300px\" height=\"300px\"></node>\n"),
+                ("ui/hud.html", "<canvas width=\"300px\" height=\"300px\"></canvas>\n"),
             ],
         );
         let s = p.state();

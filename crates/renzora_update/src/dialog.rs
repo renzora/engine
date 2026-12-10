@@ -9,13 +9,13 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text, bind_text_color, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{overlay_sized, scroll_view};
-use renzora_ember::{UiInteraction, UiInteractionReactions};
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text, bind_text_color, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{overlay_sized, scroll_view};
+use renzora_ui::{UiInteraction, UiInteractionReactions};
 
 use crate::UpdateState;
 
@@ -132,7 +132,7 @@ where
     F: for<'w> Fn(&Rx<'w>) -> &'static str + Send + Sync + 'static,
 {
     bind_with(commands, target, name, |world, e, n| {
-        let ch = renzora_ember::phosphor_map::icon_glyph(n).unwrap_or('\u{E4C6}');
+        let ch = renzora_ui::phosphor_map::icon_glyph(n).unwrap_or('\u{E4C6}');
         if let Some(mut t) = world.get_mut::<Text>(e) {
             t.0 = ch.to_string();
         }
@@ -715,7 +715,7 @@ fn pill(
             BackgroundColor(rgb(section_bg())),
             UiInteraction::default(),
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let ic = icon_text(commands, &fonts.phosphor, icon, text_primary(), 12.0);
@@ -765,7 +765,7 @@ fn channel_chip(
             UiInteraction::default(),
             BLOCK,
             ChannelBtn(pref),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     bind_bg(commands, chip, move |w| {
@@ -911,7 +911,7 @@ fn version_row(
             UiInteraction::default(),
             BLOCK,
             VersionRow(tag.to_string()),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
 
@@ -1010,8 +1010,8 @@ fn dev_mode_row(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         })
         .id();
 
-    let sw = renzora_ember::widgets::toggle_switch(commands, false);
-    renzora_ember::reactive::tracked::bind_2way(
+    let sw = renzora_ui::widgets::toggle_switch(commands, false);
+    renzora_ui::reactive::tracked::bind_2way(
         commands,
         sw,
         |w| {

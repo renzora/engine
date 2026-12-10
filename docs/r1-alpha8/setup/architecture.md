@@ -33,7 +33,7 @@ The default `dynamic_linking` feature of `renzora_app` makes the two sides agree
 | Shared image | Holds |
 |---|---|
 | `bevy_dylib` | Bevy |
-| `renzora_dylib` (`crates/shared/renzora_dylib`) | the contract layers, and under its `ui` feature the UI framework (`renzora_ember`) |
+| `renzora_dylib` (`crates/shared/renzora_dylib`) | the contract layers, and under its `ui` feature the UI framework (`renzora_ui`) |
 
 The second one matters as much as the first, and it fails quietly when it goes wrong. The contract crates own the translation table, the Console buffers, the HTTP queue and the asset loader; ember owns the theme palette, the stylesheet and the UI font scale. A module that privately links its own copy gets its own set of all of these, and every one of them then fails **silently**: the whole UI renders raw translation keys (`menu.file`, `common.settings`) and nothing is logged, because a missing translation is not an error. So a loadable image must have every shared image in its link graph; `renzora_editor` depends on `renzora_dylib` for exactly that side effect. Crates that hold no process-global state may be linked into both sides freely.
 

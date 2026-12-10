@@ -53,9 +53,9 @@ use bevy::prelude::*;
 use renzora_viewport_api::ViewportSettings;
 use renzora_project_api::PlayModeState;
 use renzora_editor_framework::EditorSelection;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_display, bind_text};
-use renzora_ember::theme::{panel_bg, rgb, text_muted, text_primary};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_display, bind_text};
+use renzora_ui::theme::{panel_bg, rgb, text_muted, text_primary};
 use renzora_terrain::data::{TerrainChunkData, TerrainData};
 
 /// How often the geometry totals are recounted. Fast enough that adding a model
@@ -192,7 +192,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
 /// numbers are the entire point.
 fn stat_row<F>(commands: &mut Commands, fonts: &EmberFonts, label: &str, value: F) -> Entity
 where
-    F: for<'w> Fn(&renzora_ember::reactive::Rx<'w>) -> String + Send + Sync + 'static,
+    F: for<'w> Fn(&renzora_ui::reactive::Rx<'w>) -> String + Send + Sync + 'static,
 {
     let row = commands
         .spawn((
@@ -227,14 +227,14 @@ where
     row
 }
 
-fn stats<T>(w: &renzora_ember::reactive::Rx, f: impl Fn(&ViewportStats) -> T) -> T
+fn stats<T>(w: &renzora_ui::reactive::Rx, f: impl Fn(&ViewportStats) -> T) -> T
 where
     T: Default,
 {
     w.get_resource::<ViewportStats>().map(f).unwrap_or_default()
 }
 
-fn terrain_stats(w: &renzora_ember::reactive::Rx) -> Option<TerrainStats> {
+fn terrain_stats(w: &renzora_ui::reactive::Rx) -> Option<TerrainStats> {
     w.get_resource::<ViewportStats>().and_then(|s| s.terrain)
 }
 

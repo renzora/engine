@@ -20,7 +20,7 @@ pub(crate) fn add_runtime_plugins(app: &mut App) {
     #[cfg(feature = "localization")]
     app.add_plugins(renzora_lang::LangPlugin::default());
     #[cfg(feature = "ui")]
-    app.add_plugins(renzora_ember::EmberRuntimePlugin::default());
+    app.add_plugins(renzora_ui::EmberRuntimePlugin::default());
     #[cfg(feature = "animation")]
     app.add_plugins(renzora_animation::AnimationPlugin::default());
     #[cfg(feature = "antialiasing")]
@@ -43,12 +43,6 @@ pub(crate) fn add_runtime_plugins(app: &mut App) {
     app.add_plugins(renzora_distance_fog::DistanceFogPlugin::default());
     #[cfg(feature = "dof")]
     app.add_plugins(renzora_dof::DepthOfFieldPlugin::default());
-    #[cfg(feature = "ui")]
-    #[cfg(feature = "game_ui")]
-    app.add_plugins(renzora_ember::game_ui::GameUiPlugin::default());
-    #[cfg(feature = "ui")]
-    #[cfg(feature = "game_ui")]
-    app.add_plugins(renzora_ember::markup::MarkupPlugin::default());
     #[cfg(feature = "environment_map")]
     app.add_plugins(renzora_environment_map::EnvironmentMapPlugin::default());
     #[cfg(feature = "forward_decal")]
@@ -105,6 +99,12 @@ pub(crate) fn add_runtime_plugins(app: &mut App) {
     #[cfg(feature = "tilemap")]
     app.add_plugins(renzora_tilemap::TilemapPlugin::default());
     app.add_plugins(renzora_tonemapping::TonemappingPlugin::default());
+    #[cfg(feature = "ui")]
+    #[cfg(feature = "game_ui")]
+    app.add_plugins(renzora_ui::game_ui::GameUiPlugin::default());
+    #[cfg(feature = "ui")]
+    #[cfg(feature = "game_ui")]
+    app.add_plugins(renzora_ui::markup::MarkupPlugin::default());
     #[cfg(feature = "virtual_geometry")]
     app.add_plugins(renzora_virtual_geometry::VirtualGeometryPlugin::default());
     #[cfg(feature = "volumetric_fog")]

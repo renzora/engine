@@ -14,13 +14,13 @@ use bevy::prelude::*;
 use bevy::ui::FlexWrap;
 
 use renzora_editor_framework::MaterialThumbnailRegistry;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::keyed_list_tokened;
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::{accent, border, hover_bg, popup_bg, rgb, text_muted, text_primary};
-use renzora_ember::widgets::{text_input, HoverTint, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::keyed_list_tokened;
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::{accent, border, hover_bg, popup_bg, rgb, text_muted, text_primary};
+use renzora_ui::widgets::{text_input, HoverTint, HoverTooltip};
+use renzora_ui::UiInteraction;
 
 use super::drop::bind_material;
 use super::index::MaterialIndex;
@@ -60,7 +60,7 @@ pub(crate) struct MatPickerPanel;
 
 /// The field that slides its picker tray open, and the two things it drives.
 ///
-/// Deliberately not ember's [`Popup`](renzora_ember::widgets::Popup): that's for
+/// Deliberately not ember's [`Popup`](renzora_ui::widgets::Popup): that's for
 /// panels that *float*, and its positioning system pins one with `top: 100%`,
 /// which on an in-flow node offsets it by its own height rather than anchoring
 /// it under the trigger.
@@ -385,7 +385,7 @@ fn picker_tile(commands: &mut Commands, fonts: &EmberFonts, entity: Entity, rel:
 }
 
 fn bind_search(commands: &mut Commands, input: Entity) {
-    use renzora_ember::widgets::bind_text_input;
+    use renzora_ui::widgets::bind_text_input;
     bind_text_input(
         commands,
         input,
@@ -496,7 +496,7 @@ fn set_caret(texts: &mut Query<&mut Text>, caret: Entity, open: bool) {
 
 /// Repoint an existing icon entity at another phosphor glyph, by name.
 fn set_glyph(texts: &mut Query<&mut Text>, icon: Entity, name: &str) {
-    let Some(glyph) = renzora_ember::phosphor_map::icon_glyph(name) else { return };
+    let Some(glyph) = renzora_ui::phosphor_map::icon_glyph(name) else { return };
     if let Ok(mut text) = texts.get_mut(icon) {
         let want = glyph.to_string();
         if text.0 != want {
@@ -526,7 +526,7 @@ pub(super) fn close_pickers(world: &mut World) {
             }
             node.display = Display::None;
         }
-        if let Some(glyph) = renzora_ember::phosphor_map::icon_glyph("caret-down") {
+        if let Some(glyph) = renzora_ui::phosphor_map::icon_glyph("caret-down") {
             if let Some(mut text) = world.get_mut::<Text>(caret) {
                 *text = Text::new(glyph.to_string());
             }

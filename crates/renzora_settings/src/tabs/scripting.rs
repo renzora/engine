@@ -3,8 +3,8 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::EditorSettings;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::section;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::section;
 
 use crate::lang::tr;
 use crate::rows::{ctl_toggle, settings_row};

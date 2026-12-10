@@ -108,6 +108,20 @@ pub(crate) fn register(app: &mut App) {
             spawn: |w| spawn(w, "Burst", Shape2d { kind: Shape2dKind::Star, sides: 12, star_depth: 0.72, ..default() }),
         },
         Shape2dEntry {
+            id: "pie",
+            name: "Pie Slice",
+            icon: "chart-pie",
+            spawn: |w| spawn(w, "Pie Slice", Shape2d { kind: Shape2dKind::Arc, arc_sweep: 270.0, ..default() }),
+        },
+        Shape2dEntry {
+            id: "arc",
+            name: "Arc",
+            icon: "circle-notch",
+            spawn: |w| {
+                spawn(w, "Arc", Shape2d { kind: Shape2dKind::Arc, arc_start: -120.0, arc_sweep: 240.0, arc_inner: 0.75, ..default() })
+            },
+        },
+        Shape2dEntry {
             id: "banner",
             name: "Slanted Banner",
             icon: "parallelogram",

@@ -19,16 +19,16 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_animation_api::{euler_slope_of_quat_tangent, quat_to_euler_deg, wrap_deg_near, ChannelSpline, Interp, KeyMode, TrackValue};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text_color};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{timeline_ticks, HoverTooltip, LANE_INSET};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text_color};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{timeline_ticks, HoverTooltip, LANE_INSET};
+use renzora_ui::UiInteraction;
 
 use crate::AnimationEditorState;
 

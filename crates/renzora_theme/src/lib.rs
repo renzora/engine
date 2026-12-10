@@ -564,7 +564,7 @@ pub struct ThemeFonts {
 /// path is relative to the theme folder. A surface with an image but no
 /// `[effects]` shader just displays the image (cover-fit); a surface with both
 /// lets the shader sample the image. Empty = no image for that surface. Surface
-/// names match `renzora_ember::widgets::ThemeSurface`.
+/// names match `renzora_ui::widgets::ThemeSurface`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThemeImages {
@@ -585,7 +585,7 @@ pub struct ThemeEffects {
     /// Per-surface shader: a WGSL file relative to the theme folder, painted on
     /// that surface. Different surfaces can run different effects at once. Empty =
     /// that surface has no effect. Surface names match
-    /// `renzora_ember::widgets::ThemeSurface`.
+    /// `renzora_ui::widgets::ThemeSurface`.
     pub top_bar: String,
     pub doc_tabs: String,
     pub status_bar: String,

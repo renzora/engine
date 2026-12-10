@@ -18,12 +18,12 @@
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::UiInteraction;
 
 use crate::releases::{ReleaseEntry, ReleaseFeed, RELEASES_URL};
 

@@ -34,8 +34,6 @@ pub(crate) fn add_editor_plugins(app: &mut App) {
     app.add_plugins(renzora_context_menu::ContextMenuPlugin::default());
     app.add_plugins(renzora_distance_fog_editor::DistanceFogEditorPlugin::default());
     app.add_plugins(renzora_dof_editor::DepthOfFieldEditorPlugin::default());
-    app.add_plugins(renzora_ember_editor::HuiEditorBundlePlugin::default());
-    app.add_plugins(renzora_ember_editor::game_ui::GameUiEditorPlugin::default());
     app.add_plugins(renzora_engine_editor::EngineEditorPlugin::default());
     app.add_plugins(renzora_environment_map_editor::EnvironmentMapEditorPlugin::default());
     app.add_plugins(renzora_export::ExportPlugin::default());
@@ -82,6 +80,8 @@ pub(crate) fn add_editor_plugins(app: &mut App) {
     app.add_plugins(renzora_theme_status::ThemeStatusPlugin::default());
     app.add_plugins(renzora_tilemap_editor::TilemapEditorPlugin::default());
     app.add_plugins(renzora_tonemapping_editor::TonemappingEditorPlugin::default());
+    app.add_plugins(renzora_ui_editor::HuiEditorBundlePlugin::default());
+    app.add_plugins(renzora_ui_editor::game_ui::GameUiEditorPlugin::default());
     app.add_plugins(renzora_undo::UndoPlugin::default());
     app.add_plugins(renzora_update::UpdatePlugin::default());
     app.add_plugins(renzora_viewport::ViewportPlugin::default());

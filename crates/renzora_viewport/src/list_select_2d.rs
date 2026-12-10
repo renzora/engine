@@ -10,8 +10,8 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use renzora_editor_framework::EditorSelection;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{menu_item, screen_menu_flip};
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{menu_item, screen_menu_flip};
 use renzora_project_api::{InputFocusState, PlayModeState};
 use renzora_scene_api::{EditorLocked, HideInHierarchy, Node2d};
 use renzora_viewport_api::{ViewportSettings, ViewportState, ViewportView};

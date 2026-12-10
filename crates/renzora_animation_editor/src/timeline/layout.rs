@@ -16,7 +16,7 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
 
-use renzora_ember::widgets::EmberTextInput;
+use renzora_ui::widgets::EmberTextInput;
 
 use crate::AnimationEditorState;
 

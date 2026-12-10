@@ -11,13 +11,13 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::icon_menu_button;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::icon_menu_button;
+use renzora_ui::UiInteraction;
 
 use crate::overlay::{ExportOverlayState, PackagingMode};
 use crate::templates::{Platform, TemplateManager};
@@ -101,7 +101,7 @@ pub(super) fn build_sidebar(commands: &mut Commands, fonts: &EmberFonts) -> Enti
     // Scrolled, because the list is unbounded. `scroll_view`'s wrapper already
     // flex-grows with a zero basis, so it takes exactly the height left over
     // after the header above and the actions below.
-    let list_scroll = renzora_ember::widgets::scroll_view(commands, list);
+    let list_scroll = renzora_ui::widgets::scroll_view(commands, list);
     commands.entity(col).add_child(list_scroll);
 
     // Empty state. A project with no presets shows nothing at all otherwise.

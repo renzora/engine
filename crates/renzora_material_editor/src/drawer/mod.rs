@@ -35,7 +35,7 @@ use bevy::prelude::*;
 
 use renzora_project_api::CurrentProject;
 use renzora_editor_framework::{AppEditorExt, SplashState};
-use renzora_ember::reactive::Rx;
+use renzora_ui::reactive::Rx;
 
 use renzora_shader::material::codegen::{MaterialParam, ParamKind};
 use renzora_shader::material::graph::MaterialGraph;

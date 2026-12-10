@@ -15,18 +15,18 @@ use bevy::window::SystemCursorIcon;
 use std::sync::Arc;
 
 use renzora_editor_framework::{EditorCommands, ToolActiveStyle, ToolEntry};
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_glyph, EmberFonts};
-use renzora_ember::theme::{rgb, text_primary};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_glyph, EmberFonts};
+use renzora_ui::theme::{rgb, text_primary};
+use renzora_ui::UiInteraction;
 use renzora_theme::ThemeManager;
 
 /// Toolbar button metrics. Aliases rather than their own numbers: the UI editor
 /// builds the same strip, and when both crates held their own copy they drifted
 /// into two visibly different toolbars. One definition, in
-/// `renzora_ember::widgets::toolbar`.
-pub(crate) use renzora_ember::widgets::TOOLBAR_BTN as SIDE_BTN;
-pub(crate) use renzora_ember::widgets::TOOLBAR_ICON as SIDE_ICON;
+/// `renzora_ui::widgets::toolbar`.
+pub(crate) use renzora_ui::widgets::TOOLBAR_BTN as SIDE_BTN;
+pub(crate) use renzora_ui::widgets::TOOLBAR_ICON as SIDE_ICON;
 
 /// A registry-backed tool button: carries the predicates/activator so the
 /// per-frame systems can highlight, show/hide, and fire it.
@@ -109,7 +109,7 @@ pub(crate) fn tool_button(
                 activate: entry.activate.clone(),
             },
             HoverCursor(SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(entry.tooltip),
+            renzora_ui::widgets::HoverTooltip::new(entry.tooltip),
             Name::new(format!("vp-tool:{}", entry.id)),
         ))
         .id();
@@ -119,7 +119,7 @@ pub(crate) fn tool_button(
 
 /// A vertical rule between sections of the horizontal tool strip.
 pub(crate) fn tool_separator(commands: &mut Commands) -> Entity {
-    let sep = renzora_ember::widgets::toolbar_separator(commands);
+    let sep = renzora_ui::widgets::toolbar_separator(commands);
     commands.entity(sep).insert(Name::new("vp-tool-sep"));
     sep
 }

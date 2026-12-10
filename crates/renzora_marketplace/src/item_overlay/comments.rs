@@ -3,14 +3,14 @@
 use bevy::prelude::*;
 
 use crate::auth::marketplace::AssetComment;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::KeyedSnapshot;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display, bind_text, bind_text_color};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{accent_button, text_input, EmberForm};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::KeyedSnapshot;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display, bind_text, bind_text_color};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{accent_button, text_input, EmberForm};
+use renzora_ui::UiInteraction;
 
 use super::{
     note_snapshot, signed_in, ItemCommentInput, ItemOverlay, ItemPostBtn, StarBtn, GOLD, HUE_STORE,
@@ -50,7 +50,7 @@ pub(super) fn build_rating_row(commands: &mut Commands, fonts: &EmberFonts) -> E
                 },
                 UiInteraction::default(),
                 StarBtn(i),
-                renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
                 Name::new("item-star"),
             ))
             .id();

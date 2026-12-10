@@ -104,6 +104,43 @@ pub fn dispatch_fixed_hooks(world: &mut World) {
     }
 }
 
+/// Ask every Rust script that has a draw surface to paint it.
+///
+/// Its own system, in `ScriptingSet::DebugDraw`, so **after**
+/// `ScriptingSet::ScriptExecution` (the sets are chained): the Lua
+/// executor publishes its frame's draw lists there by replacing the whole
+/// `ScriptDrawBuffer` map (immediate mode), with an empty list for every
+/// entity with a surface whose script it does not draw, `.rs` included. Called
+/// before that, as it once was from [`dispatch_hooks`], a Rust script's picture
+/// was wiped every frame and its canvas stayed blank. Painting last keeps the
+/// replace, so a Lua canvas that stops drawing still empties.
+///
+/// Only for entities that actually have a surface. The UI renderer publishes
+/// those sizes; a script with no canvas would otherwise paint into a buffer
+/// nothing drains. Same rule the Lua path applies.
+pub fn dispatch_draw_hooks(world: &mut World) {
+    let surfaces: Vec<(Entity, Vec2)> = world
+        .get_resource::<renzora_scripting_api::ScriptDrawSurfaces>()
+        .map(|s| s.per_entity.iter().map(|(e, v)| (*e, *v)).collect())
+        .unwrap_or_default();
+    if surfaces.is_empty() {
+        return;
+    }
+    let attached = attached(world);
+    for (entity, size) in surfaces {
+        // Only if this entity runs a Rust script with hooks: the surface map
+        // is shared with the Lua path and holds its canvases too.
+        let Some((name, f)) = attached
+            .iter()
+            .find(|(e, _)| *e == entity)
+            .and_then(|(_, name)| hook_fn(world, name).map(|f| (name.clone(), f)))
+        else {
+            continue;
+        };
+        call(world, entity, &name, f, &ScriptHook::Draw { width: size.x, height: size.y });
+    }
+}
+
 /// Fire `Ready` once per `(entity, script)`, then broadcast the frame's events.
 pub fn dispatch_hooks(world: &mut World) {
     let attached = attached(world);
@@ -131,37 +168,6 @@ pub fn dispatch_hooks(world: &mut World) {
         let live: HashSet<Entity> = attached.iter().map(|(e, _)| *e).collect();
         let mut readied = world.resource_mut::<ReadiedScripts>();
         readied.0.retain(|(e, _)| live.contains(e));
-    }
-
-    // ── Draw ────────────────────────────────────────────────────────────────
-    //
-    // Per-entity, and only for entities that actually have a surface. The UI
-    // renderer publishes those sizes; a script with no canvas would otherwise
-    // paint into a buffer nothing drains. Same rule the Lua path applies.
-    let surfaces: Vec<(Entity, Vec2)> = world
-        .get_resource::<renzora_scripting_api::ScriptDrawSurfaces>()
-        .map(|s| s.per_entity.iter().map(|(e, v)| (*e, *v)).collect())
-        .unwrap_or_default();
-    for (entity, size) in surfaces {
-        // Only if this entity runs a Rust script with hooks — the surface map
-        // is shared with the Lua path and holds its canvases too.
-        let Some((name, f)) = attached
-            .iter()
-            .find(|(e, _)| *e == entity)
-            .and_then(|(_, name)| hook_fn(world, name).map(|f| (name.clone(), f)))
-        else {
-            continue;
-        };
-        call(
-            world,
-            entity,
-            &name,
-            f,
-            &ScriptHook::Draw {
-                width: size.x,
-                height: size.y,
-            },
-        );
     }
 
     // ── Broadcast events ────────────────────────────────────────────────────

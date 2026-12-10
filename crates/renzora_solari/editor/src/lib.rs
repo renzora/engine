@@ -322,7 +322,7 @@ pub struct SolariEditorPlugin;
 impl Plugin for SolariEditorPlugin {
     fn build(&self, app: &mut App) {
         use renzora_shell_api::RenzoraShellExt;
-        use renzora_ember::panel::RegisterPanelContent;
+        use renzora_ui::panel::RegisterPanelContent;
 
         info!("[editor] SolariEditorPlugin");
         app.register_inspector(solari_inspector_entry());

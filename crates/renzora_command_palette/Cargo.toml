@@ -7,7 +7,7 @@ edition = "2021"
 renzora_shell_api = { path = "../api/renzora_shell_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 bevy = { workspace = true }
 # The palette is local-only now. Its remote tabs (docs / forum / users / feed /
 # courses / marketplace) queried renzora.com through the auth API client and went

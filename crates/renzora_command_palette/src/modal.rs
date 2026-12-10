@@ -10,12 +10,12 @@ use bevy::prelude::*;
 
 use renzora_shell_api::keybindings::KeyBindings;
 use renzora_editor_framework::{EditorCommands, ShortcutRegistry, SplashState, ToolbarRegistry};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::UiInteraction;
-use renzora_ember::reactive::tracked::bind_bg;
-use renzora_ember::theme::{accent, border, hover_bg, popup_bg, rgb, text_muted, text_primary};
-use renzora_ember::widgets::{bind_text_input, scroll_area, text_input, EmberTextInput, OverlaySurface};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::UiInteraction;
+use renzora_ui::reactive::tracked::bind_bg;
+use renzora_ui::theme::{accent, border, hover_bg, popup_bg, rgb, text_muted, text_primary};
+use renzora_ui::widgets::{bind_text_input, scroll_area, text_input, EmberTextInput, OverlaySurface};
 
 use crate::{collect_items, filter_items, CommandPaletteState, PaletteTab};
 
@@ -124,7 +124,7 @@ fn spawn_palette(commands: &mut Commands, fonts: &EmberFonts) {
             GlobalZIndex(9500),
             BLOCK,
             UiInteraction::default(),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             OverlaySurface,
             PaletteOverlay { sig: None },
             PaletteBackdrop,

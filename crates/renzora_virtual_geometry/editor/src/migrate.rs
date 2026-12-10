@@ -27,8 +27,8 @@ use renzora_log_api::{console_info, console_warn};
 use renzora_project_api::project_files::is_ignored;
 use renzora_scene_api::AssetPathChanged;
 use renzora_project_api::{ConvertModelsRequested, CurrentProject};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::UiInteraction;
 use renzora_rvg::bake::{convert_to_model, find_models, Converted};
 
 use crate::converter::Converter;
@@ -191,7 +191,7 @@ fn finish_scan(world: &mut World, root: &Path) {
     }
     let mut commands = world.commands();
     let (dialog, buttons) =
-        renzora_ember::widgets::confirm_dialog(&mut commands, &fonts, "Convert Models to RVG", body, 480.0, 300.0, &["Cancel", "Convert"]);
+        renzora_ui::widgets::confirm_dialog(&mut commands, &fonts, "Convert Models to RVG", body, 480.0, 300.0, &["Cancel", "Convert"]);
     if let [cancel, confirm] = buttons[..] {
         commands.entity(cancel).insert(ConvertCancel);
         commands.entity(confirm).insert(ConvertConfirm);

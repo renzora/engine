@@ -28,9 +28,9 @@
 use bevy::prelude::*;
 
 use renzora_viewport_api::ViewportSettings;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::{UiInteraction, UiInteractionReactions};
+use renzora_ui::font::EmberFonts;
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::{UiInteraction, UiInteractionReactions};
 
 pub(crate) mod actions;
 pub(crate) mod camera;
@@ -124,7 +124,7 @@ fn gap(commands: &mut Commands, w: f32) -> Entity {
 ///
 /// The return is a `Vec` of *groups* rather than one row because that bar folds
 /// what it can't fit into a caret dropdown (see
-/// [`renzora_ember::widgets::overflow_row`]), and a group is the unit that
+/// [`renzora_ui::widgets::overflow_row`]), and a group is the unit that
 /// folds. Grouping keeps clusters that are read together — the three snap pills,
 /// the four display dropdowns — from being split across the fold.
 pub(crate) fn header_groups(
@@ -317,11 +317,11 @@ pub(crate) fn build_history_actions(commands: &mut Commands, fonts: &EmberFonts)
 /// widget by component, so moving them into the viewport changes nothing about
 /// how they behave.
 pub(crate) fn build_side_toolbar(commands: &mut Commands, fonts: &EmberFonts, slot: usize) -> Entity {
-    // The shared editor toolbar strip — see `renzora_ember::widgets::toolbar`
+    // The shared editor toolbar strip — see `renzora_ui::widgets::toolbar`
     // for what it is and why the numbers live there rather than here. It sits
     // *above* the rendered scene rather than over it, so a two-line toolbar
     // costs the view nothing.
-    let bar = renzora_ember::widgets::toolbar_bar(commands, "vp-toolbar");
+    let bar = renzora_ui::widgets::toolbar_bar(commands, "vp-toolbar");
     commands
         .entity(bar)
         .insert(Name::new("vp-side-toolbar"));
@@ -380,7 +380,7 @@ pub(crate) fn build_side_toolbar(commands: &mut Commands, fonts: &EmberFonts, sl
     // The shell's Play control. Primary viewport only, so a 4-way split doesn't
     // sprout four Play buttons.
     let play = (slot == 0)
-        .then(|| renzora_ember::toolbar::build_viewport_tool_trailing(commands, fonts))
+        .then(|| renzora_ui::toolbar::build_viewport_tool_trailing(commands, fonts))
         .filter(|t| !t.is_empty())
         .map(|trailing| {
             let holder = commands
@@ -409,7 +409,7 @@ pub(crate) fn build_side_toolbar(commands: &mut Commands, fonts: &EmberFonts, sl
         // terrain brush settings are the first. They're ordinary arrangement
         // groups, so they drag and persist like the built-in ones, and each
         // hides itself when its tool isn't active.
-        groups.extend(renzora_ember::toolbar::build_viewport_tool_groups(
+        groups.extend(renzora_ui::toolbar::build_viewport_tool_groups(
             commands, fonts,
         ));
     }
@@ -418,7 +418,7 @@ pub(crate) fn build_side_toolbar(commands: &mut Commands, fonts: &EmberFonts, sl
         groups.len() - 1
     });
     groups.push((view_group, "viewport"));
-    let holders = renzora_ember::widgets::arrange_row_items(commands, fonts, bar, &groups);
+    let holders = renzora_ui::widgets::arrange_row_items(commands, fonts, bar, &groups);
 
     // The right-hand cluster: the shading dropdown, then Maximize hard against the
     // edge. It floats to the right, outside the arrangement.
@@ -466,7 +466,7 @@ pub(crate) fn build_side_toolbar(commands: &mut Commands, fonts: &EmberFonts, sl
     commands.entity(bar).add_children(&[right]);
     // Hidden with the rest of the toolbar while the game runs. It's a child of
     // the bar rather than of a holder, so the loop below doesn't cover it.
-    renzora_ember::reactive::tracked::bind_display(commands, right, |w| {
+    renzora_ui::reactive::tracked::bind_display(commands, right, |w| {
         !w.get_resource::<renzora_project_api::PlayModeState>()
             .map(|p| p.is_in_play_mode())
             .unwrap_or(false)
@@ -485,7 +485,7 @@ pub(crate) fn build_side_toolbar(commands: &mut Commands, fonts: &EmberFonts, sl
         if Some(i) == play_at {
             continue;
         }
-        renzora_ember::reactive::tracked::bind_display(commands, *holder, |w| {
+        renzora_ui::reactive::tracked::bind_display(commands, *holder, |w| {
             !w.get_resource::<renzora_project_api::PlayModeState>()
                 .map(|p| p.is_in_play_mode())
                 .unwrap_or(false)
@@ -526,7 +526,7 @@ fn header_visuals_stale(
 
 #[allow(clippy::type_complexity)]
 fn display_visuals_stale(
-    triggers: Query<(), (With<display::DisplayTrigger>, Or<(Changed<UiInteraction>, Changed<renzora_ember::widgets::Popup>)>)>,
+    triggers: Query<(), (With<display::DisplayTrigger>, Or<(Changed<UiInteraction>, Changed<renzora_ui::widgets::Popup>)>)>,
     options: Query<(), (With<display::DisplayOption>, Changed<UiInteraction>)>,
 ) -> bool {
     !triggers.is_empty() || !options.is_empty()
@@ -543,7 +543,7 @@ fn panel_buttons_stale(
 #[allow(clippy::type_complexity)]
 fn shape_menu_stale(
     theme: Option<Res<renzora_theme::ThemeManager>>,
-    trigger: Query<(), (With<shapes::ShapeMenuTrigger>, Or<(Changed<UiInteraction>, Changed<renzora_ember::widgets::Popup>)>)>,
+    trigger: Query<(), (With<shapes::ShapeMenuTrigger>, Or<(Changed<UiInteraction>, Changed<renzora_ui::widgets::Popup>)>)>,
     rows: Query<(), (With<shapes::ShapeSpawn>, Changed<UiInteraction>)>,
 ) -> bool {
     theme.is_some_and(|t| t.is_changed()) || !trigger.is_empty() || !rows.is_empty()
@@ -560,7 +560,7 @@ struct PrimaryToolbarRow;
 
 /// Keep the toolbar's arrangement and the persisted setting in step, both ways.
 ///
-/// Dragging a group publishes a new [`ArrangeOrder`](renzora_ember::widgets::ArrangeOrder)
+/// Dragging a group publishes a new [`ArrangeOrder`](renzora_ui::widgets::ArrangeOrder)
 /// on the row; that goes into `ViewportSettings`, which
 /// `persistence::save_on_change` writes to `project.toml`. Loading a project
 /// applies the saved list back onto the row, which reorders itself to match. Both
@@ -568,7 +568,7 @@ struct PrimaryToolbarRow;
 /// other's change detection.
 fn sync_toolbar_order(
     mut settings: ResMut<ViewportSettings>,
-    mut rows: Query<&mut renzora_ember::widgets::ArrangeOrder, With<PrimaryToolbarRow>>,
+    mut rows: Query<&mut renzora_ui::widgets::ArrangeOrder, With<PrimaryToolbarRow>>,
 ) {
     let Ok(mut order) = rows.single_mut() else {
         return;
@@ -634,7 +634,7 @@ pub(crate) fn register(app: &mut App) {
                 in_state(SplashState::Editor).and_then(
                     resource_exists_and_changed::<ViewportSettings>
                         .or_eager(modes_changed)
-                        .or_eager(any_match_filter::<Changed<renzora_ember::widgets::EmberDropdownOption>>),
+                        .or_eager(any_match_filter::<Changed<renzora_ui::widgets::EmberDropdownOption>>),
                 ),
             ),
             display::display_option_click.in_set(UiInteractionReactions),
@@ -645,7 +645,7 @@ pub(crate) fn register(app: &mut App) {
                 in_state(SplashState::Editor).and_then(
                     resource_changed::<ViewportSettings>.or_eager(any_match_filter::<(
                         With<PrimaryToolbarRow>,
-                        Changed<renzora_ember::widgets::ArrangeOrder>,
+                        Changed<renzora_ui::widgets::ArrangeOrder>,
                     )>),
                 ),
             ),

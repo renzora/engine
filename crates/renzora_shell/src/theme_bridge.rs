@@ -12,8 +12,8 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::dock::DockDirty;
-use renzora_ember::widgets::Popup;
+use renzora_ui::dock::DockDirty;
+use renzora_ui::widgets::Popup;
 
 use crate::status_bar::{ThemeDropup, ThemeMenuOpen};
 use crate::ShellRoot;
@@ -71,8 +71,8 @@ pub(crate) fn theme_bridge(
     project: Option<Res<renzora_project_api::CurrentProject>>,
     asset_server: Res<AssetServer>,
     mut last_name: Local<Option<String>>,
-    mut last_pal: Local<Option<renzora_ember::theme::Palette>>,
-    mut last_syntax: Local<Option<renzora_ember::theme::SyntaxPalette>>,
+    mut last_pal: Local<Option<renzora_ui::theme::Palette>>,
+    mut last_syntax: Local<Option<renzora_ui::theme::SyntaxPalette>>,
     mut last_effects: Local<Option<String>>,
     mut last_themes: Local<Option<Vec<String>>>,
     roots: Query<Entity, With<ShellRoot>>,
@@ -80,9 +80,9 @@ pub(crate) fn theme_bridge(
     mut commands: Commands,
 ) {
     let Some(tm) = tm else { return };
-    let pal = renzora_ember::theme::palette_from_theme(&tm.active_theme);
+    let pal = renzora_ui::theme::palette_from_theme(&tm.active_theme);
     if last_pal.as_ref() != Some(&pal) {
-        renzora_ember::theme::set_palette(pal);
+        renzora_ui::theme::set_palette(pal);
         *last_pal = Some(pal);
     }
 
@@ -129,9 +129,9 @@ pub(crate) fn theme_bridge(
 
     // Map the theme's syntax colors into the code editor's palette. Tracked
     // separately so a syntax-only edit pushes through without churning `pal`.
-    let syn = renzora_ember::theme::syntax_from_theme(&tm.active_theme);
+    let syn = renzora_ui::theme::syntax_from_theme(&tm.active_theme);
     if last_syntax.as_ref() != Some(&syn) {
-        renzora_ember::theme::set_syntax_palette(syn);
+        renzora_ui::theme::set_syntax_palette(syn);
         *last_syntax = Some(syn);
     }
 
@@ -201,29 +201,29 @@ pub(crate) fn sync_theme_menu_open(
     }
 }
 
-/// Build the ember [`renzora_ember::style::Theme`] from the active theme's
+/// Build the ember [`renzora_ui::style::Theme`] from the active theme's
 /// `themes/<name>.toml` (its per-widget style sections cascade over the
 /// palette-derived defaults). Built-in themes with no file fall back to the
 /// defaults.
 fn build_ember_theme(
     project: Option<&renzora_project_api::CurrentProject>,
     name: &str,
-) -> renzora_ember::style::Theme {
+) -> renzora_ui::style::Theme {
     if let Some(p) = project {
         let path = p.path.join("themes").join(format!("{name}.toml"));
         if let Ok(content) = std::fs::read_to_string(&path) {
-            if let Ok(theme) = renzora_ember::style::Theme::from_toml(&content) {
+            if let Ok(theme) = renzora_ui::style::Theme::from_toml(&content) {
                 return theme;
             }
         }
     }
-    renzora_ember::style::Theme::default()
+    renzora_ui::style::Theme::default()
 }
 
 
 /// The theme-relative shader file a surface paints with (empty = none).
-fn surface_shader_rel(eff: &renzora_theme::ThemeEffects, s: renzora_ember::widgets::ThemeSurface) -> &str {
-    use renzora_ember::widgets::ThemeSurface as S;
+fn surface_shader_rel(eff: &renzora_theme::ThemeEffects, s: renzora_ui::widgets::ThemeSurface) -> &str {
+    use renzora_ui::widgets::ThemeSurface as S;
     match s {
         S::TopBar => &eff.top_bar,
         S::DocTabs => &eff.doc_tabs,
@@ -234,8 +234,8 @@ fn surface_shader_rel(eff: &renzora_theme::ThemeEffects, s: renzora_ember::widge
 }
 
 /// The theme-relative image file a surface paints with (empty = none).
-fn surface_image_rel(img: &renzora_theme::ThemeImages, s: renzora_ember::widgets::ThemeSurface) -> &str {
-    use renzora_ember::widgets::ThemeSurface as S;
+fn surface_image_rel(img: &renzora_theme::ThemeImages, s: renzora_ui::widgets::ThemeSurface) -> &str {
+    use renzora_ui::widgets::ThemeSurface as S;
     match s {
         S::TopBar => &img.top_bar,
         S::DocTabs => &img.doc_tabs,
@@ -257,7 +257,7 @@ pub(crate) fn apply_theme_effects(
     theme_dir: Option<&std::path::Path>,
     asset_server: &AssetServer,
 ) {
-    use renzora_ember::widgets::{set_surface_image, set_surface_shader, shader_key, SurfaceSource, ThemeSurface};
+    use renzora_ui::widgets::{set_surface_image, set_surface_shader, shader_key, SurfaceSource, ThemeSurface};
 
     for surface in ThemeSurface::ALL {
         let shader_rel = surface_shader_rel(&theme.effects, surface);
@@ -316,5 +316,5 @@ fn apply_theme_fonts(
         }
         _ => None, // no font shipped (or unknown folder) → user's font setting
     };
-    renzora_ember::font::set_theme_ui_font(src);
+    renzora_ui::font::set_theme_ui_font(src);
 }

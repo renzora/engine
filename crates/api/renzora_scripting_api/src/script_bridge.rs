@@ -341,9 +341,9 @@ pub enum DrawCmd {
 
 /// Per-entity immediate-mode draw lists, rebuilt each frame from scripts'
 /// `on_draw(g)` hooks. `renzora_scripting` fills it (keyed by the script's own
-/// entity); the UI vector renderer in `renzora_ember`'s game_ui drains it into a
+/// entity); the UI vector renderer in `renzora_ui`'s game_ui drains it into a
 /// pooled set of shape entities under the entity's draw surface. Lives in core so
-/// scripting does not depend on `renzora_ember`.
+/// scripting does not depend on `renzora_ui`.
 #[derive(Resource, Default)]
 pub struct ScriptDrawBuffer {
     pub per_entity: std::collections::HashMap<Entity, Vec<DrawCmd>>,

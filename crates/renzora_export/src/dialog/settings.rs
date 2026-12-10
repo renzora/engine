@@ -4,12 +4,12 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_display, bind_text, bind_text_color};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::scroll_area;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_display, bind_text, bind_text_color};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::scroll_area;
+use renzora_ui::UiInteraction;
 
 use crate::overlay::{ExportOverlayState, PackagingMode};
 use crate::templates::Platform;
@@ -135,7 +135,7 @@ fn tab_label(tab: ExportTab) -> String {
 /// on, how many plugins and files will ship. These are the three tabs that
 /// decide what goes into the build, and their counts make "how much is in it"
 /// readable without opening any of them.
-fn tab_count(w: &renzora_ember::reactive::Rx, tab: ExportTab) -> Option<String> {
+fn tab_count(w: &renzora_ui::reactive::Rx, tab: ExportTab) -> Option<String> {
     let s = w.get_resource::<ExportOverlayState>()?;
     match tab {
         ExportTab::Features => Some(if s.packaging_mode == PackagingMode::LeanSingleBinary {

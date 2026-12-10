@@ -317,6 +317,18 @@ fn short_name_of(type_path: &str) -> Option<&str> {
     type_path.rsplit("::").next().filter(|s| !s.is_empty())
 }
 
+/// Crates that were renamed, as `(old, current)`. The UI framework was
+/// `renzora_ember` until 2026-12-10.
+const RENAMED_CRATES: &[(&str, &str)] =
+    &[("renzora_ember_editor", "renzora_ui_editor"), ("renzora_ember", "renzora_ui")];
+
+/// `type_path` under its crate's current name, if that crate was renamed.
+fn renamed_crate_path(type_path: &str) -> Option<String> {
+    let (krate, rest) = type_path.split_once("::")?;
+    let (_, current) = RENAMED_CRATES.iter().find(|(old, _)| *old == krate)?;
+    Some(format!("{current}::{rest}"))
+}
+
 /// Resolve a serialized component type-path to a live registration, tolerant of
 /// the type having **moved modules/crates** or been **renamed** since the scene
 /// was saved. Three tiers, most-precise first:
@@ -328,6 +340,12 @@ fn short_name_of(type_path: &str) -> Option<&str> {
 ///    type). This makes module/crate reorganizations non-breaking for free.
 /// 3. **Alias map** — an explicit `old → current` entry for genuine renames.
 ///
+/// Before the short name is tried, a path under a crate that was renamed
+/// ([`RENAMED_CRATES`]) is looked up under the crate's new name. Scenes hold
+/// thousands of these (every UI box saved its `UiInteraction`), and the short
+/// name only finds them while no other crate registers a type of the same
+/// name, which nothing guarantees.
+///
 /// Returns `None` only when every tier misses (truly unknown / unregistered),
 /// in which case the component is skipped exactly as before.
 fn resolve_registration<'r>(
@@ -335,6 +353,9 @@ fn resolve_registration<'r>(
     registry: &'r TypeRegistry,
 ) -> Option<&'r TypeRegistration> {
     if let Some(reg) = registry.get_with_type_path(type_path) {
+        return Some(reg);
+    }
+    if let Some(reg) = renamed_crate_path(type_path).and_then(|p| registry.get_with_type_path(&p)) {
         return Some(reg);
     }
     // Short-name fallback (handles moves). Skipped for ambiguous short names
@@ -952,6 +973,23 @@ mod tests {
         after.write_to_world(&mut dst, &mut map).expect("write");
         let ne = *map.values().next().expect("one entity");
         assert_eq!(dst.get::<Name>(ne).expect("Name via alias").as_str(), "Bob");
+    }
+
+    /// A path saved under a renamed crate's old name is read under its new one.
+    #[test]
+    fn a_renamed_crate_maps_to_its_new_name() {
+        assert_eq!(
+            renamed_crate_path("renzora_ember::interaction::UiInteraction").as_deref(),
+            Some("renzora_ui::interaction::UiInteraction")
+        );
+        assert_eq!(
+            renamed_crate_path("renzora_ember_editor::game_ui::Thing").as_deref(),
+            Some("renzora_ui_editor::game_ui::Thing")
+        );
+        // Only the whole crate name: a crate whose name merely starts the same
+        // is someone else's.
+        assert_eq!(renamed_crate_path("renzora_ember2::Thing"), None);
+        assert_eq!(renamed_crate_path("bevy_ecs::name::Name"), None);
     }
 
     /// A scene written by hand — from the module docs, not from `serialize` —

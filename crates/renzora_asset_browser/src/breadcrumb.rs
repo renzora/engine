@@ -22,19 +22,19 @@ use std::path::{Path, PathBuf};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::bind_bg;
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::{rgb, text_muted, text_primary};
-use renzora_ember::widgets::{
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::bind_bg;
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::{rgb, text_muted, text_primary};
+use renzora_ui::widgets::{
     ellipsize, menu_item, menu_item_styled, screen_menu_est_height, screen_menu_under,
     trigger_rect,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::ops::{current_folder, folder_color, project_root};
 use crate::state::{
@@ -241,10 +241,10 @@ fn level(commands: &mut Commands, fonts: &EmberFonts, name: &str, path: &Path, c
 /// The hover fill for every breadcrumb button: the theme's button hover, the
 /// same one the New Folder button beside the path takes, so the toolbar's
 /// buttons and the path's segments answer a hover alike.
-fn crumb_hover(w: &renzora_ember::reactive::Rx) -> Color {
-    w.get_resource::<renzora_ember::style::Theme>()
+fn crumb_hover(w: &renzora_ui::reactive::Rx) -> Color {
+    w.get_resource::<renzora_ui::style::Theme>()
         .map(|t| t.button.bg_hover.color())
-        .unwrap_or_else(|| rgb(renzora_ember::theme::hover_bg()))
+        .unwrap_or_else(|| rgb(renzora_ui::theme::hover_bg()))
 }
 
 /// The separator after a level, which is also the button for that level's
@@ -305,7 +305,7 @@ fn ellipsis(commands: &mut Commands, fonts: &EmberFonts, folded: &[PathBuf]) -> 
             UiInteraction::default(),
             UiCursor::default(),
             HoverCursor(SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or(
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or(
                 "assets.crumb.hidden",
                 "Show hidden folders",
             )),
@@ -516,7 +516,7 @@ pub(crate) fn crumb_menu_open(
             &fonts,
             icon,
             &name,
-            if on_path { renzora_ember::theme::accent() } else { folder_color(&name) },
+            if on_path { renzora_ui::theme::accent() } else { folder_color(&name) },
             text_primary(),
             move |w| navigate(w, folder.clone()),
         );

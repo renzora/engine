@@ -11,8 +11,8 @@
 use bevy::prelude::*;
 
 use renzora_animation_api::{AnimClip, Interp, KeyCurve, KeyMode};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::menu_item;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::menu_item;
 
 use super::clip::{Lane, SelKey, SelectedKey, SelectedKeys, TimelineClip};
 

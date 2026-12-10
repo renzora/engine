@@ -582,7 +582,7 @@ impl Plugin for RuntimePlugin {
                     app.insert_resource(renzora_lang_api::ProjectLanguagePacks { sources });
                     // The project's themes, for the same reason: a game lists
                     // them by looking in `themes/`, and an archive has no
-                    // folder to look in. See `renzora_ember::game_theme`.
+                    // folder to look in. See `renzora_ui::game_theme`.
                     let files: Vec<(String, String)> = archive
                         .paths()
                         .filter(|p| p.starts_with("themes/") && p.to_ascii_lowercase().ends_with(".toml"))

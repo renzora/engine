@@ -6,12 +6,12 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{
     clipboard, menu_card, menu_header, menu_item, menu_item_styled, menu_sep, menu_submenu, overlay_val_parts,
     screen_menu, screen_menu_flip, MenuAction, ScreenMenu,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::interact::{open_action, open_from_menu};
 use crate::ops::{
@@ -193,7 +193,7 @@ pub(crate) fn asset_context_menu(
     windows: Query<&Window>,
     fonts: Option<Res<EmberFonts>>,
     state: Res<NativeAssets>,
-    roots: Query<&renzora_ember::UiCursor, With<AssetRoot>>,
+    roots: Query<&renzora_ui::UiCursor, With<AssetRoot>>,
     registry: Option<Res<renzora_shell_api::CreateMenuRegistry>>,
     actions: Option<Res<renzora_shell_api::AssetActionRegistry>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
@@ -446,7 +446,7 @@ pub(crate) fn add_menu_open(
     // behind the colourful tiles rather than competing with them.
     commands
         .entity(parts.titlebar)
-        .insert(BackgroundColor(renzora_ember::theme::rgb(renzora_ember::theme::faint_bg())));
+        .insert(BackgroundColor(renzora_ui::theme::rgb(renzora_ui::theme::faint_bg())));
     commands.entity(content).insert(Node {
         width: Val::Percent(100.0),
         flex_direction: FlexDirection::Column,
@@ -531,8 +531,8 @@ fn import_tile(
     hue: (u8, u8, u8),
     on_click: impl Fn(&mut World) + Send + Sync + 'static,
 ) -> Entity {
-    use renzora_ember::font::{icon_text, ui_font};
-    use renzora_ember::theme::{rgb, text_muted, text_primary};
+    use renzora_ui::font::{icon_text, ui_font};
+    use renzora_ui::theme::{rgb, text_muted, text_primary};
     let tile = commands
         .spawn((
             Node {
@@ -554,16 +554,16 @@ fn import_tile(
             BorderColor::all(rgb(hue).with_alpha(0.18)),
             UiInteraction::default(),
             MenuAction(Box::new(on_click)),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("import-tile"),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, tile, move |w| match w.get::<UiInteraction>(tile) {
+    renzora_ui::reactive::tracked::bind_bg(commands, tile, move |w| match w.get::<UiInteraction>(tile) {
         Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(hue).with_alpha(0.16),
         _ => rgb(hue).with_alpha(0.07),
     });
     let glyph = icon_text(commands, &fonts.phosphor, icon, hue, 20.0);
-    commands.entity(glyph).insert(renzora_ember::interaction::PASS_THROUGH);
+    commands.entity(glyph).insert(renzora_ui::interaction::PASS_THROUGH);
     let badge = commands
         .spawn((
             Node {
@@ -575,7 +575,7 @@ fn import_tile(
                 ..default()
             },
             BackgroundColor(rgb(hue).with_alpha(0.14)),
-            renzora_ember::interaction::PASS_THROUGH,
+            renzora_ui::interaction::PASS_THROUGH,
         ))
         .id();
     commands.entity(badge).add_child(glyph);
@@ -586,7 +586,7 @@ fn import_tile(
                 ui_font(&fonts.ui, size),
                 TextColor(rgb(color)),
                 bevy::text::TextLayout::no_wrap(),
-                renzora_ember::interaction::PASS_THROUGH,
+                renzora_ui::interaction::PASS_THROUGH,
             ))
             .id()
     };
@@ -667,7 +667,7 @@ fn registered_menu_items(
                 // No per-type accent: the engine's palette is keyed to types it
                 // knows, and inventing one per plugin would read as meaning
                 // something it does not.
-                renzora_ember::theme::text_primary(),
+                renzora_ui::theme::text_primary(),
                 move |w| crate::ops::create_registered_asset(w, &id),
             )
         })
@@ -679,7 +679,7 @@ pub(crate) fn sort_menu_open(
     q: Query<
         (
             &UiInteraction,
-            &renzora_ember::UiCursor,
+            &renzora_ui::UiCursor,
             &bevy::ui::ComputedNode,
         ),
         (With<SortMenuBtn>, Changed<UiInteraction>),

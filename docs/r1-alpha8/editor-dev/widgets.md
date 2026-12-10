@@ -2,7 +2,7 @@
 
 How ember widgets are built, the rules every widget follows, and the widgets whose behaviour is worth knowing before you use or change them.
 
-`renzora_ember` is the one UI crate. The editor builds its panels from it and a shipped game builds its menus and HUD from it, so its widgets are runtime code: `EmberRuntimePlugin` installs them in every session, and `EmberPlugin` adds docking on top for the editor.
+`renzora_ui` is the one UI crate. The editor builds its panels from it and a shipped game builds its menus and HUD from it, so its widgets are runtime code: `EmberRuntimePlugin` installs them in every session, and `EmberPlugin` adds docking on top for the editor.
 
 ## The builder-function pattern
 
@@ -10,8 +10,8 @@ A widget is a `pub fn` that takes `&mut Commands` (and fonts, when it draws text
 
 ```rust
 use bevy::prelude::*;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::theme::{accent, border, close_red, rgb};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::theme::{accent, border, close_red, rgb};
 
 /// A labelled pill that shows a status colour.
 pub fn status_pill(commands: &mut Commands, fonts: &EmberFonts, label: &str, ok: bool) -> Entity {
@@ -39,21 +39,21 @@ pub fn status_pill(commands: &mut Commands, fonts: &EmberFonts, label: &str, ok:
 
 The conventions every built-in widget follows:
 
-- **Colours come from the palette.** `renzora_ember::theme` exposes accessors (`accent()`, `border()`, `panel_bg()`, `text_primary()`, `text_muted()` and the rest) that return `(u8, u8, u8)`; `rgb(..)` turns one into a `Color`. They are read at spawn time; see [Theming](/docs/r1-alpha8/editor-dev/theming) for what that means on a theme switch.
+- **Colours come from the palette.** `renzora_ui::theme` exposes accessors (`accent()`, `border()`, `panel_bg()`, `text_primary()`, `text_muted()` and the rest) that return `(u8, u8, u8)`; `rgb(..)` turns one into a `Color`. They are read at spawn time; see [Theming](/docs/r1-alpha8/editor-dev/theming) for what that means on a theme switch.
 - **Text takes a font from `EmberFonts`.** `ui_font(&fonts.ui, size)` builds a `TextFont` with the user's UI scale applied; `icon_text(commands, &fonts.phosphor, name, color, size)` spawns a Phosphor glyph by kebab-case name.
 - **Give nodes a `Name`.** Markup bindings, the dock and the debugging tools find nodes by it.
-- **Interaction is `UiInteraction`, not Bevy's `Interaction`.** Bevy 0.20 deprecated `Interaction` and the focus system behind it, so ember derives `renzora_ember::UiInteraction` (`Pressed`, `Hovered`, `None`) from picking. Read it the same way (`Changed<UiInteraction>`). A query for Bevy's `Interaction` on an ember widget never sees a press. Bevy's `Button` is private in 0.20; game UI marks buttons with ember's `UiButton`.
+- **Interaction is `UiInteraction`, not Bevy's `Interaction`.** Bevy 0.20 deprecated `Interaction` and the focus system behind it, so ember derives `renzora_ui::UiInteraction` (`Pressed`, `Hovered`, `None`) from picking. Read it the same way (`Changed<UiInteraction>`). A query for Bevy's `Interaction` on an ember widget never sees a press. Bevy's `Button` is private in 0.20; game UI marks buttons with ember's `UiButton`.
 - **Hidden text is cheap.** ember keeps text under a `Display::None` ancestor from being re-measured when the UI scale changes, and frees glyph atlases that no laid-out text has used for about ten seconds. Code that reads glyphs from an atlas must copy them out while it builds.
 
 To use a builder in a panel, call it from the `build` closure of `register_panel_content`, which hands you `(&mut Commands, &EmberFonts)`. See [Editor Panels](/docs/r1-alpha8/editor-dev/panels).
 
 ## Blocking the pointer
 
-**A widget that owns a press needs an explicit `BLOCK`.** Blocking is Bevy's `Pickable`, and ember starts every UI node and text span as `renzora_ember::interaction::PASS_THROUGH`: hit-testable, but not blocking. A press lands on every node under the cursor, front to back, until one blocks, and every direct hit goes `Pressed`. A plain button therefore hands its press to whatever is behind it, its own ancestors included.
+**A widget that owns a press needs an explicit `BLOCK`.** Blocking is Bevy's `Pickable`, and ember starts every UI node and text span as `renzora_ui::interaction::PASS_THROUGH`: hit-testable, but not blocking. A press lands on every node under the cursor, front to back, until one blocks, and every direct hit goes `Pressed`. A plain button therefore hands its press to whatever is behind it, its own ancestors included.
 
 ```rust
-use renzora_ember::interaction::BLOCK;
-use renzora_ember::UiInteraction;
+use renzora_ui::interaction::BLOCK;
+use renzora_ui::UiInteraction;
 
 commands.spawn((
     Node { /* ... */ ..default() },
@@ -75,7 +75,7 @@ What should not get `BLOCK`:
 
 ## The widget library
 
-`renzora_ember::widgets` holds about a hundred modules, each a builder (or several) plus the systems that animate it; `use renzora_ember::widgets::*;` brings them in. The `gallery_*` panels in Add Panel show them live in the current theme. A selection:
+`renzora_ui::widgets` holds about a hundred modules, each a builder (or several) plus the systems that animate it; `use renzora_ui::widgets::*;` brings them in. The `gallery_*` panels in Add Panel show them live in the current theme. A selection:
 
 | Category | Builders |
 |---|---|
@@ -110,7 +110,7 @@ Interactive widgets keep their value in a `Bound<T>` component (`Bound<f32>` on 
 
 Some widgets need `GlobalZIndex`: `node_graph_view` puts cables in viewport space and nodes in the pan/zoom canvas, so a cable has to sit between children of a sibling subtree, which local `ZIndex` cannot express. But `GlobalZIndex` is global, and the bottom panel sits at 100, so a depth below 100 vanishes under the bottom panel's background the moment a user docks that panel there.
 
-`renzora_ember::stacking::ZTier` gives a part a depth relative to its widget, and `z_tier_rebase` resolves it against whatever context the widget ends up in:
+`renzora_ui::stacking::ZTier` gives a part a depth relative to its widget, and `z_tier_rebase` resolves it against whatever context the widget ends up in:
 
 ```rust
 commands.spawn((Node { /* ... */ ..default() }, ZTier(10), GlobalZIndex(10)));
@@ -131,7 +131,7 @@ Add Panel does not hide panels that are already open, so any panel can be mounte
 
 ### Tooltips
 
-Insert `renzora_ember::widgets::HoverTooltip::new("Label")` on any entity with `UiInteraction`. Tooltips are one shared, parentless bubble with `Pickable::IGNORE`, so nothing clips it and it never takes hover. Do not spawn a bubble as a child of your widget: `bevy_ui` clips absolutely positioned children by every clipping ancestor, and `GlobalZIndex` changes paint order, not clipping.
+Insert `renzora_ui::widgets::HoverTooltip::new("Label")` on any entity with `UiInteraction`. Tooltips are one shared, parentless bubble with `Pickable::IGNORE`, so nothing clips it and it never takes hover. Do not spawn a bubble as a child of your widget: `bevy_ui` clips absolutely positioned children by every clipping ancestor, and `GlobalZIndex` changes paint order, not clipping.
 
 ### Dropdowns and popups
 
@@ -209,7 +209,7 @@ A `Collapsible` can sit anywhere under the row, not only as a direct child. The 
 
 ### Layout by width: `WidthBreakpoint`
 
-`WidthBreakpoint::new(below, apply)` calls `apply(&mut Node, narrow)` when the node's own width crosses `below` logical pixels, with a 12 px dead band on the way back out. It keys on the node, not the window, because panels resize independently. `renzora_ember::inspector::stack_when_narrow(commands, row)` uses it to move an inspector row's label above its controls below `INSPECTOR_STACK_BELOW` (260 px); vector rows use it, single-control rows do not need it.
+`WidthBreakpoint::new(below, apply)` calls `apply(&mut Node, narrow)` when the node's own width crosses `below` logical pixels, with a 12 px dead band on the way back out. It keys on the node, not the window, because panels resize independently. `renzora_ui::inspector::stack_when_narrow(commands, row)` uses it to move an inspector row's label above its controls below `INSPECTOR_STACK_BELOW` (260 px); vector rows use it, single-control rows do not need it.
 
 ## Pickers and editors
 
@@ -263,11 +263,11 @@ The offset is saved in `ScrollMemory` and restored once the content is laid out.
 
 ## Themed widgets: `Styled` and `Role`
 
-Instead of baking colours in at spawn, a widget can carry `renzora_ember::style::Styled` naming a `Role`. `apply_theme` repaints it from the active `style::Theme` whenever the theme or the widget's `Styled` changes, with no rebuild. Your interaction system sets `Styled.state`:
+Instead of baking colours in at spawn, a widget can carry `renzora_ui::style::Styled` naming a `Role`. `apply_theme` repaints it from the active `style::Theme` whenever the theme or the widget's `Styled` changes, with no rebuild. Your interaction system sets `Styled.state`:
 
 ```rust
-use renzora_ember::style::{Role, Styled, WidgetState};
-use renzora_ember::UiInteraction;
+use renzora_ui::style::{Role, Styled, WidgetState};
+use renzora_ui::UiInteraction;
 
 fn my_button_state(mut q: Query<(&UiInteraction, &mut Styled), (With<MyButton>, Changed<UiInteraction>)>) {
     for (i, mut s) in &mut q {
@@ -352,7 +352,7 @@ Spawn a node with `MaterialNode(materials.add(RingMaterial { .. }))` and animate
 
 ## Markup widgets
 
-Game UI can also be written as `.html` markup, which the markup loader (`renzora_ember::markup`) turns into the same `bevy_ui` entities; authoring it is covered in [Game UI](/docs/r1-alpha8/gameplay/game-ui). Two parts of it map onto the widgets above.
+Game UI can also be written as `.html` markup, which the markup loader (`renzora_ui::markup`) turns into the same `bevy_ui` entities; authoring it is covered in [Game UI](/docs/r1-alpha8/gameplay/game-ui). Two parts of it map onto the widgets above.
 
 **Vector widgets.** `vector="..."` on a node stamps a `VectorSpec`, and its `{{ path }}` attributes are re-bound each frame:
 
@@ -369,7 +369,7 @@ Game UI can also be written as `.html` markup, which the markup loader (`renzora
       readout="{{ speed }}" unit="km/h" />
 ```
 
-**Interaction attributes** (`renzora_ember::markup::widgets`). These write through the scripting layer's reflection queue:
+**Interaction attributes** (`renzora_ui::markup::widgets`). These write through the scripting layer's reflection queue:
 
 | Attribute | Component | Behaviour |
 |---|---|---|
@@ -383,7 +383,7 @@ Game UI can also be written as `.html` markup, which the markup loader (`renzora
 A widget's systems run in every editor and every game whether or not the widget is on screen, and each system the scheduler starts costs something even when it finds nothing. The built-in widgets gate their systems in groups, on the one thing that can give them work:
 
 - **The widget existing**: `(knob_drag, knob_apply).run_if(any_with_component::<EmberKnob>)`, for systems that only touch the widget's own entities.
-- **The pointer doing something**: a click handler whose trigger is a `Changed<UiInteraction>` query joins `renzora_ember::UiInteractionReactions`. That set runs only on a frame where some `UiInteraction` changed or a key, mouse or gamepad button went down or up (keyboard and gamepad navigation write `Pressed` during `Update`, so input has to count).
+- **The pointer doing something**: a click handler whose trigger is a `Changed<UiInteraction>` query joins `renzora_ui::UiInteractionReactions`. That set runs only on a frame where some `UiInteraction` changed or a key, mouse or gamepad button went down or up (keyboard and gamepad navigation write `Pressed` during `Update`, so input has to count).
 
 ```rust
 app.add_systems(Update, (settings_btn_click, palette_btn_click).in_set(UiInteractionReactions));

@@ -10,13 +10,13 @@
 use bevy::prelude::*;
 
 use renzora_editor_api::FieldValue;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::inspector::{inspector_body, inspector_row};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_text};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{drag_value, dropdown, DragRange, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::inspector::{inspector_body, inspector_row};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_text};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{drag_value, dropdown, DragRange, HoverTooltip};
+use renzora_ui::UiInteraction;
 use renzora_particles::{OneShot, ParticlePlayback, ParticleSystem, PlayState};
 
 /// One transport button: which entity it drives and what it does.
@@ -180,7 +180,7 @@ fn icon_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, tip: &st
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new(tip),
         ))
         .id();
@@ -202,7 +202,7 @@ fn icon_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, tip: &st
 fn transport_button(commands: &mut Commands, fonts: &EmberFonts, entity: Entity, action: Transport, icon: &str, tip: &str) -> Entity {
     let btn = icon_button(commands, fonts, icon, tip);
     commands.entity(btn).insert(TransportBtn { entity, action });
-    let lit = move |w: &renzora_ember::reactive::Rx| {
+    let lit = move |w: &renzora_ui::reactive::Rx| {
         let state = w.get::<ParticlePlayback>(entity).map(|p| p.state);
         matches!(
             (action, state),

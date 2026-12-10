@@ -8,7 +8,7 @@ Per-crate tests link and run natively on every desktop platform, Windows include
 
 ```sh
 cargo test --profile dist -p renzora_physics
-cargo test --profile dist -p renzora_ember parse_templates   # one test, by substring
+cargo test --profile dist -p renzora_ui parse_templates   # one test, by substring
 cargo test --profile dist -p renzora_net -- --nocapture       # show println! output
 ```
 
@@ -176,8 +176,8 @@ Tests that exercise a crate's public API from outside go in `crates/<crate>/test
 | `crates/renzora_physics/tests/conformance/` | the physics API, written only against the contract's components, so any backend can be held to it |
 | `crates/renzora_physics/tests/accuracy.rs` | the physics engine against closed-form mechanics |
 | `crates/renzora_bsn/tests/raw_roundtrip.rs` | the scene format survives a serialize and deserialize round trip |
-| `crates/renzora_ember/tests/parse_templates.rs` | every shipped UI template parses, without a GPU |
-| `crates/renzora_ember/tests/inspector_writeback.rs` | inspector edits write back into the template source correctly |
+| `crates/renzora_ui/tests/parse_templates.rs` | every shipped UI template parses, without a GPU |
+| `crates/renzora_ui/tests/inspector_writeback.rs` | inspector edits write back into the template source correctly |
 
 Installed plugins live outside this repository, so CI cannot test them. `load_plugin.rs` stands in for them by taking the same path every installed plugin takes, and every nightly compiles the published plugins against its own SDK (see [Releases](/docs/r1-alpha8/contributing/releases#checking-the-published-plugins)).
 

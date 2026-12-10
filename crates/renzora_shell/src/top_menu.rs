@@ -13,12 +13,12 @@ use bevy::prelude::*;
 
 use crate::menu_command::MenuCommand;
 
-use renzora_ember::dock::{Dock, DockDirty};
-use renzora_ember::font::{glyph, icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{accent, divider, rgb, text_muted, text_primary, window_bg};
-use renzora_ember::UiInteraction;
+use renzora_ui::dock::{Dock, DockDirty};
+use renzora_ui::font::{glyph, icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{accent, divider, rgb, text_muted, text_primary, window_bg};
+use renzora_ui::UiInteraction;
 
 use crate::bottom_dock::BottomDock;
 use crate::dock;
@@ -35,7 +35,7 @@ pub(crate) fn register(app: &mut App) {
         Update,
         (
             (top_menu_open, update_chip_click, brand_mark_click)
-                .in_set(renzora_ember::UiInteractionReactions),
+                .in_set(renzora_ui::UiInteractionReactions),
             // Both only act on a menu that is open; opening one is a write to
             // `OpenTopMenu`, by `top_menu_open`.
             (top_menu_hover, top_menu_sync).run_if(top_menu_is_open),
@@ -104,14 +104,14 @@ pub(crate) fn hamburger_menu_item(commands: &mut Commands, font: &bevy::text::Fo
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::UiCursor::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::UiCursor::default(),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             TopMenu(TopMenuKind::Main),
             Name::new("menu:main"),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, item, move |w| match w.get::<UiInteraction>(item) {
-        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ember::theme::hover_bg()),
+    renzora_ui::reactive::tracked::bind_bg(commands, item, move |w| match w.get::<UiInteraction>(item) {
+        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ui::theme::hover_bg()),
         _ => Color::NONE,
     });
     let icon = glyph(commands, "list", text_muted(), 15.0);
@@ -130,7 +130,7 @@ pub(crate) fn hamburger_menu_item(commands: &mut Commands, font: &bevy::text::Fo
     // one thing in the bar that must always be reachable.
     commands
         .entity(item)
-        .insert(renzora_ember::widgets::Collapsible::compact_only(label, 15));
+        .insert(renzora_ui::widgets::Collapsible::compact_only(label, 15));
     item
 }
 
@@ -165,14 +165,14 @@ pub(crate) fn brand_mark(commands: &mut Commands, fonts: &EmberFonts) -> Entity 
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
             BrandMarkBtn,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("brand-mark"),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, button, move |w| {
+    renzora_ui::reactive::tracked::bind_bg(commands, button, move |w| {
         match w.get::<UiInteraction>(button) {
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => {
-                rgb(renzora_ember::theme::hover_bg())
+                rgb(renzora_ui::theme::hover_bg())
             }
             _ => Color::NONE,
         }
@@ -194,14 +194,14 @@ pub(crate) fn brand_mark(commands: &mut Commands, fonts: &EmberFonts) -> Entity 
                 // Let the click through to the button, or a press on the mark
                 // itself (i.e. anywhere you would aim) never reaches it.
                 bevy::picking::Pickable::IGNORE,
-                renzora_ember::widgets::FileImageWanted(path.clone()),
+                renzora_ui::widgets::FileImageWanted(path.clone()),
             ))
             .id();
-        renzora_ember::reactive::tracked::bind_with(
+        renzora_ui::reactive::tracked::bind_with(
             commands,
             img,
             move |w| {
-                w.get_resource::<renzora_ember::widgets::FileImages>()
+                w.get_resource::<renzora_ui::widgets::FileImages>()
                     .and_then(|c| c.get(&path))
             },
             |w, e, handle: &Option<Handle<Image>>| {
@@ -271,23 +271,23 @@ pub(crate) fn build_update_chip(commands: &mut Commands, font: &bevy::text::Font
                 column_gap: Val::Px(5.0),
                 padding: UiRect::axes(Val::Px(8.0), Val::Px(3.0)),
                 border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(renzora_ember::widgets::CHIP_RADIUS)),
+                border_radius: BorderRadius::all(Val::Px(renzora_ui::widgets::CHIP_RADIUS)),
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            renzora_ember::widgets::chip_gradient(hue, false),
-            renzora_ember::widgets::chip_border(hue, false),
+            renzora_ui::widgets::chip_gradient(hue, false),
+            renzora_ui::widgets::chip_border(hue, false),
             // Hover is the Marketplace chip's, through `shell_action_chip`.
             crate::top_bar::ShellActionHue(hue),
             UiInteraction::default(),
             UpdateChipBtn,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("update-chip"),
         ))
         .id();
     // Also away while a game in the Game panel has the window (`play_focus`),
     // which leaves Play and Stop alone in the bar.
-    renzora_ember::reactive::tracked::bind_display(commands, chip, |w| {
+    renzora_ui::reactive::tracked::bind_display(commands, chip, |w| {
         w.get_resource::<renzora_project_api::UpdateAvailable>().is_some()
             && !w.get_resource::<crate::play_focus::PlayFocus>().is_some_and(|f| f.active())
     });
@@ -305,7 +305,7 @@ pub(crate) fn build_update_chip(commands: &mut Commands, font: &bevy::text::Font
     // Deliberately does not name the version: a bare tag in the top bar reads as
     // the version you're *running*, not one you could move to. The overlay the
     // chip opens spells out which release it is.
-    renzora_ember::reactive::tracked::bind_text(commands, label, |w| {
+    renzora_ui::reactive::tracked::bind_text(commands, label, |w| {
         match w.get_resource::<renzora_project_api::UpdateAvailable>() {
             Some(_) => renzora_lang_api::t("menu.help.update_new"),
             None => String::new(),
@@ -315,7 +315,7 @@ pub(crate) fn build_update_chip(commands: &mut Commands, font: &bevy::text::Font
     // First to lose its words in the right zone, last of the chips to go.
     commands
         .entity(chip)
-        .insert(renzora_ember::widgets::Collapsible::hide(60).compact(label, 10));
+        .insert(renzora_ui::widgets::Collapsible::hide(60).compact(label, 10));
     chip
 }
 
@@ -361,7 +361,7 @@ fn spawn_top_menu(
     pos: Vec2,
     ctx: &MenuContext,
 ) -> Entity {
-    let (root, card) = renzora_ember::widgets::screen_menu_parts(commands, pos.x, pos.y);
+    let (root, card) = renzora_ui::widgets::screen_menu_parts(commands, pos.x, pos.y);
     // The hamburger's dropdown is a panel, not a context menu: 184px is right
     // for a list of verbs and far too narrow for an identity block with a name
     // and a line of description under it. Only this one menu is widened —
@@ -398,7 +398,7 @@ fn top_menu_open(
         (
             &UiInteraction,
             &TopMenu,
-            &renzora_ember::UiCursor,
+            &renzora_ui::UiCursor,
             &bevy::ui::ComputedNode,
         ),
         Changed<UiInteraction>,
@@ -449,7 +449,7 @@ fn top_menu_hover(
     q: Query<(
         &UiInteraction,
         &TopMenu,
-        &renzora_ember::UiCursor,
+        &renzora_ui::UiCursor,
         &bevy::ui::ComputedNode,
     )>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
@@ -489,7 +489,7 @@ fn top_menu_hover(
 /// Forget the open menu once it's been dismissed (click-outside / item click,
 /// handled by ember), so the next hover/click starts fresh.
 fn top_menu_sync(
-    menus: Query<(), With<renzora_ember::widgets::ScreenMenu>>,
+    menus: Query<(), With<renzora_ui::widgets::ScreenMenu>>,
     mut open: ResMut<OpenTopMenu>,
 ) {
     if let Some(e) = open.menu {
@@ -505,7 +505,7 @@ fn top_menu_sync(
 /// coordinate ambiguity). Used to anchor button dropdowns just under the button.
 fn anchor_below(
     windows: &Query<&Window, With<bevy::window::PrimaryWindow>>,
-    rcp: &renzora_ember::UiCursor,
+    rcp: &renzora_ui::UiCursor,
     cn: &bevy::ui::ComputedNode,
 ) -> Option<Vec2> {
     let cursor = windows.iter().next().and_then(|w| w.cursor_position())?;
@@ -536,7 +536,7 @@ fn dark_card(commands: &mut Commands, card: Entity) {
 /// The hamburger's dropdown is the app's front door and wants air; every other
 /// menu in the editor is a context menu, where tight rows are right and a list
 /// of twenty verbs has to fit on screen. So the metrics stay where they are in
-/// `renzora_ember` and this widens the handful of rows that want it, rather than
+/// `renzora_ui` and this widens the handful of rows that want it, rather than
 /// fattening every context menu in the editor to change one.
 ///
 /// Separators are skipped rather than forbidden. A `menu_sep` is a 1px-tall
@@ -602,7 +602,7 @@ fn menu_account_header(
                 border_radius: BorderRadius::all(Val::Px(AV / 2.0)),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::hover_bg())),
+            BackgroundColor(rgb(renzora_ui::theme::hover_bg())),
         ))
         .id();
     let inner = match avatar {
@@ -688,7 +688,7 @@ fn panel_submenu_tinted(
     kids: Vec<Entity>,
 ) -> Entity {
     let (row, content, panel) =
-        renzora_ember::widgets::menu_submenu_parts(commands, fonts, icon, label, icon_color);
+        renzora_ui::widgets::menu_submenu_parts(commands, fonts, icon, label, icon_color);
     commands.entity(panel).entry::<Node>().and_modify(|mut n| {
         n.min_width = Val::Px(230.0);
         n.padding = UiRect::all(Val::Px(6.0));
@@ -720,7 +720,7 @@ fn recent_projects_submenu(
     fonts: &EmberFonts,
     recents: &[std::path::PathBuf],
 ) -> Entity {
-    use renzora_ember::widgets::{menu_item, menu_item_styled};
+    use renzora_ui::widgets::{menu_item, menu_item_styled};
 
     let kids: Vec<Entity> = if recents.is_empty() {
         vec![menu_item_styled(
@@ -786,7 +786,7 @@ fn tinted<F>(commands: &mut Commands, fonts: &EmberFonts, icon: &str, label: &st
 where
     F: Fn(&mut World) + Send + Sync + 'static,
 {
-    renzora_ember::widgets::menu_item_styled(commands, fonts, icon, label, hue, text_primary(), on_click)
+    renzora_ui::widgets::menu_item_styled(commands, fonts, icon, label, hue, text_primary(), on_click)
 }
 
 fn build_menu_items(
@@ -795,7 +795,7 @@ fn build_menu_items(
     kind: TopMenuKind,
     ctx: &MenuContext,
 ) -> Vec<Entity> {
-    use renzora_ember::widgets::{menu_item, menu_sep};
+    use renzora_ui::widgets::{menu_item, menu_sep};
     match kind {
         // The hamburger's own dropdown: the account, then four submenu rows,
         // each filled by recursing into the item list that used to be its own
@@ -1049,7 +1049,7 @@ pub(crate) fn reset_workspace_action(w: &mut World) {
 /// something that has happened behind a closed strip.
 pub(crate) fn reset_global_docks_action(w: &mut World) {
     let tree = dock::default_bottom_tree();
-    if let Some(mut fixed) = w.get_resource_mut::<renzora_ember::dock::FixedDock>() {
+    if let Some(mut fixed) = w.get_resource_mut::<renzora_ui::dock::FixedDock>() {
         fixed.tree = tree.clone();
         fixed.dirty = true;
     }
@@ -1126,7 +1126,7 @@ pub(crate) fn reset_defaults_action(w: &mut World) {
     // 130px of content, so the dialog sat there with a third of itself empty
     // below the buttons. There is no scrolling here and the rows never change,
     // so the content is the right thing to size to.
-    let (root, content) = renzora_ember::widgets::overlay_val(
+    let (root, content) = renzora_ui::widgets::overlay_val(
         &mut commands,
         &fonts,
         &renzora_lang_api::t_or("menu.view.reset_defaults", "Reset to Defaults"),
@@ -1302,7 +1302,7 @@ pub(crate) fn reset_defaults_action(w: &mut World) {
             ..default()
         })
         .id();
-    let cancel = renzora_ember::widgets::button(
+    let cancel = renzora_ui::widgets::button(
         &mut commands,
         &fonts.ui,
         &renzora_lang_api::t("common.cancel"),
@@ -1320,7 +1320,7 @@ pub(crate) fn reset_defaults_action(w: &mut World) {
         .insert((ResetDefaultsConfirmBtn, ResetDefaultsOverlay(root)));
     // Nothing ticked, nothing to do: dim the button rather than letting a press
     // close the dialog having silently done nothing.
-    renzora_ember::reactive::tracked::bind_bg(&mut commands, confirm, |w| {
+    renzora_ui::reactive::tracked::bind_bg(&mut commands, confirm, |w| {
         let on = w.get_resource::<ResetDefaultsChoice>().is_some_and(|c| c.any());
         let (r, g, b) = DESTRUCTIVE;
         if on { Color::srgb_u8(r, g, b) } else { Color::srgba_u8(r, g, b, 90) }
@@ -1379,8 +1379,8 @@ fn reset_option_row(
         ))
         .id();
     commands.entity(col).add_children(&[name, detail]);
-    let sw = renzora_ember::widgets::toggle_switch(commands, true);
-    renzora_ember::reactive::tracked::bind_2way(commands, sw, get, move |w, v: &bool| set(w, *v));
+    let sw = renzora_ui::widgets::toggle_switch(commands, true);
+    renzora_ui::reactive::tracked::bind_2way(commands, sw, get, move |w, v: &bool| set(w, *v));
     commands.entity(row).add_children(&[ic, col, sw]);
     row
 }
@@ -1412,7 +1412,7 @@ fn destructive_button(commands: &mut Commands, fonts: &EmberFonts, label: &str) 
             },
             BackgroundColor(Color::srgb_u8(r, g, b)),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("destructive-button"),
         ))
         .id();

@@ -19,7 +19,7 @@ renzora_shader_api = { path = "../api/renzora_shader_api" }
 # `MaterialTarget`: tells the slot a material shader from a post-process effect.
 renzora_material_api = { path = "../api/renzora_material_api" }
 renzora_splash = { path = "../renzora_splash" }
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 # `editor`: the Problems-panel shader validator lives behind that feature; the
 # panel this crate hosts is what it feeds.
 renzora_shader = { path = "../renzora_shader", features = ["editor"] }

@@ -10,7 +10,7 @@ renzora_log_api = { path = "../../api/renzora_log_api" }
 bevy = { workspace = true }
 # Registers "New Terrain Graph" in the create-file menu.
 renzora_editor_framework = { path = "../../renzora_editor_framework" }
-renzora_ember = { path = "../../renzora_ember" }
+renzora_ui = { path = "../../renzora_ui" }
 renzora_undo = { path = "../../renzora_undo" }
 renzora_terrain = { path = "../../renzora_terrain" }
 renzora_terrain_graph = { path = ".." }

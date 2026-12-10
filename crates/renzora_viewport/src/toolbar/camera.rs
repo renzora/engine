@@ -7,12 +7,12 @@ use renzora_viewport_api::{
     CameraSettingsState, ProjectionMode, ViewAngleCommand, ViewportSettings,
 };
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::value_text;
-use renzora_ember::widgets::{drag_value, DragRange, Popup};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::value_text;
+use renzora_ui::widgets::{drag_value, DragRange, Popup};
+use renzora_ui::UiInteraction;
 
 use super::rows::{
     click_row, drag_row, proj_row, section_label, separator_row, snap_button, toggle_row,
@@ -56,7 +56,7 @@ fn request_zoom_2d(world: &mut World, action: renzora_viewport_api::Zoom2dAction
 /// percentage. The pixel-art steps (100, 200, 400, 800) draw every texel the
 /// same size, which fractional zooms from the scroll wheel do not.
 pub(super) fn build_zoom_2d_menu(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    use renzora_ember::widgets::{icon_popup_trigger, popup_anchor, popup_panel};
+    use renzora_ui::widgets::{icon_popup_trigger, popup_anchor, popup_panel};
     let mut kids = vec![
         click_row(commands, fonts, &loc_opt("Frame Selection (F)"), HeaderClick::Zoom2dFrameSelection),
         click_row(commands, fonts, &loc_opt("Frame Game Area"), HeaderClick::Zoom2dFrameGameArea),
@@ -69,7 +69,7 @@ pub(super) fn build_zoom_2d_menu(commands: &mut Commands, fonts: &EmberFonts) ->
     let trigger = icon_popup_trigger(commands, fonts, "magnifying-glass", panel);
     commands.entity(trigger).insert((
         super::display::DisplayTrigger,
-        renzora_ember::widgets::HoverTooltip::new(loc_opt("Zoom")),
+        renzora_ui::widgets::HoverTooltip::new(loc_opt("Zoom")),
     ));
     popup_anchor(commands, trigger, panel)
 }

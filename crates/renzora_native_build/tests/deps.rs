@@ -91,7 +91,7 @@ fn a_plugin_with_no_third_party_crates_never_runs_cargo() {
     let dir = plugin(
         &root,
         "bevy = \"0.19\"\nrenzora = { path = \"../../crates/renzora\" }\n\
-         renzora_ember = { path = \"../../crates/renzora_ember\" }\n",
+         renzora_ui = { path = \"../../crates/renzora_ui\" }\n",
     );
 
     let out = deps::build(&dir, &root.join("build"), &host_toolchain())

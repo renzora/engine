@@ -39,12 +39,12 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::{EditorSelection, FieldValue, InspectorExpandDefault};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::Rx;
-use renzora_ember::widgets::scroll_view;
-use renzora_ember::UiInteractionReactions;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::Rx;
+use renzora_ui::widgets::scroll_view;
+use renzora_ui::UiInteractionReactions;
 
 pub(crate) mod assets;
 pub(crate) mod collect;
@@ -220,7 +220,7 @@ pub(crate) fn phosphor_glyph(
     color: (u8, u8, u8),
     size: f32,
 ) -> Entity {
-    let e = renzora_ember::font::icon_text(commands, &fonts.phosphor, name, color, size);
+    let e = renzora_ui::font::icon_text(commands, &fonts.phosphor, name, color, size);
     commands.entity(e).insert(PASS_THROUGH);
     e
 }
@@ -230,7 +230,7 @@ pub(crate) fn empty_label(commands: &mut Commands, fonts: &EmberFonts, text: &st
         .spawn((
             Text::new(text),
             ui_font(&fonts.ui, 12.0),
-            TextColor(c(renzora_ember::theme::text_muted())),
+            TextColor(c(renzora_ui::theme::text_muted())),
             Node {
                 margin: UiRect::all(Val::Px(8.0)),
                 ..default()
@@ -335,8 +335,8 @@ pub fn register(app: &mut App) {
                     border: UiRect::bottom(Val::Px(1.0)),
                     ..default()
                 },
-                BackgroundColor(renzora_ember::theme::rgb(renzora_ember::theme::header_bg())),
-                BorderColor::all(renzora_ember::theme::rgb(renzora_ember::theme::border())),
+                BackgroundColor(renzora_ui::theme::rgb(renzora_ui::theme::header_bg())),
+                BorderColor::all(renzora_ui::theme::rgb(renzora_ui::theme::border())),
                 Name::new("inspector-fixed-header"),
             ))
             .id();
@@ -375,10 +375,10 @@ pub fn register(app: &mut App) {
             // system can see it.
             rebuild::inspector_filter_sync.run_if(
                 in_state(SplashState::Editor)
-                    .and_then(renzora_ember::dock::panel_active("inspector"))
+                    .and_then(renzora_ui::dock::panel_active("inspector"))
                     .and_then(any_match_filter::<(
                         With<InspectorFilter>,
-                        Changed<renzora_ember::widgets::EmberTextInput>,
+                        Changed<renzora_ui::widgets::EmberTextInput>,
                     )>),
             ),
             systems::expand_all_click.in_set(UiInteractionReactions),
@@ -393,7 +393,7 @@ pub fn register(app: &mut App) {
             // missed one would swallow the user's first real change instead.
             systems::apply_expand_policy_change.run_if(
                 in_state(SplashState::Editor)
-                    .and_then(renzora_ember::dock::panel_active("inspector"))
+                    .and_then(renzora_ui::dock::panel_active("inspector"))
                     .and_then(resource_changed::<renzora_editor_framework::EditorSettings>),
             ),
             // Nested: the surrounding tuple is at bevy's 20-element ceiling.
@@ -416,7 +416,7 @@ pub fn register(app: &mut App) {
             ),
         )
             .run_if(in_state(SplashState::Editor))
-            .run_if(renzora_ember::dock::panel_active("inspector")),
+            .run_if(renzora_ui::dock::panel_active("inspector")),
     );
     app.add_systems(
         Update,
@@ -442,6 +442,6 @@ pub fn register(app: &mut App) {
         )
             .chain()
             .run_if(in_state(SplashState::Editor))
-            .run_if(renzora_ember::dock::panel_active("inspector")),
+            .run_if(renzora_ui::dock::panel_active("inspector")),
     );
 }

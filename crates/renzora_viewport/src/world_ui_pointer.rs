@@ -1,6 +1,6 @@
 //! Editor-viewport mouse -> world-UI pointer ray publisher.
 //!
-//! World panels (`WorldUiPanel`, renzora_ember game_ui) consume rays from the
+//! World panels (`WorldUiPanel`, renzora_ui game_ui) consume rays from the
 //! `renzora_scene_api::WorldUiPointers` contract; in VR the wands publish ids 0/1, and
 //! this module publishes the mouse as id 2 so in-world UI is hoverable and
 //! clickable from the flat editor viewport too. The shipped-game equivalent

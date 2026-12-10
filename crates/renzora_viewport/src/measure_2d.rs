@@ -8,7 +8,7 @@
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
-use renzora_ember::font::{ui_font, EmberFonts};
+use renzora_ui::font::{ui_font, EmberFonts};
 use renzora_project_api::{InputFocusState, PlayModeState};
 use renzora_viewport_api::{ViewportSettings, ViewportState, ViewportView};
 

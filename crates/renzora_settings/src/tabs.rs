@@ -9,8 +9,8 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::{EditorSettings, SettingsTab};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::settings_sections::SettingsSectionRegistry;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::settings_sections::SettingsSectionRegistry;
 use renzora_viewport::settings::ViewportSettings;
 
 use crate::state::InputTabData;

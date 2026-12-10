@@ -26,12 +26,12 @@ use bevy::prelude::*;
 
 use renzora_scene_api::{EditorLocked, HideInHierarchy};
 use renzora_animation_api::ChannelSpline;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text_color};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{menu_item, screen_menu};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text_color};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{menu_item, screen_menu};
+use renzora_ui::UiInteraction;
 
 use super::{StageMode, StageUi};
 use crate::rig::on_click;
@@ -164,7 +164,7 @@ fn stage_scene(world: &mut World) -> Option<Handle<bevy::world_serialization::Wo
 fn wanted(world: &World) -> bool {
     world.get_resource::<OnionSkin>().is_some_and(|s| s.enabled)
         && world.get_resource::<StageUi>().is_some_and(|u| u.mode == StageMode::Animate)
-        && world.get_resource::<renzora_ember::dock::Dock>().is_some_and(|d| d.tree.contains_panel(super::STAGE_PANEL))
+        && world.get_resource::<renzora_ui::dock::Dock>().is_some_and(|d| d.tree.contains_panel(super::STAGE_PANEL))
         && world.get_resource::<StudioPreviewTracker>().is_some_and(|t| t.has_model)
 }
 
@@ -370,7 +370,7 @@ pub(crate) fn toolbar_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Ent
         let mut s = w.resource_mut::<OnionSkin>();
         s.enabled = !s.enabled;
     });
-    commands.entity(toggle).insert(renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or(
+    commands.entity(toggle).insert(renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or(
         "stage.onion_tip",
         "Onion skin: ghosts of the pose a few frames before (orange) and after (blue) the playhead",
     )));
@@ -406,7 +406,7 @@ fn pill(
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let lit = on.clone();

@@ -19,14 +19,14 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 
 use renzora_editor_framework::{ActiveTool, SplashState};
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, drag_value, segmented, text_input, toggle_switch, DragRange, DragSnap};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, drag_value, segmented, text_input, toggle_switch, DragRange, DragSnap};
+use renzora_ui::UiInteraction;
 
 use renzora_terrain::data::{TerrainChunkOf, TerrainData};
 use renzora_terrain::foliage::{
@@ -46,7 +46,7 @@ impl Plugin for FoliagePanel {
         app.init_resource::<FoliageCounts>().add_systems(
             Update,
             (
-                (foliage_tile_click, foliage_add_type, foliage_remove_type).in_set(renzora_ember::UiInteractionReactions),
+                (foliage_tile_click, foliage_add_type, foliage_remove_type).in_set(renzora_ui::UiInteractionReactions),
                 // Its own opening check, as a condition. The state test comes
                 // first: the executor checks this gate even while the set's
                 // state gate is shut, and a bare change test would use up the
@@ -508,7 +508,7 @@ where
     if let Some(s) = snap {
         commands.entity(dv).insert(DragSnap(s));
     }
-    renzora_ember::inspector::fill_control(commands, dv);
+    renzora_ui::inspector::fill_control(commands, dv);
     bind_2way(commands, dv, get, move |w: &mut World, v: &f32| set(w, &v.clamp(min, max)));
     dv
 }

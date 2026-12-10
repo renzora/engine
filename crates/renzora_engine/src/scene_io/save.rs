@@ -168,7 +168,7 @@ pub fn extract_authored(
     scene
 }
 
-/// The type path of a scene UI node's markup (`renzora_ember`'s `UiMarkup`),
+/// The type path of a scene UI node's markup (`renzora_ui`'s `UiMarkup`),
 /// matched by name because the engine does not depend on the UI crate.
 const UI_MARKUP_TYPE_PATH: &str = "renzora::ui::UiMarkup";
 
@@ -179,7 +179,7 @@ const UI_MARKUP_TYPE_PATH: &str = "renzora::ui::UiMarkup";
 /// markup. Everything else on the node (its name, transform, scripts, the
 /// user's own components) is saved as usual.
 fn is_built_from_ui_markup(type_path: &str) -> bool {
-    ["bevy_ui::", "bevy_ui_render::", "bevy_text::", "bevy_picking::", "renzora_ember::"]
+    ["bevy_ui::", "bevy_ui_render::", "bevy_text::", "bevy_picking::", "renzora_ui::"]
         .iter()
         .any(|p| type_path.starts_with(p))
 }

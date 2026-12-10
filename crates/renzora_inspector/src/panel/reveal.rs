@@ -14,7 +14,7 @@
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
 
-use renzora_ember::widgets::{EmberScroll, Section};
+use renzora_ui::widgets::{EmberScroll, Section};
 
 use super::section::SectionBodySpec;
 use super::{InspectorRoot, InspectorSectionHeader};

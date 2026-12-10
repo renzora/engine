@@ -201,7 +201,7 @@ bevy = { path = "bevy", default-features = false, features = [
     #
     # DROPPED (2026-07 slim pass) — each had ZERO references in the workspace,
     # and nothing has asked for them since:
-    #   bevy_feathers            Renzora's UI is `renzora_ember`. The only mention
+    #   bevy_feathers            Renzora's UI is `renzora_ui`. The only mention
     #                              left is a colour constant copied by hand in
     #                              `renzora_grid/src/infinite_grid.rs`.
     #   bevy_settings            unused.

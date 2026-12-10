@@ -23,19 +23,19 @@
 //! change, but the host they hang under can and does.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_editor_framework::{
     entity_icon_name, ComponentIconRegistry, EntityIcon, EntityLabelColor, FieldValue,
     ENTITY_ICON_CHOICES,
 };
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_bg, bind_text, bind_text_color};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{accent, mix, panel_bg, rgb, text_muted, text_primary};
-use renzora_ember::widgets::{text_input, EmberTextInput, MenuAction};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_bg, bind_text, bind_text_color};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{accent, mix, panel_bg, rgb, text_muted, text_primary};
+use renzora_ui::widgets::{text_input, EmberTextInput, MenuAction};
+use renzora_ui::UiInteraction;
 
 use crate::panel::section::LockBtn;
 use crate::panel::{c, phosphor_glyph, record_field_change, GetFn, SetFn};
@@ -367,8 +367,8 @@ fn icon_tile(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) -> Ent
             // The popover is aimed from the tile's own rect, recovered from the
             // cursor and its normalized position inside the tile.
             UiCursor::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or(
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or(
                 "inspector.icon_and_colour",
                 "Icon and colour",
             )),
@@ -385,7 +385,7 @@ fn icon_tile(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) -> Ent
     });
     let glyph = phosphor_glyph(commands, fonts, "circle", accent(), 26.0);
     bind_text(commands, glyph, move |w| {
-        renzora_ember::phosphor_map::icon_glyph(effective_icon(w, entity))
+        renzora_ui::phosphor_map::icon_glyph(effective_icon(w, entity))
             .unwrap_or('\u{E4C6}')
             .to_string()
     });
@@ -464,7 +464,7 @@ fn name_column(
             flex_basis: Val::Px(0.0),
             min_width: Val::Px(0.0),
             height: Val::Px(26.0),
-            padding: UiRect::axes(Val::Px(renzora_ember::widgets::PAD_X), Val::Px(3.0)),
+            padding: UiRect::axes(Val::Px(renzora_ui::widgets::PAD_X), Val::Px(3.0)),
             align_items: AlignItems::Center,
             border: UiRect::all(Val::Px(1.0)),
             border_radius: BorderRadius::all(Val::Px(5.0)),
@@ -483,7 +483,7 @@ fn name_column(
             Name::new("entity-subtitle"),
         ))
         .id();
-    renzora_ember::widgets::ellipsize(commands, sub, subtitle, None);
+    renzora_ui::widgets::ellipsize(commands, sub, subtitle, None);
 
     let line = commands
         .spawn((
@@ -518,7 +518,7 @@ fn visibility_button(commands: &mut Commands, fonts: &EmberFonts, entity: Entity
     commands.entity(eye).insert((
         UiInteraction::default(),
         BLOCK,
-        renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+        renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         EntityVisibilityBtn { entity },
         Node { padding: UiRect::all(Val::Px(3.0)), ..default() },
     ));
@@ -531,7 +531,7 @@ fn visibility_button(commands: &mut Commands, fonts: &EmberFonts, entity: Entity
     };
     bind_text(commands, eye, move |w| {
         let name = if visible_now(w) { "eye" } else { "eye-slash" };
-        renzora_ember::phosphor_map::icon_glyph(name)
+        renzora_ui::phosphor_map::icon_glyph(name)
             .unwrap_or('\u{E4C6}')
             .to_string()
     });
@@ -553,7 +553,7 @@ fn lock_button(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) -> E
     commands.entity(lock).insert((
         UiInteraction::default(),
         BLOCK,
-        renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+        renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         LockBtn { entity },
         Node { padding: UiRect::all(Val::Px(3.0)), ..default() },
     ));
@@ -568,7 +568,7 @@ fn lock_button(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) -> E
         } else {
             "lock-simple-open"
         };
-        renzora_ember::phosphor_map::icon_glyph(name)
+        renzora_ui::phosphor_map::icon_glyph(name)
             .unwrap_or('\u{E4C6}')
             .to_string()
     });
@@ -695,8 +695,8 @@ pub(crate) fn entity_icon_menu_open(
     let Some(cursor) = windows.iter().find_map(|w| w.cursor_position()) else {
         return;
     };
-    let rect = renzora_ember::widgets::trigger_rect(cursor, rcp, cn);
-    let (content, card) = renzora_ember::widgets::screen_menu_parts(
+    let rect = renzora_ui::widgets::trigger_rect(cursor, rcp, cn);
+    let (content, card) = renzora_ui::widgets::screen_menu_parts(
         &mut commands,
         rect.min.x.max(0.0),
         rect.max.y + 4.0,
@@ -727,7 +727,7 @@ pub(crate) fn entity_icon_menu_open(
     let divider = commands
         .spawn((
             Node { width: Val::Percent(100.0), height: Val::Px(1.0), ..default() },
-            BackgroundColor(c(renzora_ember::theme::divider())),
+            BackgroundColor(c(renzora_ui::theme::divider())),
         ))
         .id();
     let icon_head = icon_heading(&mut commands, &fonts, entity);
@@ -743,7 +743,7 @@ pub(crate) fn entity_icon_menu_open(
             width: Val::Percent(100.0),
             min_width: Val::Px(0.0),
             height: Val::Px(26.0),
-            padding: UiRect::axes(Val::Px(renzora_ember::widgets::PAD_X), Val::Px(3.0)),
+            padding: UiRect::axes(Val::Px(renzora_ui::widgets::PAD_X), Val::Px(3.0)),
             align_items: AlignItems::Center,
             border: UiRect::all(Val::Px(1.0)),
             border_radius: BorderRadius::all(Val::Px(6.0)),
@@ -860,8 +860,8 @@ fn colour_row(
 
     // Custom: the full picker, inline under the row rather than in a popup of
     // its own, so a press on it is still inside this popover and keeps it open.
-    let picker = renzora_ember::widgets::hsv_picker(commands, 0.0, 0.0, 0.5);
-    renzora_ember::widgets::bind_hsv_picker(
+    let picker = renzora_ui::widgets::hsv_picker(commands, 0.0, 0.0, 0.5);
+    renzora_ui::widgets::bind_hsv_picker(
         commands,
         picker,
         move |w| match w.get::<EntityLabelColor>(entity) {
@@ -887,7 +887,7 @@ fn colour_row(
     commands.entity(panel).add_child(picker);
     let custom = swatch_base(commands, renzora_lang_api::t_or("inspector.colour_custom", "Custom colour"), false);
     commands.entity(custom).insert((
-        renzora_ember::widgets::linear_gradient(
+        renzora_ui::widgets::linear_gradient(
             90.0,
             [
                 Color::srgb(0.97, 0.44, 0.44),
@@ -921,8 +921,8 @@ fn swatch_base(commands: &mut Commands, tooltip: String, selected: bool) -> Enti
             },
             BorderColor::all(if selected { rgb(text_primary()) } else { Color::NONE }),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(tooltip),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(tooltip),
             Name::new("entity-colour-swatch"),
         ))
         .id()
@@ -949,8 +949,8 @@ fn icon_heading(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) -> 
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t("inspector.entity_icon_auto")),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t("inspector.entity_icon_auto")),
             MenuAction(Box::new(move |w: &mut World| {
                 record_field_change(w, entity, "Icon", get(icon_get), set(icon_set), FieldValue::String(String::new()));
             })),
@@ -958,7 +958,7 @@ fn icon_heading(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) -> 
         ))
         .id();
     bind_bg(commands, auto, move |w| match w.get::<UiInteraction>(auto) {
-        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => c(renzora_ember::theme::hover_bg()),
+        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => c(renzora_ui::theme::hover_bg()),
         _ => Color::NONE,
     });
     let auto_text = commands
@@ -1001,8 +1001,8 @@ fn icon_cell(
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(label),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(label),
             IconCell { search, label_lc: format!("{} {}", label.to_lowercase(), name) },
             MenuAction(Box::new(move |w: &mut World| {
                 record_field_change(
@@ -1024,7 +1024,7 @@ fn icon_cell(
         );
         match (chosen, hovered) {
             (true, _) => rgb(hue).with_alpha(if hovered { 0.28 } else { 0.2 }),
-            (false, true) => c(renzora_ember::theme::hover_bg()),
+            (false, true) => c(renzora_ui::theme::hover_bg()),
             (false, false) => Color::NONE,
         }
     });

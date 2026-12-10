@@ -24,12 +24,12 @@ use bevy::ui::UiTransform;
 use renzora_viewport_api::{
     AXIS_NEG_X, AXIS_NEG_Y, AXIS_NEG_Z, AXIS_X, AXIS_Y, AXIS_Z,
 };
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::UiCursor;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::OverlaySurface;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::UiCursor;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::OverlaySurface;
+use renzora_ui::UiInteraction;
 
 use crate::matpreview::MaterialPreviewOrbit;
 use crate::overlay::ImportOverlayState;
@@ -165,7 +165,7 @@ pub(super) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     // does have a seam and poles, which is the whole reason it is a UV sphere,
     // and telling which way round it is turned is exactly what the gizmo is
     // for.
-    renzora_ember::reactive::tracked::bind_display(commands, layer, has_staged);
+    renzora_ui::reactive::tracked::bind_display(commands, layer, has_staged);
 
     let gizmo = build_gizmo(commands, fonts);
     commands.entity(gizmo).insert(Node {
@@ -374,10 +374,10 @@ fn zoom_button(
             BLOCK,
             hover_cursor(),
             which,
-            renzora_ember::widgets::HoverTooltip::new(tip),
+            renzora_ui::widgets::HoverTooltip::new(tip),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, btn, move |w| {
+    renzora_ui::reactive::tracked::bind_bg(commands, btn, move |w| {
         if matches!(
             w.get::<UiInteraction>(btn),
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed)

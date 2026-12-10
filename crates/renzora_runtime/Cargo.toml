@@ -24,11 +24,11 @@ crash_dialog = ["renzora_engine/crash_dialog"]
 # Ember's desktop conveniences: the system clipboard (`arboard`) and the second
 # image-decoding stack (`image` + `moxcms`) behind file-browser thumbnails and
 # markdown `![](url)`. Only the editor's own widgets use either, but both were
-# non-optional dependencies of `renzora_ember`, so they shipped in every exported
+# non-optional dependencies of `renzora_ui`, so they shipped in every exported
 # game that kept the UI. Paired with the exporter's "Editor/dev conveniences"
 # capability, which is off by default — the same toggle that drops `rfd` and the
 # crash dialog. `?/` so it never drags the UI layer in on its own.
-editor_tools = ["renzora_ember?/editor_tools", "renzora_dylib?/editor_tools"]
+editor_tools = ["renzora_ui?/editor_tools", "renzora_dylib?/editor_tools"]
 # OpenXR/VR boot mode (`add_xr_rendering`, activated by launching with --vr).
 # NOT in default: the binary (`renzora_app`) opts in for desktop builds via its
 # own default `xr` feature, so wasm/mobile lanes and the lean exporter never
@@ -59,7 +59,7 @@ dynamic_linking = [
     # `ui` embeds it in `renzora_dylib`; it used to be a second image,
     # `renzora_ember_dylib`.
     #
-    # Turned on here rather than from `ui` (which is what makes `renzora_ember`
+    # Turned on here rather than from `ui` (which is what makes `renzora_ui`
     # optional) because cargo cannot express "this, only when two features are
     # both on". That is harmless in practice: `dynamic_linking` is only ever
     # enabled for a full editor/dev build, where `ui` is on via `default`.
@@ -101,7 +101,7 @@ profiling = []
 render_3d = [
     "renzora_engine/render_3d",
     "renzora_render_api/render_3d",
-    "renzora_ember?/render_3d",
+    "renzora_ui?/render_3d",
     "renzora_dylib?/render_3d",
     "renzora_particles?/render_3d",
     "renzora_planar_reflection?/render_3d",
@@ -255,29 +255,29 @@ morph_targets = ["renzora_animation?/morph"]
 # are two dependency entries on the same crate, and enabling the feature on only
 # one would leave cargo resolving ember with a union that does not match what the
 # dylib was built from.
-game_ui = ["ui", "scripting", "renzora_ember/game_ui", "renzora_dylib?/game_ui"]
-# The UI layer: `renzora_ember` (the widget/theme framework) and, through the
+game_ui = ["ui", "scripting", "renzora_ui/game_ui", "renzora_dylib?/game_ui"]
+# The UI layer: `renzora_ui` (the widget/theme framework) and, through the
 # exporter, bevy_ui + bevy_text + bevy_ui_render + bevy_ui_widgets. Dropping it
 # takes the whole text-shaping stack (parley, swash, harfrust, fontique, skrifa,
 # read-fonts) with it, since `bevy_text` is what pulls those and `bevy_ui`
 # requires `bevy_text`. Only for a game that draws no UI and no text at all —
 # `game_ui` turns it back on.
-ui = ["dep:renzora_ember", "renzora_engine/ui"]
+ui = ["dep:renzora_ui", "renzora_engine/ui"]
 # Ember's heavy widgets, one feature each (see ember's manifest): each draws with
 # a UI material of its own, a render pipeline of 150 to 600 KiB, so the lean
 # exporter keeps only the ones the project uses. Only the rlib edge is named: an
 # editor build has `editor_tools`, which reaches the shared image and turns every
 # widget on there, so the two edges always agree.
-ui_node_graph = ["renzora_ember?/node_graph"]
-ui_color_picker = ["renzora_ember?/color_picker"]
-ui_curve_editor = ["renzora_ember?/curve_editor"]
-ui_gradient_editor = ["renzora_ember?/gradient_editor"]
-ui_gauge = ["renzora_ember?/gauge"]
-ui_chart = ["renzora_ember?/chart"]
-ui_waveform = ["renzora_ember?/waveform"]
-ui_code_editor = ["renzora_ember?/code_editor"]
-ui_timeline = ["renzora_ember?/timeline"]
-ui_canvas = ["renzora_ember?/canvas"]
+ui_node_graph = ["renzora_ui?/node_graph"]
+ui_color_picker = ["renzora_ui?/color_picker"]
+ui_curve_editor = ["renzora_ui?/curve_editor"]
+ui_gradient_editor = ["renzora_ui?/gradient_editor"]
+ui_gauge = ["renzora_ui?/gauge"]
+ui_chart = ["renzora_ui?/chart"]
+ui_waveform = ["renzora_ui?/waveform"]
+ui_code_editor = ["renzora_ui?/code_editor"]
+ui_timeline = ["renzora_ui?/timeline"]
+ui_canvas = ["renzora_ui?/canvas"]
 # Translation packs — see the dependency comment.
 localization = ["dep:renzora_lang"]
 # Post-process effects, one feature per crate. These were a single `postfx`
@@ -395,8 +395,8 @@ renzora_lighting = { path = "../renzora_lighting" }
 renzora_animation = { path = "../renzora_animation", optional = true }
 # `default-features = false` so the lean export can strip ember's `game_ui`
 # markup module and its parser; the `game_ui` feature
-# below forwards `renzora_ember/game_ui`. Normal builds keep it via `default`.
-renzora_ember = { path = "../renzora_ember", default-features = false, optional = true }
+# below forwards `renzora_ui/game_ui`. Normal builds keep it via `default`.
+renzora_ui = { path = "../renzora_ui", default-features = false, optional = true }
 # Moved out of the generated block and made strippable under `particles`.
 # `default-features = false` so `render_3d` / `render_2d` above decide which of
 # its renderers a lean export compiles; a 2D export has no bevy_pbr to build

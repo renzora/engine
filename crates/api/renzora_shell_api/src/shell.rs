@@ -37,7 +37,7 @@ pub struct ShellPanelRegistry {
 pub struct ShellPanelInfo {
     pub title: String,
     /// Phosphor icon NAME (kebab-case), resolved to a glyph via
-    /// `renzora_ember::font::icon_glyph` (empty if none).
+    /// `renzora_ui::font::icon_glyph` (empty if none).
     pub icon: String,
     pub category: String,
 }
@@ -353,7 +353,7 @@ pub struct ShellReadyStatus {
 pub trait RenzoraShellExt {
     /// Register a panel's metadata (title/icon/category) for the dock + Add-Panel
     /// picker. The panel's *content* is registered separately via
-    /// `renzora_ember`'s `register_panel_content`.
+    /// `renzora_ui`'s `register_panel_content`.
     fn register_shell_panel(
         &mut self,
         id: impl Into<String>,

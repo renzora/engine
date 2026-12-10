@@ -23,13 +23,13 @@ use renzora_scene_api::ShapeRegistry;
 use renzora_editor_framework::{
     EditorCommands, HierarchyFilter, SceneStarterRegistry, SplashState,
 };
-use renzora_ember::font::{icon_glyph, ui_font, EmberFonts};
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display, bind_text, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{scroll_view, HoverTint};
-use renzora_ember::{UiInteraction, UiInteractionReactions};
+use renzora_ui::font::{icon_glyph, ui_font, EmberFonts};
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display, bind_text, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{scroll_view, HoverTint};
+use renzora_ui::{UiInteraction, UiInteractionReactions};
 use renzora_undo::{execute, SpawnEntityCmd, SpawnEntityKind, SpawnShapeCmd, UndoContext};
 
 use crate::cache::HierarchyTreeCache;

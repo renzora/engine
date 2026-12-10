@@ -11,12 +11,12 @@
 use bevy::prelude::*;
 use std::hash::{Hash, Hasher};
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_text, bind_text_color, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::collapsible;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_text, bind_text_color, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::collapsible;
 
 use renzora_engine::mesh_lod::{LodApplied, LodProbed, PendingLodSpawn};
 use renzora_engine::scene_io::{SceneLoadPhase, SceneLoadState};

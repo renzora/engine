@@ -7,12 +7,12 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{accent, rgb, text_muted};
-use renzora_ember::widgets::{dropdown, icon_button, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{accent, rgb, text_muted};
+use renzora_ui::widgets::{dropdown, icon_button, HoverTooltip};
+use renzora_ui::UiInteraction;
 use renzora_project_api::SplashState;
 use renzora_tilemap::{TileCollision, TileShape, TilemapLayer};
 
@@ -34,7 +34,7 @@ pub(crate) fn register(app: &mut App) {
             .run_if(in_state(SplashState::Editor))
             // The section lives in the Tilemap panel and all three only touch
             // its widgets; both syncs recompute from state when it shows again.
-            .run_if(renzora_ember::dock::panel_active(crate::panel::PANEL)),
+            .run_if(renzora_ui::dock::panel_active(crate::panel::PANEL)),
     );
 }
 

@@ -5,12 +5,12 @@ use bevy::prelude::*;
 
 use renzora_viewport_api::{SnapSettings, ViewportSettings};
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::font::{icon_text, EmberFonts};
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{hover_bg, rgb, text_primary, value_text};
-use renzora_ember::widgets::{drag_value_flat, dropdown_compact, DragRange};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, EmberFonts};
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{hover_bg, rgb, text_primary, value_text};
+use renzora_ui::widgets::{drag_value_flat, dropdown_compact, DragRange};
+use renzora_ui::UiInteraction;
 use renzora_theme::ThemeManager;
 
 use super::{col, HeaderBg, WidgetBg, BTN_H};
@@ -89,9 +89,9 @@ pub(super) fn snap_pair(
     set: impl Fn(&mut World, f32) + Send + Sync + 'static,
 ) -> Entity {
     // The pill chrome is shared with the UI editor's toolbar — see
-    // `renzora_ember::widgets::toolbar`. Only the wiring is viewport-specific:
+    // `renzora_ui::widgets::toolbar`. Only the wiring is viewport-specific:
     // which setting the toggle flips, and what the number is bound to.
-    let pill = renzora_ember::widgets::toolbar_pill(commands, fonts, icon, min, max, step);
+    let pill = renzora_ui::widgets::toolbar_pill(commands, fonts, icon, min, max, step);
     commands.entity(pill.toggle).insert(which);
     commands.entity(pill.root).insert(SnapPillOf(which));
     // **No `DragSnap`.** These carried `DragSnap(1.0)` on the claim that "the
@@ -115,13 +115,13 @@ pub(super) fn snap_pair(
 /// tile size is never what a tile artist wants). Its own setting, not the
 /// translate snap: tying the two made the snap pill silently restyle the grid.
 pub(super) fn grid_2d_pill(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    let pill = renzora_ember::widgets::toolbar_pill(commands, fonts, "grid-four", 1.0, 1024.0, 0.2);
+    let pill = renzora_ui::widgets::toolbar_pill(commands, fonts, "grid-four", 1.0, 1024.0, 0.2);
     commands.entity(pill.toggle).insert((
         SnapToggle::Grid2d,
-        renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or("viewport.grid_toggle", "Grid (cell size)")),
+        renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or("viewport.grid_toggle", "Grid (cell size)")),
     ));
     commands.entity(pill.root).insert((SnapPillOf(SnapToggle::Grid2d), Name::new("vp-grid-2d")));
-    commands.entity(pill.value).insert(renzora_ember::widgets::DragSnap(1.0));
+    commands.entity(pill.value).insert(renzora_ui::widgets::DragSnap(1.0));
     bind_2way(
         commands,
         pill.value,
@@ -194,7 +194,7 @@ pub(super) fn grid_shape_2d_dropdown(commands: &mut Commands, fonts: &EmberFonts
     let refs: Vec<&str> = labels.iter().map(|s| s.as_str()).collect();
     let dd = dropdown_compact(commands, fonts, &refs, 0, 92.0);
     commands.entity(dd).insert((
-        renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or(
+        renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or(
             "viewport.grid_shape",
             "Grid shape (the 2D grid's cells; snapped moves land on them)",
         )),
@@ -229,7 +229,7 @@ fn toggle_button_2d(
     tooltip: String,
     name: &'static str,
 ) -> Entity {
-    let (btn, _icon) = renzora_ember::widgets::toolbar_icon_button(commands, fonts, icon);
+    let (btn, _icon) = renzora_ui::widgets::toolbar_icon_button(commands, fonts, icon);
     // The shared icon button is sized for the UI editor's taller toolbar;
     // here it would stand a head above the pills beside it.
     commands.entity(btn).entry::<Node>().and_modify(|mut node| {
@@ -239,7 +239,7 @@ fn toggle_button_2d(
     commands.entity(btn).insert((
         which,
         SnapPillOf(which),
-        renzora_ember::widgets::HoverTooltip::new(tooltip),
+        renzora_ui::widgets::HoverTooltip::new(tooltip),
         Name::new(name),
     ));
     btn

@@ -8,17 +8,17 @@
 //! 30-control bar could do was lost.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{
     bind_2way, bind_bg, bind_display, bind_text, bind_text_color, keyed_list, keyed_list_tokened,
 };
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{dropdown_compact, text_input, timeline_view, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{dropdown_compact, text_input, timeline_view, HoverTooltip};
+use renzora_ui::UiInteraction;
 
 use crate::{AnimEditorAction, AnimEditorBridge};
 
@@ -71,7 +71,7 @@ pub(super) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             flex_grow: 1.0,
             min_width: Val::Px(0.0),
             height: Val::Px(20.0),
-            padding: UiRect::axes(Val::Px(renzora_ember::widgets::PAD_X), Val::Px(1.0)),
+            padding: UiRect::axes(Val::Px(renzora_ui::widgets::PAD_X), Val::Px(1.0)),
             align_items: AlignItems::Center,
             border: UiRect::all(Val::Px(1.0)),
             border_radius: BorderRadius::all(Val::Px(5.0)),
@@ -162,7 +162,7 @@ fn build_toolbar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     // treatment as the Assets breadcrumb, rather than a grey pill.
     bind_bg(commands, picker, move |w| match w.get::<UiInteraction>(picker) {
         Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => w
-            .get_resource::<renzora_ember::style::Theme>()
+            .get_resource::<renzora_ui::style::Theme>()
             .map(|t| t.button.bg_hover.color())
             .unwrap_or_else(|| rgb(hover_bg())),
         _ => Color::NONE,
@@ -353,7 +353,7 @@ fn build_row_height_slider(commands: &mut Commands, fonts: &EmberFonts) -> Entit
         .id();
     let icon = icon_text(commands, &fonts.phosphor, "rows", text_muted(), 14.0);
     commands.entity(icon).insert(PASS_THROUGH);
-    let slider = renzora_ember::widgets::slider_ranged(commands, super::ROW_DEFAULT, super::ROW_MIN, super::ROW_MAX);
+    let slider = renzora_ui::widgets::slider_ranged(commands, super::ROW_DEFAULT, super::ROW_MIN, super::ROW_MAX);
     commands.entity(slider).insert(HoverTooltip::new(renzora_lang_api::t_or(
         "timeline.row_height_slider_tip",
         "Track height (Alt+wheel over the tracks also changes it)",

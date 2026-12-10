@@ -63,7 +63,7 @@ impl Plugin for SettingsPlugin {
                 // registry and the settings before the systems could see it.
                 fonts::refresh_settings_on_font_change.run_if(
                     in_state(renzora_editor_framework::SplashState::Editor)
-                        .and_then(resource_changed::<renzora_ember::font::FontRegistry>),
+                        .and_then(resource_changed::<renzora_ui::font::FontRegistry>),
                 ),
                 // Ungated: it also follows the theme's font override, a global
                 // it compares against a `Local` every frame.
@@ -71,7 +71,7 @@ impl Plugin for SettingsPlugin {
                 // The delete confirmation is a modal of its own, which can be
                 // left open after the settings page itself closes.
                 tabs::plugins::plugin_delete_confirm_click
-                    .in_set(renzora_ember::UiInteractionReactions),
+                    .in_set(renzora_ui::UiInteractionReactions),
                 // Each pushes only on an `EditorSettings` change.
                 (
                     prefs::sync_drag_value_rail_sweep,

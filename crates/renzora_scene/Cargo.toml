@@ -14,7 +14,7 @@ renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_lang_api = { path = "../api/renzora_lang_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 renzora_undo = { path = "../renzora_undo" }
 # "Partition into cells" on the Hierarchy's right-click menu.
 bevy = { workspace = true }

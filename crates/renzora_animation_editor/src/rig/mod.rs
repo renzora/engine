@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use bevy::prelude::*;
 
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 pub(crate) mod chain_panel;
 pub(crate) mod controls;
@@ -84,8 +84,8 @@ pub(crate) fn tell(world: &mut World, ok: bool, msg: impl Into<String>) {
     } else {
         renzora_log_api::console_error("Rig", msg.clone());
     }
-    if let Some(mut q) = world.get_resource_mut::<renzora_ember::widgets::ToastQueue>() {
-        let tone = if ok { renzora_ember::widgets::Tone::Success } else { renzora_ember::widgets::Tone::Error };
+    if let Some(mut q) = world.get_resource_mut::<renzora_ui::widgets::ToastQueue>() {
+        let tone = if ok { renzora_ui::widgets::Tone::Success } else { renzora_ui::widgets::Tone::Error };
         q.push(tone, msg);
     }
 }

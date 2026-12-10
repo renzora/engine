@@ -19,14 +19,14 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use bevy::window::SystemCursorIcon;
 use renzora_viewport_api::DropCursorRequest;
 use renzora_project_api::CurrentProject;
 use renzora_material_api::{MaterialRef, MaterialResolved, MaterialTarget};
 use renzora_editor_framework::{EditorCommands, EditorSelection};
-use renzora_ember::widgets::PointerOverOverlay;
+use renzora_ui::widgets::PointerOverOverlay;
 use renzora_scripting::ScriptComponent;
 use renzora_editor_api::AssetDragPayload;
 use renzora_shell_api::Toasts;

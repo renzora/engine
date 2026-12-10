@@ -13,7 +13,7 @@ renzora_project_api = { path = "../../api/renzora_project_api" }
 bevy = { workspace = true }
 renzora_platform_api = { path = "../../api/renzora_platform_api" }
 renzora_engine = { path = ".." }
-renzora_ember = { path = "../../renzora_ember" }
+renzora_ui = { path = "../../renzora_ui" }
 # The Streaming debug panel reports terrain chunk residency, which needs the
 # chunk marker types. Editor-scope crate — the lean runtime never links this.
 renzora_terrain = { path = "../../renzora_terrain" }

@@ -7,10 +7,10 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
 
 use super::capture::Capture;
 use super::games::{ConnRequest, ConnState, Connection, GameInfo};

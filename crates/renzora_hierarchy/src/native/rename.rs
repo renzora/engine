@@ -5,8 +5,8 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{text_input, EmberTextInput};
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{text_input, EmberTextInput};
 use renzora_undo::{execute, RenameCmd, UndoContext};
 
 /// The entity currently being renamed (`None` = no active rename). Read by the
@@ -67,7 +67,7 @@ pub(crate) fn rename_commit(
     mouse: Res<ButtonInput<MouseButton>>,
     mut inputs: Query<(
         &mut EmberTextInput,
-        &renzora_ember::UiCursor,
+        &renzora_ui::UiCursor,
         &HierRenameInput,
     )>,
     mut commands: Commands,

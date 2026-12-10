@@ -23,7 +23,7 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::dock::{Dock, DockDirty};
+use renzora_ui::dock::{Dock, DockDirty};
 
 use crate::open_url;
 

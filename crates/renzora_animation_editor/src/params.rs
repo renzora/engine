@@ -17,20 +17,20 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_animation::AnimatorState;
 use renzora_editor_framework::{EditorCommands, SplashState};
-use renzora_ember::reactive::Rx;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::reactive::Rx;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     bind_text_input, checkbox, drag_value, menu_item, screen_menu, text_input,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::{AnimEditorAction, AnimEditorBridge, AnimationEditorState};
 
@@ -294,7 +294,7 @@ fn build_add_row(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         ))
         .id();
     let add_ic = icon_text(commands, &fonts.phosphor, "plus", accent(), 12.0);
-    renzora_ember::reactive::tracked::bind_text_color(commands, add_ic, |w| {
+    renzora_ui::reactive::tracked::bind_text_color(commands, add_ic, |w| {
         let can = w
             .get_resource::<NewParamScratch>()
             .is_some_and(|s| !s.name.trim().is_empty());
@@ -415,7 +415,7 @@ fn row_base(commands: &mut Commands, idx: usize) -> Entity {
                 padding: UiRect::axes(Val::Px(6.0), Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(renzora_ember::inspector::inspector_stripe(idx)),
+            BackgroundColor(renzora_ui::inspector::inspector_stripe(idx)),
         ))
         .id()
 }
@@ -610,7 +610,7 @@ fn bind_text_node(
     target: Entity,
     get: impl Fn(&Rx) -> String + Send + Sync + 'static,
 ) {
-    renzora_ember::reactive::tracked::bind_text(commands, target, get);
+    renzora_ui::reactive::tracked::bind_text(commands, target, get);
 }
 
 // ── Systems ──────────────────────────────────────────────────────────────────

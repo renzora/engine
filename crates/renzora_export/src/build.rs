@@ -2324,9 +2324,9 @@ fn stage_static_scripts(
     let mut entries = String::new();
     let mut ambiguous: Vec<String> = Vec::new();
     // Does any script name the UI crate? The SDK a script is normally compiled
-    // against hands it three crates — `bevy`, `renzora` and `renzora_ember` —
+    // against hands it three crates — `bevy`, `renzora` and `renzora_ui` —
     // so a script reading a HUD widget or a markup name index is perfectly
-    // legal, and used to fail this build with "unlinked crate renzora_ember"
+    // legal, and used to fail this build with "unlinked crate renzora_ui"
     // because the generated manifest below only ever listed two of the three.
     // On exactly when the export keeps the Interface feature (`keeps_ui`): a
     // game exported with UI gets the whole UI system in its scripts, as the
@@ -2872,12 +2872,12 @@ mod tests {
         assert!(!declares_hooks(SCRIPT));
     }
 
-    /// A script that imports `renzora_ember` gets the dependency it needs.
+    /// A script that imports `renzora_ui` gets the dependency it needs.
     ///
     /// The SDK a script is normally compiled against hands it three crates —
-    /// `bevy`, `renzora` and `renzora_ember` — so reading a HUD widget from a
+    /// `bevy`, `renzora` and `renzora_ui` — so reading a HUD widget from a
     /// script is ordinary. The generated manifest listed only two of the three,
-    /// and such a script failed the lean build on "unlinked crate renzora_ember"
+    /// and such a script failed the lean build on "unlinked crate renzora_ui"
     /// after having run fine in the editor for as long as the author had been
     /// writing it.
     /// Build a `plugins/` tree: one directory per entry, with a manifest and a
@@ -3036,7 +3036,7 @@ mod tests {
         // left to the export (it deps ember with default features off), so a
         // build that dropped `game_ui` keeps it dropped.
         assert!(kept.contains("features = [\"static_scripts\", \"ui\"]"), "{kept}");
-        assert!(!kept.contains("renzora_ember"), "{kept}");
+        assert!(!kept.contains("renzora_ui"), "{kept}");
         assert!(stripped.contains("features = [\"static_scripts\"]"), "{stripped}");
 
         let _ = std::fs::remove_dir_all(&project);

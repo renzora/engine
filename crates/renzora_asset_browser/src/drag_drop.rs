@@ -16,11 +16,11 @@ use bevy::prelude::*;
 use renzora_editor_framework::{
     MaterialThumbnailRegistry, ModelThumbnailRegistry, SceneThumbnailRegistry,
 };
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{accent, popup_bg, rgb, text_primary};
-use renzora_ember::widgets::{EmberScroll, ScrollbarBusy};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{accent, popup_bg, rgb, text_primary};
+use renzora_ui::widgets::{EmberScroll, ScrollbarBusy};
+use renzora_ui::UiInteraction;
 
 use crate::ops::{asset_type_info, icon_for};
 use crate::state::{
@@ -186,9 +186,9 @@ pub(crate) fn tab_spring_live(
 pub(crate) fn asset_drag_tab_spring(
     payload: Option<Res<renzora_editor_framework::AssetDragPayload>>,
     time: Res<Time>,
-    dock: Res<renzora_ember::dock::Dock>,
-    tabs: Query<(&renzora_ember::UiCursor, &renzora_ember::dock::DockTab)>,
-    mut focus: ResMut<renzora_ember::dock::FocusPanelRequest>,
+    dock: Res<renzora_ui::dock::Dock>,
+    tabs: Query<(&renzora_ui::UiCursor, &renzora_ui::dock::DockTab)>,
+    mut focus: ResMut<renzora_ui::dock::FocusPanelRequest>,
     // (hovered tab id, seconds dwelled on it) — reset whenever the drag ends or
     // the hovered tab changes, so each tab earns its own fresh dwell.
     mut dwell: Local<Option<(String, f32)>>,

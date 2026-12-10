@@ -14,11 +14,11 @@ use bevy::prelude::*;
 use bevy::ui::{ComputedNode, UiGlobalTransform};
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::bind_bg;
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::bind_bg;
+use renzora_ui::UiInteraction;
 
 use super::style::*;
 
@@ -161,7 +161,7 @@ pub fn scrolled(commands: &mut Commands, list: Entity) -> Entity {
     // the gap under the scrollbar is a frame around it, not a margin on it.
     // Padding inside the list only spaced the last row: the track still ran
     // down into the bottom strip.
-    let view = renzora_ember::widgets::scroll_view(commands, holder);
+    let view = renzora_ui::widgets::scroll_view(commands, holder);
     let frame = commands
         .spawn((
             Node {
@@ -198,10 +198,10 @@ pub(crate) fn systems(app: &mut App) {
 /// Nothing else is on screen then (the editor is not built yet), except
 /// ember's language overlay, which is right to match.
 fn tint_scrollbars(
-    mut thumbs: Query<(&UiInteraction, &mut BackgroundColor), With<renzora_ember::widgets::ScrollThumb>>,
+    mut thumbs: Query<(&UiInteraction, &mut BackgroundColor), With<renzora_ui::widgets::ScrollThumb>>,
     mut tracks: Query<
         &mut BackgroundColor,
-        (With<renzora_ember::widgets::ScrollTrack>, Without<renzora_ember::widgets::ScrollThumb>),
+        (With<renzora_ui::widgets::ScrollTrack>, Without<renzora_ui::widgets::ScrollThumb>),
     >,
 ) {
     for (interaction, mut bg) in &mut thumbs {

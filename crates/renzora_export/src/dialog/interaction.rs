@@ -6,10 +6,10 @@ use std::sync::atomic::Ordering;
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{text_muted, text_primary};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{text_muted, text_primary};
+use renzora_ui::UiInteraction;
 
 use crate::download::{self, DownloadProgress};
 use crate::overlay::{run_export, ExportOverlayState, ExportProgress, ExportView};
@@ -199,7 +199,7 @@ fn spawn_save_prompt(world: &mut World) {
     {
         let mut c = Commands::new(&mut queue, world);
         let (overlay, content) =
-            renzora_ember::widgets::overlay_sized(&mut c, &fonts, "Export", 440.0, 164.0, true);
+            renzora_ui::widgets::overlay_sized(&mut c, &fonts, "Export", 440.0, 164.0, true);
         // Above the export dialog (9300) that opened it.
         c.entity(overlay).insert((GlobalZIndex(9800), SavePromptRoot));
 
@@ -241,14 +241,14 @@ fn spawn_save_prompt(world: &mut World) {
                 ..default()
             })
             .id();
-        let skip = renzora_ember::widgets::button(&mut c, &fonts.ui, "Export without saving");
+        let skip = renzora_ui::widgets::button(&mut c, &fonts.ui, "Export without saving");
         c.entity(skip).insert(SavePromptSkipBtn);
-        let save = renzora_ember::widgets::button(&mut c, &fonts.ui, "Save and export");
+        let save = renzora_ui::widgets::button(&mut c, &fonts.ui, "Save and export");
         // The recommended action, painted the accent color by `apply_theme` so
         // the two buttons stop reading as interchangeable.
         c.entity(save).insert((
             SavePromptSaveBtn,
-            renzora_ember::style::Styled::new(renzora_ember::style::Role::ButtonAccent),
+            renzora_ui::style::Styled::new(renzora_ui::style::Role::ButtonAccent),
         ));
         c.entity(row).add_children(&[skip, save]);
         c.entity(content).add_children(&[body, row]);

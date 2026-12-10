@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use bevy::prelude::*;
 use crossbeam_channel::{unbounded, Receiver, Sender};
-use renzora_ember::widgets::{add_gpu_image, GpuImageSizes};
+use renzora_ui::widgets::{add_gpu_image, GpuImageSizes};
 
 struct Downloaded {
     url: String,
@@ -151,11 +151,11 @@ pub(crate) fn request_avatars(mut cache: ResMut<AvatarCache>, q: Query<&AvatarUr
 /// image once the URL loads (requested through the shared [`AvatarCache`]).
 pub(crate) fn avatar_image(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     url: Option<&str>,
     size: f32,
 ) -> Entity {
-    use renzora_ember::theme::{hover_bg, rgb, text_muted};
+    use renzora_ui::theme::{hover_bg, rgb, text_muted};
 
     let wrap = commands
         .spawn((
@@ -172,7 +172,7 @@ pub(crate) fn avatar_image(
             BackgroundColor(rgb(hover_bg())),
         ))
         .id();
-    let ph = renzora_ember::font::icon_text(commands, &fonts.phosphor, "user", text_muted(), size * 0.55);
+    let ph = renzora_ui::font::icon_text(commands, &fonts.phosphor, "user", text_muted(), size * 0.55);
     commands.entity(wrap).add_child(ph);
 
     if let Some(url) = url {
@@ -191,7 +191,7 @@ pub(crate) fn avatar_image(
                 },
             ))
             .id();
-        renzora_ember::reactive::tracked::bind_with(
+        renzora_ui::reactive::tracked::bind_with(
             commands,
             img,
             move |w| w.get_resource::<AvatarCache>().and_then(|c| c.get(&url)),

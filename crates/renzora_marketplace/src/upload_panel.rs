@@ -30,14 +30,14 @@ use crossbeam_channel::{unbounded, Receiver, Sender};
 use crate::auth::marketplace::Category;
 use crate::auth::publish::{self, MediaUpload, PublishMeta, UploadFile, UploadedItem};
 use crate::auth::session::AuthSession;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, checkbox, dropdown, text_input, textarea, tint};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, checkbox, dropdown, text_input, textarea, tint};
+use renzora_ui::UiInteraction;
 use renzora_project_api::SplashState;
 
 
@@ -492,7 +492,7 @@ fn success_banner(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             BackgroundColor(tint((52, 180, 96), 40)),
             UiInteraction::default(),
             SuccessLinkBtn,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let link_txt = commands
@@ -675,13 +675,13 @@ fn primary_button(commands: &mut Commands, fonts: &EmberFonts, label: &str, icon
                 ..default()
             },
             BackgroundColor(rgb(accent())),
-            renzora_ember::widgets::HoverTint {
+            renzora_ui::widgets::HoverTint {
                 base: rgb(accent()),
                 hover: tint(accent(), 255),
                 pressed: tint(accent(), 200),
             },
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let t = commands
@@ -994,7 +994,7 @@ fn tag_pill(commands: &mut Commands, fonts: &EmberFonts, tag: &str, index: usize
             Node { align_items: AlignItems::Center, ..default() },
             UiInteraction::default(),
             TagRemoveBtn(index),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let xg = icon_text(commands, &fonts.phosphor, "x", (200, 200, 210), 10.0);
@@ -1032,7 +1032,7 @@ fn tag_suggest_row(commands: &mut Commands, fonts: &EmberFonts, name: &str) -> E
             BackgroundColor(rgb(hover_bg())),
             UiInteraction::default(),
             TagAddBtn(name.to_string()),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let t = commands
@@ -1086,7 +1086,7 @@ fn file_pick_button<M: Component>(
             BorderColor::all(rgb(border())),
             UiInteraction::default(),
             marker,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let ic = icon_text(commands, &fonts.phosphor, "upload-simple", text_muted(), 15.0);

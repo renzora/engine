@@ -11,13 +11,13 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
 
 use renzora_terrain::data::{
     BrushShape, FlattenMode, NoiseMode, StampBlendMode, StampBrushData, TerrainBrushType, TerrainData, TerrainSettings,
@@ -444,7 +444,7 @@ mod tests {
     #[test]
     fn every_icon_resolves() {
         for (_, icon, _) in SHAPE_TOOLS.iter().chain(DETAIL_TOOLS) {
-            assert!(renzora_ember::font::icon_glyph(icon).is_some(), "unknown Phosphor icon {icon:?}");
+            assert!(renzora_ui::font::icon_glyph(icon).is_some(), "unknown Phosphor icon {icon:?}");
         }
     }
 

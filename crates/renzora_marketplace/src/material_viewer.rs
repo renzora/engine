@@ -29,14 +29,14 @@ use crossbeam_channel::{unbounded, Receiver, TryRecvError};
 use renzora_scene_api::{EditorLocked, HideInHierarchy, IsolatedCamera};
 use renzora_project_api::SplashState;
 use crate::auth::marketplace::AssetSummary;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::{Bound, KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::slider;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::{Bound, KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::slider;
+use renzora_ui::UiInteraction;
 use renzora_grid::{InfiniteGrid, InfiniteGridSettings};
 use renzora_shader::file::{self, ParamType, ParamValue, ShaderParam};
 use renzora_shader::registry::{self, ShaderBackendRegistry};
@@ -548,7 +548,7 @@ pub(crate) fn build_material_controls(commands: &mut Commands, fonts: &EmberFont
                 },
                 BackgroundColor(rgb(card_bg())),
                 UiInteraction::default(),
-                renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
                 ShapeBtn(shape),
                 Name::new("material-shape-btn"),
             ))

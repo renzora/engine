@@ -11,13 +11,13 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
 use renzora_project_api::CurrentProject;
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::inspector::color_field;
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{section, toggle_switch};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::inspector::color_field;
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{section, toggle_switch};
+use renzora_ui::UiInteraction;
 use renzora_theme::{Theme, ThemeColor, ThemeManager};
 
 use crate::lang::tr;
@@ -241,7 +241,7 @@ fn prettify(s: &str) -> String {
 /// (the structure is static), so no world needed.
 fn theme_schema() -> Vec<(String, Vec<(String, u8)>)> {
     use bevy::reflect::{PartialReflect, ReflectRef};
-    let theme = renzora_ember::style::Theme::default();
+    let theme = renzora_ui::style::Theme::default();
     let mut out = Vec::new();
     let ReflectRef::Struct(s) = theme.reflect_ref() else {
         return out;
@@ -256,7 +256,7 @@ fn theme_schema() -> Vec<(String, Vec<(String, u8)>)> {
         for j in 0..ws.field_len() {
             let ename = ws.name_at(j).unwrap_or_default().to_string();
             let Some(ef) = ws.field_at(j) else { continue };
-            let kind = if ef.try_downcast_ref::<renzora_ember::style::Rgba>().is_some() {
+            let kind = if ef.try_downcast_ref::<renzora_ui::style::Rgba>().is_some() {
                 0u8
             } else if ef.try_downcast_ref::<f32>().is_some() {
                 1u8
@@ -277,7 +277,7 @@ fn theme_schema() -> Vec<(String, Vec<(String, u8)>)> {
 /// A toggle row bound to one ember-`Theme` bool element (e.g. dock.shadow).
 fn widget_bool_row(commands: &mut Commands, fonts: &EmberFonts, body: Entity, idx: usize, label: &str, path: String) {
     use bevy::reflect::GetPath;
-    use renzora_ember::style::Theme as EmberTheme;
+    use renzora_ui::style::Theme as EmberTheme;
     let p = path.clone();
     let sw = toggle_switch(commands, false);
     bind_2way(
@@ -297,7 +297,7 @@ fn widget_bool_row(commands: &mut Commands, fonts: &EmberFonts, body: Entity, id
 /// (e.g. `button.bg`, `node_graph.cable`). Editing repaints live.
 fn widget_color_row(commands: &mut Commands, fonts: &EmberFonts, body: Entity, idx: usize, label: &str, path: String) {
     use bevy::reflect::GetPath;
-    use renzora_ember::style::{Rgba, Theme as EmberTheme};
+    use renzora_ui::style::{Rgba, Theme as EmberTheme};
     let p = path.clone();
     let cf = color_field(
         commands,
@@ -325,7 +325,7 @@ fn widget_color_row(commands: &mut Commands, fonts: &EmberFonts, body: Entity, i
 /// A number row bound to one ember-`Theme` f32 element (radius/padding/border).
 fn widget_num_row(commands: &mut Commands, fonts: &EmberFonts, body: Entity, idx: usize, label: &str, path: String) {
     use bevy::reflect::GetPath;
-    use renzora_ember::style::Theme as EmberTheme;
+    use renzora_ui::style::Theme as EmberTheme;
     let p = path.clone();
     // Typography fields need bespoke ranges; geometry (border/radius/pad) is 0..64.
     let (min, max, step) = match path.rsplit('.').next().unwrap_or("") {
@@ -422,7 +422,7 @@ pub(crate) fn ember_theme_save_click(world: &mut World) {
         .get_resource::<ThemeManager>()
         .map(|t| t.active_theme_name.clone())
         .unwrap_or_default();
-    let theme = world.resource::<renzora_ember::style::Theme>().clone();
+    let theme = world.resource::<renzora_ui::style::Theme>().clone();
 
     let dir = project.path.join("themes");
     let path = dir.join(format!("{name}.toml"));

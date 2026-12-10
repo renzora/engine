@@ -11,7 +11,7 @@
 //! The list is a virtualized flat list of names; the fields belong to whichever
 //! row is selected, and **only** that one. Inline expandable sections were the
 //! obvious first shape and the wrong one twice over: variable-height bodies
-//! fight `renzora_ember::virtual_scroll`'s row measurement, and several expanded
+//! fight `renzora_ui::virtual_scroll`'s row measurement, and several expanded
 //! resources at once means several sets of live two-way bindings for state
 //! nobody is comparing. One selection at a time means the reflection walk
 //! happens on click, and the only bindings alive are the ones on screen.
@@ -58,20 +58,20 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
 use renzora_editor_framework::{FieldType, FieldValue};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::inspector::{fill_control, inspector_row, inspector_stripe};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_2way, bind_text, keyed_list_tokened};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::{
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::inspector::{fill_control, inspector_row, inspector_stripe};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_2way, bind_text, keyed_list_tokened};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::{
     border, panel_bg, rgb, selection, text_muted, text_primary, value_text,
 };
-use renzora_ember::virtual_scroll::virtual_scroll_versioned;
-use renzora_ember::widgets::{
+use renzora_ui::virtual_scroll::virtual_scroll_versioned;
+use renzora_ui::widgets::{
     bind_text_input, drag_value, dropdown, scroll_view, text_input, toggle_switch, DragRange,
     DragSnap, EmberTextInput,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::reflect_source::{self, ReflectField};
 
@@ -352,7 +352,7 @@ fn build_control(
         // alpha slider from the same closure), so these write through
         // `write_field` directly rather than capturing the [`write`] helper,
         // which is not `Clone`.
-        FieldType::Color => renzora_ember::inspector::color_field(
+        FieldType::Color => renzora_ui::inspector::color_field(
             commands,
             move |rx: &Rx| match tracked_read(rx, section, type_path, path, false) {
                 Some(FieldValue::Color(c)) => c,
@@ -362,7 +362,7 @@ fn build_control(
                 reflect_source::write_field(w, section.0, type_path, path, FieldValue::Color(c));
             },
         ),
-        FieldType::ColorRgba => renzora_ember::inspector::color_field_rgba(
+        FieldType::ColorRgba => renzora_ui::inspector::color_field_rgba(
             commands,
             move |rx: &Rx| match tracked_read(rx, section, type_path, path, false) {
                 Some(FieldValue::ColorRgba(c)) => c,
@@ -523,7 +523,7 @@ fn build_list_row(
                 inspector_stripe(index)
             }),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(SystemCursorIcon::Pointer),
             ResourceRow(view.type_path),
             Name::new("resource-row"),
         ))
@@ -620,7 +620,7 @@ fn detail_snapshot(rx: &Rx) -> KeyedSnapshot {
             let control = build_control(commands, fonts, (entity, cid), type_path, field);
             let row = inspector_row(commands, &fonts.ui, field.label, control);
             if matches!(field.field_type, FieldType::Vec3 { .. }) {
-                renzora_ember::inspector::stack_when_narrow(commands, row);
+                renzora_ui::inspector::stack_when_narrow(commands, row);
             }
             commands
                 .entity(row)

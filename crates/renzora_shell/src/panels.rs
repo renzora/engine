@@ -11,15 +11,15 @@
 use bevy::prelude::*;
 
 use renzora_shell_api::NativePanelIds;
-use renzora_ember::dock::{tab_pane, DockLeaf, DockTab, TabPane};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::theme::{placeholder, rgb};
+use renzora_ui::dock::{tab_pane, DockLeaf, DockTab, TabPane};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::theme::{placeholder, rgb};
 
 /// Chrome metadata (id, title, icon, category) for every editor panel, seeded
 /// into [`renzora_shell_api::ShellPanelRegistry`] at startup. Without this the dock tabs
 /// fall back to ember's generic circle glyph and the Add-Panel `+` picker is
 /// empty (nothing else populates the registry). Icons are kebab-case Phosphor
-/// names, resolved to glyphs via `renzora_ember::font::icon_glyph`.
+/// names, resolved to glyphs via `renzora_ui::font::icon_glyph`.
 const PANEL_META: &[(&str, &str, &str, &str)] = &[
     // Scene / editing
     ("hierarchy", "Hierarchy", "tree-structure", "Scene"),
@@ -136,7 +136,7 @@ pub(crate) fn apply_panel_meta(
         if !info.icon.is_empty() {
             // `info.icon` is a kebab-case Phosphor NAME; resolve it to the glyph
             // the tab's phosphor-font Text expects (mirrors the status bar).
-            let glyph = renzora_ember::font::icon_glyph(&info.icon)
+            let glyph = renzora_ui::font::icon_glyph(&info.icon)
                 .unwrap_or('\u{E4C6}')
                 .to_string();
             if let Ok(mut t) = texts.get_mut(tab.icon) {
@@ -192,7 +192,7 @@ pub(crate) fn content_dispatch(
 
 /// Build the bevy_ui content for a panel id.
 fn build_panel_content(commands: &mut Commands, fonts: &EmberFonts, id: &str) -> Entity {
-    use renzora_ember::widgets;
+    use renzora_ui::widgets;
     match id {
         "gallery_typography" => widgets::gallery_typography(commands, fonts),
         "gallery_buttons" => widgets::gallery_buttons(commands, fonts),
@@ -231,7 +231,7 @@ fn build_panel_content(commands: &mut Commands, fonts: &EmberFonts, id: &str) ->
                 .id();
             let text = commands
                 .spawn((
-                    Text::new(renzora_ember::dock::humanize(id)),
+                    Text::new(renzora_ui::dock::humanize(id)),
                     ui_font(&fonts.ui, 13.0),
                     TextColor(rgb(placeholder())),
                 ))

@@ -4,7 +4,7 @@
 //! average and cast your own), an Install button, and a comments thread you can
 //! read and post to.
 //!
-//! Why a bespoke backdrop instead of ember's [`overlay`](renzora_ember::widgets::overlay):
+//! Why a bespoke backdrop instead of ember's [`overlay`](renzora_ui::widgets::overlay):
 //! ember's shared `overlay_dismiss` despawns *every* `Overlay`-marked backdrop on
 //! any outside click, which would fight this modal's own lifecycle (and any
 //! install confirm stacked above it). So this owns its surface — a full-screen
@@ -28,12 +28,12 @@ use crossbeam_channel::Receiver;
 
 use crate::auth::marketplace::{AssetComment, AssetRating, AssetSummary, CommentsResponse, MediaItem};
 use crate::auth::session::AuthSession;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::KeyedSnapshot;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::tint;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::KeyedSnapshot;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::tint;
 use renzora_project_api::SplashState;
 
 // Native audio playback backend for the audio-preview widget. Gated because the
@@ -174,7 +174,7 @@ struct StarBtn(i32);
 /// The comment composer input (read to submit, cleared on success).
 #[derive(Component)]
 struct ItemCommentInput;
-/// The comment "Post" button (also the [`EmberForm`](renzora_ember::widgets::EmberForm)
+/// The comment "Post" button (also the [`EmberForm`](renzora_ui::widgets::EmberForm)
 /// submit target).
 #[derive(Component)]
 struct ItemPostBtn;

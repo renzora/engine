@@ -13,13 +13,13 @@ use std::sync::atomic::Ordering;
 
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_viewport_api::Viewports;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::bind_with;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::bind_with;
+use renzora_ui::UiInteraction;
 
 use crate::ViewportResizeRequest;
 
@@ -60,7 +60,7 @@ pub fn register(app: &mut App) {
             // as above.
             round_scene_corners.run_if(
                 in_state(SplashState::Editor).and_then(
-                    resource_changed::<renzora_ember::style::Theme>
+                    resource_changed::<renzora_ui::style::Theme>
                         .or_eager(any_match_filter::<(SceneAreaNodes, Changed<Node>)>),
                 ),
             ),
@@ -157,7 +157,7 @@ fn build_viewport(commands: &mut Commands, fonts: &EmberFonts, index: usize) -> 
             BorderColor::all(Color::NONE),
             UiCursor::default(),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Crosshair),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Crosshair),
             NativeViewport(index),
             Name::new("native-viewport"),
         ))
@@ -228,7 +228,7 @@ fn build_viewport(commands: &mut Commands, fonts: &EmberFonts, index: usize) -> 
     // draws. Primary slot only, which is the one the UI is drawn into. Above
     // the pictures and below the nav buttons, so those still win a click.
     if index == 0 {
-        let ui_layer = renzora_ember_editor::game_ui::build_viewport_ui_layer(commands, fonts);
+        let ui_layer = renzora_ui_editor::game_ui::build_viewport_ui_layer(commands, fonts);
         commands.entity(content).add_child(ui_layer);
     }
 
@@ -283,7 +283,7 @@ fn build_viewport(commands: &mut Commands, fonts: &EmberFonts, index: usize) -> 
         .id();
     // The UI canvas editor used to be mounted here, slot 0, revealed by
     // `ViewportView::Ui` — and the shared image hidden underneath it. It is the
-    // `ui_canvas` dock panel now (`renzora_ember_editor::game_ui`), so the
+    // `ui_canvas` dock panel now (`renzora_ui_editor::game_ui`), so the
     // viewport is 3D-or-2D and nothing else, and the image no longer has a third
     // reason to disappear.
     //
@@ -305,7 +305,7 @@ fn build_viewport(commands: &mut Commands, fonts: &EmberFonts, index: usize) -> 
     // thing.
     let mut stack = vec![side_toolbar];
     if index == 0 {
-        stack.extend(renzora_ember::toolbar::build_viewport_top_strip(commands, fonts));
+        stack.extend(renzora_ui::toolbar::build_viewport_top_strip(commands, fonts));
     }
     stack.push(content);
     commands.entity(root).add_children(&stack);
@@ -331,7 +331,7 @@ type SceneAreaNodes = Or<(
 /// Bottom corners only: the top of this area butts against the viewport's own
 /// toolbar, which is square, and mid-panel curves would look like a mistake.
 fn round_scene_corners(
-    theme: Res<renzora_ember::style::Theme>,
+    theme: Res<renzora_ui::style::Theme>,
     mut q: Query<&mut Node, SceneAreaNodes>,
 ) {
     let r = Val::Px(theme.dock.leaf_radius);
@@ -355,7 +355,7 @@ fn round_scene_corners(
 fn report_viewport_geometry(
     viewports: Query<(&ComputedNode, &UiCursor, &NativeViewport, &bevy::ui::UiGlobalTransform)>,
     req: Option<Res<ViewportResizeRequest>>,
-    overlays: Query<(), With<renzora_ember::widgets::Overlay>>,
+    overlays: Query<(), With<renzora_ui::widgets::Overlay>>,
 ) {
     let Some(req) = req else {
         return;

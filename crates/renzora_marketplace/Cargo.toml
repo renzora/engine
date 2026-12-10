@@ -16,12 +16,12 @@ bevy = { workspace = true }
 renzora_net_api = { path = "../api/renzora_net_api" }
 renzora_platform_api = { path = "../api/renzora_platform_api" }
 # bevy_ui-native panel content + Send+Sync channels for async result polling.
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 
 # ── Why this is a workspace crate and not a plugin ───────────────────────────
 # It was assembled as a native plugin first, and the four dependencies below are
 # why it is not one. A native plugin is compiled by a bare `rustc` and handed
-# only `bevy`, `renzora` and `renzora_ember`; reaching these would have meant
+# only `bevy`, `renzora` and `renzora_ui`; reaching these would have meant
 # moving four subsystems' boundaries into the contract crate, and two of them
 # (Kira, the shader compiler) cannot go there without breaking the rule that
 # `renzora` depends on bevy + serialization and nothing else.

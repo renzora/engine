@@ -31,11 +31,11 @@
 use bevy::prelude::*;
 use crossbeam_channel::{unbounded, Receiver};
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_display, bind_text, bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_display, bind_text, bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::UiInteraction;
 use renzora_splash::{register_splash_section, SplashSection, TEMPLATES_SECTION_ID};
 
 use crate::auth::marketplace::{AssetSummary, MarketplaceListResponse};

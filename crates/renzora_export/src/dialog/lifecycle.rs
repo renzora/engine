@@ -4,8 +4,8 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::UiInteraction;
 
 use crate::overlay::{
     ensure_release_fetch, poll_download_task, poll_export_task, poll_release_fetch,
@@ -222,7 +222,7 @@ fn follow_log_tail(world: &mut World) {
     if !finished {
         return;
     }
-    let mut q = world.query_filtered::<&mut renzora_ember::widgets::EmberScroll, With<LogScroll>>();
+    let mut q = world.query_filtered::<&mut renzora_ui::widgets::EmberScroll, With<LogScroll>>();
     for mut scroll in q.iter_mut(world) {
         scroll.stick_to_bottom();
     }

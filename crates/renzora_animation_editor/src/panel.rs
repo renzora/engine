@@ -20,15 +20,15 @@ use bevy::prelude::*;
 
 use renzora_animation::{AnimClip, AnimatorComponent, AnimatorState};
 use renzora_editor_framework::{EditorCommands, SplashState};
-use renzora_ember::reactive::Rx;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::inspector::inspector_stripe;
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::tracked::{bind_display, bind_text, bind_text_color, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::collapsible;
-use renzora_ember::UiInteraction;
+use renzora_ui::reactive::Rx;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::inspector::inspector_stripe;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::tracked::{bind_display, bind_text, bind_text_color, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::collapsible;
+use renzora_ui::UiInteraction;
 
 use crate::{AnimEditorAction, AnimEditorBridge, AnimationEditorState};
 
@@ -464,7 +464,7 @@ fn clip_row(
     // Selected-row tint (accent @ ~10% alpha), matching the egui highlight.
     {
         let n = name.to_string();
-        renzora_ember::reactive::tracked::bind_bg(commands, row, move |w| {
+        renzora_ui::reactive::tracked::bind_bg(commands, row, move |w| {
             if selected_clip(&Rx::new(w.untracked())).as_deref() == Some(&n) {
                 let a = accent();
                 Color::srgba_u8(a.0, a.1, a.2, 25)
@@ -487,11 +487,11 @@ fn clip_row(
     }
     {
         let n = name.to_string();
-        renzora_ember::reactive::tracked::bind_text(commands, status, move |w| {
+        renzora_ui::reactive::tracked::bind_text(commands, status, move |w| {
             let playing = anim_state(&Rx::new(w.untracked()))
                 .and_then(|s| s.current_clip.as_deref())
                 == Some(n.as_str());
-            let glyph = renzora_ember::font::icon_glyph(if playing { "play-circle" } else { "circle" })
+            let glyph = renzora_ui::font::icon_glyph(if playing { "play-circle" } else { "circle" })
                 .unwrap_or(' ');
             glyph.to_string()
         });
@@ -840,9 +840,9 @@ fn param_bool_row(commands: &mut Commands, fonts: &EmberFonts, idx: usize, name:
     let ic = icon_text(commands, &fonts.phosphor, "circle", text_muted(), 12.0);
     {
         let n = name.to_string();
-        renzora_ember::reactive::tracked::bind_text(commands, ic, move |w| {
+        renzora_ui::reactive::tracked::bind_text(commands, ic, move |w| {
             let on = anim_state(&Rx::new(w.untracked())).and_then(|s| s.params.bools.get(&n).copied()).unwrap_or(false);
-            renzora_ember::font::icon_glyph(if on { "check-circle" } else { "circle" })
+            renzora_ui::font::icon_glyph(if on { "check-circle" } else { "circle" })
                 .unwrap_or(' ')
                 .to_string()
         });

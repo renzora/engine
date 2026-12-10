@@ -1,5 +1,22 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 21:50
+- fix(scripting): what a Rust script draws in its `Draw` hook shows on its canvas (it was cleared every frame)
+
+## 2026-12-10 21:41
+- fix(ui): a script on a UI Canvas draws on a `<canvas>` element inside it again
+- fix(ui): a `.html` template that does not load says so in the Console instead of leaving its canvas empty
+
+## 2026-12-10 21:20
+- refactor(ui): the editor no longer rewrites `.html` files when UI is edited; a live template is edited in its file, and edits aimed at its nodes say so in the Console
+
+## 2026-12-10 21:10
+- feat(2d): 2D shapes have an Arc kind (a pie slice, or a band of a ring), with Pie Slice and Arc in the Shape Library
+- refactor(ui): script drawing (`on_draw`) is drawn with 2D shapes, and the old UI shape widget components are removed
+
+## 2026-12-10 20:34
+- refactor(ui): the UI framework crate `renzora_ember` is renamed `renzora_ui` (and its editor crate `renzora_ui_editor`); scenes saved with the old name still load
+
 ## 2026-12-10 20:23
 - fix(ui): a world-space canvas and a template draw free polygon outlines (`shape="polygon(...)"`) instead of a rectangle
 

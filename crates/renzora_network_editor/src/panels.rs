@@ -9,12 +9,12 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 
 use renzora_project_api::CurrentProject;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display, bind_text, keyed_list};
-use renzora_ember::theme::*;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display, bind_text, keyed_list};
+use renzora_ui::theme::*;
 use renzora_network::status::ConnectionState;
 use renzora_network::{NetworkId, NetworkOwner, NetworkStatus, Networked, OwnerKind};
 
@@ -259,7 +259,7 @@ fn build_entities(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     bind_text(commands, count, |w| format!("{} networked entities", networked(w).len()));
     bind_display(commands, count, |w| !networked(w).is_empty());
     let list = column(commands, 1.0);
-    renzora_ember::virtual_scroll::virtual_scroll(commands, list, 6, entities_snapshot);
+    renzora_ui::virtual_scroll::virtual_scroll(commands, list, 6, entities_snapshot);
     commands.entity(root).add_children(&[count, list]);
     root
 }

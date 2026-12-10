@@ -3,9 +3,9 @@
 //! Tiled, with color pickers) and the panorama HDR/EXR file browser.
 //!
 //! `renzora_skybox` compiles lean (no `editor` feature, no egui-phosphor /
-//! renzora_ember / renzora_inspector / rfd). This crate holds the inspector
+//! renzora_ui / renzora_inspector / rfd). This crate holds the inspector
 //! (renzora editor contract + Phosphor icon) and the native drawer
-//! (renzora_ember, reads/writes `renzora_skybox::SkyboxData`), registered
+//! (renzora_ui, reads/writes `renzora_skybox::SkyboxData`), registered
 //! `renzora::add!(SkyboxEditorPlugin, Editor)` and linked only by the editor
 //! bundle.
 
@@ -44,11 +44,11 @@ mod native_inspector {
     use bevy::ecs::world::CommandQueue;
     use bevy::prelude::*;
     use renzora_editor_api::FieldValue;
-    use renzora_ember::font::EmberFonts;
-    use renzora_ember::inspector::{color_field, inspector_row};
-    use renzora_ember::reactive::tracked::bind_2way;
-    use renzora_ember::widgets::{drag_value, dropdown, icon_label_button, DragRange};
-    use renzora_ember::UiInteraction;
+    use renzora_ui::font::EmberFonts;
+    use renzora_ui::inspector::{color_field, inspector_row};
+    use renzora_ui::reactive::tracked::bind_2way;
+    use renzora_ui::widgets::{drag_value, dropdown, icon_label_button, DragRange};
+    use renzora_ui::UiInteraction;
     use renzora_inspector::asset_drop_field;
     use renzora_skybox::{SkyMode, SkyboxData};
 
@@ -305,7 +305,7 @@ impl Plugin for SkyboxEditorPlugin {
                 // nothing, and it walks `SkyboxRoot`s only.
                 native_inspector::rebuild_skybox
                     .run_if(any_with_component::<native_inspector::SkyboxRoot>),
-                native_inspector::sky_browse_click.in_set(renzora_ember::UiInteractionReactions),
+                native_inspector::sky_browse_click.in_set(renzora_ui::UiInteractionReactions),
             )
                 .run_if(in_state(renzora_project_api::SplashState::Editor)),
         );

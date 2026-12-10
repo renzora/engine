@@ -7,11 +7,11 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{divider, rgb, text_muted, window_bg};
-use renzora_ember::widgets::{menu_item, scroll_area_keyed, CollapseRow, CollapseSpacer, Collapsible, Popup};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{divider, rgb, text_muted, window_bg};
+use renzora_ui::widgets::{menu_item, scroll_area_keyed, CollapseRow, CollapseSpacer, Collapsible, Popup};
+use renzora_ui::UiInteraction;
 
 /// The order the status bar gives things up in when it is too narrow, lowest
 /// first. See [`build_status_bar`].
@@ -84,7 +84,7 @@ pub(crate) enum ChromeBar {
 /// in palette colors. The status bar's separator sits on its top edge; the top
 /// bar's on the bottom.
 pub(crate) fn apply_chrome_style(
-    theme: Res<renzora_ember::style::Theme>,
+    theme: Res<renzora_ui::style::Theme>,
     mut q: Query<(Ref<ChromeBar>, &mut BackgroundColor, &mut BorderColor, &mut Node)>,
 ) {
     let repaint = theme.is_changed();
@@ -134,8 +134,8 @@ pub(crate) fn build_status_bar(
             BackgroundColor(rgb(window_bg())),
             BorderColor::all(Color::NONE),
             ChromeBar::Status,
-            renzora_ember::widgets::ThemeShaderSurface {
-                surface: renzora_ember::widgets::ThemeSurface::StatusBar,
+            renzora_ui::widgets::ThemeShaderSurface {
+                surface: renzora_ui::widgets::ThemeSurface::StatusBar,
             },
             // Too narrow for everything, the bar drops what matters least
             // rather than drawing its items over each other. In order: the
@@ -171,16 +171,16 @@ pub(crate) fn build_status_bar(
     };
     let left_content = row(commands, "status-left");
     let ready = row(commands, "status-ready");
-    renzora_ember::reactive::tracked::keyed_list(commands, ready, status_snapshot_ready);
+    renzora_ui::reactive::tracked::keyed_list(commands, ready, status_snapshot_ready);
     let saved = crate::scene_switcher::build_saved_badge(commands, &fonts.ui);
     let left_items = row(commands, "status-left-items");
-    renzora_ember::reactive::tracked::keyed_list(commands, left_items, status_snapshot_left);
+    renzora_ui::reactive::tracked::keyed_list(commands, left_items, status_snapshot_left);
     commands.entity(left_content).add_children(&[ready, saved, left_items]);
     let spacer = commands
         .spawn((
             Node { flex_grow: 1.0, min_width: Val::Px(0.0), ..default() },
             CollapseSpacer,
-            renzora_ember::interaction::PASS_THROUGH,
+            renzora_ui::interaction::PASS_THROUGH,
             Name::new("status-spacer"),
         ))
         .id();
@@ -202,7 +202,7 @@ pub(crate) fn build_status_bar(
             Name::new("status-right"),
         ))
         .id();
-    renzora_ember::reactive::tracked::keyed_list(commands, right_content, status_snapshot_right);
+    renzora_ui::reactive::tracked::keyed_list(commands, right_content, status_snapshot_right);
 
     // Engine name + version, at the far right of the status bar.
     //
@@ -230,7 +230,7 @@ pub(crate) fn build_status_bar(
                 bevy::text::TextLayout::no_wrap(),
                 Node { flex_shrink: 0.0, ..default() },
                 Collapsible::hide(collapse::VERSION),
-                renzora_ember::widgets::HoverTooltip::new(renzora_platform_api::version::display()),
+                renzora_ui::widgets::HoverTooltip::new(renzora_platform_api::version::display()),
                 Name::new("status-version"),
             ))
             .id();
@@ -268,10 +268,10 @@ fn theme_dropup(
                 display: if open { Display::Flex } else { Display::None },
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::popup_bg())),
+            BackgroundColor(rgb(renzora_ui::theme::popup_bg())),
             BorderColor::all(rgb(divider())),
             GlobalZIndex(600),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             Name::new("theme-menu"),
         ))
         .id();
@@ -326,7 +326,7 @@ fn theme_dropup(
             Popup { panel, open },
             ThemeDropup,
             Collapsible::hide(collapse::THEME).compact(label, collapse::THEME_LABEL),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("theme-dropup"),
         ))
         .id();
@@ -382,9 +382,9 @@ fn language_button(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::widgets::LanguageOverlayTrigger,
+            renzora_ui::widgets::LanguageOverlayTrigger,
             Collapsible::hide(collapse::LANGUAGE).compact(label, collapse::LANGUAGE_LABEL),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("language-button"),
         ))
         .id();
@@ -469,7 +469,7 @@ fn segment_text(world: &Rx, align: renzora_shell_api::ShellStatusAlign, index: u
 
 /// The glyph for a segment's icon name.
 fn icon_glyph_text(icon: &str) -> String {
-    renzora_ember::font::icon_glyph(icon)
+    renzora_ui::font::icon_glyph(icon)
         .unwrap_or_else(|| icon.chars().next().unwrap_or(' '))
         .to_string()
 }
@@ -503,7 +503,7 @@ fn segment_color(world: &Rx, align: renzora_shell_api::ShellStatusAlign, index: 
 fn rows_snapshot(
     rows: Vec<StatusRow>,
     align: Option<renzora_shell_api::ShellStatusAlign>,
-) -> renzora_ember::reactive::KeyedSnapshot {
+) -> renzora_ui::reactive::KeyedSnapshot {
     use std::hash::{Hash, Hasher};
     let items: Vec<(u64, u64)> = rows
         .iter()
@@ -536,7 +536,7 @@ fn rows_snapshot(
             (k.finish(), h.finish())
         })
         .collect();
-    renzora_ember::reactive::KeyedSnapshot {
+    renzora_ui::reactive::KeyedSnapshot {
         items,
         build: Box::new(move |c, f, i| status_row(c, f, &rows[i], align.map(|a| (a, i)))),
     }
@@ -548,7 +548,7 @@ fn rows_snapshot(
 /// while there is any.
 ///
 /// [`ShellStatusAlign::Ready`]: renzora_shell_api::ShellStatusAlign::Ready
-fn status_snapshot_ready(world: &Rx) -> renzora_ember::reactive::KeyedSnapshot {
+fn status_snapshot_ready(world: &Rx) -> renzora_ui::reactive::KeyedSnapshot {
     let busy = status_rows(world, renzora_shell_api::ShellStatusAlign::Ready);
     if !busy.is_empty() {
         return rows_snapshot(busy, Some(renzora_shell_api::ShellStatusAlign::Ready));
@@ -562,12 +562,12 @@ fn status_snapshot_ready(world: &Rx) -> renzora_ember::reactive::KeyedSnapshot {
 }
 
 /// Left side after Ready and the saved badge: the left-aligned plugin items.
-fn status_snapshot_left(world: &Rx) -> renzora_ember::reactive::KeyedSnapshot {
+fn status_snapshot_left(world: &Rx) -> renzora_ui::reactive::KeyedSnapshot {
     rows_snapshot(status_rows(world, renzora_shell_api::ShellStatusAlign::Left), Some(renzora_shell_api::ShellStatusAlign::Left))
 }
 
 /// Right side: the right-aligned metrics.
-fn status_snapshot_right(world: &Rx) -> renzora_ember::reactive::KeyedSnapshot {
+fn status_snapshot_right(world: &Rx) -> renzora_ui::reactive::KeyedSnapshot {
     rows_snapshot(status_rows(world, renzora_shell_api::ShellStatusAlign::Right), Some(renzora_shell_api::ShellStatusAlign::Right))
 }
 
@@ -651,7 +651,7 @@ fn status_row(
                 commands.entity(r).insert((
                     UiInteraction::default(),
                     StatusSegmentAction(action),
-                    renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                    renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
                 ));
             }
             let mut kids = Vec::new();
@@ -669,10 +669,10 @@ fn status_row(
                     ))
                     .id();
                 if let Some((align, index)) = source {
-                    renzora_ember::reactive::tracked::bind_text(commands, icon, move |w| {
+                    renzora_ui::reactive::tracked::bind_text(commands, icon, move |w| {
                         segment_icon(w, align, index)
                     });
-                    renzora_ember::reactive::tracked::bind_text_color(commands, icon, move |w| {
+                    renzora_ui::reactive::tracked::bind_text_color(commands, icon, move |w| {
                         segment_color(w, align, index)
                     });
                 }
@@ -686,10 +686,10 @@ fn status_row(
                 ))
                 .id();
             if let Some((align, index)) = source {
-                renzora_ember::reactive::tracked::bind_text(commands, text, move |w| {
+                renzora_ui::reactive::tracked::bind_text(commands, text, move |w| {
                     segment_text(w, align, index)
                 });
-                renzora_ember::reactive::tracked::bind_text_color(commands, text, move |w| {
+                renzora_ui::reactive::tracked::bind_text_color(commands, text, move |w| {
                     segment_color(w, align, index)
                 });
             }
@@ -700,10 +700,10 @@ fn status_row(
             match s.bar {
                 None => {}
                 Some(renzora_shell_api::ShellStatusBar::Busy) => kids.push(
-                    renzora_ember::widgets::progress_indeterminate(commands, 70.0, 4.0),
+                    renzora_ui::widgets::progress_indeterminate(commands, 70.0, 4.0),
                 ),
                 Some(renzora_shell_api::ShellStatusBar::Fraction(f)) => {
-                    kids.push(renzora_ember::widgets::progress_sized(commands, f, 70.0, 4.0))
+                    kids.push(renzora_ui::widgets::progress_sized(commands, f, 70.0, 4.0))
                 }
             }
             commands.entity(r).add_children(&kids);

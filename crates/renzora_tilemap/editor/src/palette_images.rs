@@ -17,12 +17,12 @@ use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, ScrollPosition};
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::{accent, card_bg, rgb};
-use renzora_ember::widgets::{drag_value, icon_button, label, DragSnap, EmberScroll, HoverTooltip};
-use renzora_ember::{UiCursor, UiInteraction};
+use renzora_ui::font::EmberFonts;
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::{accent, card_bg, rgb};
+use renzora_ui::widgets::{drag_value, icon_button, label, DragSnap, EmberScroll, HoverTooltip};
+use renzora_ui::{UiCursor, UiInteraction};
 use renzora_project_api::CurrentProject;
 use renzora_tilemap::{TilemapLayer, TilesetImages};
 use renzora_viewport_api::{ViewportMode, ViewportSettings};
@@ -194,7 +194,7 @@ pub(crate) fn list_folder_images(folder: &Path, project: Option<&CurrentProject>
 
 /// The folder palette's content for the panel's palette slot, or `None` when
 /// the active tilemap uses an atlas.
-pub(crate) fn snapshot(world: &renzora_ember::reactive::Rx, entity: Entity) -> Option<KeyedSnapshot> {
+pub(crate) fn snapshot(world: &renzora_ui::reactive::Rx, entity: Entity) -> Option<KeyedSnapshot> {
     let layer = world.get::<TilemapLayer>(entity)?;
     if !layer.is_image_folder() {
         return None;

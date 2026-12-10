@@ -7,12 +7,12 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::inspector::{color_field_rgba, inspector_row};
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::Rx;
-use renzora_ember::widgets::{checkbox, drag_value};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::inspector::{color_field_rgba, inspector_row};
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::Rx;
+use renzora_ui::widgets::{checkbox, drag_value};
+use renzora_ui::UiInteraction;
 
 use renzora_shader::material::codegen::{MaterialParam, ParamKind};
 use renzora_shader::material::material_ref::{MaterialRef, ParamValue};

@@ -41,12 +41,12 @@ fn warning_label(commands: &mut Commands, canvas: Entity) {
 | Name | Kind | What it is |
 |---|---|---|
 | `renzora::ui::shape::Shape2d` | component | A filled 2D shape. Brings `Transform` and `Visibility` with it. Saved in scenes |
-| `renzora::ui::shape::Shape2dKind` | enum | `Rectangle`, `Ellipse`, `RegularPolygon`, `Star`, `Skew`, `Chamfer` (cut corners) and `Polygon` (free points) |
+| `renzora::ui::shape::Shape2dKind` | enum | `Rectangle`, `Ellipse`, `RegularPolygon`, `Star`, `Skew`, `Chamfer` (cut corners), `Arc` (a pie slice or a band of a ring) and `Polygon` (free points) |
 
 | Name | Kind | What it is |
 |---|---|---|
 | `renzora::ui::shape::Shape2d` | component | A filled 2D shape. Brings `Transform` and `Visibility` with it. Saved in scenes |
-| `renzora::ui::shape::Shape2dKind` | enum | `Rectangle`, `Ellipse`, `RegularPolygon`, `Star`, `Skew`, `Chamfer` (cut corners) and `Polygon` (free points) |
+| `renzora::ui::shape::Shape2dKind` | enum | `Rectangle`, `Ellipse`, `RegularPolygon`, `Star`, `Skew`, `Chamfer` (cut corners), `Arc` (a pie slice or a band of a ring) and `Polygon` (free points) |
 
 Every kind but `Polygon` is sized by `size`, in world units. The kind's own settings are fields on `Shape2d`:
 
@@ -56,8 +56,11 @@ Every kind but `Polygon` is sized by `size`, in world units. The kind's own sett
 | `star_depth` | `Star` | How far in the notches go, 0 to 1 |
 | `skew` | `Skew` | How far the sides lean, in degrees |
 | `chamfer` | `Chamfer` | How much each corner is cut: top-left, top-right, bottom-right, bottom-left |
+| `arc_start` | `Arc` | Where the slice starts, in degrees from the top, clockwise |
+| `arc_sweep` | `Arc` | How far round it goes, in degrees |
+| `arc_inner` | `Arc` | How far it is hollowed out, as a share of the radius: 0 is a pie slice. A band stops just short of a whole turn; a whole ring is an `Ellipse` with only a stroke |
 | `angle` | `RegularPolygon`, `Star` | Turns the outline inside its size: 30 lays a hexagon flat |
-| `corner_radius` | all but `Ellipse` and `Polygon` | Rounds every corner |
+| `corner_radius` | all but `Ellipse`, `Arc` and `Polygon` | Rounds every corner |
 | `points`, `curves` | `Polygon` | The outline, and how it bends at each point |
 
 `Shape2d::rect(size)` and `Shape2d::polygon(points)` build the two commonest shapes, and `Shape2d::default()` is a 100 by 100 white square.

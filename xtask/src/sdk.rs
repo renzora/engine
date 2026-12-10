@@ -781,7 +781,7 @@ fn is_bevy_extern(line: &str) -> bool {
 /// (`target/<profile>/libfoo.rlib`), which has no `.rmeta` beside it, and the
 /// unit's real output lives at `build/<package>/<hash>/out/libfoo-<hash>.rlib`
 /// with its `.rmeta` next to it. Staging the uplifted archive whole instead cost
-/// 1.5 GB of object code no plugin links (`librenzora_ember.rlib` alone was
+/// 1.5 GB of object code no plugin links (`librenzora_ui.rlib` alone was
 /// 244 MB). See [`uplifted_twin_rmeta`].
 ///
 /// (Taking the `lib.rmeta` member out of the archive does not work: on Windows
@@ -1682,7 +1682,7 @@ mod unit_tests {
             package_name("registry+https://github.com/rust-lang/crates.io-index#windows_x86_64_msvc@0.52.6"),
             "windows_x86_64_msvc"
         );
-        assert_eq!(package_name("path+file:///C:/engine/crates/renzora_ember#0.1.0"), "renzora_ember");
+        assert_eq!(package_name("path+file:///C:/engine/crates/renzora_ui#0.1.0"), "renzora_ui");
     }
 
     #[test]

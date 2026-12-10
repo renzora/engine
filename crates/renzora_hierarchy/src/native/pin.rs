@@ -17,12 +17,12 @@ use bevy::ui::ScrollPosition;
 use bevy::window::SystemCursorIcon;
 
 use renzora_editor_framework::{EditorSelection, EditorSettings};
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_glyph, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_bg, bind_text_color};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{accent, border, header_bg, rgb, text_primary};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_glyph, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_bg, bind_text_color};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{accent, border, header_bg, rgb, text_primary};
+use renzora_ui::UiInteraction;
 
 use crate::cache::HierarchyTreeCache;
 use crate::state::EntityNode;
@@ -287,7 +287,7 @@ fn build_pinned_row(commands: &mut Commands, fonts: &EmberFonts, p: &PinnedRow) 
             Text::new(icon_glyph(p.icon).unwrap_or('\u{E4C6}').to_string()),
             TextFont {
                 font: bevy::text::FontSource::Handle(fonts.phosphor.clone()),
-                font_size: bevy::text::FontSize::Px(renzora_ember::inspector::LIST_ROW_ICON),
+                font_size: bevy::text::FontSize::Px(renzora_ui::inspector::LIST_ROW_ICON),
                 ..default()
             },
             TextColor(icon_color),
@@ -302,7 +302,7 @@ fn build_pinned_row(commands: &mut Commands, fonts: &EmberFonts, p: &PinnedRow) 
     let label = commands
         .spawn((
             Text::new(&p.name),
-            ui_font(&fonts.ui, renzora_ember::inspector::LIST_ROW_TEXT),
+            ui_font(&fonts.ui, renzora_ui::inspector::LIST_ROW_TEXT),
             TextColor(label_color),
             bevy::text::TextLayout::no_wrap(),
             Node {
@@ -341,7 +341,7 @@ fn build_pinned_row(commands: &mut Commands, fonts: &EmberFonts, p: &PinnedRow) 
             // A pinned header sits *over* the rows it scrolled past, so an asset
             // drop has to be able to hit it — otherwise the drop falls through
             // to whatever row is hidden underneath (see `super::asset_drop`).
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             HoverCursor(SystemCursorIcon::Pointer),
             HierPinClick { entity: p.entity },
             Name::new("hier-pin-hit"),

@@ -10,9 +10,9 @@ use bevy::prelude::*;
 
 use renzora_scene_api::ShapeRegistry;
 use renzora_editor_framework::{EditorCommands, InspectorRegistry, SpawnRegistry};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{search_overlay, SearchEntry};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{search_overlay, SearchEntry};
+use renzora_ui::UiInteraction;
 use renzora_undo::{execute, SpawnEntityCmd, SpawnEntityKind, SpawnShapeCmd, UndoContext};
 
 /// Marker on the hierarchy header's "Add Entity" button.

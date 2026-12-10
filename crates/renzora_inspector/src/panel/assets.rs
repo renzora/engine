@@ -8,10 +8,10 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::{EditorCommands, FieldValue};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::bind_with;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::bind_with;
+use renzora_ui::UiInteraction;
 use renzora_theme::ThemeManager;
 
 use super::spec::c32;
@@ -94,7 +94,7 @@ pub(super) fn build_asset_field(
         .spawn((
             Text::new(renzora_lang_api::t("inspector.drag_asset")),
             ui_font(&fonts.ui, 11.0),
-            TextColor(c(renzora_ember::theme::text_muted())),
+            TextColor(c(renzora_ui::theme::text_muted())),
             bevy::text::TextLayout::no_wrap(),
             PASS_THROUGH,
         ))
@@ -128,7 +128,7 @@ pub(super) fn build_asset_field(
             },
             BackgroundColor(c((28, 28, 34))),
             BorderColor::all(c((70, 70, 82))),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             AssetDropZone {
                 extensions,
                 get_fn: get_fn.clone(),
@@ -146,11 +146,11 @@ pub(super) fn build_asset_field(
     // codepoint, so it rendered as a tofu box — a blank square sitting where a
     // "remove this template" control should be, next to the revert arrow. The
     // neighbouring "+" survived only because it is ASCII.
-    let clear = renzora_ember::font::icon_text(
+    let clear = renzora_ui::font::icon_text(
         commands,
         &fonts.phosphor,
         "x",
-        renzora_ember::theme::text_muted(),
+        renzora_ui::theme::text_muted(),
         11.0,
     );
     commands.entity(clear).insert((
@@ -192,7 +192,7 @@ pub(super) fn build_asset_field(
             .spawn((
                 Text::new("\u{FF0B}"), // ＋ (full-width, reads as a button glyph)
                 ui_font(&fonts.ui, 11.0),
-                TextColor(c(renzora_ember::theme::text_muted())),
+                TextColor(c(renzora_ui::theme::text_muted())),
                 Node {
                     padding: UiRect::horizontal(Val::Px(2.0)),
                     ..default()
@@ -265,7 +265,7 @@ pub(super) fn asset_drop(
     mouse: Res<ButtonInput<MouseButton>>,
     payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
-    zones: Query<(&renzora_ember::UiCursor, &AssetDropZone)>,
+    zones: Query<(&renzora_ui::UiCursor, &AssetDropZone)>,
     cmds: Option<Res<EditorCommands>>,
 ) {
     if !mouse.just_released(MouseButton::Left) {
@@ -317,7 +317,7 @@ pub(super) fn asset_clear_click(
 pub(super) fn asset_drop_highlight(
     payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     theme: Option<Res<ThemeManager>>,
-    mut zones: Query<(&renzora_ember::UiCursor, &AssetDropZone, &mut BorderColor)>,
+    mut zones: Query<(&renzora_ui::UiCursor, &AssetDropZone, &mut BorderColor)>,
 ) {
     let accent = theme
         .map(|t| c(c32(t.active_theme.semantic.accent)))

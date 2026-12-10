@@ -117,26 +117,26 @@ pub fn is_active_document(world: &World, path: &str) -> bool {
 /// collapsed keeps the Timeline as its active tab for when it next opens; the
 /// shell owns opening it.
 pub fn focus_timeline(world: &mut World) {
-    if let Some(mut fixed) = world.get_resource_mut::<renzora_ember::dock::FixedDock>() {
+    if let Some(mut fixed) = world.get_resource_mut::<renzora_ui::dock::FixedDock>() {
         if fixed.tree.contains_panel(TIMELINE_PANEL) {
             fixed.tree.set_active_tab(TIMELINE_PANEL);
             fixed.dirty = true;
         }
     }
     let in_fixed = world
-        .get_resource::<renzora_ember::dock::FixedDock>()
+        .get_resource::<renzora_ui::dock::FixedDock>()
         .is_some_and(|f| f.tree.contains_panel(TIMELINE_PANEL));
     if !in_fixed {
         let changed = world
-            .get_resource_mut::<renzora_ember::dock::Dock>()
+            .get_resource_mut::<renzora_ui::dock::Dock>()
             .is_some_and(|mut d| d.tree.focus_or_add_panel(TIMELINE_PANEL));
         if changed {
-            if let Some(mut dirty) = world.get_resource_mut::<renzora_ember::dock::DockDirty>() {
+            if let Some(mut dirty) = world.get_resource_mut::<renzora_ui::dock::DockDirty>() {
                 dirty.0 = true;
             }
         }
     }
-    if let Some(mut req) = world.get_resource_mut::<renzora_ember::dock::FocusPanelRequest>() {
+    if let Some(mut req) = world.get_resource_mut::<renzora_ui::dock::FocusPanelRequest>() {
         req.0 = Some(TIMELINE_PANEL.to_string());
     }
 }

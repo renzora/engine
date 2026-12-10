@@ -13,7 +13,7 @@ bevy = { workspace = true }
 renzora_animation_api = { path = "../../api/renzora_animation_api" }
 renzora_animation = { path = "../../renzora_animation", default-features = false }
 renzora_animation_editor = { path = "../../renzora_animation_editor" }
-renzora_ember = { path = "../../renzora_ember" }
+renzora_ui = { path = "../../renzora_ui" }
 # The sheet dropdown and Create Clip are undo steps.
 renzora_undo = { path = "../../renzora_undo" }
 

@@ -13,19 +13,19 @@ use renzora_shell_api::RenzoraShellExt;
 use renzora_project_api::SplashState;
 use crate::auth::billing::{parse_usd, usd, DonateResponse, DonationLeader};
 use crate::auth::AuthSession;
-use renzora_ember::dock::panel_active;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{Bound, KeyedSnapshot};
-use renzora_ember::reactive::tracked::keyed_list_tokened;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display, bind_text};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::dock::panel_active;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{Bound, KeyedSnapshot};
+use renzora_ui::reactive::tracked::keyed_list_tokened;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display, bind_text};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     accent_chip, accent_ghost, checkbox, elevation, gradient_badge, gradient_button,
     gradient_diag, gradient_icon_tile, icon_badge, text_input, tint, EmberTextInput, HoverTint,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::avatars::avatar_image;
 use crate::toasts::{ToastQueue, Tone};
@@ -649,7 +649,7 @@ fn pack_button(
             BorderColor::all(tint(hue, if tagged { 135 } else { 42 })),
             UiInteraction::default(),
             HoverTint::tinted(hue, if tagged { 30 } else { 16 }, 52),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     // Highlighted packs stand out via a brighter tint + border (set above) —

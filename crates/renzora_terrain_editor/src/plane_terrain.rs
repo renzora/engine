@@ -419,7 +419,7 @@ mod tests {
     #[test]
     fn tool_icon_resolves_and_is_its_own() {
         // A typo here ships as the literal name crammed into a 28px button.
-        assert!(renzora_ember::font::icon_glyph(TOOL_ICON).is_some());
+        assert!(renzora_ui::font::icon_glyph(TOOL_ICON).is_some());
         // Sharing an icon with a tool that can be on screen at the same time
         // is the failure this button was given its own icon to avoid.
         assert_ne!(TOOL_ICON, "mountains");

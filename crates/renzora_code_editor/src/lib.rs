@@ -9,11 +9,11 @@ pub use state::*;
 use bevy::prelude::*;
 
 use renzora_project_api::CurrentProject;
-use renzora_ember::markup::MarkupSource;
+use renzora_ui::markup::MarkupSource;
 use renzora_editor_framework::EditorSelection;
-use renzora_ember::game_ui::HtmlTemplatePath;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::UiInteraction;
+use renzora_ui::game_ui::HtmlTemplatePath;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::UiInteraction;
 use renzora_scripting::ScriptComponent;
 
 // ---------------------------------------------------------------------------
@@ -159,13 +159,13 @@ fn sync_selection_sources(
 /// while the code editor is the active dock tab).
 pub(crate) fn build_code_editor_toolbar(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
 ) -> Entity {
     use renzora_editor_framework::EditorSettings;
-    use renzora_ember::font::ui_font;
-    use renzora_ember::reactive::tracked::bind_2way;
-    use renzora_ember::theme::{border, header_bg, rgb, text_muted, value_text};
-    use renzora_ember::widgets::{drag_value, toggle_switch, DragRange};
+    use renzora_ui::font::ui_font;
+    use renzora_ui::reactive::tracked::bind_2way;
+    use renzora_ui::theme::{border, header_bg, rgb, text_muted, value_text};
+    use renzora_ui::widgets::{drag_value, toggle_switch, DragRange};
 
     let label = |commands: &mut Commands, text: &str| {
         commands
@@ -294,10 +294,10 @@ pub(crate) struct CompileShaderBtn;
 /// report on source that is not what the viewport will load.
 fn compile_button(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
 ) -> Entity {
-    use renzora_ember::font::{icon_text, ui_font};
-    use renzora_ember::theme::{accent, rgb, text_primary};
+    use renzora_ui::font::{icon_text, ui_font};
+    use renzora_ui::theme::{accent, rgb, text_primary};
 
     let btn = commands
         .spawn((
@@ -316,7 +316,7 @@ fn compile_button(
             UiInteraction::default(),
             BLOCK,
             CompileShaderBtn,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let ic = icon_text(commands, &fonts.phosphor, "play", text_primary(), 11.0);
@@ -400,12 +400,12 @@ pub(crate) enum CodeZoom {
 
 fn zoom_button(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     icon: &str,
     dir: CodeZoom,
 ) -> Entity {
-    use renzora_ember::font::icon_text;
-    use renzora_ember::theme::{hover_bg, rgb, text_primary};
+    use renzora_ui::font::icon_text;
+    use renzora_ui::theme::{hover_bg, rgb, text_primary};
 
     let btn = commands
         .spawn((
@@ -424,7 +424,7 @@ fn zoom_button(
             // this sits on a toolbar row inside a panel with its own handlers.
             BLOCK,
             dir,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let ic = icon_text(commands, &fonts.phosphor, icon, text_primary(), 11.0);
@@ -494,7 +494,7 @@ impl Plugin for CodeEditorPlugin {
                 // test would use up the dock and toolbar the splash built.
                 sync_asset_filter_for_scripting.run_if(
                     in_state(SplashState::Editor).and_then(
-                        resource_changed_or_removed::<renzora_ember::dock::Dock>.or_eager(
+                        resource_changed_or_removed::<renzora_ui::dock::Dock>.or_eager(
                             resource_changed::<renzora_editor_framework::AssetBrowserExtensionFilter>,
                         ),
                     ),
@@ -503,8 +503,8 @@ impl Plugin for CodeEditorPlugin {
                 // Its key shortcuts act on a key going down, which the set's
                 // condition counts as well.
                 code_zoom_input
-                    .run_if(renzora_ember::dock::panel_active("code_editor"))
-                    .in_set(renzora_ember::UiInteractionReactions),
+                    .run_if(renzora_ui::dock::panel_active("code_editor"))
+                    .in_set(renzora_ui::UiInteractionReactions),
                 // Not gated on the panel being active: the toolbar is spawned
                 // once by the shell's host and its visibility has to be right
                 // the moment the panel is shown, not a frame later. It depends
@@ -515,7 +515,7 @@ impl Plugin for CodeEditorPlugin {
                             .or_eager(any_match_filter::<(Changed<Node>, With<CompileShaderBtn>)>),
                     ),
                 ),
-                compile_shader_click.in_set(renzora_ember::UiInteractionReactions),
+                compile_shader_click.in_set(renzora_ui::UiInteractionReactions),
             )
                 .run_if(in_state(SplashState::Editor)),
         );
@@ -577,7 +577,7 @@ fn reload_saved_ui_templates(
     mut state: ResMut<CodeEditorState>,
     project: Option<Res<CurrentProject>>,
     server: Res<AssetServer>,
-    mut reloads: ResMut<renzora_ember::markup::TemplateReloadRequests>,
+    mut reloads: ResMut<renzora_ui::markup::TemplateReloadRequests>,
 ) {
     if state.recently_saved.is_empty() {
         return;
@@ -600,9 +600,8 @@ fn reload_saved_ui_templates(
         let asset_path = rel.to_string_lossy().replace('\\', "/");
         info!("code_editor: hot-reloading saved UI template `{asset_path}`");
         // Register the asset id BEFORE the reload so the markup plugin treats the
-        // resulting `Modified` as an intentional save (and rebuilds), not an
-        // inspector writeback (which it ignores). The reload forces an immediate
-        // disk re-read so we don't wait on the file watcher.
+        // resulting `Modified` as a save and rebuilds. The reload forces an
+        // immediate disk re-read so we don't wait on the file watcher.
         reloads.request(&server, &asset_path);
         server.reload(asset_path);
     }
@@ -623,7 +622,7 @@ fn consume_open_code_editor_file(
 /// formats (scripts, shaders, configs). Reset when leaving so other workspaces
 /// see the full asset list again.
 fn sync_asset_filter_for_scripting(
-    dock: Option<Res<renzora_ember::dock::Dock>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
     mut filter: ResMut<renzora_editor_framework::AssetBrowserExtensionFilter>,
 ) {
     // Keyed on the code editor being docked rather than on a workspace called

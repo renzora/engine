@@ -46,9 +46,9 @@ fn ssao_entry() -> InspectorEntry {
 /// only under `Custom`, because every preset overrides them and leaving them
 /// visible reads as four live knobs when only two are.
 fn ssao_native_ui(world: &mut World, entity: Entity) -> Entity {
-    use renzora_ember::inspector::{inspector_body, inspector_row};
-    use renzora_ember::reactive::tracked::{bind_2way, bind_display};
-    use renzora_ember::widgets::{drag_value, dropdown, DragRange, DragSnap};
+    use renzora_ui::inspector::{inspector_body, inspector_row};
+    use renzora_ui::reactive::tracked::{bind_2way, bind_display};
+    use renzora_ui::widgets::{drag_value, dropdown, DragRange, DragSnap};
 
     // Read initial values up front (inspector_body borrows World).
     let Some(e) = world.get::<WorldEnvironment>(entity) else {

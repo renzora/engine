@@ -20,13 +20,13 @@ use bevy::prelude::*;
 use renzora_editor_api::{AppEditorExt, FieldValue};
 use renzora_animation::{AnimClipSlot, AnimatorComponent};
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::inspector::inspector_row;
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_text_color};
-use renzora_ember::theme::{accent, border, faint_bg, rgb, text_muted};
-use renzora_ember::widgets::{bind_text_input, drag_value, dropdown, text_input, DragRange};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::inspector::inspector_row;
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_text_color};
+use renzora_ui::theme::{accent, border, faint_bg, rgb, text_muted};
+use renzora_ui::widgets::{bind_text_input, drag_value, dropdown, text_input, DragRange};
+use renzora_ui::UiInteraction;
 use renzora_inspector::asset_drop_field;
 
 use crate::{AnimEditorAction, AnimEditorBridge};
@@ -312,8 +312,8 @@ fn clip_block(
             },
             UiInteraction::default(),
             PlayClipBtn { entity, index },
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or("animation.play_clip", "Play")),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or("animation.play_clip", "Play")),
         ))
         .id();
     let play_ic = icon_text(commands, &fonts.phosphor, "play-circle", text_muted(), 16.0);
@@ -332,7 +332,7 @@ fn clip_block(
         flex_basis: Val::Px(0.0),
         min_width: Val::Px(40.0),
         height: Val::Px(24.0),
-        padding: UiRect::axes(Val::Px(renzora_ember::widgets::PAD_X), Val::Px(2.0)),
+        padding: UiRect::axes(Val::Px(renzora_ui::widgets::PAD_X), Val::Px(2.0)),
         align_items: AlignItems::Center,
         border: UiRect::all(Val::Px(1.0)),
         border_radius: BorderRadius::all(Val::Px(3.0)),
@@ -391,8 +391,8 @@ fn clip_block(
             },
             UiInteraction::default(),
             RemoveClipBtn { entity, index },
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or("animation.remove_clip", "Remove clip")),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or("animation.remove_clip", "Remove clip")),
         ))
         .id();
     let trash_ic = icon_text(commands, &fonts.phosphor, "trash", text_muted(), 13.0);
@@ -416,13 +416,13 @@ fn clip_block(
             TextColor(rgb(text_muted())),
         ))
         .id();
-    renzora_ember::widgets::ellipsize(commands, path_lbl, slot.path.clone(), None);
+    renzora_ui::widgets::ellipsize(commands, path_lbl, slot.path.clone(), None);
     // The speed, labelled: the bare number box it used to be read as a
     // mystery slider. 0.05x to 5x, 1 is the clip's own speed.
     let speed = drag_value(commands, &fonts.ui, "Speed", text_muted(), 1.0, 0.05);
     commands.entity(speed).insert((
         DragRange { min: 0.05, max: 5.0 },
-        renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or(
+        renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or(
             "animation.speed_tip",
             "Playback speed (1 = normal)",
         )),
@@ -468,11 +468,11 @@ fn clip_block(
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
             LoopClipBtn { entity, index },
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or("animation.loop", "Loop")),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or("animation.loop", "Loop")),
         ))
         .id();
-    let looping = move |w: &renzora_ember::reactive::Rx| {
+    let looping = move |w: &renzora_ui::reactive::Rx| {
         w.get::<AnimatorComponent>(entity)
             .and_then(|a| a.clips.get(index))
             .map(|c| c.looping)
@@ -516,7 +516,7 @@ fn loop_clip_click(q: Query<(&UiInteraction, &LoopClipBtn), Changed<UiInteractio
 /// Lit while the timeline preview is playing this clip on this entity, which
 /// is what the play button now starts. It read the runtime's current clip
 /// before, which the editor no longer sets.
-fn selected_is_playing(w: &renzora_ember::reactive::Rx, entity: Entity, clip: &str) -> bool {
+fn selected_is_playing(w: &renzora_ui::reactive::Rx, entity: Entity, clip: &str) -> bool {
     w.get_resource::<crate::AnimationEditorState>().is_some_and(|s| {
         s.is_previewing
             && s.selected_entity == Some(entity)
@@ -545,7 +545,7 @@ fn build_clip_drop_zone(commands: &mut Commands, fonts: &EmberFonts, entity: Ent
             },
             BackgroundColor(rgb(faint_bg())),
             BorderColor::all(rgb(border())),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             AddClipDropZone { entity },
             Name::new("animator-clip-drop-zone"),
         ))
@@ -579,7 +579,7 @@ fn add_clip_drop(
     mouse: Res<ButtonInput<MouseButton>>,
     payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
-    zones: Query<(&renzora_ember::UiCursor, &AddClipDropZone)>,
+    zones: Query<(&renzora_ui::UiCursor, &AddClipDropZone)>,
     cmds: Option<Res<EditorCommands>>,
 ) {
     if !mouse.just_released(MouseButton::Left) {
@@ -622,7 +622,7 @@ fn add_clip_drop(
 /// worse than one that never lights.
 fn add_clip_drop_highlight(
     payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
-    mut zones: Query<(&renzora_ember::UiCursor, &mut BorderColor, &mut BackgroundColor), With<AddClipDropZone>>,
+    mut zones: Query<(&renzora_ui::UiCursor, &mut BorderColor, &mut BackgroundColor), With<AddClipDropZone>>,
 ) {
     for (rcp, mut bc, mut bg) in &mut zones {
         let active = payload

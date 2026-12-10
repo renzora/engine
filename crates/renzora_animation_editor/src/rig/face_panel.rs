@@ -18,11 +18,11 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{button, section, spin_slider};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{button, section, spin_slider};
 use renzora_rig::expressions;
 use renzora_rig::face::{self, names, MeshRole};
 
@@ -164,7 +164,7 @@ pub(crate) fn face_setup(commands: &mut Commands, fonts: &EmberFonts) -> Entity 
         }
     });
     commands.entity(r).add_children(&[place, clear]);
-    let build_btn = renzora_ember::widgets::accent_button(commands, fonts, accent(), "Build Face Rig");
+    let build_btn = renzora_ui::widgets::accent_button(commands, fonts, accent(), "Build Face Rig");
     commands.entity(build_btn).entry::<Node>().and_modify(|mut n| n.width = Val::Percent(100.0));
     on_click(commands, build_btn, build_face_rig);
     commands.entity(setup).add_children(&[hint, painted, roles_head, roles, points_head, points, r, build_btn]);
@@ -236,7 +236,7 @@ pub(crate) fn performance(commands: &mut Commands, fonts: &EmberFonts) -> Entity
     commands.entity(r).add_child(choose);
     let strength = perf_slider(commands, fonts, "Strength", 0.1, 1.5, |p| p.strength, |p, v| p.strength = v);
     let smoothing = perf_slider(commands, fonts, "Smoothing", 0.0, 0.3, |p| p.smoothing, |p, v| p.smoothing = v);
-    let go = renzora_ember::widgets::accent_button(commands, fonts, accent(), "Generate Lip Sync");
+    let go = renzora_ui::widgets::accent_button(commands, fonts, accent(), "Generate Lip Sync");
     commands.entity(go).entry::<Node>().and_modify(|mut n| n.width = Val::Percent(100.0));
     on_click(commands, go, generate_lip_sync);
     commands.entity(lips_body).add_children(&[lips_hint, voice, r, strength, smoothing, go]);
@@ -319,8 +319,8 @@ fn roles_snapshot(w: &Rx) -> KeyedSnapshot {
                         ..default()
                     },
                     BackgroundColor(rgb(card_bg())),
-                    renzora_ember::UiInteraction::default(),
-                    renzora_ember::widgets::HoverTooltip::new(names.join("\n")),
+                    renzora_ui::UiInteraction::default(),
+                    renzora_ui::widgets::HoverTooltip::new(names.join("\n")),
                 ))
                 .id();
             let head = c
@@ -336,11 +336,11 @@ fn roles_snapshot(w: &Rx) -> KeyedSnapshot {
             let count = c.spawn((Text::new(names.len().to_string()), ui_font(&f.ui, 11.0), TextColor(rgb(text_muted())))).id();
             let gap = c.spawn(Node { flex_grow: 1.0, ..default() }).id();
             let does = c.spawn((Text::new(what), ui_font(&f.ui, 11.0), TextColor(rgb(text_muted())))).id();
-            renzora_ember::widgets::ellipsize(c, does, what, None);
+            renzora_ui::widgets::ellipsize(c, does, what, None);
             c.entity(head).add_children(&[dot, name, count, gap, does]);
             let list = names.join(", ");
             let meshes = c.spawn((Text::new(list.clone()), ui_font(&f.ui, 10.0), TextColor(rgb(text_muted())))).id();
-            renzora_ember::widgets::ellipsize(c, meshes, list, None);
+            renzora_ui::widgets::ellipsize(c, meshes, list, None);
             c.entity(row).add_children(&[head, meshes]);
             row
         }),

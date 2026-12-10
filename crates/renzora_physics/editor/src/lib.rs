@@ -1,7 +1,7 @@
 //! Editor-only half of `renzora_physics`.
 //!
 //! `renzora_physics` compiles lean (no `editor` feature, no egui-phosphor /
-//! renzora_ember). This crate holds everything that only matters inside the
+//! renzora_ui). This crate holds everything that only matters inside the
 //! editor:
 //!
 //! - the **Physics Body** + **Collision Shape** inspector entries and their

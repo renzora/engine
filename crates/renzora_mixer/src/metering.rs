@@ -16,12 +16,12 @@ use std::collections::HashMap;
 use bevy::prelude::*;
 
 use renzora_audio::MixerState;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_bg, bind_text, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{scroll_view, vu_meter_bound_horizontal, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_bg, bind_text, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{scroll_view, vu_meter_bound_horizontal, HoverTooltip};
+use renzora_ui::UiInteraction;
 
 use super::routing::source_buses;
 use super::strips::{bus_name, read, tint, BusRef};
@@ -162,7 +162,7 @@ pub(crate) fn body(commands: &mut Commands, fonts: &EmberFonts, mixer: &MixerSta
             BackgroundColor(rgb(card_bg())),
             UiInteraction::default(),
             ResetPeaks,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     bind_bg(commands, reset, move |rx| match rx.get::<UiInteraction>(reset) {
@@ -295,7 +295,7 @@ fn row(commands: &mut Commands, fonts: &EmberFonts, bus: BusRef, key: String, ma
             UiInteraction::default(),
             ClipReset(key.clone()),
             HoverTooltip::new(renzora_lang_api::t_or("mixer.clip_tip", "Lights when this bus goes over full scale. Click to clear.")),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let key_clip = key.clone();

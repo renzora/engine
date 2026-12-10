@@ -1,8 +1,8 @@
 //! `renzora_shell` — the bevy_ui-native editor shell.
 //!
 //! The editor's chrome (menu bar, ribbon, scene switcher, status bar) plus the
-//! wiring that drives the reusable [`renzora_ember`] dock. The dock itself —
-//! splits, tabs, drag-docking — lives in `renzora_ember::dock`; the shell just
+//! wiring that drives the reusable [`renzora_ui`] dock. The dock itself —
+//! splits, tabs, drag-docking — lives in `renzora_ui::dock`; the shell just
 //! supplies the layout, the dock area, and editor-specific behavior.
 //!
 //! What stays in this file is the parts that own the *whole* shell: the plugin
@@ -22,13 +22,13 @@
 //! - [`panels`] — panel titles, icons and content dispatch
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::dock::{Dock, DockArea, DockDirty};
-use renzora_ember::font::{icon_text, EmberFonts};
-use renzora_ember::theme::{divider, header_bg, panel_bg, rgb, text_muted, window_bg};
-use renzora_ember::interaction::BLOCK;
-use renzora_ember::{EmberPlugin, UiInteraction, UiInteractionReactions};
+use renzora_ui::dock::{Dock, DockArea, DockDirty};
+use renzora_ui::font::{icon_text, EmberFonts};
+use renzora_ui::theme::{divider, header_bg, panel_bg, rgb, text_muted, window_bg};
+use renzora_ui::interaction::BLOCK;
+use renzora_ui::{EmberPlugin, UiInteraction, UiInteractionReactions};
 
 pub mod dock;
 
@@ -176,7 +176,7 @@ impl Plugin for ShellPlugin {
             sets.push((default_panel_set_name(), bottom_dock.tree.clone()));
         }
         let bottom_active = bottom_dock.active.min(sets.len() - 1);
-        app.insert_resource(renzora_ember::dock::FixedDock {
+        app.insert_resource(renzora_ui::dock::FixedDock {
             // The active set's tree, not `bottom_dock.tree` — they agree in
             // every file this build writes, but a file whose `tree` was left
             // behind by an older build must not win over the sets.
@@ -206,7 +206,7 @@ impl Plugin for ShellPlugin {
         // resize handle owned by the shell — a marker here would put a second,
         // dead chevron on whichever leaf happened to tab `console`, wired to a
         // `BottomSnapRequest` that nothing consumes any more.
-        app.insert_resource(renzora_ember::dock::BottomStripMarkers(Vec::new()));
+        app.insert_resource(renzora_ui::dock::BottomStripMarkers(Vec::new()));
         // The dock starts on the active workspace (overrides DockPlugin's empty).
         app.insert_resource(Dock {
             tree: layouts[active].1.clone(),
@@ -220,28 +220,28 @@ impl Plugin for ShellPlugin {
         // the dock the editor draws, so this is where they have to land. No tree
         // conversion either: this dock already speaks ember's `DockTree`, which
         // is the type a plugin registers with.
-        app.init_resource::<renzora_ember::workspace::PendingWorkspaces>()
+        app.init_resource::<renzora_ui::workspace::PendingWorkspaces>()
             .add_systems(
                 Update,
                 install_plugin_workspaces.run_if(
-                    |p: Res<renzora_ember::workspace::PendingWorkspaces>| !p.0.is_empty(),
+                    |p: Res<renzora_ui::workspace::PendingWorkspaces>| !p.0.is_empty(),
                 ),
             );
         // The other half of that boundary: publish the workspace list outward
         // and perform switches asked for from outside this crate, so a plugin
         // can drive the ribbon without naming `ShellLayouts`.
-        app.init_resource::<renzora_ember::workspace::WorkspaceSwitch>()
+        app.init_resource::<renzora_ui::workspace::WorkspaceSwitch>()
             .add_systems(Update, ribbon::exchange_workspace_switch);
         // Reopen persisted floating dock windows. The spawn system queues the
         // requests until ember's fonts are ready, so pushing them this early is
         // safe. (Inserted after `EmberPlugin` above, so `DockPlugin`'s
         // `init_resource` won't overwrite it.)
         if !floating.is_empty() {
-            app.insert_resource(renzora_ember::dock::DockWindowRequests(
+            app.insert_resource(renzora_ui::dock::DockWindowRequests(
                 floating
                     .into_iter()
                     .filter(|f| !matches!(f.tree, DockTree::Empty))
-                    .map(|f| renzora_ember::dock::DockWindowRequest {
+                    .map(|f| renzora_ui::dock::DockWindowRequest {
                         tree: f.tree,
                         position: f.position.map(|(x, y)| IVec2::new(x, y)),
                         size: UVec2::new(f.size.0.max(160), f.size.1.max(120)),
@@ -337,7 +337,7 @@ impl Plugin for ShellPlugin {
                     // Its own early-out repaints only on a theme change or a
                     // freshly spawned bar.
                     apply_chrome_style.run_if(
-                        resource_changed::<renzora_ember::style::Theme>
+                        resource_changed::<renzora_ui::style::Theme>
                             .or_eager(any_match_filter::<Added<status_bar::ChromeBar>>),
                     ),
                     title_bar_colour::sync_title_bar_colour,
@@ -504,7 +504,7 @@ pub(crate) struct ShellLayouts {
 }
 
 /// Install workspaces registered through
-/// [`renzora_ember::workspace::RegisterWorkspace`].
+/// [`renzora_ui::workspace::RegisterWorkspace`].
 ///
 /// Drained every frame rather than once at startup, because a native plugin
 /// loads (and reloads, whenever its source moves) long after this crate's
@@ -517,7 +517,7 @@ pub(crate) struct ShellLayouts {
 /// the correct way round: the plugin's tree is the definition, and the saved one
 /// may arrange panels that no longer exist.
 fn install_plugin_workspaces(
-    mut pending: ResMut<renzora_ember::workspace::PendingWorkspaces>,
+    mut pending: ResMut<renzora_ui::workspace::PendingWorkspaces>,
     mut layouts: ResMut<ShellLayouts>,
 ) {
     if pending.0.is_empty() {
@@ -599,8 +599,8 @@ fn shell_root_mismatch(
 /// trees. Nothing else writes the two resources it sets.
 fn dock_trees_changed(
     dock: Option<Res<Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
-    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    fixed: Option<Res<renzora_ui::dock::FixedDock>>,
+    wins: Option<Res<renzora_ui::dock::DockWindows>>,
 ) -> bool {
     dock.is_some_and(|d| d.is_changed())
         || fixed.is_some_and(|f| f.is_changed())
@@ -645,7 +645,7 @@ fn manage_shell_root(
         // never builds with a stale palette (the theme_bridge's per-frame
         // set_palette can otherwise race the rebuild's spawn across a frame).
         let (themes, active) = if let Some(tm) = tm.as_ref() {
-            renzora_ember::theme::set_palette(renzora_ember::theme::palette_from_theme(&tm.active_theme));
+            renzora_ui::theme::set_palette(renzora_ui::theme::palette_from_theme(&tm.active_theme));
             apply_theme_effects(
                 &tm.active_theme,
                 &tm.active_theme_name,
@@ -762,7 +762,7 @@ fn spawn_shell(
     // The global bottom panel: one dock area shared by every workspace,
     // overlaid on the bottom of the dock region. `sync_bottom_dock_node` drives
     // its height and visibility from [`BottomDock`]; ember fills it from
-    // [`renzora_ember::dock::FixedDock`].
+    // [`renzora_ui::dock::FixedDock`].
     //
     // Absolute, so growing it covers the workspace panels instead of
     // compressing them — the workspace's own split ratios are never touched by
@@ -792,7 +792,7 @@ fn spawn_shell(
             BorderColor::all(rgb(divider())),
             GlobalZIndex(BOTTOM_DOCK_Z),
             DockArea,
-            renzora_ember::dock::FixedDockArea,
+            renzora_ui::dock::FixedDockArea,
             // It floats over the workspace panels, so it has to swallow pointer
             // events like any other overlay surface — without this a click or
             // scroll inside it bleeds through to the viewport behind.
@@ -801,7 +801,7 @@ fn spawn_shell(
             // `update_pointer_over_overlay` queries `(&UiCursor,
             // &Node)` filtered on `OverlaySurface`, so a surface without one
             // never matches the query and the marker silently does nothing.
-            renzora_ember::widgets::OverlaySurface,
+            renzora_ui::widgets::OverlaySurface,
             UiCursor::default(),
             Name::new("bottom-dock-area"),
         ))
@@ -837,8 +837,8 @@ fn spawn_shell(
             // the press falls straight
             // through to the panel underneath and the grip does nothing —
             // which is exactly how the first cut of this failed.
-            renzora_ember::resize::ResizeHandle,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::NsResize),
+            renzora_ui::resize::ResizeHandle,
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::NsResize),
             BottomDockGrip,
             Name::new("bottom-dock-grip"),
         ))
@@ -868,7 +868,7 @@ fn spawn_shell(
             // header filler underneath is a resize surface, and hover leaking
             // to it puts an ns-resize cursor on this button.
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             BottomDockCloseBtn,
             BottomDockBtn,
             Name::new("bottom-dock-close"),
@@ -906,8 +906,8 @@ fn spawn_shell(
             // See the collapse button: without this the resize filler under the
             // corner controls takes the hover, and the cursor.
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or(
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or(
                 "shell.bottom_dock.mode_overlay",
                 "Overlay — floats over the workspace",
             )),
@@ -965,7 +965,7 @@ fn spawn_shell(
             // The `UiCursor` is required: `update_pointer_over_overlay`
             // queries for it, so a surface without one never matches and the
             // marker does nothing.
-            renzora_ember::widgets::OverlaySurface,
+            renzora_ui::widgets::OverlaySurface,
             UiCursor::default(),
             CollapsedBottomBar,
             Name::new("collapsed-bottom-bar"),
@@ -1011,14 +1011,14 @@ fn spawn_shell(
 /// light, because the thing you spawned would not appear in the list you
 /// spawned it from.
 fn sync_hierarchy_filter_to_workspace(
-    dock: Option<Res<renzora_ember::dock::Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
-    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
+    fixed: Option<Res<renzora_ui::dock::FixedDock>>,
+    wins: Option<Res<renzora_ui::dock::DockWindows>>,
     filter: Option<ResMut<renzora_editor_framework::HierarchyFilter>>,
     spawn_scope: Option<ResMut<renzora_editor_api::SpawnCategoryScope>>,
 ) {
     let visible = |id: &str| {
-        renzora_ember::dock::panel_visible_anywhere(
+        renzora_ui::dock::panel_visible_anywhere(
             id,
             dock.as_deref(),
             fixed.as_deref(),
@@ -1070,8 +1070,8 @@ fn persist_dock_layout(
     layouts: Res<ShellLayouts>,
     bottom: Res<BottomDock>,
     bottom_sets: Res<BottomPanelSets>,
-    fixed: Res<renzora_ember::dock::FixedDock>,
-    floats: Res<renzora_ember::dock::DockWindows>,
+    fixed: Res<renzora_ui::dock::FixedDock>,
+    floats: Res<renzora_ui::dock::DockWindows>,
     windows: Query<&Window>,
     mut moved: MessageReader<bevy::window::WindowMoved>,
     mut resized: MessageReader<bevy::window::WindowResized>,

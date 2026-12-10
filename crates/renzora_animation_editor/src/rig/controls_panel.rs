@@ -10,11 +10,11 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{accent_button, bind_text_input, button, section, spin_slider, text_input};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{accent_button, bind_text_input, button, section, spin_slider, text_input};
 
 use super::controls::{self, ControlsState};
 use super::on_click;

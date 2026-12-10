@@ -13,14 +13,14 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 
 use renzora_project_api::SplashState;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, bind_text_color, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
-use renzora_ember::widgets::{button, checkbox};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, bind_text_color, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
+use renzora_ui::widgets::{button, checkbox};
 
 use vleue_navigator::prelude::NavMeshStatus;
 

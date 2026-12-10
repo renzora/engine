@@ -634,12 +634,12 @@ fn sync_preview_backdrop(
 /// full HDRI-lit scene every frame after the Materials workspace was left.
 fn sync_preview_camera_active(
     editor_state: Res<MaterialEditorState>,
-    dock: Option<Res<renzora_ember::dock::Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
-    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
+    fixed: Option<Res<renzora_ui::dock::FixedDock>>,
+    wins: Option<Res<renzora_ui::dock::DockWindows>>,
     mut camera: Query<&mut Camera, With<MaterialPreviewCamera>>,
 ) {
-    let visible = renzora_ember::dock::panel_visible_anywhere(
+    let visible = renzora_ui::dock::panel_visible_anywhere(
         "material_preview",
         dock.as_deref(),
         fixed.as_deref(),
@@ -1249,7 +1249,7 @@ impl Plugin for MaterialPreviewPlugin {
                     // switched the camera off, so the second arm holds it open
                     // for that one pass.
                     sync_preview_camera_active.run_if(
-                        renzora_ember::dock::panel_active("material_preview")
+                        renzora_ui::dock::panel_active("material_preview")
                             .or_else(preview_camera_active),
                     ),
                     (
@@ -1267,7 +1267,7 @@ impl Plugin for MaterialPreviewPlugin {
                         // system's own last run, so whatever changed while the
                         // panel was hidden is caught up on the frame it shows,
                         // before that frame renders.
-                        .run_if(renzora_ember::dock::panel_active("material_preview")),
+                        .run_if(renzora_ui::dock::panel_active("material_preview")),
                 ),
             );
     }

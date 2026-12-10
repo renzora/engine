@@ -1,5 +1,5 @@
 //! Bevy-native (ember) port of the egui material `GraphGraphPanel` canvas, built
-//! on `renzora_ember`'s data-driven `node_graph_view`.
+//! on `renzora_ui`'s data-driven `node_graph_view`.
 //!
 //! WORK IN PROGRESS / not yet registered. This proves `node_graph_view` against
 //! the real `MaterialGraph` model: nodes + wires are mounted from the graph
@@ -13,20 +13,20 @@ use std::hash::{Hash, Hasher};
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, UiTransform};
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_shell_api::keybindings::KeyBinding;
 use renzora_project_api::CurrentProject;
 use renzora_editor_framework::{AppEditorExt, AssetDragPayload, DocTabKind, EditorContext, EditorSelection, ShortcutEntry, SplashState};
-use renzora_ember::dock::{Dock, DockWindows, FixedDock};
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{comment_search_entry, dropdown, graph_comment_view, graph_node_view, graph_wire_view, node_graph_view, search_menu, GraphEdit, NodeGraphView, SearchEntry};
-use renzora_ember::UiInteraction;
+use renzora_ui::dock::{Dock, DockWindows, FixedDock};
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{comment_search_entry, dropdown, graph_comment_view, graph_node_view, graph_wire_view, node_graph_view, search_menu, GraphEdit, NodeGraphView, SearchEntry};
+use renzora_ui::UiInteraction;
 use renzora_shader::material::codegen;
 use renzora_shader::material::graph::{
     resolve_math_ranks, resolved_pin_type, MaterialDomain, MaterialGraph, PinDir, PinTemplate, PinType, PinValue,
@@ -99,7 +99,7 @@ impl Plugin for MaterialGraphPanel {
                 // graph is the visible active tab in some dock area. Ctrl+S
                 // typed while another visible panel has the keyboard still
                 // saves this graph, the same way it still saves the scene.
-                let visible = renzora_ember::dock::panel_visible_anywhere(
+                let visible = renzora_ui::dock::panel_visible_anywhere(
                     "material_graph",
                     w.get_resource::<Dock>(),
                     w.get_resource::<FixedDock>(),
@@ -116,7 +116,7 @@ impl Plugin for MaterialGraphPanel {
             Update,
             (apply_click, add_node_open, view_op_click, context_menu_open, mat_graph_image_drop, sample_switch_open)
                 .run_if(in_state(SplashState::Editor))
-                .run_if(renzora_ember::dock::panel_active("material_graph")),
+                .run_if(renzora_ui::dock::panel_active("material_graph")),
         );
         // Orchestration: only while the graph panel is actually mounted (mirrors
         // the egui panel only running its sync inside `ui()`) AND visible.
@@ -129,7 +129,7 @@ impl Plugin for MaterialGraphPanel {
                 .chain()
                 .run_if(in_state(SplashState::Editor))
                 .run_if(any_with_component::<MatGraph>)
-                .run_if(renzora_ember::dock::panel_active("material_graph")),
+                .run_if(renzora_ui::dock::panel_active("material_graph")),
         );
     }
 }
@@ -379,8 +379,8 @@ fn tool_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, label: O
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(tip),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(tip),
             Name::new("material-graph-tool"),
         ))
         .id();
@@ -388,14 +388,14 @@ fn tool_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, label: O
         let hot = matches!(w.get::<UiInteraction>(btn), Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed));
         match (primary, hot) {
             (true, false) => rgb(accent()),
-            (true, true) => renzora_ember::theme::mix(accent(), text_primary(), 0.15),
+            (true, true) => renzora_ui::theme::mix(accent(), text_primary(), 0.15),
             (false, true) => rgb(hover_bg()),
             (false, false) => Color::NONE,
         }
     });
     let icon_color = if primary { on_accent() } else if label.is_some() { accent() } else { text_muted() };
     let glyph = icon_text(commands, &fonts.phosphor, icon, icon_color, 14.0);
-    commands.entity(glyph).insert(renzora_ember::interaction::PASS_THROUGH);
+    commands.entity(glyph).insert(renzora_ui::interaction::PASS_THROUGH);
     let mut kids = vec![glyph];
     if let Some(label) = label {
         let t = commands
@@ -403,7 +403,7 @@ fn tool_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, label: O
                 Text::new(label),
                 ui_font(&fonts.ui, 12.0),
                 TextColor(rgb(if primary { on_accent() } else { text_primary() })),
-                renzora_ember::interaction::PASS_THROUGH,
+                renzora_ui::interaction::PASS_THROUGH,
             ))
             .id();
         kids.push(t);
@@ -641,8 +641,8 @@ fn node_snapshot(world: &Rx, canvas: Entity, viewport: Entity) -> KeyedSnapshot 
             let node = graph_node_view(c, f, canvas, viewport, n.id, &n.title, n.color, &n.inputs, &n.outputs, n.pos[0], n.pos[1], n.selected, n.thumb.clone(), &editors, header);
             if let Some(error) = &n.error {
                 c.entity(node).insert((
-                    renzora_ember::widgets::HoverTooltip::new(error.clone()),
-                    renzora_ember::widgets::TooltipAnchorAbove,
+                    renzora_ui::widgets::HoverTooltip::new(error.clone()),
+                    renzora_ui::widgets::TooltipAnchorAbove,
                 ));
             }
             node
@@ -694,7 +694,7 @@ fn sample_switch_button(commands: &mut Commands, fonts: &EmberFonts, node_id: u6
             BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.22)),
             UiInteraction::default(),
             SampleSwitchBtn { node_id },
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("mat-sample-switch"),
         ))
         .id();

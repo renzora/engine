@@ -14,17 +14,17 @@ use crossbeam_channel::{unbounded, Receiver, Sender};
 use renzora_project_api::SplashState;
 use crate::auth::billing::OnboardStatus;
 use crate::auth::AuthSession;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::{Bound, KeyedSnapshot};
-use renzora_ember::reactive::tracked::keyed_list_tokened;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display, bind_text};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::{Bound, KeyedSnapshot};
+use renzora_ui::reactive::tracked::keyed_list_tokened;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display, bind_text};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     accent_button, accent_ghost, accent_icon_button, checkbox, empty_state, markdown_view,
     scroll_area, tint,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::toasts::{ToastQueue, Tone};
 use crate::util::{self, hash64, session_clone};

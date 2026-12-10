@@ -6,17 +6,17 @@ use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_editor_framework::ComponentIconRegistry;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_bg, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::widgets::{text_input, EmberTextInput, Popup};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_bg, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::widgets::{text_input, EmberTextInput, Popup};
+use renzora_ui::UiInteraction;
 
 /// The set of component-type names (plus the `__other__` sentinel) the tree is
 /// filtered to. Empty = show everything.
@@ -135,8 +135,8 @@ pub(crate) fn build_filter_funnel(commands: &mut Commands, fonts: &EmberFonts) -
                 display: Display::None,
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::popup_bg())),
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BackgroundColor(rgb(renzora_ui::theme::popup_bg())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
             GlobalZIndex(700),
             // Absorb pointer events so hover/click never leaks to the rows behind.
             BLOCK,
@@ -181,7 +181,7 @@ pub(crate) fn build_filter_funnel(commands: &mut Commands, fonts: &EmberFonts) -
             return rgb(accent()).with_alpha(0.30);
         }
         match w.get::<UiInteraction>(funnel) {
-            Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ember::theme::hover_bg()),
+            Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ui::theme::hover_bg()),
             _ => Color::NONE,
         }
     });
@@ -248,7 +248,7 @@ fn filter_row(commands: &mut Commands, fonts: &EmberFonts, row: &FRow) -> Entity
                 .spawn((
                     Text::new(renzora_lang_api::t("hierarchy.filter.clear")),
                     ui_font(&fonts.ui, 11.0),
-                    TextColor(rgb(renzora_ember::theme::close_red())),
+                    TextColor(rgb(renzora_ui::theme::close_red())),
                 ))
                 .id();
             commands.entity(r).add_child(t);
@@ -295,7 +295,7 @@ fn check_row(
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
             PASS_THROUGH,
         ))
         .id();

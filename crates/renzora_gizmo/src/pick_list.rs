@@ -23,8 +23,8 @@ use bevy::window::PrimaryWindow;
 
 use renzora_viewport_api::ViewportState;
 use renzora_editor_framework::{EditorCamera, EditorSelection};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{menu_header, menu_item, menu_sep, screen_menu_flip};
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{menu_header, menu_item, menu_sep, screen_menu_flip};
 
 use crate::modal_transform::ModalTransformState;
 use crate::picking::{PickResolver, SceneRay};

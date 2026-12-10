@@ -2,7 +2,7 @@
 //!
 //! Each frame both tracked wands contribute a [`renzora_scene_api::WorldUiPointerRay`]
 //! (grip pose, -Z forward, trigger value) to [`renzora_scene_api::WorldUiPointers`].
-//! The world-UI panel system (renzora_ember game_ui) intersects them with
+//! The world-UI panel system (renzora_ui game_ui) intersects them with
 //! `WorldUiPanel` quads and drives bevy_picking pointers, making in-world
 //! `.html` UI clickable from the controllers — the same bridge the upcoming
 //! in-headset editor panels ride.

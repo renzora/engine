@@ -24,14 +24,14 @@ use std::sync::atomic::Ordering;
 
 use bevy::input::mouse::MouseMotion;
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_viewport_api::{NavOverlayState, ViewportSettings};
 use renzora_editor_framework::SplashState;
-use renzora_ember::font::{icon_text, EmberFonts};
-use renzora_ember::theme::{accent, hover_bg, panel_bg, rgb, text_primary};
-use renzora_ember::widgets::OverlaySurface;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, EmberFonts};
+use renzora_ui::theme::{accent, hover_bg, panel_bg, rgb, text_primary};
+use renzora_ui::widgets::OverlaySurface;
+use renzora_ui::UiInteraction;
 
 use crate::{AXIS_GIZMO_MARGIN, AXIS_GIZMO_SIZE};
 
@@ -165,7 +165,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .add_children(&[home, pan, zoom, grid]);
     // Hide the nav buttons during play mode for a clean game view, and in 2D
     // view (they're 3D-orbit pan/zoom controls).
-    renzora_ember::reactive::tracked::bind_display(commands, cluster, |w| {
+    renzora_ui::reactive::tracked::bind_display(commands, cluster, |w| {
         let in_play = w
             .get_resource::<renzora_project_api::PlayModeState>()
             .map(|p| p.is_in_play_mode())

@@ -97,12 +97,12 @@ fn audio_listener_entry() -> InspectorEntry {
 use bevy::ecs::world::CommandQueue;
 use renzora_audio::AudioPlayer as ApComp;
 use renzora_editor_api::AppEditorExt;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::inspector::inspector_row;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text};
-use renzora_ember::theme::{hover_bg, rgb, text_muted, text_primary, value_text};
-use renzora_ember::UiInteraction;
-use renzora_ember::widgets::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::inspector::inspector_row;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text};
+use renzora_ui::theme::{hover_bg, rgb, text_muted, text_primary, value_text};
+use renzora_ui::UiInteraction;
+use renzora_ui::widgets::{
     drag_value, dropdown, knob_pivoted, slider, toggle_switch as ember_toggle, DragRange,
     HoverTooltip,
 };
@@ -116,7 +116,7 @@ pub fn register_audio_native(app: &mut App) {
             // Exclusive, a sync point for the schedule even when it finds
             // nothing, and it walks `AudioRoot`s only.
             rebuild_audio.run_if(any_with_component::<AudioRoot>),
-            (audio_remove_clip_click, audio_reset_click).in_set(renzora_ember::UiInteractionReactions),
+            (audio_remove_clip_click, audio_reset_click).in_set(renzora_ui::UiInteractionReactions),
         )
             .run_if(in_state(renzora_project_api::SplashState::Editor)),
     );
@@ -335,7 +335,7 @@ fn reset_button(
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
             AudioFieldReset { entity, set: setf, default: reset_to },
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new("Reset to default"),
             Name::new("audio-field-reset"),
         ))

@@ -10,7 +10,7 @@ renzora_lang_api = { path = "../api/renzora_lang_api" }
 bevy = { workspace = true }
 renzora_network = { path = "../renzora_network" }
 # bevy_ui-native panel content (the egui → bevy_ui migration).
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 
 [lints]
 workspace = true

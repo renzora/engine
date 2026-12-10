@@ -10,13 +10,13 @@ use bevy::prelude::*;
 
 use renzora_project_api::CurrentProject;
 use renzora_editor_framework::{EditorSettings, SettingsTab};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::BLOCK;
-use renzora_ember::reactive::Rx;
-use renzora_ember::settings_sections::SettingsSectionRegistry;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::scroll_view_bar;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::BLOCK;
+use renzora_ui::reactive::Rx;
+use renzora_ui::settings_sections::SettingsSectionRegistry;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::scroll_view_bar;
+use renzora_ui::UiInteraction;
 use renzora_theme::ThemeManager;
 use renzora_input::InputMap;
 use renzora_viewport::settings::ViewportSettings;
@@ -46,7 +46,7 @@ pub(crate) fn manage_overlay(world: &mut World) {
 
     let lang_rev = renzora_lang_api::revision();
     let fonts_rev = world
-        .get_resource::<renzora_ember::font::FontRegistry>()
+        .get_resource::<renzora_ui::font::FontRegistry>()
         .map(|r| r.revision())
         .unwrap_or(0);
     let st = world.resource::<OverlayState>();
@@ -145,7 +145,7 @@ fn build_overlay(world: &mut World, tab: SettingsTab, active_sub: Option<&str>) 
     // Project-folder fonts come from the live registry, so the dropdowns
     // auto-populate as fonts are dropped into `<project>/fonts/`.
     let custom = world
-        .get_resource::<renzora_ember::font::FontRegistry>()
+        .get_resource::<renzora_ui::font::FontRegistry>()
         .map(|r| r.project_names())
         .unwrap_or_default();
     // The theme list is scanned when the project opens, so a theme file written
@@ -268,11 +268,11 @@ fn spawn_overlay(
             // default-z chrome so the scrim covers the dock/top bar/status bar —
             // and above the global bottom panel, which claims a tier of its own
             // and used to paint over the modal from the same depth.
-            GlobalZIndex(renzora_ember::stacking::MODAL_SCRIM_Z),
+            GlobalZIndex(renzora_ui::stacking::MODAL_SCRIM_Z),
             BLOCK,
             UiInteraction::default(),
             // Capture the wheel so scrolling doesn't bleed to the dock behind.
-            renzora_ember::widgets::ModalSurface,
+            renzora_ui::widgets::ModalSurface,
             // Editor chrome — keep this whole overlay tree out of scene saves
             // (auto-save can fire while Settings is open; without this its nodes
             // get serialized into the scene as leaked UI).
@@ -299,9 +299,9 @@ fn spawn_overlay(
                 border_radius: BorderRadius::all(Val::Px(8.0)),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::window_bg())),
-            BorderColor::all(rgb(renzora_ember::theme::border())),
-            renzora_ember::widgets::elevation(8.0, 24.0),
+            BackgroundColor(rgb(renzora_ui::theme::window_bg())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
+            renzora_ui::widgets::elevation(8.0, 24.0),
             BLOCK,
             Name::new("settings-panel"),
         ))
@@ -330,7 +330,7 @@ fn build_title_bar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         ))
         .id();
     // The shared dialog close button, so Settings' X matches every overlay's.
-    let close = renzora_ember::widgets::close_button(commands, fonts);
+    let close = renzora_ui::widgets::close_button(commands, fonts);
     commands
         .entity(close)
         .insert((BLOCK, CloseBtn));

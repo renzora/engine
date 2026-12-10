@@ -4,10 +4,10 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, bind_text_color};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::drag_value;
+use renzora_ui::font::{icon_text, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, bind_text_color};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::drag_value;
 
 use crate::download::DownloadProgress;
 use crate::overlay::{ExportOverlayState, PackagingMode};
@@ -199,7 +199,7 @@ fn build_runtime_status(commands: &mut Commands, fonts: &EmberFonts, p: Platform
             BorderColor::all(hairline()),
         ))
         .id();
-    let installed = move |w: &renzora_ember::reactive::Rx| w.get_resource::<TemplateManager>().is_some_and(|t| t.is_installed(p));
+    let installed = move |w: &renzora_ui::reactive::Rx| w.get_resource::<TemplateManager>().is_some_and(|t| t.is_installed(p));
     let ic = icon_text(commands, &fonts.phosphor, "download-simple", text_muted(), 16.0);
     bind_text_color(commands, ic, move |w| rgb(if installed(w) { GREEN } else { AMBER }));
     let text = commands

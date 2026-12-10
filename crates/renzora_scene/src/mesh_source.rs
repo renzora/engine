@@ -14,10 +14,10 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 use renzora_editor_api::{FieldValue, InspectorEntry};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::inspector::inspector_row;
-use renzora_ember::reactive::bind_2way;
-use renzora_ember::widgets::dropdown;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::inspector::inspector_row;
+use renzora_ui::reactive::bind_2way;
+use renzora_ui::widgets::dropdown;
 use renzora_engine::scene_io::{mesh_source, set_mesh_source, MeshSource};
 use renzora_log_api::console_warn;
 use renzora_scene_api::{MeshInstanceData, MeshPrimitive, ShapeRegistry};

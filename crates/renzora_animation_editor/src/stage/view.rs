@@ -17,15 +17,15 @@ use std::hash::{Hash, Hasher};
 
 use bevy::input::mouse::{MouseMotion, MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_text_color, bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::dropdown_compact;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_text_color, bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::dropdown_compact;
+use renzora_ui::UiInteraction;
 
 use super::models::{choices, choose, Choice};
 use super::{StageMode, StageUi, Tool, STAGE_PANEL};
@@ -68,7 +68,7 @@ pub(super) fn register(app: &mut App) {
             .chain()
             .in_set(StageInputSet)
             .in_set(super::StageMounted)
-            .run_if(renzora_ember::dock::panel_active(STAGE_PANEL)),
+            .run_if(renzora_ui::dock::panel_active(STAGE_PANEL)),
     );
 }
 
@@ -224,7 +224,7 @@ fn pill(
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let lit = on.clone();
@@ -619,8 +619,8 @@ fn build_empty(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let list = commands
         .spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(2.0), ..default() })
         .id();
-    renzora_ember::virtual_scroll::virtual_scroll(commands, list, 4, choice_list_snapshot);
-    let scroll = renzora_ember::widgets::scroll_area(commands, list, 360.0);
+    renzora_ui::virtual_scroll::virtual_scroll(commands, list, 4, choice_list_snapshot);
+    let scroll = renzora_ui::widgets::scroll_area(commands, list, 360.0);
     commands.entity(card).add_children(&[title, sub, scroll]);
     commands.entity(overlay).add_child(card);
     bind_display(commands, overlay, |w| !has_model(w) && !mode_is(w, StageMode::Logic));
@@ -668,7 +668,7 @@ fn choice_list_snapshot(w: &Rx) -> KeyedSnapshot {
                     },
                     BackgroundColor(Color::NONE),
                     UiInteraction::default(),
-                    renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                    renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
                 ))
                 .id();
             bind_bg(c, row, move |w| {
@@ -679,9 +679,9 @@ fn choice_list_snapshot(w: &Rx) -> KeyedSnapshot {
                 .spawn(Node { flex_direction: FlexDirection::Column, flex_grow: 1.0, flex_shrink: 1.0, min_width: Val::Px(0.0), row_gap: Val::Px(1.0), overflow: Overflow::clip(), ..default() })
                 .id();
             let name = c.spawn((Text::new(label.clone()), ui_font(&f.ui, 12.5), TextColor(rgb(text_primary())))).id();
-            renzora_ember::widgets::ellipsize(c, name, label, Some(row));
+            renzora_ui::widgets::ellipsize(c, name, label, Some(row));
             let where_ = c.spawn((Text::new(note.clone()), ui_font(&f.ui, 10.5), TextColor(rgb(text_muted())))).id();
-            renzora_ember::widgets::ellipsize(c, where_, note, Some(row));
+            renzora_ui::widgets::ellipsize(c, where_, note, Some(row));
             c.entity(text).add_children(&[name, where_]);
             c.entity(row).add_children(&[ic, text]);
             on_click(c, row, move |w| choose(w, &choice));

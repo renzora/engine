@@ -13,9 +13,9 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::theme::text_muted;
-use renzora_ember::widgets::{
+use renzora_ui::font::EmberFonts;
+use renzora_ui::theme::text_muted;
+use renzora_ui::widgets::{
     icon_popup_trigger, menu_submenu_parts, menu_submenu_parts_sized, popup_anchor, popup_panel,
 };
 

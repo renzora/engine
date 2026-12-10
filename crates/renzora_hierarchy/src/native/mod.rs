@@ -30,8 +30,8 @@ mod tree;
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
 
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::UiInteractionReactions;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::UiInteractionReactions;
 
 const PANEL_ID: &str = "hierarchy";
 
@@ -42,7 +42,7 @@ pub(crate) struct HierExpanded(pub HashSet<Entity>);
 
 /// Marks the hierarchy's keyed-list content node so the reveal logic can locate
 /// *this* panel's scroll viewport (the content's parent) without colliding with
-/// any other [`renzora_ember::widgets::EmberScroll`] in the editor.
+/// any other [`renzora_ui::widgets::EmberScroll`] in the editor.
 #[derive(Component)]
 pub(crate) struct HierScrollContent;
 
@@ -100,11 +100,11 @@ pub fn register_native_hierarchy(app: &mut App) {
                 // Scene-asset drop target: dropping a `.bsn` / `.ron` here spawns
                 // it as a nested instance (handled in `scene_drop`).
                 scene_drop::HierRoot,
-                renzora_ember::UiCursor::default(),
+                renzora_ui::UiCursor::default(),
             ))
             .id();
 
-        let (add, add_label) = renzora_ember::widgets::icon_label_button_collapsing_parts(
+        let (add, add_label) = renzora_ui::widgets::icon_label_button_collapsing_parts(
             commands,
             fonts,
             "plus",
@@ -117,7 +117,7 @@ pub fn register_native_hierarchy(app: &mut App) {
         // Scoped to UI, the only thing this button offers is a canvas — the
         // spawn list is narrowed to the `ui` category — so "Add Entity"
         // overpromises. Say what it does.
-        renzora_ember::reactive::tracked::bind_text(commands, add_label, |w| {
+        renzora_ui::reactive::tracked::bind_text(commands, add_label, |w| {
             if crate::state::ui_scoped(w.untracked()) {
                 renzora_lang_api::t_or("hierarchy.new_canvas", "New Canvas")
             } else {
@@ -160,18 +160,18 @@ pub fn register_native_hierarchy(app: &mut App) {
         // builds only the visible window. The versioned form skips re-running
         // the snapshot entirely on frames where neither the rows nor the scroll
         // position changed (see `tree::hier_flat_version`).
-        renzora_ember::virtual_scroll::virtual_scroll_versioned(
+        renzora_ui::virtual_scroll::virtual_scroll_versioned(
             commands,
             list,
             6,
             tree::hier_flat_version,
             tree::hierarchy_snapshot,
         );
-        let scroll = renzora_ember::widgets::scroll_view(commands, list);
+        let scroll = renzora_ui::widgets::scroll_view(commands, list);
         // Hit-test target for the right-click quick-add menu (see `context_menu`).
         commands.entity(scroll).insert((
             context_menu::HierListArea,
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
         ));
         // Parent-stacking overlay: pinned ancestor headers over the top of the
         // scroll viewport (toggled by EditorSettings.hierarchy_parent_stacking).
@@ -183,9 +183,9 @@ pub fn register_native_hierarchy(app: &mut App) {
         });
         // While the scene has entities, show the tree; when empty, the starter
         // picker takes its place.
-        renzora_ember::reactive::tracked::bind_display(commands, scroll, |w| !scene_starter::scene_is_empty(w));
+        renzora_ui::reactive::tracked::bind_display(commands, scroll, |w| !scene_starter::scene_is_empty(w));
         let picker = scene_starter::build_picker(commands, fonts);
-        renzora_ember::reactive::tracked::bind_display(commands, picker, scene_starter::scene_is_empty);
+        renzora_ui::reactive::tracked::bind_display(commands, picker, scene_starter::scene_is_empty);
         // Pinned under the tree, outside the scroll, so it never scrolls away.
         let footer = footer::build_footer(commands, fonts);
 
@@ -250,14 +250,14 @@ pub fn register_native_hierarchy(app: &mut App) {
             filter::hier_filter_clear.in_set(UiInteractionReactions),
             filter::hier_search_sync.run_if(any_match_filter::<(
                 With<filter::HierSearchInput>,
-                Changed<renzora_ember::widgets::EmberTextInput>,
+                Changed<renzora_ui::widgets::EmberTextInput>,
             )>),
             filter::hier_search_placeholder.run_if(filter::hier_search_placeholder_stale),
             (
                 footer::hier_footer_click.in_set(UiInteractionReactions),
                 footer::hier_footer_hover.run_if(any_match_filter::<(
                     With<footer::HierFooterAction>,
-                    Changed<renzora_ember::UiInteraction>,
+                    Changed<renzora_ui::UiInteraction>,
                 )>),
                 footer::take_rename_request.run_if(
                     |request: Res<renzora_editor_api::HierarchyRenameRequest>| request.0.is_some(),
@@ -267,7 +267,7 @@ pub fn register_native_hierarchy(app: &mut App) {
             ),
         )
             .run_if(in_state(SplashState::Editor))
-            .run_if(renzora_ember::dock::panel_active(PANEL_ID)),
+            .run_if(renzora_ui::dock::panel_active(PANEL_ID)),
     );
     // Kept ungated by panel visibility: it publishes `ArrowKeysClaimed`, which
     // ember's arrow-key scrolling and the 2D viewport's nudge both read. Frozen

@@ -7,9 +7,9 @@ use renzora_shell_api::inspector_pages::InspectorPage;
 use renzora_editor_framework::{
     EditorCommands, EditorSelection, EditorSettings, FieldValue, InspectorExpandDefault,
 };
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{set_section_open, Section};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{set_section_open, Section};
+use renzora_ui::UiInteraction;
 
 use super::pages::RailSelection;
 use super::rebuild::AddButton;
@@ -104,7 +104,7 @@ pub(super) fn paint_section_headers(
         if dragged == Some(header) {
             continue;
         }
-        let want = renzora_ember::theme::rgb(hdr.header_bg);
+        let want = renzora_ui::theme::rgb(hdr.header_bg);
         if bg.0 != want {
             bg.0 = want;
         }
@@ -173,7 +173,7 @@ pub(super) fn sync_expand_glyph(
     } else {
         "arrows-out-line-vertical"
     };
-    let Some(g) = renzora_ember::font::icon_glyph(name) else {
+    let Some(g) = renzora_ui::font::icon_glyph(name) else {
         return;
     };
     let g = g.to_string();
@@ -338,7 +338,7 @@ fn open_add_component(world: &mut World) {
         found
     };
 
-    let mut entries: Vec<renzora_ember::widgets::SearchEntry> = Vec::new();
+    let mut entries: Vec<renzora_ui::widgets::SearchEntry> = Vec::new();
     for (label, icon, type_id, page, has_fn, add_fn, remove_fn) in specs {
         if has_fn(world, entity) {
             continue; // already present
@@ -353,7 +353,7 @@ fn open_add_component(world: &mut World) {
         if page == InspectorPage::Ui && !in_ui_canvas {
             continue; // bevy_ui state on an entity no UI layout will ever reach
         }
-        entries.push(renzora_ember::widgets::SearchEntry::new(
+        entries.push(renzora_ui::widgets::SearchEntry::new(
             icon,
             label,
             page.display_name(),
@@ -403,7 +403,7 @@ fn open_add_component(world: &mut World) {
     let mut queue = CommandQueue::default();
     {
         let mut commands = Commands::new(&mut queue, world);
-        renzora_ember::widgets::search_overlay_focused(
+        renzora_ui::widgets::search_overlay_focused(
             &mut commands,
             &fonts,
             &renzora_lang_api::t("inspector.add_component"),

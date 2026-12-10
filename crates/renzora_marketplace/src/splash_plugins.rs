@@ -33,13 +33,13 @@ use bevy::prelude::*;
 use bevy::ui::widget::NodeImageMode;
 use crossbeam_channel::{unbounded, Receiver};
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_display, bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::rgb;
-use renzora_ember::widgets::{text_input, EmberTextInput};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_display, bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::rgb;
+use renzora_ui::widgets::{text_input, EmberTextInput};
+use renzora_ui::UiInteraction;
 use renzora_splash::{register_splash_section, SplashSection};
 
 use crate::auth::marketplace::{AssetSummary, MarketplaceListResponse};
@@ -368,7 +368,7 @@ fn filter_chip(commands: &mut Commands, fonts: &EmberFonts, filter: Filter) -> E
             UiInteraction::default(),
             BLOCK,
             PluginFilterChip(filter),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let text = splash::label(commands, fonts, filter.label(), splash::Face::Regular, 13.0, Color::WHITE);
@@ -431,7 +431,7 @@ fn build_search(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             min_width: Val::Px(0.0),
             height: Val::Percent(100.0),
             align_items: AlignItems::Center,
-            padding: UiRect::horizontal(Val::Px(renzora_ember::widgets::PAD_X)),
+            padding: UiRect::horizontal(Val::Px(renzora_ui::widgets::PAD_X)),
             overflow: Overflow::clip(),
             ..default()
         },
@@ -498,7 +498,7 @@ fn notice_banner(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             PASS_THROUGH,
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_text(commands, msg, |w| {
+    renzora_ui::reactive::tracked::bind_text(commands, msg, |w| {
         w.get_resource::<PluginStore>()
             .and_then(|s| s.notice.clone())
             .map(|n| match n {
@@ -626,7 +626,7 @@ fn listing_card(
         .id();
     // The edge lights under the pointer, so the card under the cursor is the
     // one the eye is on.
-    renzora_ember::reactive::tracked::bind_with(
+    renzora_ui::reactive::tracked::bind_with(
         commands,
         card,
         move |w| splash::is_hovered(w, card),
@@ -797,7 +797,7 @@ fn action_button(
                 ))])
             };
             commands.entity(btn).insert(stops(0.0));
-            renzora_ember::reactive::tracked::bind_with(
+            renzora_ui::reactive::tracked::bind_with(
                 commands,
                 btn,
                 move |w| splash::is_hovered(w, btn),
@@ -819,7 +819,7 @@ fn action_button(
     if pressable {
         commands
             .entity(btn)
-            .insert(renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer));
+            .insert(renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer));
     }
     let face = if pressable { splash::Face::Bold } else { splash::Face::Regular };
     if let Some(icon) = icon {
@@ -929,7 +929,7 @@ fn pill(
             ..default()
         },
         BLOCK,
-        renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+        renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
     ));
     btn
 }

@@ -123,7 +123,7 @@ pub(crate) type HierarchyCandidate = (
     Or<(
         Without<bevy::ui::Node>,
         With<renzora_ui_api::UiCanvas>,
-        With<renzora_ember::game_ui::UiWidget>,
+        With<renzora_ui::game_ui::UiWidget>,
     )>,
 );
 
@@ -178,7 +178,7 @@ fn markup_label(world: &World, entity: Entity) -> String {
         }
         return "text".to_string();
     }
-    if has(|w, e| w.get::<renzora_ember::game_ui::components::UiButton>(e).is_some()) {
+    if has(|w, e| w.get::<renzora_ui::game_ui::components::UiButton>(e).is_some()) {
         return "button".to_string();
     }
     if has(|w, e| w.get::<bevy::ui::widget::ImageNode>(e).is_some()) {
@@ -198,7 +198,7 @@ pub fn build_entity_tree(world: &mut World, spawn_seq: &mut HierarchySpawnSeq) -
     // register its component ids while the borrow is still mutable; iterating it
     // is what's conditional.
     let mut markup = world
-        .query_filtered::<Entity, (With<renzora_ember::markup::provenance::MarkupSource>, With<bevy::ui::Node>)>();
+        .query_filtered::<Entity, (With<renzora_ui::markup::provenance::MarkupSource>, With<bevy::ui::Node>)>();
     let show_markup = ui_scoped(world);
     // A skinned model's bones. A skeleton is part of its model, not a pile of
     // scene objects: a Mixamo character listed sixty-odd joints under itself,

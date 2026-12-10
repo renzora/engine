@@ -10,12 +10,12 @@ use renzora_editor_framework::{
     EditorSelection, EditorSettings, FieldType, FieldValue, InspectorRegistry,
     NativeInspectorDrawer,
 };
-use renzora_ember::font::EmberFonts;
-use renzora_ember::interaction::BLOCK;
-use renzora_ember::reactive::tracked::bind_display;
-use renzora_ember::reactive::Rx;
-use renzora_ember::widgets::{search_input, EmberTextInput};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::interaction::BLOCK;
+use renzora_ui::reactive::tracked::bind_display;
+use renzora_ui::reactive::Rx;
+use renzora_ui::widgets::{search_input, EmberTextInput};
+use renzora_ui::UiInteraction;
 
 use super::collect::collect_sections;
 use super::pages::{self, RailSelection};
@@ -50,8 +50,8 @@ pub(super) fn build_top_bar(commands: &mut Commands, fonts: &EmberFonts) -> Enti
             // `search_input` puts its magnifier in this left padding; the
             // caret relies on the text starting exactly there.
             padding: UiRect::new(
-                Val::Px(renzora_ember::widgets::PAD_X + renzora_ember::widgets::SEARCH_LEAD),
-                Val::Px(renzora_ember::widgets::PAD_X),
+                Val::Px(renzora_ui::widgets::PAD_X + renzora_ui::widgets::SEARCH_LEAD),
+                Val::Px(renzora_ui::widgets::PAD_X),
                 Val::Px(4.0),
                 Val::Px(4.0),
             ),
@@ -77,7 +77,7 @@ pub(super) fn build_top_bar(commands: &mut Commands, fonts: &EmberFonts) -> Enti
             },
             UiInteraction::default(),
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             ExpandAllButton,
             Name::new("inspector-expand-all"),
         ))
@@ -86,7 +86,7 @@ pub(super) fn build_top_bar(commands: &mut Commands, fonts: &EmberFonts) -> Enti
         commands,
         fonts,
         "arrows-out-line-vertical",
-        renzora_ember::theme::text_muted(),
+        renzora_ui::theme::text_muted(),
         15.0,
     );
     // `sync_expand_glyph` flips this between expand/collapse as sections change.
@@ -119,7 +119,7 @@ pub(super) struct AddButton;
 /// the theme's neutral button colours, and this is the one filled control in
 /// the panel, the thing to press to put something new on the entity.
 fn add_bar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
-    use renzora_ember::theme::{accent, mix, rgb, text_primary};
+    use renzora_ui::theme::{accent, mix, rgb, text_primary};
     let btn = commands
         .spawn((
             Node {
@@ -136,13 +136,13 @@ fn add_bar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             BackgroundColor(rgb(accent())),
             UiInteraction::default(),
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t("inspector.add_component")),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t("inspector.add_component")),
             AddButton,
             Name::new("add-component"),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
+    renzora_ui::reactive::tracked::bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
         Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => mix(accent(), text_primary(), 0.12),
         _ => rgb(accent()),
     });
@@ -150,10 +150,10 @@ fn add_bar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let label = commands
         .spawn((
             Text::new(renzora_lang_api::t_or("inspector.add_short", "Add")),
-            renzora_ember::font::ui_font(&fonts.ui, 13.0),
+            renzora_ui::font::ui_font(&fonts.ui, 13.0),
             TextColor(Color::WHITE),
             bevy::text::TextLayout::no_wrap(),
-            renzora_ember::interaction::PASS_THROUGH,
+            renzora_ui::interaction::PASS_THROUGH,
         ))
         .id();
     commands.entity(btn).add_children(&[plus, label]);

@@ -14,7 +14,7 @@ use bevy::prelude::*;
 use renzora_editor_framework::{
     MaterialThumbnailRegistry, ModelThumbnailRegistry, SceneThumbnailRegistry,
 };
-use renzora_ember::reactive::Rx;
+use renzora_ui::reactive::Rx;
 
 use crate::grid::Entry;
 use crate::thumbnails::{
@@ -688,7 +688,7 @@ impl NewAsset {
             NewAsset::Folder => String::new(),
             NewAsset::Material => "{}".to_string(),
             NewAsset::Rust => renzora_scripting::starter_rust(boilerplate),
-            NewAsset::Template => renzora_ember::markup::starter_template(boilerplate),
+            NewAsset::Template => renzora_ui::markup::starter_template(boilerplate),
             // An empty scene = just the interim-BSN header the parser expects.
             NewAsset::Bsn => "// renzora interim bsn v1\n".to_string(),
         }

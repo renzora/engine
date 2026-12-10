@@ -5,7 +5,7 @@ edition = "2021"
 description = "The UI contract: canvases, UI elements as markup, and filled 2D shapes, as data. Plugins and scripts see it as `renzora::ui`"
 
 # A contract layer. It holds only what a scene saves and what other crates need
-# to recognise or build: the UI framework (`renzora_ember`) lays it out and
+# to recognise or build: the UI framework (`renzora_ui`) lays it out and
 # draws it, and `renzora_shape_2d` draws the shapes. No bevy_ui use here, so a
 # 2D game made of shapes and nothing else links no UI layout.
 [dependencies]

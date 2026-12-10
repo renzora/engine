@@ -5,13 +5,13 @@ use bevy::prelude::*;
 
 use crate::auth::marketplace::MediaItem;
 use crate::thumbs::HubThumbs;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::KeyedSnapshot;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display, bind_with, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::KeyedSnapshot;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display, bind_with, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
 
 use super::gallery::media_by_type;
 use super::{apply_thumb, empty_snapshot, section_label, thumb_image, VideoBtn};
@@ -84,7 +84,7 @@ fn video_card(commands: &mut Commands, fonts: &EmberFonts, item: &MediaItem) -> 
             BackgroundColor(rgb(hover_bg())),
             UiInteraction::default(),
             VideoBtn(item.url.clone()),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("video-card"),
         ))
         .id();

@@ -18,12 +18,12 @@
 use bevy::input::mouse::{MouseScrollUnit, MouseWheel};
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_animation_api::{euler_deg_to_quat, euler_slope_of_quat_tangent, quat_tangent_of_euler_slope, quat_to_euler_deg, AnimClip, KeyMode, TrackValue};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{menu_item, screen_menu, LANE_INSET};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{menu_item, screen_menu, LANE_INSET};
+use renzora_ui::UiInteraction;
 
 use crate::{AnimEditorAction, AnimEditorBridge, AnimationEditorState};
 

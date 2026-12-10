@@ -13,10 +13,10 @@
 //! frame, none the next) and cannot be read.
 
 use bevy::prelude::*;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::inspector::inspector_row;
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::theme::{rgb, text_primary};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::inspector::inspector_row;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::theme::{rgb, text_primary};
 use renzora_physics_api::physics::{PhysicsDim, PhysicsStats, PhysicsStatsWanted, WorldStats};
 use renzora_shell_api::RenzoraShellExt;
 
@@ -64,8 +64,8 @@ struct PanelState {
 pub fn register(app: &mut App) {
     app.register_shell_panel(PANEL_ID, "Physics Stats", "atom", "Debug");
     app.register_panel_content(PANEL_ID, true, build_content);
-    app.add_systems(Update, refresh.run_if(renzora_ember::dock::panel_active(PANEL_ID)));
-    app.add_systems(Update, renzora_ember::dock::panel_active(PANEL_ID).pipe(ask_for_counts));
+    app.add_systems(Update, refresh.run_if(renzora_ui::dock::panel_active(PANEL_ID)));
+    app.add_systems(Update, renzora_ui::dock::panel_active(PANEL_ID).pipe(ask_for_counts));
 }
 
 /// Ask the engine for the counts while the panel is on screen, and stop

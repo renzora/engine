@@ -32,9 +32,9 @@ use std::hash::Hasher;
 use bevy::prelude::*;
 
 use renzora_editor_framework::{EditorContext, EditorSelection};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{menu_header, menu_item, menu_sep, menu_submenu, screen_menu};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{menu_header, menu_item, menu_sep, menu_submenu, screen_menu};
+use renzora_ui::UiInteraction;
 use renzora_particles::asset::{PinValue, VfxAsset};
 use renzora_particles::params::{self, KeyInterp, ParamTarget, ParamTrack};
 use renzora_particles::{ParticlePlayback, ParticleRuntime, ParticleSystem};

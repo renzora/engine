@@ -26,7 +26,7 @@ pub use editor_events::*;
 pub use shell::*;
 
 // ── Editor extension points (formerly `renzora_editor_ext`) ─────────────────
-// Ungated for the same reason as the shell: ember's markup writeback, terrain
+// Ungated for the same reason as the shell: the UI crate's markup, terrain
 // graph builds and World Partition's hierarchy actions use them in every build.
 
 // Undo/redo core. `execute` and `record` are far too generic for a crate root,

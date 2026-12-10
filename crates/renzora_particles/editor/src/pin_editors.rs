@@ -14,12 +14,12 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::inspector::color_field_rgba;
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, checkbox, drag_value, text_input, DragRange};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::inspector::color_field_rgba;
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, checkbox, drag_value, text_input, DragRange};
 use renzora_particles::asset::{NodeId, PinValue};
 use renzora_particles::ir::ValueType;
 use renzora_particles::nodes::{PinDef, PinDefault, PinKind};
@@ -128,11 +128,11 @@ pub fn pin_editor(
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             marker,
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, cell, move |w| {
+    renzora_ui::reactive::tracked::bind_bg(commands, cell, move |w| {
         let keyed = w.get_resource::<VfxEditorState>().is_some_and(|st| crate::animate::is_keyed(st, &marker));
         if keyed {
             rgb(accent()).with_alpha(0.18)
@@ -233,7 +233,7 @@ pub fn prop_row(commands: &mut Commands, fonts: &EmberFonts, label: &str, contro
                 padding: UiRect::new(Val::Px(13.0), Val::Px(8.0), Val::Px(1.0), Val::Px(3.0)),
                 ..default()
             },
-            renzora_ember::interaction::PASS_THROUGH,
+            renzora_ui::interaction::PASS_THROUGH,
             Name::new("vfx-prop-row"),
         ))
         .id();
@@ -244,7 +244,7 @@ pub fn prop_row(commands: &mut Commands, fonts: &EmberFonts, label: &str, contro
             TextColor(rgb(text_muted())),
             bevy::text::TextLayout::no_wrap(),
             Node { flex_shrink: 0.0, ..default() },
-            renzora_ember::interaction::PASS_THROUGH,
+            renzora_ui::interaction::PASS_THROUGH,
         ))
         .id();
     commands.entity(control).entry::<Node>().and_modify(|mut n| {

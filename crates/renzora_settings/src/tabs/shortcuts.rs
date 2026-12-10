@@ -8,12 +8,12 @@
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_text, bind_text_color};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::section;
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_text, bind_text_color};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::section;
+use renzora_ui::UiInteraction;
 use renzora_keybindings::{EditorAction, KeyBinding, KeyBindings};
 
 use crate::lang::tr;
@@ -99,7 +99,7 @@ fn rebind_button(commands: &mut Commands, fonts: &EmberFonts, action: EditorActi
     bind_text_color(commands, lbl, move |w| {
         let kb = w.resource::<KeyBindings>();
         if kb.rebinding == Some(action) {
-            rgb(renzora_ember::theme::warn_amber())
+            rgb(renzora_ui::theme::warn_amber())
         } else if kb.get(action).is_some() {
             rgb(accent())
         } else {

@@ -11,17 +11,17 @@ use bevy::math::CompassOctant;
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::cursor_icon::HoverCursor;
+use renzora_ui::cursor_icon::HoverCursor;
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))]
-use renzora_ember::font::icon_text;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::bind_bg;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::icon_text;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::bind_bg;
+use renzora_ui::UiInteraction;
 // Only the trailing maximize button swaps its glyph between square and restore;
 // the macOS zoom dot keeps one appearance whatever the window state.
 #[cfg(all(not(target_arch = "wasm32"), not(target_os = "macos")))]
-use renzora_ember::reactive::tracked::bind_text;
+use renzora_ui::reactive::tracked::bind_text;
 use renzora_shell_api::window_chrome::{WindowAction, WindowActionQueue};
 
 use super::style::*;
@@ -283,8 +283,8 @@ fn win_button(
     let glyph = icon_text(commands, &fonts.phosphor, icon, ICON_MUTED, 13.0);
     commands.entity(glyph).insert(PASS_THROUGH);
     if matches!(kind, WinBtn::Max) {
-        let square = renzora_ember::font::icon_glyph("square").unwrap_or('\u{E4C6}');
-        let restore = renzora_ember::font::icon_glyph("arrows-in-simple").unwrap_or('\u{E4C6}');
+        let square = renzora_ui::font::icon_glyph("square").unwrap_or('\u{E4C6}');
+        let restore = renzora_ui::font::icon_glyph("arrows-in-simple").unwrap_or('\u{E4C6}');
         bind_text(commands, glyph, move |w| {
             let maxed = w
                 .get_resource::<WindowActionQueue>()

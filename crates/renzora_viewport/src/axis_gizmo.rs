@@ -18,17 +18,17 @@ use bevy::input::mouse::MouseMotion;
 use bevy::math::Rot2;
 use bevy::prelude::*;
 use bevy::ui::UiTransform;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_viewport_api::{
     CameraOrbitSnapshot, NavOverlayState, ViewAngleCommand, ViewportSettings, AXIS_NEG_X,
     AXIS_NEG_Y, AXIS_NEG_Z, AXIS_X, AXIS_Y, AXIS_Z,
 };
 use renzora_editor_framework::SplashState;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::theme::rgb;
-use renzora_ember::widgets::OverlaySurface;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::theme::rgb;
+use renzora_ui::widgets::OverlaySurface;
+use renzora_ui::UiInteraction;
 
 use crate::{AXIS_GIZMO_MARGIN, AXIS_GIZMO_SIZE};
 

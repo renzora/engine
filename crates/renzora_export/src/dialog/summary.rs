@@ -15,12 +15,12 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_bg, bind_text, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_bg, bind_text, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
 
 use crate::download::DownloadProgress;
 use crate::overlay::{release_fetch_pending, ExportOverlayState, PackagingMode, PluginLinkMode};
@@ -286,7 +286,7 @@ pub(super) fn build_summary_rail(commands: &mut Commands, fonts: &EmberFonts) ->
 
     // Scrolled: a long check list on a short window must not push the release
     // line off the bottom of the dialog.
-    let scroll = renzora_ember::widgets::scroll_view(commands, body);
+    let scroll = renzora_ui::widgets::scroll_view(commands, body);
     commands.entity(rail).add_child(scroll);
 
     // Release line. It used to sit under the preset list, where the raw error

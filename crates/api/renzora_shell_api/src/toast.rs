@@ -3,7 +3,7 @@
 //! This is a pure data queue: editor systems push notifications via
 //! [`Toasts::info`]/[`success`](Toasts::success)/[`warning`](Toasts::warning)/
 //! [`error`](Toasts::error), and the editor shell drains them into
-//! `renzora_ember::widgets::ToastQueue`, which draws them. The legacy egui
+//! `renzora_ui::widgets::ToastQueue`, which draws them. The legacy egui
 //! rendering lived here and was removed in the native migration; for a while
 //! nothing replaced it, and every toast was dropped unseen.
 
@@ -30,7 +30,7 @@ impl ToastLevel {
     }
 
     /// Phosphor icon *name* (kebab-case) for this level. A name-based renderer
-    /// (e.g. `renzora_ember::font::icon_glyph`) resolves it to a glyph.
+    /// (e.g. `renzora_ui::font::icon_glyph`) resolves it to a glyph.
     pub fn icon(&self) -> &'static str {
         match self {
             ToastLevel::Info => "info",

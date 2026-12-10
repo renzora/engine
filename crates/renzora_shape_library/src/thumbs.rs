@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use bevy::prelude::*;
 
 use renzora_scene_api::ShapeRegistry;
-use renzora_ember::theme::{card_bg, rgb};
+use renzora_ui::theme::{card_bg, rgb};
 
 use crate::capture::{load_png, shape_thumb_path, ShapeCaptureRequest, ShapeCaptures};
 

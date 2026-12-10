@@ -97,10 +97,10 @@ pub(crate) fn build(app: &mut App) {
         .map(|a| a.key)
         .unwrap_or_else(renzora_diagnostics_api::profiling::machine_key);
     app.insert_resource(PairingKey(key));
-    app.add_plugins(renzora_ember::EmberPlugin);
+    app.add_plugins(renzora_ui::EmberPlugin);
     // Ember's cursor system reads the markup layer's drag state, which the
     // engine's markup plugin normally creates; the companion has no markup.
-    app.init_resource::<renzora_ember::markup::dnd::DragState>();
+    app.init_resource::<renzora_ui::markup::dnd::DragState>();
     // The companion is booted from `add_companion_rendering`, not the engine's
     // plugin list, so nothing else puts these in. Without them every job that
     // fetches (marketplace images, installs, uploads) parked for thirty seconds

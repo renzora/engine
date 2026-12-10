@@ -16,12 +16,12 @@ use bevy::prelude::*;
 use bevy::ui::UiTransform;
 
 use renzora_animation_api::{Interp, KeyMode, PropertyTrack};
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::LANE_INSET;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::LANE_INSET;
+use renzora_ui::UiInteraction;
 
 use super::clip::{cur_clip, state, Lane, SelKey, SelectedKey, SelectedKeys, TimelineClip};
 use super::edit::loop_strip_h;
@@ -314,7 +314,7 @@ fn header_row(commands: &mut Commands, fonts: &EmberFonts, kind: RowKind, select
             let lbl = commands
                 .spawn((Text::new(name.clone()), ui_font(&fonts.ui, 12.0), TextColor(rgb(if selected { text_primary() } else { (196, 196, 206) })), PASS_THROUGH))
                 .id();
-            renzora_ember::widgets::ellipsize(commands, lbl, name.clone(), Some(root));
+            renzora_ui::widgets::ellipsize(commands, lbl, name.clone(), Some(root));
             commands.entity(lbl).entry::<Node>().or_default().and_modify(|mut n| n.flex_grow = 1.0);
             kids.extend([bone, lbl]);
             if *muted {
@@ -338,7 +338,7 @@ fn header_row(commands: &mut Commands, fonts: &EmberFonts, kind: RowKind, select
                     Node { flex_grow: 1.0, min_width: Val::Px(0.0), height: Val::Px((th - 4.0).max(14.0)), flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(4.0), padding: UiRect::horizontal(Val::Px(6.0)), border_radius: BorderRadius::all(Val::Px(4.0)), ..default() },
                     BackgroundColor(rgb(faint_bg())),
                     UiInteraction::default(),
-                    renzora_ember::UiCursor::default(),
+                    renzora_ui::UiCursor::default(),
                     PropTrackCombo(*track),
                 ))
                 .id();
@@ -349,13 +349,13 @@ fn header_row(commands: &mut Commands, fonts: &EmberFonts, kind: RowKind, select
             let combo_lbl = commands
                 .spawn((Text::new(txt.clone()), ui_font(&fonts.ui, 12.0), TextColor(rgb(col).with_alpha(if *muted { MUTED_ALPHA } else { 1.0 })), PASS_THROUGH))
                 .id();
-            renzora_ember::widgets::ellipsize(commands, combo_lbl, txt, Some(combo));
+            renzora_ui::widgets::ellipsize(commands, combo_lbl, txt, Some(combo));
             commands.entity(combo_lbl).entry::<Node>().or_default().and_modify(|mut n| n.flex_grow = 1.0);
             let caret = icon_text(commands, &fonts.phosphor, "caret-down", text_muted(), 9.0);
             commands.entity(caret).insert(PASS_THROUGH);
             commands.entity(combo).add_children(&[combo_lbl, caret]);
             let addk = small_btn(commands, fonts, "diamond", PROPERTY, AddKeyTrackBtn(*track));
-            commands.entity(addk).insert(renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or("timeline.key_track_tip", "Key this track at the playhead")));
+            commands.entity(addk).insert(renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or("timeline.key_track_tip", "Key this track at the playhead")));
             let del = small_btn(commands, fonts, "x", text_muted(), DeletePropTrack(*track));
             kids.extend([ic, combo]);
             if *muted {
@@ -373,9 +373,9 @@ fn header_row(commands: &mut Commands, fonts: &EmberFonts, kind: RowKind, select
             let lbl = commands
                 .spawn((Text::new(label.clone()), ui_font(&fonts.ui, 12.0), TextColor(rgb(if selected { text_primary() } else { (196, 196, 206) })), PASS_THROUGH))
                 .id();
-            renzora_ember::widgets::ellipsize(commands, lbl, label.clone(), Some(root));
+            renzora_ui::widgets::ellipsize(commands, lbl, label.clone(), Some(root));
             commands.entity(lbl).entry::<Node>().or_default().and_modify(|mut n| n.flex_grow = 1.0);
-            commands.entity(root).insert(renzora_ember::widgets::HoverTooltip::new(format!("{label} on {node}")));
+            commands.entity(root).insert(renzora_ui::widgets::HoverTooltip::new(format!("{label} on {node}")));
             kids.extend([ic, lbl]);
             if *muted {
                 dim_text(commands, &[ic, lbl], MUTED_ALPHA);
@@ -390,7 +390,7 @@ fn header_row(commands: &mut Commands, fonts: &EmberFonts, kind: RowKind, select
             let lbl = commands
                 .spawn((Text::new(title.clone()), ui_font(&fonts.ui, 12.0), TextColor(rgb(text_primary())), PASS_THROUGH))
                 .id();
-            renzora_ember::widgets::ellipsize(commands, lbl, title.clone(), Some(root));
+            renzora_ui::widgets::ellipsize(commands, lbl, title.clone(), Some(root));
             commands.entity(lbl).entry::<Node>().or_default().and_modify(|mut n| n.flex_grow = 1.0);
             let n = commands.spawn((Text::new(count.to_string()), ui_font(&fonts.ui, 11.0), TextColor(rgb((138, 138, 150))), PASS_THROUGH)).id();
             kids.extend([lbl, n]);
@@ -402,7 +402,7 @@ fn header_row(commands: &mut Commands, fonts: &EmberFonts, kind: RowKind, select
             let lbl = commands
                 .spawn((Text::new(name.clone()), ui_font(&fonts.ui, 12.0), TextColor(rgb(if selected { text_primary() } else { (196, 196, 206) })), PASS_THROUGH))
                 .id();
-            renzora_ember::widgets::ellipsize(commands, lbl, name.clone(), Some(root));
+            renzora_ui::widgets::ellipsize(commands, lbl, name.clone(), Some(root));
             commands.entity(lbl).entry::<Node>().or_default().and_modify(|mut n| n.flex_grow = 1.0);
             kids.extend([ic, lbl]);
             if *muted {
@@ -417,12 +417,12 @@ fn header_row(commands: &mut Commands, fonts: &EmberFonts, kind: RowKind, select
             let lbl = commands
                 .spawn((Text::new(label.clone()), ui_font(&fonts.ui, 12.0), TextColor(rgb(if selected { text_primary() } else { (196, 196, 206) })), PASS_THROUGH))
                 .id();
-            renzora_ember::widgets::ellipsize(commands, lbl, label.clone(), Some(root));
+            renzora_ui::widgets::ellipsize(commands, lbl, label.clone(), Some(root));
             commands.entity(lbl).entry::<Node>().or_default().and_modify(|mut n| n.flex_grow = 1.0);
             kids.extend([ic, lbl]);
             if *editable {
                 let addk = small_btn(commands, fonts, "diamond", PARTICLE, super::fx::FxAddKeyBtn(*track));
-                commands.entity(addk).insert(renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or("timeline.key_track_tip", "Key this track at the playhead")));
+                commands.entity(addk).insert(renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or("timeline.key_track_tip", "Key this track at the playhead")));
                 let del = small_btn(commands, fonts, "x", text_muted(), super::fx::FxDeleteTrackBtn(*track));
                 kids.extend([addk, del]);
             }
@@ -844,7 +844,7 @@ pub(super) fn ruler_snapshot(world: &Rx) -> KeyedSnapshot {
     let w = world.untracked();
     let (Some(clip), Some(s)) = (cur_clip(w), state(w)) else { return empty() };
     let (zoom, scroll) = (s.timeline_zoom.max(1.0), s.timeline_scroll);
-    let ruler_h = w.get_resource::<renzora_ember::style::Theme>().map(|t| t.timeline.ruler_height).unwrap_or(28.0);
+    let ruler_h = w.get_resource::<renzora_ui::style::Theme>().map(|t| t.timeline.ruler_height).unwrap_or(28.0);
     let strip_h = loop_strip_h(ruler_h);
     let (ls, le) = s.loop_range(clip.duration);
     let (x0, x1) = (x_of(ls, zoom, scroll), x_of(le, zoom, scroll));

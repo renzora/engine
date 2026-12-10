@@ -1775,7 +1775,7 @@ fn assemble_graph_material(
 /// Publish the cache's sizes for the Material Resolver panel.
 ///
 /// The panel used to read `MaterialCache` directly. It cannot any more: it is a
-/// native plugin, which links `bevy`, `renzora` and `renzora_ember` and could
+/// native plugin, which links `bevy`, `renzora` and `renzora_ui` and could
 /// not name this type. Reading what it actually wanted showed four numbers, so
 /// four numbers are what crosses the boundary, and the cache stays free to
 /// change shape without touching a plugin.

@@ -3,10 +3,10 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_display, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::button;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_display, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::button;
 use renzora_rig::quadruped::{self, QuadrupedMarkers};
 
 use super::markers::{MarkerSet, Markers};
@@ -54,7 +54,7 @@ pub(crate) fn quadruped_builder(commands: &mut Commands, fonts: &EmberFonts) -> 
         }
     });
     commands.entity(r).add_children(&[place, clear]);
-    let build = renzora_ember::widgets::accent_button(commands, fonts, accent(), "Generate Skeleton");
+    let build = renzora_ui::widgets::accent_button(commands, fonts, accent(), "Generate Skeleton");
     commands.entity(build).entry::<Node>().and_modify(|mut n| n.width = Val::Percent(100.0));
     on_click(commands, build, build_quadruped);
     commands.entity(body).add_children(&[hint, points, r, build]);

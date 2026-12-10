@@ -3,13 +3,13 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_display, bind_text, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{spinner, OverlaySurface};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_display, bind_text, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{spinner, OverlaySurface};
+use renzora_ui::UiInteraction;
 
 use crate::overlay::{poll_import_task, ImportOverlayState, ImportProgress};
 

@@ -38,8 +38,8 @@ renzora_dof_editor 0.0
 renzora_editor 0.0
 renzora_editor_app 0.0
 renzora_editor_framework 0.0
-renzora_ember 11.2
-renzora_ember_editor 0.0
+renzora_ui 11.2
+renzora_ui_editor 0.0
 renzora_engine 28.2
 renzora_engine_editor 0.0
 renzora_environment_map 0.0

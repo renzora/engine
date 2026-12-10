@@ -6,8 +6,8 @@ use bevy::prelude::*;
 use renzora_animation_api::PropertyKey;
 use renzora_animation::{AnimClip, AnimatorComponent};
 use renzora_particles::params::ParamKey;
-use renzora_ember::reactive::Rx;
-use renzora_ember::UiInteraction;
+use renzora_ui::reactive::Rx;
+use renzora_ui::UiInteraction;
 
 use crate::AnimationEditorState;
 

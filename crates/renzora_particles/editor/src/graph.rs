@@ -21,22 +21,22 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_shell_api::keybindings::KeyBinding;
 use renzora_editor_framework::{AppEditorExt, ShortcutEntry, SplashState};
-use renzora_ember::dock::{Dock, DockWindows, FixedDock};
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text, bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::dock::{Dock, DockWindows, FixedDock};
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text, bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     bind_text_input, button, comment_search_entry, graph_comment_view, graph_node_view, graph_wire_view, menu_item,
     menu_item_styled, menu_sep, node_graph_view, overlay_sized, screen_menu, search_menu, text_input, GraphEdit,
     HoverTooltip, NodeGraphView, SearchEntry, TooltipAnchorAbove,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 use renzora_particles::asset::{NodeId, PinValue};
 use renzora_particles::ir::ValueType;
 use renzora_particles::nodes::{node_def, NodeDef, PinKind, PropKind, NODES, OUTPUT_NODE};
@@ -64,7 +64,7 @@ impl Plugin for VfxGraphPanel {
             KeyBinding::new(KeyCode::KeyS).ctrl(),
             |w| {
                 let visible = ["vfx_graph", "vfx_preview", "vfx_emitter"].iter().any(|id| {
-                    renzora_ember::dock::panel_visible_anywhere(
+                    renzora_ui::dock::panel_visible_anywhere(
                         id,
                         w.get_resource::<Dock>(),
                         w.get_resource::<FixedDock>(),
@@ -89,14 +89,14 @@ impl Plugin for VfxGraphPanel {
                 fit_on_switch,
             )
                 .run_if(in_state(SplashState::Editor))
-                .run_if(renzora_ember::dock::panel_active(PANEL)),
+                .run_if(renzora_ui::dock::panel_active(PANEL)),
         );
         app.add_systems(
             Update,
             graph_sync
                 .run_if(in_state(SplashState::Editor))
                 .run_if(any_with_component::<VfxGraphView>)
-                .run_if(renzora_ember::dock::panel_active(PANEL)),
+                .run_if(renzora_ui::dock::panel_active(PANEL)),
         );
     }
 }
@@ -341,7 +341,7 @@ fn link_button(commands: &mut Commands, fonts: &EmberFonts, label: &str, tip: &s
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new(tip),
             Name::new("vfx-graph-link"),
         ))
@@ -354,7 +354,7 @@ fn link_button(commands: &mut Commands, fonts: &EmberFonts, label: &str, tip: &s
         }
     });
     let t = commands
-        .spawn((Text::new(label), ui_font(&fonts.ui, 12.0), TextColor(rgb(color)), renzora_ember::interaction::PASS_THROUGH))
+        .spawn((Text::new(label), ui_font(&fonts.ui, 12.0), TextColor(rgb(color)), renzora_ui::interaction::PASS_THROUGH))
         .id();
     commands.entity(btn).add_child(t);
     btn
@@ -378,7 +378,7 @@ fn emitter_tab(commands: &mut Commands, fonts: &EmberFonts, index: usize, name: 
             BorderColor::all(rgb(border())),
             UiInteraction::default(),
             UiCursor::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new("Click to edit this emitter; right-click to rename, duplicate or delete"),
             EmitterTab(index),
             Name::new("vfx-emitter-tab"),
@@ -395,7 +395,7 @@ fn emitter_tab(commands: &mut Commands, fonts: &EmberFonts, index: usize, name: 
         |w, e, &(active, hot): &(bool, bool)| {
             if let Some(mut bg) = w.get_mut::<BackgroundColor>(e) {
                 bg.0 = if active {
-                    renzora_ember::theme::mix(card_bg(), accent(), 0.22)
+                    renzora_ui::theme::mix(card_bg(), accent(), 0.22)
                 } else if hot {
                     rgb(hover_bg())
                 } else {
@@ -411,11 +411,11 @@ fn emitter_tab(commands: &mut Commands, fonts: &EmberFonts, index: usize, name: 
         .spawn((
             Node { width: Val::Px(8.0), height: Val::Px(8.0), border_radius: BorderRadius::all(Val::Px(2.0)), ..default() },
             BackgroundColor(rgb(emitter_swatch(index))),
-            renzora_ember::interaction::PASS_THROUGH,
+            renzora_ui::interaction::PASS_THROUGH,
         ))
         .id();
     let label = commands
-        .spawn((Text::new(name), ui_font(&fonts.ui, 12.0), TextColor(rgb(text_primary())), renzora_ember::interaction::PASS_THROUGH))
+        .spawn((Text::new(name), ui_font(&fonts.ui, 12.0), TextColor(rgb(text_primary())), renzora_ui::interaction::PASS_THROUGH))
         .id();
     // Disabled emitters read dimmer; broken ones carry the error mark.
     bind_with(
@@ -429,7 +429,7 @@ fn emitter_tab(commands: &mut Commands, fonts: &EmberFonts, index: usize, name: 
         },
     );
     let warn = icon_text(commands, &fonts.phosphor, "warning", close_red(), 11.0);
-    commands.entity(warn).insert(renzora_ember::interaction::PASS_THROUGH);
+    commands.entity(warn).insert(renzora_ui::interaction::PASS_THROUGH);
     bind_display(commands, warn, move |w| {
         w.get_resource::<VfxEditorState>().and_then(|s| s.errors.get(index)).is_some_and(|e| !e.is_empty())
     });
@@ -509,7 +509,7 @@ fn tool_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, label: O
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new(tip),
             Name::new("vfx-graph-tool"),
         ))
@@ -518,14 +518,14 @@ fn tool_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, label: O
         let hot = matches!(w.get::<UiInteraction>(btn), Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed));
         match (primary, hot) {
             (true, false) => rgb(accent()),
-            (true, true) => renzora_ember::theme::mix(accent(), text_primary(), 0.15),
+            (true, true) => renzora_ui::theme::mix(accent(), text_primary(), 0.15),
             (false, true) => rgb(hover_bg()),
             (false, false) => Color::NONE,
         }
     });
     let icon_color = if primary { on_accent() } else if label.is_some() { accent() } else { text_muted() };
     let glyph = icon_text(commands, &fonts.phosphor, icon, icon_color, 14.0);
-    commands.entity(glyph).insert(renzora_ember::interaction::PASS_THROUGH);
+    commands.entity(glyph).insert(renzora_ui::interaction::PASS_THROUGH);
     let mut kids = vec![glyph];
     if let Some(label) = label {
         let t = commands
@@ -533,7 +533,7 @@ fn tool_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, label: O
                 Text::new(label),
                 ui_font(&fonts.ui, 12.0),
                 TextColor(rgb(if primary { on_accent() } else { text_primary() })),
-                renzora_ember::interaction::PASS_THROUGH,
+                renzora_ui::interaction::PASS_THROUGH,
             ))
             .id();
         kids.push(t);
@@ -1093,7 +1093,7 @@ fn open_rename(w: &mut World, index: usize) {
         });
         let row = commands.spawn(Node { flex_direction: FlexDirection::Row, justify_content: JustifyContent::FlexEnd, ..default() }).id();
         let ok = button(&mut commands, &fonts.ui, "Rename");
-        commands.entity(ok).insert((RenameOk, renzora_ember::style::Styled::new(renzora_ember::style::Role::ButtonAccent)));
+        commands.entity(ok).insert((RenameOk, renzora_ui::style::Styled::new(renzora_ui::style::Role::ButtonAccent)));
         commands.entity(row).add_child(ok);
         commands.entity(content).add_children(&[input, row]);
     }

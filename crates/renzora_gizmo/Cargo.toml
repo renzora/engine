@@ -23,7 +23,7 @@ renzora_physics_api = { path = "../api/renzora_physics_api" }
 renzora_terrain = { path = "../renzora_terrain" }
 renzora_lighting = { path = "../renzora_lighting" }
 # The viewport's right-click pick list is an ember menu.
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 
 [lints]
 workspace = true

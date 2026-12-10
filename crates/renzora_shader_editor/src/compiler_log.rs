@@ -6,12 +6,12 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display};
-use renzora_ember::theme::*;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display};
+use renzora_ui::theme::*;
 
 use crate::ShaderEditorState;
 
@@ -53,7 +53,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
 
     // Error list.
     let list = commands.spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), ..default() }).id();
-    renzora_ember::virtual_scroll::virtual_scroll(commands, list, 6, error_snapshot);
+    renzora_ui::virtual_scroll::virtual_scroll(commands, list, 6, error_snapshot);
 
     commands.entity(root).add_children(&[success, no_output, list]);
     root

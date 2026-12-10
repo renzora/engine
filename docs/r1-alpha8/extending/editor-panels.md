@@ -1,6 +1,6 @@
 # Editor Panels from a Plugin
 
-A plugin can add a dock panel built from the editor's own UI framework, ember: the same widgets, the same theme and the same reactive layer every built-in panel uses. There is no separate plugin UI toolkit and no bridge. This page is written for [native plugins](/docs/r1-alpha8/extending/native-plugins), which reach ember as `renzora::ui`; an in-workspace editor crate uses the same API through `renzora_ember`.
+A plugin can add a dock panel built from the editor's own UI framework, ember: the same widgets, the same theme and the same reactive layer every built-in panel uses. There is no separate plugin UI toolkit and no bridge. This page is written for [native plugins](/docs/r1-alpha8/extending/native-plugins), which reach ember as `renzora::ui`; an in-workspace editor crate uses the same API through `renzora_ui`.
 
 ```rust
 use bevy::prelude::*;
@@ -187,7 +187,7 @@ let (root, body) = section(commands, fonts, "sliders", "Options", accent());
 
 The header collapses on click with no work from you. `section_with_header`, `section_with_header_open` and `section_with_header_icon_open` return more handles (the header, the initial open state, the leading icon).
 
-The editor's `gallery_*` panels (Typography, Buttons, Inputs, Selection and the rest) render the widgets live from `crates/renzora_ember/src/widgets/gallery.rs`, which is also the shortest complete example of building a large tree from one `build` function. Widget behaviour in depth is in [Widgets](/docs/r1-alpha8/editor-dev/widgets) and [Reactivity](/docs/r1-alpha8/editor-dev/reactivity).
+The editor's `gallery_*` panels (Typography, Buttons, Inputs, Selection and the rest) render the widgets live from `crates/renzora_ui/src/widgets/gallery.rs`, which is also the shortest complete example of building a large tree from one `build` function. Widget behaviour in depth is in [Widgets](/docs/r1-alpha8/editor-dev/widgets) and [Reactivity](/docs/r1-alpha8/editor-dev/reactivity).
 
 ## Theme colours
 
@@ -372,9 +372,9 @@ The reference for panel code is the editor's own panels: they use exactly this A
 
 | Look at | For |
 |---|---|
-| `crates/renzora_ember/src/widgets/gallery.rs` | building a large tree from one `build` function, rendered live in the gallery panels |
+| `crates/renzora_ui/src/widgets/gallery.rs` | building a large tree from one `build` function, rendered live in the gallery panels |
 | `crates/renzora_inspector` | `property_row`, sections, and two-way bindings over live component data |
 | `crates/renzora_hierarchy` | `keyed_list` over a changing entity set, with selection |
-| `crates/renzora_ember/src/widgets/` | exactly what each builder spawns |
+| `crates/renzora_ui/src/widgets/` | exactly what each builder spawns |
 
 For the editor's behaviour hooks (inspector sections, presets, shortcuts, tools, context menu rows), see [Editor API](/docs/r1-alpha8/extending/editor-api).

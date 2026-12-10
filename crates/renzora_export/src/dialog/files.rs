@@ -12,11 +12,11 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::interaction::BLOCK;
-use renzora_ember::reactive::tracked::{bind_2way, bind_text};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::tree_node_with;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::interaction::BLOCK;
+use renzora_ui::reactive::tracked::{bind_2way, bind_text};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::tree_node_with;
 
 use crate::overlay::ExportOverlayState;
 
@@ -31,7 +31,7 @@ use super::{FilesAction, FilesBulk, FilesPanel};
 /// is wanted is a list of ticks. `BLOCK` so a click lands on the
 /// box instead of falling through to the tree row and folding the folder.
 fn file_check(commands: &mut Commands) -> Entity {
-    let cb = renzora_ember::widgets::checkbox(commands, false);
+    let cb = renzora_ui::widgets::checkbox(commands, false);
     commands.entity(cb).insert(BLOCK);
     cb
 }
@@ -148,8 +148,8 @@ fn file_tree_rows(
         // The same icon table the asset browser draws from, so a `.bsn` here is
         // the same film slate it is over there.
         let p = std::path::Path::new(key.as_str());
-        let icon = renzora_ember::file_kind::icon_for(p, false);
-        let colour = renzora_ember::file_kind::color_for(p);
+        let icon = renzora_ui::file_kind::icon_for(p, false);
+        let colour = renzora_ui::file_kind::color_for(p);
         out.push(tree_node_with(
             commands,
             fonts,

@@ -130,7 +130,7 @@ fn detect_right_click_tap(
     active_tool: Option<Res<ActiveTool>>,
     camera_q: Query<(&Camera, &GlobalTransform), With<EditorCamera>>,
     selection: Option<Res<EditorSelection>>,
-    dock: Option<Res<renzora_ember::dock::Dock>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
 ) {
     // Accumulate motion every frame — works even when the camera has
     // grabbed the cursor. Only counts while the button is held.

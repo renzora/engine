@@ -18,13 +18,13 @@ use bevy::prelude::*;
 use bevy::ui::ShadowStyle;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::widgets::{FileImageWanted, FileImages, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::widgets::{FileImageWanted, FileImages, HoverTooltip};
+use renzora_ui::UiInteraction;
 
 use crate::config::AppConfig;
 use crate::hero::{Backdrops, Hero};
@@ -965,7 +965,7 @@ fn measure_row(rows: Query<&ComputedNode, (With<TileRow>, Changed<ComputedNode>)
 fn arrow_keys(
     keys: Res<ButtonInput<KeyCode>>,
     active: Option<Res<super::ActiveSection>>,
-    inputs: Query<&renzora_ember::widgets::EmberTextInput>,
+    inputs: Query<&renzora_ui::widgets::EmberTextInput>,
     cfg: Res<AppConfig>,
     mut focus: ResMut<FocusedProject>,
     mut commands: Commands,

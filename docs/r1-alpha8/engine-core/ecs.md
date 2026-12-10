@@ -184,4 +184,4 @@ priority = 0        # optional; lower builds earlier
 
 **Imports.** Bevy's types come from `use bevy::prelude::*;`. There is no `renzora::prelude`: name contract items by path (`use renzora::ScriptCtx;`) or glob the crate root.
 
-**No egui.** The editor UI is `bevy_ui` plus Renzora's own framework, `renzora_ember`.
+**No egui.** The editor UI is `bevy_ui` plus Renzora's own framework, `renzora_ui`.

@@ -15,14 +15,14 @@
 use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_animation_api::AnimMarker;
 use renzora_animation::AnimatorComponent;
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{menu_item, screen_menu, EmberTextInput, TimelineView, LANE_INSET};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{menu_item, screen_menu, EmberTextInput, TimelineView, LANE_INSET};
+use renzora_ui::UiInteraction;
 
 use crate::{AnimEditorAction, AnimEditorBridge, AnimationEditorState};
 
@@ -170,7 +170,7 @@ pub(super) fn update_anim_play_icon(
     mut q: Query<&mut Text, With<AnimPlayIcon>>,
 ) {
     let Some(state) = state else { return };
-    let glyph = renzora_ember::font::icon_glyph(if state.is_previewing { "pause" } else { "play" });
+    let glyph = renzora_ui::font::icon_glyph(if state.is_previewing { "pause" } else { "play" });
     if let Some(g) = glyph {
         let s = g.to_string();
         for mut t in &mut q {
@@ -537,13 +537,13 @@ pub(super) fn timeline_cursor(
     drag: Res<KeyDragState>,
     lane: Query<(&UiCursor, &ComputedNode), With<KeyLane>>,
     pane: Query<(&UiCursor, &ComputedNode), With<PaneLayer>>,
-    theme: Option<Res<renzora_ember::style::Theme>>,
+    theme: Option<Res<renzora_ui::style::Theme>>,
     state: Option<Res<AnimationEditorState>>,
     runs: Res<KeyRuns>,
     layout: Res<TrackLayout>,
     cache: Res<TimelineClip>,
     mode: Res<TimelineMode>,
-    mut scrub: Query<&mut renzora_ember::cursor_icon::HoverCursor, With<renzora_ember::widgets::TlScrub>>,
+    mut scrub: Query<&mut renzora_ui::cursor_icon::HoverCursor, With<renzora_ui::widgets::TlScrub>>,
 ) {
     use bevy::window::SystemCursorIcon as C;
     let Some(state) = state else { return };
@@ -864,7 +864,7 @@ pub(super) fn ruler_drag(
     mut drag: ResMut<KeyDragState>,
     buttons: Res<ButtonInput<MouseButton>>,
     pane: Query<(&UiCursor, &ComputedNode), With<PaneLayer>>,
-    theme: Option<Res<renzora_ember::style::Theme>>,
+    theme: Option<Res<renzora_ui::style::Theme>>,
     state: Option<ResMut<AnimationEditorState>>,
     mut cache: ResMut<TimelineClip>,
 ) {
@@ -1335,7 +1335,7 @@ pub(super) fn timeline_shortcuts(
     mut selected: ResMut<SelectedKey>,
     mut all: ResMut<SelectedKeys>,
     focus: Option<Res<renzora_project_api::InputFocusState>>,
-    drag_editing: Option<Res<renzora_ember::widgets::AnyDragValueEditing>>,
+    drag_editing: Option<Res<renzora_ui::widgets::AnyDragValueEditing>>,
     popover: Res<PopoverState>,
     mut ops: ResMut<TimelineOps>,
 ) {

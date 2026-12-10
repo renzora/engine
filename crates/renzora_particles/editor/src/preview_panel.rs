@@ -17,16 +17,16 @@
 //! which reads on any backdrop without greying the effect behind it.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{dropdown_compact, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{dropdown_compact, HoverTooltip};
+use renzora_ui::UiInteraction;
 
 use crate::preview::{Backdrop, Motion, RestartPreview, VfxPreviewImage, VfxPreviewSettings, VfxPreviewStats, PANEL, SPEEDS};
 use crate::state::VfxEditorState;
@@ -40,7 +40,7 @@ impl Plugin for VfxPreviewPanel {
             Update,
             (restart_click, chip_click, options_click)
                 .run_if(in_state(renzora_editor_framework::SplashState::Editor))
-                .run_if(renzora_ember::dock::panel_active(PANEL)),
+                .run_if(renzora_ui::dock::panel_active(PANEL)),
         );
     }
 }
@@ -191,7 +191,7 @@ fn icon_pill(commands: &mut Commands, fonts: &EmberFonts, icon: &str, tip: &str)
     let p = pill(commands);
     commands.entity(p).insert((
         UiInteraction::default(),
-        renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+        renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         HoverTooltip::new(tip),
     ));
     commands.entity(p).entry::<Node>().and_modify(|mut n| {
@@ -226,14 +226,14 @@ fn options_click(
     let Some(cursor) = windows.iter().find_map(|w| w.cursor_position()) else { return };
     {
         // Opened leftward from the button: it sits at the panel's right edge.
-        let menu = renzora_ember::widgets::screen_menu(&mut commands, (cursor.x - 170.0).max(0.0), cursor.y + 14.0);
+        let menu = renzora_ui::widgets::screen_menu(&mut commands, (cursor.x - 170.0).max(0.0), cursor.y + 14.0);
         let tick = |on: bool| if on { "check-square" } else { "square" };
-        let looping = renzora_ember::widgets::menu_item(&mut commands, &fonts, tick(settings.looping), "Loop", |w| {
+        let looping = renzora_ui::widgets::menu_item(&mut commands, &fonts, tick(settings.looping), "Loop", |w| {
             if let Some(mut s) = w.get_resource_mut::<VfxPreviewSettings>() {
                 s.looping = !s.looping;
             }
         });
-        let restart_edit = renzora_ember::widgets::menu_item(&mut commands, &fonts, tick(settings.restart_on_edit), "Restart on Edit", |w| {
+        let restart_edit = renzora_ui::widgets::menu_item(&mut commands, &fonts, tick(settings.restart_on_edit), "Restart on Edit", |w| {
             if let Some(mut s) = w.get_resource_mut::<VfxPreviewSettings>() {
                 s.restart_on_edit = !s.restart_on_edit;
             }
@@ -344,7 +344,7 @@ fn emitter_chip(commands: &mut Commands, fonts: &EmberFonts, index: usize, name:
         UiInteraction::default(),
         UiCursor::default(),
         EmitterChip(index),
-        renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+        renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         HoverTooltip::new("Click to edit this emitter"),
     ));
     bind_with(

@@ -7,11 +7,11 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{button, icon_button, section, segmented, spin_slider, toggle_switch};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{button, icon_button, section, segmented, spin_slider, toggle_switch};
 
 use renzora_rig::sculpt::Brush;
 use renzora_rig::weights::Falloff;
@@ -106,9 +106,9 @@ pub(super) fn tools(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let empty = note(commands, fonts, "No blend shapes yet.");
     bind_display(commands, empty, |w| w.get_resource::<ShapeEdit>().is_some_and(|s| s.shapes.is_empty()));
     let r = row(commands);
-    let name = renzora_ember::widgets::text_input(commands, &fonts.ui, "Shape name", "");
+    let name = renzora_ui::widgets::text_input(commands, &fonts.ui, "Shape name", "");
     commands.entity(name).entry::<Node>().and_modify(|mut n| n.flex_grow = 1.0);
-    renzora_ember::widgets::bind_text_input(
+    renzora_ui::widgets::bind_text_input(
         commands,
         name,
         |w: &Rx| w.get_resource::<ShapeEdit>().map(|s| s.name.clone()).unwrap_or_default(),
@@ -272,7 +272,7 @@ pub(super) fn inspector(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         }
     });
     let r2 = row(commands);
-    let save_b = renzora_ember::widgets::accent_button(commands, fonts, accent(), "Save Shapes");
+    let save_b = renzora_ui::widgets::accent_button(commands, fonts, accent(), "Save Shapes");
     on_click(commands, save_b, shapes::save);
     let revert = action(commands, fonts, "Revert", shapes::revert);
     commands.entity(r2).add_children(&[save_b, revert]);

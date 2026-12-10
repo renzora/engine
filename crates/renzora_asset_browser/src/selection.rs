@@ -6,9 +6,9 @@ use std::path::PathBuf;
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 
-use renzora_ember::theme::{accent, rgb};
-use renzora_ember::widgets::{EmberScroll, ScrollbarBusy};
-use renzora_ember::UiInteraction;
+use renzora_ui::theme::{accent, rgb};
+use renzora_ui::widgets::{EmberScroll, ScrollbarBusy};
+use renzora_ui::UiInteraction;
 
 use crate::state::{AssetTile, GridArea, MarqueeRect, NativeAssets, TreeArea, TreeHit, TreeToggle};
 
@@ -71,13 +71,13 @@ pub(crate) fn marquee_select(
     mouse: Res<ButtonInput<MouseButton>>,
     keyboard: Res<ButtonInput<KeyCode>>,
     windows: Query<&Window>,
-    grid: Query<&renzora_ember::UiCursor, With<GridArea>>,
-    tree: Query<&renzora_ember::UiCursor, With<TreeArea>>,
+    grid: Query<&renzora_ui::UiCursor, With<GridArea>>,
+    tree: Query<&renzora_ui::UiCursor, With<TreeArea>>,
     tiles: Query<(&AssetTile, Sweepable), Without<TreeHit>>,
     tree_rows: Query<(&TreeHit, Sweepable)>,
     toggles: Query<&UiInteraction, With<TreeToggle>>,
     scrollbar: Res<ScrollbarBusy>,
-    resizing: Res<renzora_ember::resize::ResizeBusy>,
+    resizing: Res<renzora_ui::resize::ResizeBusy>,
     mut state: ResMut<NativeAssets>,
 ) {
     if mouse.just_released(MouseButton::Left) {
@@ -261,7 +261,7 @@ pub(crate) fn marquee_autoscroll(
 /// the same `Ctrl+A`.
 pub(crate) fn select_all_shortcut(
     keys: Res<ButtonInput<KeyCode>>,
-    grid: Query<&renzora_ember::UiCursor, With<GridArea>>,
+    grid: Query<&renzora_ui::UiCursor, With<GridArea>>,
     mut state: ResMut<NativeAssets>,
     mut claimed: ResMut<renzora_project_api::SelectAllClaimed>,
 ) {

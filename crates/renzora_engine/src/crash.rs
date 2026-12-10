@@ -605,7 +605,7 @@ fn show_crash_dialog(report: &CrashReport) {
 // =============================================================================
 // Crash-report state + plugin (runtime). The native (ember) overlay that shows
 // a previous-session crash while in the editor lives in `renzora_engine_editor`
-// (it needs `renzora_ember`); it reads `CrashReportWindowState` from here.
+// (it needs `renzora_ui`); it reads `CrashReportWindowState` from here.
 // =============================================================================
 
 /// Previous-session crash surfaced to the UI. Set by `check_for_previous_crash_system`

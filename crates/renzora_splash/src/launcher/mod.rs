@@ -31,9 +31,9 @@ use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 use bevy::time::Real;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::UiInteraction;
 
 use crate::github::GithubStats;
 use crate::releases::poll_releases;

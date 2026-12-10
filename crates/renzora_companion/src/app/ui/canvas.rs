@@ -19,7 +19,7 @@ use bevy::prelude::*;
 use bevy::render::render_resource::TextureFormat;
 use bevy::sprite::Anchor;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 /// Render layers canvases use start here, clear of the default layer the
 /// window's camera draws.

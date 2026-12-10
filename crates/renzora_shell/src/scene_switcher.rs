@@ -25,15 +25,15 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::font::{glyph, icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text, bind_text_color, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::{faint_bg, play_green, rgb, text_muted, text_primary, warn_amber};
-use renzora_ember::widgets::{menu_item, menu_item_styled, trigger_rect, MenuAction};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{glyph, icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text, bind_text_color, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::{faint_bg, play_green, rgb, text_muted, text_primary, warn_amber};
+use renzora_ui::widgets::{menu_item, menu_item_styled, trigger_rect, MenuAction};
+use renzora_ui::UiInteraction;
 
 use crate::documents::{activate_doc_tab, doc_closable, request_close_doc};
 
@@ -67,14 +67,14 @@ pub(crate) fn build_scene_switcher(
             UiInteraction::default(),
             UiCursor::default(),
             SceneSwitcherBtn,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t("scene_switcher.tooltip")),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t("scene_switcher.tooltip")),
             Name::new("scene-switcher"),
         ))
         .id();
     bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
         // The hamburger's hover, so the bar's two menus answer the same way.
-        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ember::theme::hover_bg()),
+        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ui::theme::hover_bg()),
         _ => Color::NONE,
     });
 
@@ -90,7 +90,7 @@ pub(crate) fn build_scene_switcher(
     commands.entity(icon).insert(PASS_THROUGH);
     bind_text(commands, icon, |w: &Rx| {
         let name = active_doc(w).map(|t| t.kind.icon()).unwrap_or(renzora_shell_api::DocTabKind::Scene.icon());
-        renzora_ember::phosphor_map::icon_glyph(name)
+        renzora_ui::phosphor_map::icon_glyph(name)
             .unwrap_or(ICON_FALLBACK)
             .to_string()
     });
@@ -109,7 +109,7 @@ pub(crate) fn build_scene_switcher(
     // icon and caret stay, so the menu of open documents is still one click.
     commands
         .entity(btn)
-        .insert(renzora_ember::widgets::Collapsible::compact_only(doc, 40));
+        .insert(renzora_ui::widgets::Collapsible::compact_only(doc, 40));
     btn
 }
 
@@ -301,11 +301,11 @@ pub(crate) fn scene_switcher_open(
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::popup_bg())),
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BackgroundColor(rgb(renzora_ui::theme::popup_bg())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
             GlobalZIndex(9000),
-            renzora_ember::widgets::ScreenMenu,
-            renzora_ember::widgets::OverlaySurface,
+            renzora_ui::widgets::ScreenMenu,
+            renzora_ui::widgets::OverlaySurface,
             BLOCK,
             UiCursor::default(),
             Name::new("scene-switcher-menu"),
@@ -417,7 +417,7 @@ fn build_switcher_body(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let search_row = commands
         .spawn(Node { width: Val::Percent(100.0), padding: UiRect::all(Val::Px(6.0)), ..default() })
         .id();
-    let search = renzora_ember::widgets::search_input(
+    let search = renzora_ui::widgets::search_input(
         commands,
         fonts,
         &renzora_lang_api::t_or("scene_switcher.search", "Find a scene or document..."),
@@ -430,7 +430,7 @@ fn build_switcher_body(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     });
     // Focused on open, so typing straight after the click narrows the lists.
     commands.queue(move |w: &mut World| {
-        if let Some(mut i) = w.get_mut::<renzora_ember::widgets::EmberTextInput>(search) {
+        if let Some(mut i) = w.get_mut::<renzora_ui::widgets::EmberTextInput>(search) {
             i.focused = true;
         }
     });
@@ -452,8 +452,8 @@ fn build_switcher_body(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 border: UiRect::right(Val::Px(1.0)),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::faint_bg())),
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BackgroundColor(rgb(renzora_ui::theme::faint_bg())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
         ))
         .id();
     let left_head = column_header(commands, fonts, &renzora_lang_api::t("scene_switcher.project"), |w| {
@@ -489,7 +489,7 @@ fn build_switcher_body(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     // not push the scenes or the footer out of reach.
     let open_list = commands.spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, ..default() }).id();
     keyed_list(commands, open_list, open_snapshot);
-    let open_scroll = renzora_ember::widgets::scroll_view_bar(commands, open_list);
+    let open_scroll = renzora_ui::widgets::scroll_view_bar(commands, open_list);
     commands.entity(open_scroll).entry::<Node>().and_modify(|mut n| {
         n.flex_grow = 1.0;
         n.min_height = Val::Px(0.0);
@@ -508,7 +508,7 @@ fn build_switcher_body(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 border: UiRect::top(Val::Px(1.0)),
                 ..default()
             },
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
         ))
         .id();
     let open_file = menu_item(commands, fonts, "folder-open", &renzora_lang_api::t("scene_switcher.open_file"), |w| {
@@ -623,8 +623,8 @@ fn scenes_snapshot(w: &Rx) -> KeyedSnapshot {
                     UiInteraction::default(),
                     BLOCK,
                     SceneBootBtn(path_for_boot.clone()),
-                    renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-                    renzora_ember::widgets::HoverTooltip::new(if boot {
+                    renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                    renzora_ui::widgets::HoverTooltip::new(if boot {
                         renzora_lang_api::t_or("scene_switcher.boot_tip", "Boot scene")
                     } else {
                         renzora_lang_api::t_or("scene_switcher.make_boot_tip", "Make this the boot scene")
@@ -632,7 +632,7 @@ fn scenes_snapshot(w: &Rx) -> KeyedSnapshot {
                 ))
                 .id();
             bind_bg(c, btn, move |w| match w.get::<UiInteraction>(btn) {
-                Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ember::theme::tab_active()),
+                Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ui::theme::tab_active()),
                 _ => Color::NONE,
             });
             let star = icon_text(c, &f.phosphor, "star", if boot { warn_amber() } else { text_muted() }, 12.0);
@@ -745,13 +745,13 @@ fn group_header(commands: &mut Commands, fonts: &EmberFonts, kind: renzora_shell
             BackgroundColor(rgb(faint_bg())),
             UiInteraction::default(),
             SwitcherGroup(kind_key(kind)),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     // A band like the column headers', so a group's heading stands apart
     // from the documents in it; lighter on hover, since it folds.
     bind_bg(commands, row, move |w| match w.get::<UiInteraction>(row) {
-        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ember::theme::hover_bg()),
+        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ui::theme::hover_bg()),
         _ => rgb(faint_bg()),
     });
     let caret = icon_text(commands, &fonts.phosphor, if folded { "caret-right" } else { "caret-down" }, text_muted(), 10.0);
@@ -775,7 +775,7 @@ fn group_header(commands: &mut Commands, fonts: &EmberFonts, kind: renzora_shell
 /// Mirror the search field into the view, and fold or unfold a group on a
 /// header click.
 pub(crate) fn switcher_interact(
-    inputs: Query<&renzora_ember::widgets::EmberTextInput, With<SwitcherSearch>>,
+    inputs: Query<&renzora_ui::widgets::EmberTextInput, With<SwitcherSearch>>,
     groups: Query<(&UiInteraction, &SwitcherGroup), Changed<UiInteraction>>,
     boots: Query<(&UiInteraction, &SceneBootBtn), Changed<UiInteraction>>,
     closes: Query<(&UiInteraction, &SwitcherCloseDoc), Changed<UiInteraction>>,
@@ -848,7 +848,7 @@ fn open_doc_row(commands: &mut Commands, fonts: &EmberFonts, doc: &OpenDoc) -> E
     commands.queue(move |w: &mut World| {
         let Some(label) = w.get::<Children>(row).and_then(|c| c.get(1).copied()) else { return };
         let full = w.get::<Text>(label).map(|t| t.0.clone()).unwrap_or_default();
-        renzora_ember::widgets::ellipsize(&mut w.commands(), label, full, Some(row));
+        renzora_ui::widgets::ellipsize(&mut w.commands(), label, full, Some(row));
         w.flush();
     });
     let mut kids = Vec::new();
@@ -897,7 +897,7 @@ fn open_doc_row(commands: &mut Commands, fonts: &EmberFonts, doc: &OpenDoc) -> E
         let x = icon_text(commands, &fonts.phosphor, "x", text_primary(), 12.0);
         commands.entity(x).insert((PASS_THROUGH, TextColor(Color::NONE)));
         // The row's hover covers the x too, since the x is inside the row.
-        renzora_ember::reactive::tracked::bind_text_color(commands, x, move |w| {
+        renzora_ui::reactive::tracked::bind_text_color(commands, x, move |w| {
             let hovered = |e| {
                 matches!(
                     w.get::<UiInteraction>(e),
@@ -935,13 +935,13 @@ fn small_row_button(commands: &mut Commands, name: &'static str, tooltip: String
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(tooltip),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(tooltip),
             Name::new(name),
         ))
         .id();
     bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
-        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ember::theme::tab_active()),
+        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ui::theme::tab_active()),
         _ => Color::NONE,
     });
     btn

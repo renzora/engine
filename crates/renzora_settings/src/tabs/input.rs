@@ -9,12 +9,12 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
 use renzora_project_api::CurrentProject;
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::BLOCK;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, section, text_input};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::BLOCK;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, section, text_input};
+use renzora_ui::UiInteraction;
 use renzora_input::{ActionKind, InputAction, InputBinding, InputMap};
 
 use crate::lang::tr;
@@ -165,7 +165,7 @@ fn build_action_row(
                 border_radius: BorderRadius::all(Val::Px(3.0)),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::row_odd())),
+            BackgroundColor(rgb(renzora_ui::theme::row_odd())),
         ))
         .id();
     commands.entity(header).add_children(&[caret, name, kind, del]);
@@ -225,7 +225,7 @@ fn build_action_row(
             .spawn((
                 Text::new(format_binding(b)),
                 ui_font(&fonts.ui, 11.0),
-                TextColor(rgb(renzora_ember::theme::value_text())),
+                TextColor(rgb(renzora_ui::theme::value_text())),
                 Node {
                     flex_grow: 1.0,
                     ..default()
@@ -249,7 +249,7 @@ fn build_action_row(
             .spawn((
                 Text::new(tr("settings.input.press_any")),
                 ui_font(&fonts.ui, 11.0),
-                TextColor(rgb(renzora_ember::theme::warn_amber())),
+                TextColor(rgb(renzora_ui::theme::warn_amber())),
                 Node {
                     flex_grow: 1.0,
                     ..default()

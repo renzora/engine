@@ -45,8 +45,8 @@ use bevy::ui::ComputedNode;
 use renzora_viewport_api::{NavOverlayState, EDITOR_ZOOM_MAX};
 use renzora_scene_api::EditorCamera;
 use renzora_editor_framework::SplashState;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::theme::{accent, rgb, text_muted};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::theme::{accent, rgb, text_muted};
 
 use crate::stats_overlay::StatsOverlayRoot;
 

@@ -22,17 +22,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::inspector::{color_field, inspector_row};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display};
-use renzora_ember::reactive::Rx;
-use renzora_ember::widgets::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::inspector::{color_field, inspector_row};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display};
+use renzora_ui::reactive::Rx;
+use renzora_ui::widgets::{
     bind_text_input, drag_value, overlay_val_parts, scroll_area, section_with_header_icon_open,
     text_input, toggle_switch, EmberTextInput, HoverTooltip, MenuAction, ScreenMenu, Section,
 };
-use renzora_ember::theme::{accent, faint_bg, rgb, section_bg, text_muted, text_primary};
-use renzora_ember::{UiInteraction, UiInteractionReactions};
+use renzora_ui::theme::{accent, faint_bg, rgb, section_bg, text_muted, text_primary};
+use renzora_ui::{UiInteraction, UiInteractionReactions};
 use renzora_scripting::{ScriptComponent, ScriptEngine, ScriptValue};
 
 pub fn register(app: &mut App) {
@@ -75,7 +75,7 @@ pub fn register(app: &mut App) {
             focus_script_search.run_if(any_with_component::<ScriptSearch>),
         )
             .run_if(in_state(SplashState::Editor))
-            .run_if(renzora_ember::dock::panel_active("inspector")),
+            .run_if(renzora_ui::dock::panel_active("inspector")),
     );
 }
 
@@ -539,7 +539,7 @@ fn build_script_section(
         commands.entity(icon).insert((
             UiInteraction::default(),
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new(renzora_lang_api::t("comp.script.open")),
             ScriptOpenBtn { path: path.clone() },
         ));
@@ -653,7 +653,7 @@ fn build_var_row(
                 },
                 move |w, v: &f32| set_var(w, entity, id, &sn, ScriptValue::Float(*v)),
             );
-            renzora_ember::inspector::fill_control(commands, dv);
+            renzora_ui::inspector::fill_control(commands, dv);
             dv
         }
         ScriptValue::Int(init) => {
@@ -668,7 +668,7 @@ fn build_var_row(
                 },
                 move |w, v: &f32| set_var(w, entity, id, &sn, ScriptValue::Int(*v as i32)),
             );
-            renzora_ember::inspector::fill_control(commands, dv);
+            renzora_ui::inspector::fill_control(commands, dv);
             dv
         }
         ScriptValue::Bool(init) => {
@@ -702,7 +702,7 @@ fn build_var_row(
                     set_var(w, entity, id, &sn, val);
                 },
             );
-            renzora_ember::inspector::fill_control(commands, ti);
+            renzora_ui::inspector::fill_control(commands, ti);
             ti
         }
         ScriptValue::Vec2(init) => {
@@ -739,7 +739,7 @@ fn build_var_row(
     };
     let row = inspector_row(commands, &fonts.ui, &var.display, control);
     if matches!(var.value, ScriptValue::Vec2(_) | ScriptValue::Vec3(_)) {
-        renzora_ember::inspector::stack_when_narrow(commands, row);
+        renzora_ui::inspector::stack_when_narrow(commands, row);
     }
     row
 }
@@ -781,7 +781,7 @@ fn vec_axes(
             move |w| read_vec_axis(w, entity, id, &gn, i),
             move |w, v: &f32| write_vec_axis(w, entity, id, &sn, i, *v),
         );
-        renzora_ember::inspector::fill_control(commands, dv);
+        renzora_ui::inspector::fill_control(commands, dv);
         kids.push(dv);
     }
     commands.entity(row).add_children(&kids);
@@ -855,10 +855,10 @@ fn script_open_click(
                 }
             };
             w.insert_resource(renzora_project_api::OpenCodeEditorFile { path: abs });
-            if let Some(mut dock) = w.get_resource_mut::<renzora_ember::dock::Dock>() {
+            if let Some(mut dock) = w.get_resource_mut::<renzora_ui::dock::Dock>() {
                 dock.tree.focus_or_add_panel("code_editor");
             }
-            if let Some(mut dirty) = w.get_resource_mut::<renzora_ember::dock::DockDirty>() {
+            if let Some(mut dirty) = w.get_resource_mut::<renzora_ui::dock::DockDirty>() {
                 dirty.0 = true;
             }
         });
@@ -907,7 +907,7 @@ fn build_drop_zone(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) 
                 ..default()
             },
             BorderColor::all(Color::NONE),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             AddScriptDropZone { entity },
             Name::new("script-drop-zone"),
         ))
@@ -958,7 +958,7 @@ fn add_script_open(
         "",
     );
     commands.entity(search).insert(ScriptSearch);
-    renzora_ember::inspector::fill_control(&mut commands, search);
+    renzora_ui::inspector::fill_control(&mut commands, search);
 
     let list = commands
         .spawn((
@@ -1012,7 +1012,7 @@ fn picker_row(
     display: &str,
     abs: PathBuf,
 ) -> Entity {
-    use renzora_ember::inspector::{list_row_selected, LIST_ROW_ICON, LIST_ROW_RADIUS, LIST_ROW_TEXT};
+    use renzora_ui::inspector::{list_row_selected, LIST_ROW_ICON, LIST_ROW_RADIUS, LIST_ROW_TEXT};
     let display = display.replace('\\', "/");
     let (folder, name) = match display.rsplit_once('/') {
         Some((f, n)) => (f.to_string(), n.to_string()),
@@ -1031,7 +1031,7 @@ fn picker_row(
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             MenuAction(Box::new(move |w: &mut World| {
                 let rel = w
                     .get_resource::<renzora_project_api::CurrentProject>()
@@ -1275,7 +1275,7 @@ fn add_script_drop(
     mouse: Res<ButtonInput<MouseButton>>,
     payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
-    zones: Query<(&renzora_ember::UiCursor, &AddScriptDropZone)>,
+    zones: Query<(&renzora_ui::UiCursor, &AddScriptDropZone)>,
     cmds: Option<Res<EditorCommands>>,
     engine: Option<Res<renzora_scripting::ScriptEngine>>,
 ) {
@@ -1310,7 +1310,7 @@ fn add_script_drop(
 /// rest it has no outline at all.
 fn add_script_drop_highlight(
     payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
-    mut zones: Query<(&renzora_ember::UiCursor, &mut BorderColor), With<AddScriptDropZone>>,
+    mut zones: Query<(&renzora_ui::UiCursor, &mut BorderColor), With<AddScriptDropZone>>,
     engine: Option<Res<renzora_scripting::ScriptEngine>>,
 ) {
     // Must agree with `add_script_drop` exactly: a zone that highlights but

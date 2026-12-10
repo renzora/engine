@@ -6,12 +6,12 @@ use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 use renzora_editor_framework::{EditorSelection, TreeDropZone};
-use renzora_ember::font::{icon_glyph, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_bg, bind_text_color};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_glyph, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_bg, bind_text_color};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::UiInteraction;
 
 use super::components::{
     BadgeKind, HierAssetBadge, HierCaretToggle, HierDropEdge, HierLockToggle, HierRowArea,
@@ -118,7 +118,7 @@ impl RowSnapshot {
 /// thing in the panel, and several coloured entities together clashed; pulled
 /// toward a neutral they still read as their colour without fighting.
 pub(crate) fn soft_label([r, g, b]: [u8; 3]) -> Color {
-    renzora_ember::theme::mix((r, g, b), renzora_ember::theme::text_muted(), 0.35)
+    renzora_ui::theme::mix((r, g, b), renzora_ui::theme::text_muted(), 0.35)
 }
 
 /// Composite `top` over `base` (straight sRGBA) — for the hover wash.
@@ -214,7 +214,7 @@ pub(crate) fn build_row(
             },
             // Whole-row hit box for asset drops — wider than the click layer
             // below, which stops short of the eye/lock strip.
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             HierRowArea { entity: s.entity },
             Name::new("hier-row"),
         ))
@@ -225,7 +225,7 @@ pub(crate) fn build_row(
     for (level, &has_more) in s.parent_lines.iter().enumerate() {
         if has_more {
             let x = BASE_X + level as f32 * INDENT + LINE_OFFSET;
-            let line = renzora_ember::widgets::tree_vline(commands, x, 0.0, true, 0.0);
+            let line = renzora_ui::widgets::tree_vline(commands, x, 0.0, true, 0.0);
             if let Some(&owner) = s.ancestors.get(level) {
                 highlight_line_on_drag(commands, line, owner);
             }
@@ -234,8 +234,8 @@ pub(crate) fn build_row(
     }
     if s.depth > 0 {
         let x = BASE_X + (s.depth - 1) as f32 * INDENT + LINE_OFFSET;
-        let vline = renzora_ember::widgets::tree_vline(commands, x, 0.0, !s.is_last, CENTER_Y);
-        let hline = renzora_ember::widgets::tree_hline(commands, x, CENTER_Y, 5.0);
+        let vline = renzora_ui::widgets::tree_vline(commands, x, 0.0, !s.is_last, CENTER_Y);
+        let hline = renzora_ui::widgets::tree_hline(commands, x, CENTER_Y, 5.0);
         // Both this row's vertical stub and its horizontal tick belong to its
         // direct parent (`ancestors[depth-1]`).
         if let Some(&owner) = s.ancestors.get(s.depth - 1) {
@@ -296,9 +296,9 @@ pub(crate) fn build_row(
         .id();
     if s.has_children {
         let (glyph, color) = if s.is_expanded {
-            ("caret-down", renzora_ember::theme::text_muted())
+            ("caret-down", renzora_ui::theme::text_muted())
         } else {
-            ("caret-right", renzora_ember::theme::placeholder())
+            ("caret-right", renzora_ui::theme::placeholder())
         };
         let g = commands
             .spawn((
@@ -329,7 +329,7 @@ pub(crate) fn build_row(
             Text::new(glyph_str(s.icon)),
             TextFont {
                 font: bevy::text::FontSource::Handle(fonts.phosphor.clone()),
-                font_size: bevy::text::FontSize::Px(renzora_ember::inspector::LIST_ROW_ICON),
+                font_size: bevy::text::FontSize::Px(renzora_ui::inspector::LIST_ROW_ICON),
                 ..default()
             },
             TextColor(s.icon_color),
@@ -371,7 +371,7 @@ pub(crate) fn build_row(
         let label = commands
             .spawn((
                 Text::new(&s.name),
-                ui_font(&fonts.ui, renzora_ember::inspector::LIST_ROW_TEXT),
+                ui_font(&fonts.ui, renzora_ui::inspector::LIST_ROW_TEXT),
                 TextColor(label_color),
                 bevy::text::TextLayout::no_wrap(),
                 Pickable::IGNORE,
@@ -489,7 +489,7 @@ pub(crate) fn build_row(
                 ..default()
             },
             UiInteraction::default(),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             HoverCursor(SystemCursorIcon::Pointer),
             HierRowClick { entity: s.entity },
             Name::new("hier-row-hit"),
@@ -503,7 +503,7 @@ pub(crate) fn build_row(
     // the row's tooltip while it is shortened. The click layer is the host
     // because the label itself ignores the pointer.
     if let Some(label) = label_ent {
-        renzora_ember::widgets::ellipsize(commands, label, s.name.clone(), Some(click_layer));
+        renzora_ui::widgets::ellipsize(commands, label, s.name.clone(), Some(click_layer));
     }
     // Drop-indicator lines at the row's top/bottom edges (hidden until a drag
     // targets this row Before/After).
@@ -551,7 +551,7 @@ pub(crate) fn build_row(
     // panel's sides, which carries hover and selection.
     let bg_visual = commands
         .spawn((
-            renzora_ember::inspector::list_row_highlight_node(),
+            renzora_ui::inspector::list_row_highlight_node(),
             BackgroundColor(base_bg),
             Pickable::IGNORE,
             Name::new("hier-row-bg"),
@@ -586,13 +586,13 @@ pub(crate) fn build_row(
             .get_resource::<EditorSelection>()
             .is_some_and(|sel| sel.is_selected(ent))
         {
-            return over(base, renzora_ember::inspector::list_row_selected());
+            return over(base, renzora_ui::inspector::list_row_selected());
         }
         let hovered = world
             .get::<UiInteraction>(click)
             .is_some_and(|i| matches!(i, UiInteraction::Hovered | UiInteraction::Pressed));
         if hovered {
-            over(base, renzora_ember::inspector::list_row_hover())
+            over(base, renzora_ui::inspector::list_row_hover())
         } else {
             base
         }

@@ -36,7 +36,7 @@ use renzora_grid::{InfiniteGrid, InfiniteGridSettings};
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 
 use renzora_scene_api::{EditorLocked, HideInHierarchy, IsolatedCamera};
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 /// A render layer of this preview's own.
 ///

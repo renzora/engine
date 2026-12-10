@@ -26,7 +26,7 @@ renzora_diagnostics_api = { path = "../api/renzora_diagnostics_api" }
 bevy = { workspace = true }
 renzora_theme = { path = "../renzora_theme" }
 # `UiCursor`, the mouse relative to a node, for the asset drop zones.
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 renzora_ui_api = { path = "../api/renzora_ui_api" }
 # `features = ["editor"]` so the editor CONTRACT (registries, EditorSelection,
 # field macros, AppEditorExt) that folded into `renzora` core is visible here

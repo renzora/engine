@@ -5,12 +5,12 @@
 use bevy::prelude::*;
 use bevy::ecs::world::CommandQueue;
 
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::Rx;
-use renzora_ember::UiInteraction;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::theme::{accent, border, divider, popup_bg, rgb, text_muted, text_primary};
-use renzora_ember::widgets::{
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::Rx;
+use renzora_ui::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::theme::{accent, border, divider, popup_bg, rgb, text_muted, text_primary};
+use renzora_ui::widgets::{
     bind_text_input, password_input, text_input, EmberForm, EmberTextInput, OverlaySurface,
 };
 
@@ -213,7 +213,7 @@ fn spawn_modal(commands: &mut Commands, skin: &Skin) {
             GlobalZIndex(9400),
             BLOCK,
             UiInteraction::default(),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             OverlaySurface,
             AuthBackdrop,
             Name::new("auth-modal"),
@@ -431,7 +431,7 @@ fn header(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, title: &str,
     let close = if skin.launcher {
         launcher_close(commands, fonts)
     } else {
-        renzora_ember::widgets::close_button(commands, fonts)
+        renzora_ui::widgets::close_button(commands, fonts)
     };
     commands.entity(close).insert((AuthClose, Name::new("auth-close")));
     commands.entity(row).add_children(&[ic, t, spacer, close]);
@@ -508,10 +508,10 @@ fn launcher_close(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             BackgroundColor(splash::glass()),
             BorderColor::all(splash::line()),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, close, move |w| {
+    renzora_ui::reactive::tracked::bind_bg(commands, close, move |w| {
         if matches!(w.get::<UiInteraction>(close), Some(UiInteraction::Hovered | UiInteraction::Pressed)) {
             splash::glass_strong()
         } else {
@@ -519,7 +519,7 @@ fn launcher_close(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         }
     });
     let icon = icon_text(commands, &fonts.phosphor, "x", splash::ICON_MUTED, 16.0);
-    commands.entity(icon).insert(renzora_ember::interaction::PASS_THROUGH);
+    commands.entity(icon).insert(renzora_ui::interaction::PASS_THROUGH);
     commands.entity(close).add_child(icon);
     close
 }
@@ -576,8 +576,8 @@ fn field(
         height: Val::Px(if skin.launcher { 44.0 } else { 38.0 }),
         align_items: AlignItems::Center,
         padding: UiRect {
-            left: Val::Px(renzora_ember::widgets::PAD_X + lead),
-            right: Val::Px(renzora_ember::widgets::PAD_X + lead),
+            left: Val::Px(renzora_ui::widgets::PAD_X + lead),
+            right: Val::Px(renzora_ui::widgets::PAD_X + lead),
             ..default()
         },
         border: UiRect::all(Val::Px(1.0)),
@@ -618,7 +618,7 @@ fn submit_button(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, text:
             },
             BackgroundColor(fill),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             AuthSubmit,
             Name::new("auth-submit"),
         ))
@@ -677,7 +677,7 @@ fn link_row(commands: &mut Commands, fonts: &EmberFonts, skin: &Skin, prefix: Op
             skin.font(fonts, 12.5, skin.launcher),
             TextColor(skin.link),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             AuthLink(target),
             Name::new("auth-link"),
         ))

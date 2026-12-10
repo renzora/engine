@@ -39,7 +39,7 @@ use bevy::camera::Hdr;
 use bevy::camera::RenderTarget;
 use bevy::core_pipeline::prepass::{DepthPrepass, MotionVectorPrepass, NormalPrepass};
 use bevy::prelude::*;
-use renzora_ember::reactive::Rx;
+use renzora_ui::reactive::Rx;
 use bevy::render::render_resource::{Extent3d, TextureFormat, TextureUsages};
 use bevy::world_serialization::{WorldAssetRoot, WorldInstanceReady};
 use crossbeam_channel::{unbounded, Receiver, TryRecvError};

@@ -6,16 +6,16 @@
 use bevy::input::mouse::MouseWheel;
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_editor_framework::SplashState;
-use renzora_ember::font::{icon_glyph, icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, bind_text_color, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{menu_item, screen_menu, toggle_switch};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_glyph, icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, bind_text_color, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{menu_item, screen_menu, toggle_switch};
+use renzora_ui::UiInteraction;
 
 use crate::preview::{MaterialPreviewImage, MaterialPreviewOrbit, MaterialPreviewSource, PreviewShape};
 use crate::MaterialEditorState;

@@ -11,7 +11,7 @@ use renzora_shell_api::inspector_pages::InspectorPage;
 use renzora_editor_framework::{
     EditorSettings, FieldType, FieldValue, InspectorRegistry, NativeInspectorRegistry,
 };
-use renzora_ember::reactive::Rx;
+use renzora_ui::reactive::Rx;
 use renzora_theme::ThemeManager;
 
 use super::spec::{

@@ -9,7 +9,7 @@ renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_lang_api = { path = "../api/renzora_lang_api" }
 bevy = { workspace = true }
 renzora_platform_api = { path = "../api/renzora_platform_api" }
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 serde = { version = "1", features = ["derive"] }
 
 # Native-only, for the same reason `renzora_export` splits them out: a browser

@@ -4,10 +4,10 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::reactive::Rx;
-use renzora_ember::widgets::icon_label_button_collapsing;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::reactive::Rx;
+use renzora_ui::widgets::icon_label_button_collapsing;
+use renzora_ui::UiInteraction;
 
 use crate::state::{AssetGrid, AssetRoot, NativeAssets, Splitter, ViewToggleBtn};
 

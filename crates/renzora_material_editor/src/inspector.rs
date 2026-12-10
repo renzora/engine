@@ -16,13 +16,13 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::KeyedSnapshot;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, dropdown, spin_slider, text_input, toggle_switch};
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::KeyedSnapshot;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, dropdown, spin_slider, text_input, toggle_switch};
 use renzora_shader::material::graph::{
     resolve_math_ranks, resolved_pin_type, AlphaMode, PinDir, PinTemplate, PinType,
 };
@@ -424,7 +424,7 @@ fn prop_row(commands: &mut Commands, idx: usize) -> Entity {
     commands
         .spawn((
             Node { width: Val::Percent(100.0), min_height: Val::Px(24.0), flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(6.0), padding: UiRect::axes(Val::Px(8.0), Val::Px(2.0)), ..default() },
-            BackgroundColor(renzora_ember::inspector::inspector_stripe(idx)),
+            BackgroundColor(renzora_ui::inspector::inspector_stripe(idx)),
         ))
         .id()
 }

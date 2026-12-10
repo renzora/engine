@@ -9,9 +9,9 @@ use bevy::prelude::*;
 use renzora_scripting_api::reflection::list_animatable_fields;
 use renzora_animation_api::{PropertyKey, PropertyTrack, TrackValue};
 use renzora_animation::property_playback::read_track_value;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{menu_item, screen_menu};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{menu_item, screen_menu};
+use renzora_ui::UiInteraction;
 
 use crate::AnimationEditorState;
 
@@ -221,7 +221,7 @@ pub(super) fn interp_label_tr(label: &str) -> String {
 /// Detect clicks on a property track's dropdown / delete button (built inside
 /// the keyed header list) and queue the corresponding world op.
 pub(super) fn prop_header_click(
-    combos: Query<(&UiInteraction, &renzora_ember::UiCursor, &bevy::ui::ComputedNode, &PropTrackCombo), Changed<UiInteraction>>,
+    combos: Query<(&UiInteraction, &renzora_ui::UiCursor, &bevy::ui::ComputedNode, &PropTrackCombo), Changed<UiInteraction>>,
     dels: Query<(&UiInteraction, &DeletePropTrack), Changed<UiInteraction>>,
     addks: Query<(&UiInteraction, &AddKeyTrackBtn), Changed<UiInteraction>>,
     add_track: Query<&UiInteraction, (With<AddTrackBtn>, Changed<UiInteraction>)>,

@@ -19,15 +19,15 @@ use std::path::{Path, PathBuf};
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_display, bind_text};
-use renzora_ember::reactive::Bound;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_display, bind_text};
+use renzora_ui::reactive::Bound;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     checkbox, folder_new_button, folder_picker_files, menu_item_styled, menu_submenu_styled,
     overlay_sized, text_input, EmberForm, EmberTextInput, FolderPick, Overlay,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 use renzora_scripting::ScriptComponent;
 
 /// How deep the destination tree walks below the project root. Deep enough to
@@ -117,7 +117,7 @@ impl CreateKind {
         match self {
             CreateKind::RustScript => renzora_scripting::starter_rust(boilerplate),
             CreateKind::Material => "{}".to_string(),
-            CreateKind::Template => renzora_ember::markup::starter_template(boilerplate),
+            CreateKind::Template => renzora_ui::markup::starter_template(boilerplate),
             // An empty scene = just the interim-BSN header the parser expects.
             CreateKind::Scene => "// renzora interim bsn v1\n".to_string(),
         }
@@ -168,7 +168,7 @@ impl CreateKind {
 /// Drives the overlay's three reactive bits — the name row hides, the label
 /// above the picker changes, and Confirm says "Attach" — so that one overlay
 /// reads as two modes without having a mode.
-fn file_selected(w: &renzora_ember::reactive::Rx) -> bool {
+fn file_selected(w: &renzora_ui::reactive::Rx) -> bool {
     w.get_resource::<FolderPick>()
         .and_then(|p| p.0.clone())
         .is_some_and(|p| p.is_file())
@@ -220,7 +220,7 @@ impl AttachAs {
             AttachAs::HtmlTemplate => {
                 // Insert, not modify: the binding observer fires on insert and
                 // is what builds the markup under the canvas.
-                em.insert(renzora_ember::markup::HtmlTemplatePath(
+                em.insert(renzora_ui::markup::HtmlTemplatePath(
                     rel.to_string_lossy().replace('\\', "/"),
                 ));
             }
@@ -485,13 +485,13 @@ fn open_spec(world: &mut World, spec: CreateSpec, target: Entity) {
     // controls, not two. It floats at the row's left edge (absolute, out of
     // flow), so Cancel and Create lay out untouched.
     let new_folder = folder_new_button(&mut commands, &fonts, picker);
-    let cancel = renzora_ember::widgets::button(
+    let cancel = renzora_ui::widgets::button(
         &mut commands,
         &fonts.ui,
         &renzora_lang_api::t("common.cancel"),
     );
     commands.entity(cancel).insert(CreateCancelBtn);
-    let (confirm, confirm_label) = renzora_ember::widgets::button_parts(
+    let (confirm, confirm_label) = renzora_ui::widgets::button_parts(
         &mut commands,
         &fonts.ui,
         &renzora_lang_api::t("hierarchy.create.confirm"),

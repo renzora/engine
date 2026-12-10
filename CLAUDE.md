@@ -172,7 +172,7 @@ If `target/` has already grown a `debug/` directory, delete it —
   export count to ~875k against the PE format's 65,535 ceiling and rust-lld
   hard-errored (`too many exported symbols`). The dylib that caused it is gone,
   so the cap is no longer reached. Verified 2026-08
-  (`cargo test -p renzora_ember` → links, runs, ~20 s warm). Prefer it for
+  (`cargo test -p renzora_ui` → links, runs, ~20 s warm). Prefer it for
   iterating — it is an order of magnitude faster than a container round-trip.
 - ⚠️ **`cargo test --workspace` still fails**, but not on the export cap — on two
   vendored XR crates whose *examples* never got the Bevy 0.19 `shadows_enabled`
@@ -298,7 +298,7 @@ Bevy and the real contract crate — so it takes `&mut World`, calls
 That is sound **only** because of the shared images. `dynamic_linking` is in the
 default feature set and pulls two: `bevy_dylib` and `renzora_dylib`, which
 holds the contract layers and, under its `ui` feature, the UI framework
-(`renzora_ember`). Both are process-global-state problems, not merely
+(`renzora_ui`). Both are process-global-state problems, not merely
 size ones — the contract crate owns the translation table, the Problems and
 Console buffers and the asset loader; ember owns the theme palette, the
 stylesheet, the UI font scale and the viewport-toolbar lists. A privately linked
@@ -546,7 +546,7 @@ Principles (in priority order):
    a subject crate above it if only a few crates use it, re-exported from
    `renzora_sdk` so plugins reach it. This is the established pattern (Solari's
    settings, etc. live in `renzora`, not in their plugin).
-4. **Multiple plugin tables per crate are fine** (`renzora_ember` has four), one
+4. **Multiple plugin tables per crate are fine** (`renzora_ui` has four), one
    `[[package.metadata.renzora.plugin]]` per plugin. The old one-per-crate rule
    died with the FFI exports.
 5. A plugin that mutates files in parallel with others, or that must initialize
@@ -794,7 +794,7 @@ Several may be registered, and two languages coexist in one project. See
 | `crates/renzora_runtime/src/plugins.rs`, `crates/renzora_editor/src/plugins.rs` | **Generated + committed.** The static plugin lists the generator writes from the manifest tables; CI fails if regenerating them diffs |
 | `crates/renzora_native_plugin/` | The plugin loader: one pass over `plugins/<name>/`, rebuilding stale ones and `ManuallyDrop`ping every image. `prebuild.rs` compiles before the `App` exists |
 | `crates/renzora_plugin_build/` | The compiler driver — reads `sdk/manifest.json` and invokes `rustc` directly. Shared by the loader and by xtask |
-| `crates/shared/renzora_dylib/` | The shared **contract and UI** image (ember is embedded under its `ui` feature). Holds no code of its own; it exists so the process-global statics in `renzora` / `renzora_ember` are singular |
+| `crates/shared/renzora_dylib/` | The shared **contract and UI** image (ember is embedded under its `ui` feature). Holds no code of its own; it exists so the process-global statics in `renzora` / `renzora_ui` are singular |
 | `crates/renzora_rust_script/` | `.rs` scripts — a native plugin per script, dispatched per entity with `&mut World` |
 | `xtask/src/sdk.rs` | Stages the plugin SDK. (`xtask/src/native_plugin.rs` is gone: the first-party plugins left for the marketplace and everything that existed only to build them went with them) |
 | `crates/renzora_plugin_build/examples/check_plugins.rs` | Compiles a directory of native plugins against a staged SDK, the way a user's machine builds an installed one. `cargo check-plugins`; every desktop lane runs it over github.com/renzora/plugins |

@@ -14,7 +14,7 @@ renzora = { path = "../shared/renzora", default-features = false, features = ["e
 renzora_diagnostics_api = { path = "../api/renzora_diagnostics_api" }
 renzora_platform_api = { path = "../api/renzora_platform_api" }
 renzora_solari_api = { path = "../api/renzora_solari_api" }
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 renzora_rpak = { path = "../renzora_rpak" }
 renzora_import = { path = "../renzora_import" }
 # Builds any missing `.rvg` before packing, so an export never ships a model

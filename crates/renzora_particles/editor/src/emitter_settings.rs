@@ -16,20 +16,20 @@
 //! re-points every field in place without rebuilding the panel.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_editor_framework::{AssetDragPayload, SplashState};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::inspector::{color_field_rgba, inspector_row};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::inspector::{color_field_rgba, inspector_row};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     bind_text_input, checkbox, drag_value, dropdown, scroll_view, section, text_input, DragRange, HoverTooltip,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 use renzora_particles::asset::{
     Backend, BlendMode, Dimension, DrawOrder, Emitter, Facing, LightMode, MeshOrient, ParticleMesh, ParticleShadows,
     RenderMethod, RibbonKind, RibbonShape, Shading, SheetMode, SimulationSpace, SubEmitter, SubEmitterTrigger, VfxAsset, DEFAULT_PARTICLE_LIGHTS,
@@ -57,7 +57,7 @@ impl Plugin for EmitterSettingsPanel {
             Update,
             (tex_drop, tex_clear, tex_browse, tex_highlight)
                 .run_if(in_state(SplashState::Editor))
-                .run_if(renzora_ember::dock::panel_active(PANEL)),
+                .run_if(renzora_ui::dock::panel_active(PANEL)),
         );
     }
 }
@@ -1187,7 +1187,7 @@ fn path_slot(commands: &mut Commands, fonts: &EmberFonts, slot: Slot) -> Entity 
             BorderColor::all(rgb(border())),
             UiInteraction::default(),
             UiCursor::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             TexDropZone(slot),
             Name::new("vfx-path-drop"),
         ))
@@ -1200,7 +1200,7 @@ fn path_slot(commands: &mut Commands, fonts: &EmberFonts, slot: Slot) -> Entity 
             TextColor(rgb(text_muted())),
             Node { padding: UiRect::horizontal(Val::Px(3.0)), ..default() },
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             TexClearBtn(slot),
         ))
         .id();

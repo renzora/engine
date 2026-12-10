@@ -15,7 +15,7 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::{DocTabKind, EditorContext};
-use renzora_ember::dock::{Dock, DockDirty, DockTree};
+use renzora_ui::dock::{Dock, DockDirty, DockTree};
 
 pub const PREVIEW: &str = crate::preview::PANEL;
 pub const GRAPH: &str = crate::graph::PANEL;

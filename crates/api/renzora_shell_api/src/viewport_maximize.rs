@@ -3,7 +3,7 @@
 //! All that survives of `dock_tree`, which held the egui-era dock model:
 //! `DockTree`, `DockingState`, `default_layout` and the `save_workspace` /
 //! `load_saved_workspace` pair. Every one of those was replaced by
-//! `renzora_ember::dock` plus `renzora_shell`, and `DockingState` in particular
+//! `renzora_ui::dock` plus `renzora_shell`, and `DockingState` in particular
 //! had stopped being inserted by anything at all, so the twenty-eight sites
 //! reading it were `if let Some(..)` guards that never fired.
 //!

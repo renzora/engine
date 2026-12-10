@@ -1,6 +1,6 @@
 //! Renzora Editor — pluggable editor shell with docking panel system.
 //!
-//! The UI framework (docking, panels, widgets, theme) lives in `renzora_ember`,
+//! The UI framework (docking, panels, widgets, theme) lives in `renzora_ui`,
 //! and the editor's window state (document tabs, toasts, floating panels) in
 //! `renzora_shell_api`. This crate adds the Bevy plugin that wires it all
 //! together.
@@ -1216,7 +1216,7 @@ pub struct EditorDropZone;
 pub fn mark_drop_zone(commands: &mut Commands, entity: Entity) {
     commands
         .entity(entity)
-        .insert((EditorDropZone, renzora_ember::UiCursor::default()));
+        .insert((EditorDropZone, renzora_ui::UiCursor::default()));
 }
 
 /// Map a file path to the document-tab kind it opens as, or `None` for files
@@ -1254,7 +1254,7 @@ pub fn doc_kind_for_path(path: &std::path::Path) -> Option<DocTabKind> {
 fn editor_panel_drop(
     mouse: Res<ButtonInput<MouseButton>>,
     payload: Option<Res<AssetDragPayload>>,
-    zones: Query<&renzora_ember::UiCursor, With<EditorDropZone>>,
+    zones: Query<&renzora_ui::UiCursor, With<EditorDropZone>>,
     cmds: Option<Res<EditorCommands>>,
     mut commands: Commands,
 ) {

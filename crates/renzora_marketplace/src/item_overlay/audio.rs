@@ -7,14 +7,14 @@
 use bevy::prelude::*;
 
 use crate::auth::marketplace::MediaItem;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::KeyedSnapshot;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{audio_player, tint};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::KeyedSnapshot;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{audio_player, tint};
+use renzora_ui::UiInteraction;
 
 use super::gallery::media_by_type;
 use super::{empty_snapshot, section_label, AudioTrackBtn, HubAudioPlayer, ItemOverlay, HUE_STORE};
@@ -24,7 +24,7 @@ use crossbeam_channel::{unbounded, TryRecvError};
 #[cfg(not(target_arch = "wasm32"))]
 use renzora_audio::{decode::DecodedAudio, AudioLink};
 #[cfg(not(target_arch = "wasm32"))]
-use renzora_ember::widgets::AudioPlayer as EmberAudioPlayer;
+use renzora_ui::widgets::AudioPlayer as EmberAudioPlayer;
 
 #[cfg(not(target_arch = "wasm32"))]
 use super::{AudioPlayback, EQ_BANDS, EQ_COLUMNS, PREVIEW_SECS};
@@ -142,7 +142,7 @@ fn audio_track_row(
             }),
             UiInteraction::default(),
             AudioTrackBtn(index),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let text = commands

@@ -213,10 +213,10 @@ fn collect_items(
                     // the change show up, the same way the shell's own dock
                     // mutations do it.
                     let changed = w
-                        .get_resource_mut::<renzora_ember::dock::Dock>()
+                        .get_resource_mut::<renzora_ui::dock::Dock>()
                         .is_some_and(|mut d| d.tree.focus_or_add_panel(&id));
                     if changed {
-                        if let Some(mut dirty) = w.get_resource_mut::<renzora_ember::dock::DockDirty>() {
+                        if let Some(mut dirty) = w.get_resource_mut::<renzora_ui::dock::DockDirty>() {
                             dirty.0 = true;
                         }
                     }

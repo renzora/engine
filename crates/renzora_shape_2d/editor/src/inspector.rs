@@ -12,7 +12,7 @@ use renzora_shape_2d::{GradientKind, PointMode, Shape2d, Shape2dKind, ShapeOutli
 
 use crate::edit::ShapePointSelection;
 
-const KINDS: &[&str] = &["Rectangle", "Ellipse", "Regular Polygon", "Star", "Skew", "Chamfer", "Polygon"];
+const KINDS: &[&str] = &["Rectangle", "Ellipse", "Regular Polygon", "Star", "Skew", "Chamfer", "Arc", "Polygon"];
 
 pub(crate) fn kind_label(kind: Shape2dKind) -> &'static str {
     match kind {
@@ -22,6 +22,7 @@ pub(crate) fn kind_label(kind: Shape2dKind) -> &'static str {
         Shape2dKind::Star => "Star",
         Shape2dKind::Skew => "Skew",
         Shape2dKind::Chamfer => "Chamfer",
+        Shape2dKind::Arc => "Arc",
         Shape2dKind::Polygon => "Polygon",
     }
 }
@@ -390,10 +391,29 @@ pub(crate) fn entry() -> InspectorEntry {
                 |s, v| s.chamfer.z = v.max(0.0)
             ),
             float!("Cut Bottom Left", 0.5, |s| s.kind == Shape2dKind::Chamfer, s.chamfer.w, |s, v| s.chamfer.w = v.max(0.0)),
+            float!("Start", 1.0, |s| s.kind == Shape2dKind::Arc, s.arc_start, |s, v| s.arc_start = v),
+            float!(
+                "Sweep",
+                1.0,
+                0.0,
+                360.0,
+                |s| s.kind == Shape2dKind::Arc,
+                s.arc_sweep,
+                |s, v| s.arc_sweep = v.clamp(0.0, 360.0)
+            ),
+            float!(
+                "Hollow",
+                0.01,
+                0.0,
+                0.99,
+                |s| s.kind == Shape2dKind::Arc,
+                s.arc_inner,
+                |s, v| s.arc_inner = v.clamp(0.0, 0.99)
+            ),
             float!(
                 "Corner Radius",
                 0.5,
-                |s| !matches!(s.kind, Shape2dKind::Ellipse | Shape2dKind::Polygon),
+                |s| !matches!(s.kind, Shape2dKind::Ellipse | Shape2dKind::Polygon | Shape2dKind::Arc),
                 s.corner_radius,
                 |s, v| s.corner_radius = v.max(0.0)
             ),

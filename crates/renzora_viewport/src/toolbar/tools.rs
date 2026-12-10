@@ -15,7 +15,7 @@ use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
 use renzora_editor_framework::{ToolSection, ToolbarRegistry};
-use renzora_ember::font::EmberFonts;
+use renzora_ui::font::EmberFonts;
 
 use crate::tool_buttons::{tool_button, tool_separator, ToolSepVis, ToolsPopulated};
 

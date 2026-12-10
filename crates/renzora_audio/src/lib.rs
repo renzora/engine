@@ -31,7 +31,7 @@ pub mod decode;
 /// resolving.
 ///
 /// It moved because playing a sound is something any plugin should be able to
-/// do, and a native plugin reaches only `bevy`, `renzora` and `renzora_ember`.
+/// do, and a native plugin reaches only `bevy`, `renzora` and `renzora_ui`.
 /// The move cost nothing: `link.rs` had zero references to the rest of this
 /// crate — it was already a self-contained boundary — and the request
 /// vocabulary it speaks went with it.

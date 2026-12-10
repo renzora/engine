@@ -40,7 +40,7 @@ fn is_light(c: (u8, u8, u8)) -> bool {
 /// The accent, pushed away from `surface` far enough to read as lit on it.
 ///
 /// **The direction is not fixed.** Lightening unconditionally is the mistake
-/// `renzora_ember::theme::mix`'s docs warn about, and it inverts exactly where
+/// `renzora_ui::theme::mix`'s docs warn about, and it inverts exactly where
 /// you would expect: on the Light theme the accent is `(38, 108, 200)` on a
 /// `(244, 245, 248)` panel, and lightening it takes the contrast from 4.74
 /// *down* to 1.90 — measurably worse than leaving the accent alone. Darkening

@@ -17,10 +17,10 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::theme::{rgb, text_muted, text_primary};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::theme::{rgb, text_muted, text_primary};
+use renzora_ui::UiInteraction;
 
 use super::section::{card_bg, info_card};
 use super::spec::category_rgb;
@@ -172,7 +172,7 @@ pub(crate) fn build_scene_header(commands: &mut Commands, fonts: &EmberFonts, fa
             Name::new("scene-name"),
         ))
         .id();
-    renzora_ember::widgets::ellipsize(commands, title, facts.name.clone(), None);
+    renzora_ui::widgets::ellipsize(commands, title, facts.name.clone(), None);
     let kind = renzora_lang_api::t_or("inspector.scene.kind", "Scene");
     let sub = commands
         .spawn((
@@ -183,7 +183,7 @@ pub(crate) fn build_scene_header(commands: &mut Commands, fonts: &EmberFonts, fa
             Name::new("scene-subtitle"),
         ))
         .id();
-    renzora_ember::widgets::ellipsize(commands, sub, kind, None);
+    renzora_ui::widgets::ellipsize(commands, sub, kind, None);
     commands.entity(col).add_children(&[title, sub]);
     vec![tile, col]
 }
@@ -250,14 +250,14 @@ pub(crate) fn build_game_card(
     );
     let none = renzora_lang_api::t_or("inspector.scene.none", "None");
     let boot = value_text(commands, fonts, facts.boot_name.as_deref().unwrap_or(&none));
-    let boot_row = renzora_ember::inspector::inspector_row(
+    let boot_row = renzora_ui::inspector::inspector_row(
         commands,
         &fonts.ui,
         &renzora_lang_api::t_or("inspector.scene.boot_scene", "Boot scene"),
         boot,
     );
     let cam = value_text(commands, fonts, facts.start_camera.as_deref().unwrap_or(&none));
-    let cam_row = renzora_ember::inspector::inspector_row(
+    let cam_row = renzora_ui::inspector::inspector_row(
         commands,
         &fonts.ui,
         &renzora_lang_api::t_or("inspector.scene.start_camera", "Start camera"),
@@ -383,11 +383,11 @@ fn action_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, label:
             BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.05)),
             UiInteraction::default(),
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("scene-action"),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
+    renzora_ui::reactive::tracked::bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
         Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => Color::srgba(1.0, 1.0, 1.0, 0.10),
         _ => Color::srgba(1.0, 1.0, 1.0, 0.05),
     });

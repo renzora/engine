@@ -11,7 +11,7 @@ renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 bevy = { workspace = true }
 renzora_world_api = { path = "../api/renzora_world_api" }
 renzora_material_api = { path = "../api/renzora_material_api" }

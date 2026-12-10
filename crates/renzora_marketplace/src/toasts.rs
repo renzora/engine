@@ -1,14 +1,14 @@
 //! The marketplace's toasts, handed to ember's queue to be shown.
 //!
 //! This module used to draw its own stack of cards bottom-right. The editor's
-//! toasts now all go through `renzora_ember::widgets::ToastQueue`, which owns
+//! toasts now all go through `renzora_ui::widgets::ToastQueue`, which owns
 //! the one stack in that corner, so this keeps only the queue its call sites
 //! already push to and forwards it on.
 
 use std::collections::VecDeque;
 
 use bevy::prelude::*;
-pub(crate) use renzora_ember::widgets::Tone;
+pub(crate) use renzora_ui::widgets::Tone;
 
 pub(crate) struct ToastRequest {
     pub tone: Tone,
@@ -39,7 +39,7 @@ pub(crate) fn has_pending(queue: Res<ToastQueue>) -> bool {
 /// Hand this frame's toasts to ember, which shows them.
 pub(crate) fn forward_toasts(
     mut queue: ResMut<ToastQueue>,
-    mut shown: ResMut<renzora_ember::widgets::ToastQueue>,
+    mut shown: ResMut<renzora_ui::widgets::ToastQueue>,
 ) {
     for req in queue.pending.drain(..) {
         shown.push(req.tone, req.message);

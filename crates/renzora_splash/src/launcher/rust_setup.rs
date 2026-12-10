@@ -23,12 +23,12 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
 use renzora_platform_api::{RustToolchain, RustToolchainAnswer};
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text, bind_text_color};
-use renzora_ember::reactive::Rx;
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text, bind_text_color};
+use renzora_ui::reactive::Rx;
+use renzora_ui::UiInteraction;
 
 use super::style::*;
 
@@ -140,7 +140,7 @@ pub(crate) fn build_strip(commands: &mut Commands, fonts: &EmberFonts) -> Entity
     let glyph = icon_text(commands, &fonts.phosphor, "wrench", ICON_TEXT, 16.0);
     commands.entity(glyph).insert(PASS_THROUGH);
     bind_text(commands, glyph, |w| {
-        renzora_ember::phosphor_map::icon_glyph(icon(&state(w)))
+        renzora_ui::phosphor_map::icon_glyph(icon(&state(w)))
             .map(String::from)
             .unwrap_or_default()
     });

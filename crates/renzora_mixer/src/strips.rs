@@ -10,7 +10,7 @@
 //! strip near an edge of the panel opened its device list off-screen — and at
 //! 74px wide there is no room for chrome next to the name anyway. Ember's
 //! [`screen_menu_flip`] is positioned in window coordinates and clamped to the
-//! window ([`ScreenMenu`](renzora_ember::widgets::ScreenMenu)), so the menu finds
+//! window ([`ScreenMenu`](renzora_ui::widgets::ScreenMenu)), so the menu finds
 //! room by itself wherever the strip happens to sit.
 //!
 //! Naming is the same story from the other side: the `+` tile creates a bus
@@ -36,17 +36,17 @@ use bevy::window::PrimaryWindow;
 
 use renzora_audio::{rename_custom_bus, ChannelStrip, MixerState, BUS_COLORS};
 use renzora_project_api::SplashState;
-use renzora_ember::reactive::Rx;
-use renzora_ember::UiCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::KeyedSnapshot;
-use renzora_ember::reactive::tracked::{
+use renzora_ui::reactive::Rx;
+use renzora_ui::UiCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::KeyedSnapshot;
+use renzora_ui::reactive::tracked::{
     bind_2way, bind_bg, bind_display, bind_text, keyed_list,
 };
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
-use renzora_ember::widgets::{
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
+use renzora_ui::widgets::{
     fader, fader_horizontal, knob_pivoted, menu_header, menu_item, menu_item_styled, menu_sep,
     menu_submenu, mixer_button, screen_menu_flip, scroll_view, segmented, text_input, vu_meter_bound,
     vu_meter_bound_horizontal, EmberTextInput, HoverTooltip, KnobWheel, MenuAction,
@@ -819,8 +819,8 @@ fn horizontal_toggle(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
 }
 
 /// Pointer cursor on hover — the one-liner every clickable tile here wants.
-fn hover_pointer() -> renzora_ember::cursor_icon::HoverCursor {
-    renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer)
+fn hover_pointer() -> renzora_ui::cursor_icon::HoverCursor {
+    renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer)
 }
 
 /// A bus's linear volume as a dB string. `0.0` is silence, not `-inf` dB
@@ -1053,7 +1053,7 @@ fn strip(
             ui_font(&fonts.mono, if layout.compact() { 8.0 } else { 9.0 }),
             TextColor(rgb(value_text())),
             bevy::text::TextLayout::no_wrap(),
-            renzora_ember::interaction::PASS_THROUGH,
+            renzora_ui::interaction::PASS_THROUGH,
         ))
         .id();
     bind_text(commands, pan_value, move |rx| {
@@ -1462,8 +1462,8 @@ fn strip_header(
             // absolute: the Mixer is a default resident of the global bottom
             // panel (`GlobalZIndex(100)`), and a bare 60 would put the rename
             // field under that panel's own background — you'd double-click a
-            // channel name and get nothing. See `renzora_ember::stacking`.
-            renzora_ember::stacking::ZTier(60),
+            // channel name and get nothing. See `renzora_ui::stacking`.
+            renzora_ui::stacking::ZTier(60),
             GlobalZIndex(60),
         ));
         bind_display(commands, input, move |rx| renaming(rx, index));

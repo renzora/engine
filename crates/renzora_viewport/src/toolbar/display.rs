@@ -13,14 +13,14 @@ use renzora_viewport_api::{
     CollisionGizmoVisibility, ViewportSettings, VisualizationGroup, VisualizationMode,
 };
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{hover_bg, rgb, tab_active, text_primary, value_text};
-use renzora_ember::widgets::{icon_popup_trigger, popup_anchor, popup_panel, toggle_switch, Popup};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{hover_bg, rgb, tab_active, text_primary, value_text};
+use renzora_ui::widgets::{icon_popup_trigger, popup_anchor, popup_panel, toggle_switch, Popup};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::UiInteraction;
 use renzora_theme::ThemeManager;
 
 use super::options::compact_submenu;
@@ -338,7 +338,7 @@ fn grid_divisions_row(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             Name::new("vp-grid-divisions"),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_text(commands, count, |w| {
+    renzora_ui::reactive::tracked::bind_text(commands, count, |w| {
         w.get_resource::<ViewportSettings>()
             .map(|s| s.grid_divisions.to_string())
             .unwrap_or_else(|| "1".into())
@@ -395,10 +395,10 @@ fn grid_div_btn(commands: &mut Commands, fonts: &EmberFonts, icon: &str, up: boo
             Name::new(if up { "vp-grid-div-up" } else { "vp-grid-div-down" }),
         ))
         .id();
-    let g = icon_text(commands, &fonts.phosphor, icon, renzora_ember::theme::text_muted(), 10.0);
+    let g = icon_text(commands, &fonts.phosphor, icon, renzora_ui::theme::text_muted(), 10.0);
     commands.entity(g).insert(PASS_THROUGH);
     commands.entity(btn).add_child(g);
-    renzora_ember::reactive::tracked::bind_bg(commands, btn, move |w| {
+    renzora_ui::reactive::tracked::bind_bg(commands, btn, move |w| {
         match w.get::<UiInteraction>(btn) {
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(hover_bg()),
             _ => rgb(tab_active()),

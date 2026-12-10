@@ -8,14 +8,14 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::inspector::{color_field, inspector_stripe};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{checkbox, drag_value, DragRange};
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::inspector::{color_field, inspector_stripe};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{checkbox, drag_value, DragRange};
 use renzora_shader::file::{ParamType, ParamValue, ShaderParam};
 
 use crate::code_panel::reapply_params;

@@ -15,13 +15,13 @@
 
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::style::Theme;
-use renzora_ember::theme::{accent, border, rgb, tree_line};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::style::Theme;
+use renzora_ui::theme::{accent, border, rgb, tree_line};
+use renzora_ui::UiInteraction;
 
 use crate::{AnimEditorAction, AnimEditorBridge, AnimationEditorState};
 
@@ -100,7 +100,7 @@ fn extent(axis: Axis, state: &AnimationEditorState, layout: &TrackLayout, dur: f
         Axis::H => {
             let zoom = state.timeline_zoom.max(1.0);
             let max = max_hscroll(dur, zoom, layout.view.x).max(state.timeline_scroll);
-            let vis = (layout.view.x - renzora_ember::widgets::LANE_INSET).max(1.0) / zoom;
+            let vis = (layout.view.x - renzora_ui::widgets::LANE_INSET).max(1.0) / zoom;
             Extent { max, pos: state.timeline_scroll, shown: vis / (max + vis) }
         }
         Axis::V => {

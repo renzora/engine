@@ -13,14 +13,14 @@ use bevy::prelude::*;
 use renzora_scene_api::SpriteImagePath;
 use renzora_animation_api::SpriteImages;
 use renzora_shell_api::RenzoraShellExt;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::UiCursor;
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_2way, bind_text, keyed_list};
-use renzora_ember::theme::{rgb, text_muted};
-use renzora_ember::widgets::{
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::UiCursor;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_2way, bind_text, keyed_list};
+use renzora_ui::theme::{rgb, text_muted};
+use renzora_ui::widgets::{
     drag_value, dropdown, icon_button, icon_label_button, label, scroll_view_xy, text_input,
 };
 

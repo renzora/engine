@@ -24,12 +24,12 @@ use bevy::prelude::*;
 use bevy::ui::ComputedNode;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text_color, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text_color, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::UiInteraction;
 
 use super::style::*;
 

@@ -17,12 +17,12 @@
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_editor_framework::EditorSelection;
-use renzora_ember::resize::ResizeBusy;
-use renzora_ember::theme::{accent, rgb};
-use renzora_ember::widgets::{EmberScroll, ScrollbarBusy};
+use renzora_ui::resize::ResizeBusy;
+use renzora_ui::theme::{accent, rgb};
+use renzora_ui::widgets::{EmberScroll, ScrollbarBusy};
 
 use super::components::HierRowClick;
 use super::drag::HierDrag;

@@ -6,9 +6,9 @@
 
 use bevy::input::mouse::{MouseMotion, MouseWheel};
 use bevy::prelude::*;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::theme::*;
-use renzora_ember::{UiCursor, UiInteraction};
+use renzora_ui::font::EmberFonts;
+use renzora_ui::theme::*;
+use renzora_ui::{UiCursor, UiInteraction};
 use renzora_profiler::{ProfileFrame, Span};
 
 use super::canvas::{spawn_canvas, CLabel, CRect, CanvasContent};

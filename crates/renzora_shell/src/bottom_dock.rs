@@ -2,7 +2,7 @@
 //! resize, the Overlay/Layout mode button, and the collapsed strip that stands
 //! in for it while it is shut.
 //!
-//! The panel's *contents* are one dock tree in [`renzora_ember::dock::FixedDock`],
+//! The panel's *contents* are one dock tree in [`renzora_ui::dock::FixedDock`],
 //! held outside every workspace layout. That is what makes closing it cheap:
 //! nothing moves, `open` simply goes false. The named tab-sets that switch which
 //! tree is live are in [`crate::panel_sets`].
@@ -10,10 +10,10 @@
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, UiGlobalTransform};
 
-use renzora_ember::dock::DockTab;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::theme::{placeholder, rgb, tab_active, text_muted};
-use renzora_ember::UiInteraction;
+use renzora_ui::dock::DockTab;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::theme::{placeholder, rgb, tab_active, text_muted};
+use renzora_ui::UiInteraction;
 
 use renzora_shell_api::keybindings::{EditorAction, KeyBindings};
 
@@ -22,7 +22,7 @@ use crate::panel_sets::{default_panel_set_name, BottomPanelSets};
 
 /// The global bottom panel's chrome state: how tall it is when open, and
 /// whether it is open at all. Its *contents* live in
-/// [`renzora_ember::dock::FixedDock`] — this is only what the shell needs to
+/// [`renzora_ui::dock::FixedDock`] — this is only what the shell needs to
 /// size and show the area node.
 ///
 /// This replaced a `BTreeMap<workspace_name, ClosedBottom>`. The old model had
@@ -60,7 +60,7 @@ pub(crate) struct BottomDock {
 /// exactly, drop panels that had reappeared elsewhere meanwhile, and re-key
 /// itself whenever a workspace was renamed or removed.
 ///
-/// The tree lives in [`renzora_ember::dock::FixedDock`] now, outside every
+/// The tree lives in [`renzora_ui::dock::FixedDock`] now, outside every
 /// workspace layout, so none of that applies: hiding the panel hides a node and
 /// nothing moves. The three helpers that did the round-trip
 /// (`close_bottom_panel`, `reopen_bottom_panel`, `bottom_snap_collapse`) are
@@ -441,7 +441,7 @@ pub(crate) fn bottom_dock_mode_click(
 pub(crate) fn sync_bottom_dock_mode_btn(
     bottom: Res<BottomDock>,
     wraps: Query<&ComputedNode, With<DockAreaWrap>>,
-    mut btns: Query<(&Children, &mut renzora_ember::widgets::HoverTooltip), With<BottomDockModeBtn>>,
+    mut btns: Query<(&Children, &mut renzora_ui::widgets::HoverTooltip), With<BottomDockModeBtn>>,
     // The button is respawned whenever the chrome is (theme or language
     // switch), always carrying the `Overlay` glyph it was authored with — so a
     // fresh button has to be re-synced even though the mode itself never moved.
@@ -482,7 +482,7 @@ pub(crate) fn sync_bottom_dock_mode_btn(
             ),
         ),
     };
-    let Some(glyph) = renzora_ember::phosphor_map::icon_glyph(icon).map(|c| c.to_string()) else {
+    let Some(glyph) = renzora_ui::phosphor_map::icon_glyph(icon).map(|c| c.to_string()) else {
         return;
     };
     for (children, mut tooltip) in &mut btns {
@@ -560,7 +560,7 @@ pub(crate) fn sync_bottom_dock_node(
     mut areas: Query<
         &mut Node,
         (
-            With<renzora_ember::dock::FixedDockArea>,
+            With<renzora_ui::dock::FixedDockArea>,
             Without<BottomDockGrip>,
             Without<BottomDockBtn>,
         ),
@@ -582,7 +582,7 @@ pub(crate) fn sync_bottom_dock_node(
         Or<(
             With<BottomDockGrip>,
             With<BottomDockBtn>,
-            With<renzora_ember::dock::FixedAreaHeader>,
+            With<renzora_ui::dock::FixedAreaHeader>,
         )>,
     >,
 ) {
@@ -730,7 +730,7 @@ pub(crate) fn sync_bottom_dock_node(
 /// every frame it stays closed.
 pub(crate) fn clear_bottom_dock_hover_on_hide(
     bottom: Res<BottomDock>,
-    areas: Query<Entity, With<renzora_ember::dock::FixedDockArea>>,
+    areas: Query<Entity, With<renzora_ui::dock::FixedDockArea>>,
     children: Query<&Children>,
     mut interactions: Query<&mut UiInteraction>,
     mut was_shown: Local<bool>,
@@ -768,7 +768,7 @@ pub(crate) fn clear_bottom_dock_hover_on_hide(
 pub(crate) fn bottom_dock_grip_press(
     mouse: Res<ButtonInput<MouseButton>>,
     grips: Query<&UiInteraction, With<BottomDockGrip>>,
-    headers: Query<&UiInteraction, With<renzora_ember::dock::FixedAreaHeader>>,
+    headers: Query<&UiInteraction, With<renzora_ui::dock::FixedAreaHeader>>,
     tabs: Query<&UiInteraction, With<DockTab>>,
     windows: Query<&Window, With<bevy::window::PrimaryWindow>>,
     bottom: Res<BottomDock>,
@@ -883,7 +883,7 @@ pub(crate) struct CollapsedBottomTab(String);
 pub(crate) struct CollapsedBottomOpenBtn;
 
 /// Keep the collapsed strip in sync with the global bottom panel: shown with
-/// one tab per panel in the [`renzora_ember::dock::FixedDock`] tree while the
+/// one tab per panel in the [`renzora_ui::dock::FixedDock`] tree while the
 /// panel is closed, hidden while it's open. Tab children rebuild only when the
 /// tab set (or the bar entity, after a chrome respawn) changes.
 ///
@@ -904,7 +904,7 @@ pub(crate) struct CollapsedBottomOpenBtn;
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn sync_collapsed_bottom_bar(
     bottom: Res<BottomDock>,
-    fixed: Res<renzora_ember::dock::FixedDock>,
+    fixed: Res<renzora_ui::dock::FixedDock>,
     sets: Res<BottomPanelSets>,
     fonts: Option<Res<EmberFonts>>,
     registry: Option<Res<renzora_shell_api::ShellPanelRegistry>>,
@@ -996,7 +996,7 @@ pub(crate) fn sync_collapsed_bottom_bar(
                 };
                 (info.title.clone(), icon)
             })
-            .unwrap_or_else(|| (renzora_ember::dock::humanize(&id), "circle".to_string()));
+            .unwrap_or_else(|| (renzora_ui::dock::humanize(&id), "circle".to_string()));
         let tab = commands
             .spawn((
                 Node {
@@ -1010,7 +1010,7 @@ pub(crate) fn sync_collapsed_bottom_bar(
                 },
                 BackgroundColor(Color::NONE),
                 UiInteraction::default(),
-                renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
                 CollapsedBottomTab(id.clone()),
                 Name::new(format!("closed-bottom-tab:{id}")),
             ))
@@ -1045,7 +1045,7 @@ pub(crate) fn sync_collapsed_bottom_bar(
                 ..default()
             },
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::NsResize),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::NsResize),
             Name::new("closed-bottom-filler"),
         ))
         .id();
@@ -1068,7 +1068,7 @@ pub(crate) fn sync_collapsed_bottom_bar(
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             CollapsedBottomOpenBtn,
             Name::new("closed-bottom-open"),
         ))
@@ -1113,7 +1113,7 @@ pub(crate) fn collapsed_bottom_tab_click(
     tabs: Query<(&UiInteraction, &CollapsedBottomTab), Changed<UiInteraction>>,
     wraps: Query<&ComputedNode, With<DockAreaWrap>>,
     mut bottom: ResMut<BottomDock>,
-    mut fixed: ResMut<renzora_ember::dock::FixedDock>,
+    mut fixed: ResMut<renzora_ui::dock::FixedDock>,
 ) {
     for (interaction, tab) in &tabs {
         if *interaction != UiInteraction::Pressed {

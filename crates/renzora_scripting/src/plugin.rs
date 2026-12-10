@@ -488,7 +488,7 @@ fn sync_scripts_folder(
 // (`renzora_hierarchy::native::asset_drop`), creating a script from the
 // hierarchy's New Asset menu, and authored game UI, which needs
 // one for `<input bind="Entity.var">` to resolve against
-// (`renzora_ember::game_ui`).
+// (`renzora_ui::game_ui`).
 
 /// Drop backend state for entities whose `ScriptComponent` has gone.
 ///
@@ -521,7 +521,7 @@ fn evict_despawned_scripts(
 ///
 /// The panel used to hold `Res<ScriptEngine>` and `Query<&ScriptComponent>`
 /// itself. It cannot any more: it is a native plugin, which links `bevy`,
-/// `renzora` and `renzora_ember` and can name neither type. What it actually
+/// `renzora` and `renzora_ui` and can name neither type. What it actually
 /// read was two counts, a backend count and a folder path, so that is what
 /// crosses the boundary, and the engine stays free to change shape.
 ///

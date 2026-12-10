@@ -29,8 +29,8 @@ use renzora_shell_api::keybindings::KeyBinding;
 use renzora_shell_api::create_menu::{CreateMenuItem, RegisterCreateMenuItem};
 use renzora_shell_api::RenzoraShellExt;
 use renzora_editor_framework::{AppEditorExt, ShortcutEntry, SplashState};
-use renzora_ember::dock::{panel_active, Dock, DockTree, DockWindows, FixedDock};
-use renzora_ember::workspace::RegisterWorkspace;
+use renzora_ui::dock::{panel_active, Dock, DockTree, DockWindows, FixedDock};
+use renzora_ui::workspace::RegisterWorkspace;
 
 pub use build::{cancel_build, request_build};
 
@@ -68,7 +68,7 @@ impl Plugin for TerrainGraphEditorPlugin {
             KeyBinding::new(KeyCode::KeyS).ctrl(),
             |w| {
                 let visible = [graph_panel::PANEL, inspector_panel::PANEL].iter().any(|id| {
-                    renzora_ember::dock::panel_visible_anywhere(id, w.get_resource::<Dock>(), w.get_resource::<FixedDock>(), w.get_resource::<DockWindows>())
+                    renzora_ui::dock::panel_visible_anywhere(id, w.get_resource::<Dock>(), w.get_resource::<FixedDock>(), w.get_resource::<DockWindows>())
                 });
                 if visible && w.resource::<state::TerrainGraphEditorState>().dirty {
                     state::save_document(w);

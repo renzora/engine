@@ -13,12 +13,12 @@ use std::path::{Path, PathBuf};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_glyph, icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::bind_bg;
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::theme::{rgb, text_muted, text_primary};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_glyph, icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::bind_bg;
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::theme::{rgb, text_muted, text_primary};
+use renzora_ui::UiInteraction;
 
 use crate::grid::{display_name, rename_field_for};
 use crate::ops::{asset_type_info, current_folder, folder_color, icon_for, project_root};
@@ -30,8 +30,8 @@ use crate::state::{
 /// Row label size: the hierarchy's, so the two tree lists in the editor match.
 /// One constant because the folder rows and the Recent/Favorites rows have to
 /// agree.
-const TREE_TEXT: f32 = renzora_ember::inspector::LIST_ROW_TEXT;
-const TREE_ICON: f32 = renzora_ember::inspector::LIST_ROW_ICON;
+const TREE_TEXT: f32 = renzora_ui::inspector::LIST_ROW_TEXT;
+const TREE_ICON: f32 = renzora_ui::inspector::LIST_ROW_ICON;
 /// One caret width per level, as in the hierarchy (see its `INDENT`): a
 /// child's caret sits under its parent's icon.
 const TREE_INDENT: f32 = 16.0;
@@ -441,7 +441,7 @@ fn shortcut_row(
     // The hover highlight is the same inset pill as the folder tree's.
     let highlight = commands
         .spawn((
-            renzora_ember::inspector::list_row_highlight_node(),
+            renzora_ui::inspector::list_row_highlight_node(),
             BackgroundColor(Color::NONE),
             Pickable::IGNORE,
         ))
@@ -452,7 +452,7 @@ fn shortcut_row(
         }
         match w.get::<UiInteraction>(row) {
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => {
-                renzora_ember::inspector::list_row_hover()
+                renzora_ui::inspector::list_row_hover()
             }
             _ => Color::NONE,
         }
@@ -476,7 +476,7 @@ fn shortcut_row(
             },
         ))
         .id();
-    renzora_ember::widgets::ellipsize(commands, label, name, Some(row));
+    renzora_ui::widgets::ellipsize(commands, label, name, Some(row));
     commands.entity(row).add_children(&[ic, label]);
     row
 }
@@ -613,7 +613,7 @@ fn tree_row(
         // A long name (a model's generated folder names run well past the
         // panel) ends in "…" instead of being cut mid-letter at the panel's
         // edge, and shows in full as the label's tooltip while shortened.
-        renzora_ember::widgets::ellipsize(commands, label, shown, Some(label));
+        renzora_ui::widgets::ellipsize(commands, label, shown, Some(label));
         label
     };
     commands.entity(nav).add_children(&[folder_icon, name]);
@@ -622,7 +622,7 @@ fn tree_row(
     // from the panel's sides, on an otherwise flat row.
     let bg_visual = commands
         .spawn((
-            renzora_ember::inspector::list_row_highlight_node(),
+            renzora_ui::inspector::list_row_highlight_node(),
             BackgroundColor(Color::NONE),
             Pickable::IGNORE,
             Name::new("tree-row-bg"),
@@ -647,13 +647,13 @@ fn tree_row(
         let active = selected
             || (!is_file && current_folder(w).as_deref() == Some(sel_path.as_path()));
         if active {
-            return renzora_ember::inspector::list_row_selected();
+            return renzora_ui::inspector::list_row_selected();
         }
         if matches!(
             w.get::<UiInteraction>(nav),
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed)
         ) {
-            return renzora_ember::inspector::list_row_hover();
+            return renzora_ui::inspector::list_row_hover();
         }
         Color::NONE
     });

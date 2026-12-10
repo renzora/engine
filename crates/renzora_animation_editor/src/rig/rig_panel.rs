@@ -20,12 +20,12 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{button, toggle_switch};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{button, toggle_switch};
+use renzora_ui::UiInteraction;
 use renzora_rig::mirror::{mirror_name, mirror_rotation};
 
 use super::markers::{MarkerSet, Markers};
@@ -170,7 +170,7 @@ pub(crate) fn humanoid_builder(commands: &mut Commands, fonts: &EmberFonts) -> E
         }
     });
     commands.entity(r).add_children(&[place, clear]);
-    let generate = renzora_ember::widgets::accent_button(commands, fonts, accent(), "Generate Skeleton");
+    let generate = renzora_ui::widgets::accent_button(commands, fonts, accent(), "Generate Skeleton");
     commands.entity(generate).entry::<Node>().and_modify(|mut n| n.width = Val::Percent(100.0));
     on_click(commands, generate, build_body_rig);
     commands.entity(body).add_children(&[hint, marker_list, r, generate]);
@@ -286,7 +286,7 @@ fn bone_row(commands: &mut Commands, fonts: &EmberFonts, bone: Entity, name: &st
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     bind_bg(commands, row, move |w| {
@@ -356,7 +356,7 @@ fn marker_row(commands: &mut Commands, fonts: &EmberFonts, set: MarkerSet, index
             },
             BackgroundColor(if active { rgb(accent()).with_alpha(0.22) } else { Color::NONE }),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let dot = commands

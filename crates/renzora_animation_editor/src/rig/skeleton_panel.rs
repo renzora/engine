@@ -6,12 +6,12 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, button, drag_value, text_input};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, button, drag_value, text_input};
+use renzora_ui::UiInteraction;
 
 use super::{model_file, on_click, subject};
 use crate::stage::bone_edit::{self, SkeletonDraft};
@@ -115,7 +115,7 @@ pub(crate) fn skeleton_editor(commands: &mut Commands, fonts: &EmberFonts) -> En
     bind_display(commands, placing, |w| draft_flag(w, |d| d.placing));
 
     let finish = row(commands);
-    let apply = renzora_ember::widgets::accent_button(commands, fonts, accent(), "Apply Skeleton");
+    let apply = renzora_ui::widgets::accent_button(commands, fonts, accent(), "Apply Skeleton");
     on_click(commands, apply, bone_edit::apply);
     let cancel = action(commands, fonts, "Cancel", bone_edit::cancel);
     commands.entity(finish).add_children(&[apply, cancel]);
@@ -168,7 +168,7 @@ fn draft_row(commands: &mut Commands, fonts: &EmberFonts, bone: usize, name: &st
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     bind_bg(commands, row, move |w| {

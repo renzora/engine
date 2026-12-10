@@ -10,9 +10,9 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::EditorSettings;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::inspector::color_field;
-use renzora_ember::widgets::section;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::inspector::color_field;
+use renzora_ui::widgets::section;
 use renzora_viewport::settings::{
     CollisionGizmoVisibility, EditorCameraSource, LabelScope, ViewportSettings,
 };

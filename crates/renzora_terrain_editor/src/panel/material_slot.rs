@@ -8,15 +8,15 @@
 //! Landscape, the engine's default, in one click.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_project_api::CurrentProject;
 use renzora_editor_framework::material_thumbnail_registry::MaterialThumbnailRegistry;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_display, bind_text};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_display, bind_text};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
 
 use renzora_shader::material::landscape::LandscapeBlend;
 use renzora_terrain::landscape::{LandscapeStatus, TerrainLandscape, TerrainMaterial};

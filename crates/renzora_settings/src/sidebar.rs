@@ -6,12 +6,12 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
 use renzora_editor_framework::{EditorSettings, SettingsTab};
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::settings_sections::SettingsSectionRegistry;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{scroll_view_bar_keyed, text_input, EmberTextInput};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::settings_sections::SettingsSectionRegistry;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{scroll_view_bar_keyed, text_input, EmberTextInput};
+use renzora_ui::UiInteraction;
 
 use crate::lang::{tr, tr_cat, tr_group};
 use crate::state::{OverlayState, SIDEBAR_W};
@@ -125,7 +125,7 @@ pub(crate) fn build_sidebar(
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::window_bg())),
+            BackgroundColor(rgb(renzora_ui::theme::window_bg())),
             Name::new("settings-sidebar"),
         ))
         .id();
@@ -290,7 +290,7 @@ fn sidebar_tab(
         ))
         .id();
     // Active → highlighted; otherwise a themed hover wash.
-    renzora_ember::reactive::tracked::bind_bg(commands, row, move |w| {
+    renzora_ui::reactive::tracked::bind_bg(commands, row, move |w| {
         if active {
             rgb(tab_active())
         } else if matches!(
@@ -345,7 +345,7 @@ fn sidebar_plugin_tab(
             Name::new("settings-plugin-tab"),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, row, move |w| {
+    renzora_ui::reactive::tracked::bind_bg(commands, row, move |w| {
         if selected {
             rgb(tab_active())
         } else if matches!(

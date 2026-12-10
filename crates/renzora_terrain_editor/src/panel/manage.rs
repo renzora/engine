@@ -16,15 +16,15 @@
 use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_display, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::collapsible;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_display, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::collapsible;
+use renzora_ui::UiInteraction;
 
 use renzora_terrain::data::TerrainData;
 use renzora_terrain::grid::{estimate_cost, TerrainCost, COST_WARN_VERTICES};
@@ -256,7 +256,7 @@ fn world_group(commands: &mut Commands, fonts: &EmberFonts, terrain: Entity) -> 
             BorderColor::all(rgb(border())),
             UiInteraction::default(),
             UiCursor::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             ChunkMapView::default(),
             Name::new("terrain-chunk-map"),
         ))
@@ -329,7 +329,7 @@ where
         .id();
     let k = commands.spawn((Text::new(key.to_string()), ui_font(&fonts.ui, 10.0), TextColor(rgb(placeholder())))).id();
     let v = commands.spawn((Text::new(""), ui_font(&fonts.mono, 11.5), TextColor(rgb(text_primary())))).id();
-    renzora_ember::reactive::tracked::bind_text(commands, v, value);
+    renzora_ui::reactive::tracked::bind_text(commands, v, value);
     commands.entity(b).add_children(&[k, v]);
     b
 }
@@ -480,7 +480,7 @@ fn generator_group(commands: &mut Commands, fonts: &EmberFonts, terrain: Entity)
         _ => "No generator graph".into(),
     });
     let path = commands.spawn((Text::new(""), ui_font(&fonts.mono, 10.5), TextColor(rgb(text_muted())), PASS_THROUGH)).id();
-    renzora_ember::reactive::tracked::bind_text(commands, path, move |w| {
+    renzora_ui::reactive::tracked::bind_text(commands, path, move |w| {
         generator(w, terrain).map(|g| g.graph.clone()).filter(|p| !p.is_empty()).unwrap_or_else(|| "drop a .tgraph here".into())
     });
     let info = live_text(commands, fonts, 10.5, placeholder(), move |w| graph_info(w, terrain));
@@ -526,7 +526,7 @@ fn generator_group(commands: &mut Commands, fonts: &EmberFonts, terrain: Entity)
     commands.entity(progress_track).add_child(progress_fill);
     let progress = move |w: &Rx| w.get_resource::<TerrainGraphBuilds>().and_then(|b| b.progress(terrain));
     bind_display(commands, progress_track, move |w| progress(w).is_some());
-    renzora_ember::reactive::tracked::bind_with(commands, progress_fill, move |w| (progress(w).unwrap_or(0.0) * 100.0).round() as i32, |world, e, v: &i32| {
+    renzora_ui::reactive::tracked::bind_with(commands, progress_fill, move |w| (progress(w).unwrap_or(0.0) * 100.0).round() as i32, |world, e, v: &i32| {
         if let Some(mut n) = world.get_mut::<Node>(e) {
             n.width = Val::Percent(*v as f32);
         }

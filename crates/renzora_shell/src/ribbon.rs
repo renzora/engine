@@ -8,15 +8,15 @@
 //! The document tabs and the bottom panel's set menu are built the same way.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::dock::{Dock, DockDirty};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{accent, rgb, text_muted, text_primary};
-use renzora_ember::widgets::{menu_item, screen_menu, text_input, EmberTextInput};
-use renzora_ember::UiInteraction;
+use renzora_ui::dock::{Dock, DockDirty};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{accent, rgb, text_muted, text_primary};
+use renzora_ui::widgets::{menu_item, screen_menu, text_input, EmberTextInput};
+use renzora_ui::UiInteraction;
 
 use crate::dock::DockTree;
 use crate::ShellLayouts;
@@ -378,7 +378,7 @@ pub(crate) fn workspace_add_click(
 /// to spawn a NEW workspace containing only that panel — the panel is *moved* out
 /// of the workspace it came from.
 ///
-/// The ember dock publishes the in-flight drag through [`renzora_ember::dock::DockDragWatch`]:
+/// The ember dock publishes the in-flight drag through [`renzora_ui::dock::DockDragWatch`]:
 /// `dragging` is the panel id, and setting `claim` tells the dock to leave the
 /// drop to us (so it neither re-docks nor tab-switches). We claim while the cursor
 /// is over the ribbon, then build the workspace on release.
@@ -387,7 +387,7 @@ pub(crate) fn workspace_add_click(
 /// the dock clears its own watch on release and may run before us that frame — so
 /// `watch.dragging` can already be `None` by the time we see the mouse-up.
 pub(crate) fn workspace_drop_to_new(
-    watch: Option<ResMut<renzora_ember::dock::DockDragWatch>>,
+    watch: Option<ResMut<renzora_ui::dock::DockDragWatch>>,
     mouse: Res<ButtonInput<MouseButton>>,
     zones: Query<&UiCursor, With<WorkspaceDropZone>>,
     mut add_bg: Query<&mut BackgroundColor, With<WorkspaceAddBtn>>,
@@ -451,7 +451,7 @@ fn make_workspace_from_panel(
     if let Some(slot) = layouts.layouts.get_mut(active) {
         slot.1 = dock.tree.clone();
     }
-    let name = renzora_ember::dock::humanize(id);
+    let name = renzora_ui::dock::humanize(id);
     layouts.layouts.push((name, DockTree::leaf(id.to_string())));
     let idx = layouts.layouts.len() - 1;
     dock.tree = layouts.layouts[idx].1.clone();
@@ -486,13 +486,13 @@ fn ribbon_item(
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
             UiCursor::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new(format!("ribbon:{label}")),
         ))
         .id();
     // `active` is baked in: switching workspace changes the snapshot's content
     // hash, which rebuilds exactly the two items whose state flipped.
-    renzora_ember::reactive::tracked::bind_bg(commands, item, move |w| {
+    renzora_ui::reactive::tracked::bind_bg(commands, item, move |w| {
         let hot = matches!(
             w.get::<UiInteraction>(item),
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed)
@@ -534,7 +534,7 @@ fn ribbon_item(
         .id();
     commands.entity(text_wrap).add_child(text);
     // The label brightens on hover too, so the item lights up as a whole.
-    renzora_ember::reactive::tracked::bind_text_color(commands, text, move |w| {
+    renzora_ui::reactive::tracked::bind_text_color(commands, text, move |w| {
         let hot = matches!(
             w.get::<UiInteraction>(item),
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed)
@@ -563,13 +563,13 @@ fn ribbon_item(
     commands.entity(item).insert(RibbonItem { index, marker });
     // What this workspace looks like in the ribbon's `»` menu once it folds —
     // and, while it's the active one, the guarantee that it never folds at all.
-    commands.entity(item).insert(renzora_ember::widgets::OverflowEntry::new(
+    commands.entity(item).insert(renzora_ui::widgets::OverflowEntry::new(
         "browsers",
         &renzora_lang_api::t_or(&format!("layout.{}", label.to_lowercase()), label),
         move |w| select_workspace(w, index),
     ));
     if active {
-        commands.entity(item).insert(renzora_ember::widgets::OverflowKeep);
+        commands.entity(item).insert(renzora_ui::widgets::OverflowKeep);
     }
     commands.entity(item).add_children(&[text_wrap, marker]);
     item
@@ -590,9 +590,9 @@ pub(crate) fn select_workspace(w: &mut World, index: usize) {
 /// Keyed snapshot of the workspace ribbon (one button per `ShellLayouts` entry;
 /// the content hash carries the active flag so switching repaints just the two
 /// affected buttons).
-pub(crate) fn ribbon_snapshot(world: &Rx) -> renzora_ember::reactive::KeyedSnapshot {
+pub(crate) fn ribbon_snapshot(world: &Rx) -> renzora_ui::reactive::KeyedSnapshot {
     use std::hash::{Hash, Hasher};
-    let empty = || renzora_ember::reactive::KeyedSnapshot {
+    let empty = || renzora_ui::reactive::KeyedSnapshot {
         items: Vec::new(),
         build: Box::new(|c, _, _| c.spawn(Node::default()).id()),
     };
@@ -617,7 +617,7 @@ pub(crate) fn ribbon_snapshot(world: &Rx) -> renzora_ember::reactive::KeyedSnaps
             (k.finish(), h.finish())
         })
         .collect();
-    renzora_ember::reactive::KeyedSnapshot {
+    renzora_ui::reactive::KeyedSnapshot {
         items,
         build: Box::new(move |c, f, idx| {
             let (i, name) = &names[idx];
@@ -655,14 +655,14 @@ fn build_ribbon_rename_field(commands: &mut Commands, font: &bevy::text::FontSou
 /// [`ShellLayouts`] is `pub(crate)` and stays that way: a plugin cannot name a
 /// `DockTree` slot list, and widening the shared-image set to let it would make
 /// every plugin's ABI depend on this crate. So the exchange goes through
-/// `renzora_ember`'s [`WorkspaceSwitch`], which both sides can reach, in the
+/// `renzora_ui`'s [`WorkspaceSwitch`], which both sides can reach, in the
 /// same shape `PendingWorkspaces` already uses for registration: the guest asks
 /// in vocabulary it has, and the crate owning the structure performs it.
 ///
 /// The published list is rewritten only when it differs, because this runs every
 /// frame and a `Vec<String>` rebuilt each time would churn for nothing.
 pub(crate) fn exchange_workspace_switch(
-    mut switch: ResMut<renzora_ember::workspace::WorkspaceSwitch>,
+    mut switch: ResMut<renzora_ui::workspace::WorkspaceSwitch>,
     mut layouts: ResMut<ShellLayouts>,
     mut dock: ResMut<Dock>,
     mut dirty: ResMut<DockDirty>,

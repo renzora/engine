@@ -6,8 +6,8 @@ use crossbeam_channel::{unbounded, TryRecvError};
 
 use crate::auth::session::AuthSession;
 use crate::thumbs::HubThumbs;
-use renzora_ember::widgets::EmberTextInput;
-use renzora_ember::UiInteraction;
+use renzora_ui::widgets::EmberTextInput;
+use renzora_ui::UiInteraction;
 
 #[cfg(not(target_arch = "wasm32"))]
 use renzora_audio::AudioLink;

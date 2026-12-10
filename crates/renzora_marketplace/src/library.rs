@@ -11,15 +11,15 @@ use crossbeam_channel::{unbounded, Receiver};
 
 use crate::auth::marketplace::AssetSummary;
 use crate::auth::session::AuthSession;
-use renzora_ember::dock::panel_active;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_display, bind_text, bind_with, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{text_input, EmberTextInput};
-use renzora_ember::UiInteraction;
+use renzora_ui::dock::panel_active;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_display, bind_text, bind_with, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{text_input, EmberTextInput};
+use renzora_ui::UiInteraction;
 use renzora_project_api::SplashState;
 
 use crate::install;
@@ -210,7 +210,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         let d = w.resource::<HubLibraryData>();
         if let Some(e) = &d.error { format!("\u{26a0} {e}") } else { d.status.clone().unwrap_or_default() }
     });
-    renzora_ember::reactive::tracked::bind_text_color(commands, status, |w| {
+    renzora_ui::reactive::tracked::bind_text_color(commands, status, |w| {
         let d = w.resource::<HubLibraryData>();
         if d.error.is_some() { rgb(RED) } else { rgb(GREEN) }
     });

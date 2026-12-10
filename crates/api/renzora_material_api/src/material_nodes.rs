@@ -2,7 +2,7 @@
 //!
 //! `renzora_shader` owns the node *definitions*: their pins, their categories,
 //! and the WGSL each one emits. That crate is not on the short list a native
-//! plugin may link (`bevy`, `renzora`, `renzora_ember`), and none of it can move
+//! plugin may link (`bevy`, `renzora`, `renzora_ui`), and none of it can move
 //! here, because a definition is inseparable from the codegen that reads it.
 //!
 //! What can move is the description. This resource is a flat, data-only copy of

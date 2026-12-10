@@ -2,7 +2,7 @@
 //! large tile each, with a search box that finds one by its native name or its
 //! code.
 //!
-//! The editor's status bar opens ember's picker (`renzora_ember`'s
+//! The editor's status bar opens ember's picker (`renzora_ui`'s
 //! `language_picker`), which is drawn in the editor theme: a grey card of small
 //! tiles. Over the launcher's sky it read as a dialog from another program, so
 //! the launcher draws its own, in its own palette and at a size meant to be
@@ -23,12 +23,12 @@
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::bind_with;
-use renzora_ember::widgets::{text_input, EmberTextInput, PAD_X};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::bind_with;
+use renzora_ui::widgets::{text_input, EmberTextInput, PAD_X};
+use renzora_ui::UiInteraction;
 
 use super::style::*;
 

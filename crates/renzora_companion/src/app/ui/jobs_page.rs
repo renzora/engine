@@ -1,8 +1,8 @@
 //! The Jobs screen: what the companion is doing for the editor.
 
 use bevy::prelude::*;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::theme::*;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::theme::*;
 
 use super::{button, card, mono, text, Page, UiAction};
 use crate::app::games::Connection;
@@ -29,7 +29,7 @@ pub(crate) fn spawn(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .id();
     // Ember's scroll view, not a bare `Overflow::scroll_y`: that only clips,
     // and a long Finished list could not be scrolled.
-    let lists_scroll = renzora_ember::widgets::scroll_view(commands, lists);
+    let lists_scroll = renzora_ui::widgets::scroll_view(commands, lists);
     let root = commands
         .spawn(Node {
             width: Val::Percent(100.0),
@@ -123,8 +123,8 @@ fn list_jobs(
         let target = mono(&mut commands, &fonts, entry.target.clone(), 11.0, text_muted());
         let spacer = commands.spawn(Node { flex_grow: 1.0, ..default() }).id();
         let progress = match entry.fraction {
-            Some(f) => renzora_ember::widgets::progress_sized(&mut commands, f, 160.0, 5.0),
-            None => renzora_ember::widgets::progress_indeterminate(&mut commands, 160.0, 5.0),
+            Some(f) => renzora_ui::widgets::progress_sized(&mut commands, f, 160.0, 5.0),
+            None => renzora_ui::widgets::progress_indeterminate(&mut commands, 160.0, 5.0),
         };
         let note = mono(&mut commands, &fonts, entry.note.clone(), 11.0, text_muted());
         let cancel = button(&mut commands, &fonts, Some("x"), "Cancel", UiAction::CancelJob(entry.id));

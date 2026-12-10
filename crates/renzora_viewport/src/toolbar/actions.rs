@@ -5,10 +5,10 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_glyph, icon_text, EmberFonts};
-use renzora_ember::theme::text_primary;
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_glyph, icon_text, EmberFonts};
+use renzora_ui::theme::text_primary;
+use renzora_ui::UiInteraction;
 use renzora_theme::ThemeManager;
 
 use super::col;
@@ -69,9 +69,9 @@ pub(super) fn action_btn(
 /// when un-maximized (the egui dock handles this itself in renzora_editor_framework).
 pub(super) fn viewport_maximize_dock(
     max: Option<Res<renzora_shell_api::ViewportMaximized>>,
-    dock: Option<ResMut<renzora_ember::dock::Dock>>,
-    dirty: Option<ResMut<renzora_ember::dock::DockDirty>>,
-    mut saved: Local<Option<renzora_ember::dock::DockTree>>,
+    dock: Option<ResMut<renzora_ui::dock::Dock>>,
+    dirty: Option<ResMut<renzora_ui::dock::DockDirty>>,
+    mut saved: Local<Option<renzora_ui::dock::DockTree>>,
     mut last: Local<Option<usize>>,
 ) {
     let (Some(mut dock), Some(mut dirty)) = (dock, dirty) else {
@@ -93,7 +93,7 @@ pub(super) fn viewport_maximize_dock(
             .get(slot)
             .copied()
             .unwrap_or("viewport");
-        dock.tree = renzora_ember::dock::DockTree::leaf(panel);
+        dock.tree = renzora_ui::dock::DockTree::leaf(panel);
     } else if let Some(tree) = saved.take() {
         dock.tree = tree;
     }

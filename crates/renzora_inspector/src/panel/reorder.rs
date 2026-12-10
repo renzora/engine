@@ -23,11 +23,11 @@ use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::interaction::BLOCK;
-use renzora_ember::theme::{accent, rgb, text_muted};
-use renzora_ember::widgets::{EmberScroll, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::interaction::BLOCK;
+use renzora_ui::theme::{accent, rgb, text_muted};
+use renzora_ui::widgets::{EmberScroll, HoverTooltip};
+use renzora_ui::UiInteraction;
 
 use super::order::InspectorSectionOrder;
 use super::InspectorRoot;
@@ -103,7 +103,7 @@ pub(super) fn build_grip(commands: &mut Commands, fonts: &EmberFonts, root: Enti
         // same reason the enable toggle and the trash are `Block`: the press
         // must not reach the header, which would toggle the section.
         BLOCK,
-        renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Grab),
+        renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Grab),
         HoverTooltip::new(renzora_lang_api::t("inspector.component.reorder")),
         SectionGrip { root },
     ));

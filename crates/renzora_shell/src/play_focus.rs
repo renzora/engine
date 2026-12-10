@@ -20,12 +20,12 @@
 //! into its slot rather than over whichever workspace is open by then.
 
 use bevy::prelude::*;
-use renzora_ember::dock::{Dock, DockDirty, DockTree};
-use renzora_ember::font::{glyph, ui_font};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::theme::{play_green, rgb, text_muted, text_primary};
-use renzora_ember::widgets::CHIP_RADIUS;
-use renzora_ember::UiInteraction;
+use renzora_ui::dock::{Dock, DockDirty, DockTree};
+use renzora_ui::font::{glyph, ui_font};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::theme::{play_green, rgb, text_muted, text_primary};
+use renzora_ui::widgets::CHIP_RADIUS;
+use renzora_ui::UiInteraction;
 
 use crate::bottom_dock::BottomDock;
 use crate::ShellLayouts;
@@ -88,7 +88,7 @@ pub(crate) fn build_play_session(commands: &mut Commands, font: &bevy::text::Fon
     let label = commands
         .spawn((Text::new(""), ui_font(font, 11.0), TextColor(rgb(text_muted())), PASS_THROUGH))
         .id();
-    renzora_ember::reactive::tracked::bind_text(commands, label, |w| {
+    renzora_ui::reactive::tracked::bind_text(commands, label, |w| {
         let name = w
             .get_resource::<renzora_project_api::CurrentProject>()
             .map(|p| p.config.name.clone())
@@ -152,7 +152,7 @@ fn session_button(
             BackgroundColor(SESSION_BUTTON_FILL),
             UiInteraction::default(),
             which,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("play-session-button"),
         ))
         .id();
@@ -169,7 +169,7 @@ fn session_button(
     commands.entity(btn).add_children(&[g, label]);
     // Darker than the bar, so the two buttons read as solid controls set into
     // it; hover lifts them a little, a press a little more.
-    renzora_ember::reactive::tracked::bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
+    renzora_ui::reactive::tracked::bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
         Some(UiInteraction::Pressed) => Color::srgba(0.0, 0.0, 0.0, 0.25),
         Some(UiInteraction::Hovered) => Color::srgba(0.0, 0.0, 0.0, 0.40),
         _ => SESSION_BUTTON_FILL,
@@ -229,12 +229,12 @@ pub(crate) fn finish_restart(
 #[allow(clippy::type_complexity)]
 pub(crate) fn hide_chrome(
     focus: Res<PlayFocus>,
-    mut tab_bars: Query<&mut Node, (With<renzora_ember::dock::components::DockTabBar>, Without<crate::status_bar::ChromeBar>)>,
-    mut bars: Query<(&mut Node, &crate::status_bar::ChromeBar), Without<renzora_ember::dock::components::DockTabBar>>,
+    mut tab_bars: Query<&mut Node, (With<renzora_ui::dock::components::DockTabBar>, Without<crate::status_bar::ChromeBar>)>,
+    mut bars: Query<(&mut Node, &crate::status_bar::ChromeBar), Without<renzora_ui::dock::components::DockTabBar>>,
     mut named: Query<
         (Entity, &Name, &mut Node),
         (
-            Without<renzora_ember::dock::components::DockTabBar>,
+            Without<renzora_ui::dock::components::DockTabBar>,
             Without<crate::status_bar::ChromeBar>,
             Without<PlaySessionBar>,
         ),
@@ -243,7 +243,7 @@ pub(crate) fn hide_chrome(
         &mut Node,
         (
             With<PlaySessionBar>,
-            Without<renzora_ember::dock::components::DockTabBar>,
+            Without<renzora_ui::dock::components::DockTabBar>,
             Without<crate::status_bar::ChromeBar>,
         ),
     >,
@@ -496,7 +496,7 @@ pub(crate) fn play_focus(world: &mut World) {
         // because the rebuild below spawns them anew. The bottom panel is a
         // separate tree with its own flag, so without this it reopened with
         // its contents and no tabs.
-        if let Some(mut fixed) = world.get_resource_mut::<renzora_ember::dock::FixedDock>() {
+        if let Some(mut fixed) = world.get_resource_mut::<renzora_ui::dock::FixedDock>() {
             fixed.dirty = true;
         }
     }

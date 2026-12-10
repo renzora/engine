@@ -769,7 +769,7 @@ impl Host {
         }
         for local in &d.module_features {
             // A module feature is crate-local; find whichever host feature
-            // forwards it (`game_ui = ["renzora_ember/game_ui"]`).
+            // forwards it (`game_ui = ["renzora_ui/game_ui"]`).
             if let Some(f) = features.forwarding(&d.pkg, local) {
                 if !out.contains(&f) {
                     out.push(f);

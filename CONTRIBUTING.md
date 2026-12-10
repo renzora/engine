@@ -209,7 +209,7 @@ Per-crate tests link and run natively, which is an order of magnitude faster tha
 
 ```bash
 cargo test --profile dist -p renzora_physics
-cargo test --profile dist -p renzora_ember parse_templates
+cargo test --profile dist -p renzora_ui parse_templates
 ```
 
 To reproduce CI exactly — same rustc, same libs, same exclusions — run it in the container via the CLI:
@@ -227,7 +227,7 @@ CI runs `cargo test` and `cargo clippy -D warnings` inside the shared base image
 ### Writing Tests
 
 - Place unit tests in a `#[cfg(test)] mod tests` block within the source file
-- Cross-crate tests go in `crates/<crate>/tests/*.rs` (see `renzora_ember`, `renzora_inspector`, `renzora_net`, `renzora_physics`, `renzora_native_plugin` for real examples)
+- Cross-crate tests go in `crates/<crate>/tests/*.rs` (see `renzora_ui`, `renzora_inspector`, `renzora_net`, `renzora_physics`, `renzora_native_plugin` for real examples)
 - Build a `MinimalPlugins` app and call `app.update()` to test systems headlessly — nothing in the suite needs a GPU or a window
 - Focus on logic, serialization round-trips, and edge cases
 

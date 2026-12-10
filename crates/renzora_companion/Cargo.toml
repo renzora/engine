@@ -16,7 +16,7 @@ renzora_diagnostics_api = { path = "../api/renzora_diagnostics_api" }
 renzora_platform_api = { path = "../api/renzora_platform_api" }
 # The palette only, for now: the companion's window is drawn in the editor's
 # colours. Its panels move onto ember's widgets with the profiler.
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 # The profiler's stream format and frame types; the companion is its reader.
 renzora_profiler = { path = "../renzora_profiler" }
 # The protocol with the editor, re-exported as `protocol`.

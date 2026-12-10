@@ -26,7 +26,7 @@ const SHOWN_BY: [&str; 2] = ["studio_preview", crate::stage::STAGE_PANEL];
 /// active dock tree. All expensive studio-preview work (camera rendering,
 /// model cloning, skeleton drawing, etc.) is gated on this so other layouts
 /// don't pay for it.
-pub fn studio_preview_panel_mounted(dock: Option<Res<renzora_ember::dock::Dock>>) -> bool {
+pub fn studio_preview_panel_mounted(dock: Option<Res<renzora_ui::dock::Dock>>) -> bool {
     dock.is_some_and(|d| SHOWN_BY.iter().any(|p| d.tree.contains_panel(p)))
 }
 
@@ -37,9 +37,9 @@ pub fn studio_preview_panel_mounted(dock: Option<Res<renzora_ember::dock::Dock>>
 /// gone, so a close transition is still caught; once they are all clear it
 /// would change nothing, and is skipped.
 pub fn studio_preview_activation_pending(
-    dock: Option<Res<renzora_ember::dock::Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
-    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
+    fixed: Option<Res<renzora_ui::dock::FixedDock>>,
+    wins: Option<Res<renzora_ui::dock::DockWindows>>,
     cameras: Query<&Camera, With<StudioPreviewCamera>>,
     models: Query<(), With<StudioPreviewModel>>,
     tracker: Res<StudioPreviewTracker>,
@@ -48,7 +48,7 @@ pub fn studio_preview_activation_pending(
     mounted
         || SHOWN_BY
             .iter()
-            .any(|p| renzora_ember::dock::panel_visible_anywhere(p, dock.as_deref(), fixed.as_deref(), wins.as_deref()))
+            .any(|p| renzora_ui::dock::panel_visible_anywhere(p, dock.as_deref(), fixed.as_deref(), wins.as_deref()))
         || cameras.iter().any(|c| c.is_active)
         || !models.is_empty()
         || tracker.source_entity.is_some()
@@ -59,9 +59,9 @@ pub fn studio_preview_activation_pending(
 /// [`studio_preview_activation_pending`] so close transitions are always
 /// caught but an editor without the panel does not start it every frame.
 pub fn sync_studio_preview_activation(
-    dock: Option<Res<renzora_ember::dock::Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
-    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
+    fixed: Option<Res<renzora_ui::dock::FixedDock>>,
+    wins: Option<Res<renzora_ui::dock::DockWindows>>,
     mut camera_q: Query<&mut Camera, With<StudioPreviewCamera>>,
     preview_q: Query<Entity, With<StudioPreviewModel>>,
     mut tracker: ResMut<StudioPreviewTracker>,
@@ -73,7 +73,7 @@ pub fn sync_studio_preview_activation(
     // shadowed scene behind whatever tab was in front of it.
     let visible = SHOWN_BY
         .iter()
-        .any(|p| renzora_ember::dock::panel_visible_anywhere(p, dock.as_deref(), fixed.as_deref(), wins.as_deref()));
+        .any(|p| renzora_ui::dock::panel_visible_anywhere(p, dock.as_deref(), fixed.as_deref(), wins.as_deref()));
     for mut camera in camera_q.iter_mut() {
         if camera.is_active != visible {
             camera.is_active = visible;
@@ -811,7 +811,7 @@ pub fn draw_preview_skeleton(
     parent_q: Query<&ChildOf>,
     target_q: Query<(), With<AnimationTargetId>>,
     global_transforms: Query<&GlobalTransform>,
-    dock: Option<Res<renzora_ember::dock::Dock>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
 ) {
     // The stage draws its own skeleton, coloured by side and pickable.
     if !settings.show_skeleton || dock.is_some_and(|d| d.tree.contains_panel(crate::stage::STAGE_PANEL)) {

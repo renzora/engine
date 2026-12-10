@@ -18,13 +18,13 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{button, section, segmented, spin_slider, toggle_switch};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{button, section, segmented, spin_slider, toggle_switch};
+use renzora_ui::UiInteraction;
 
 use super::clone::StageRig;
 use super::poses::{apply_pose, delete_pose, save_pose, PoseLibrary};
@@ -207,7 +207,7 @@ fn skin_tools(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let weights = column(commands);
     let w_hint = note(commands, fonts, "Weights every vertex by how close it is to each bone. Smooth blends across the mesh; Sharp keeps hard edges between bones.");
     let method = skin_choice(commands, fonts, &["Smooth", "Sharp"], |s| s.method, |s, i| s.method = i);
-    let auto = renzora_ember::widgets::accent_button(commands, fonts, accent(), "Auto Weights");
+    let auto = renzora_ui::widgets::accent_button(commands, fonts, accent(), "Auto Weights");
     commands.entity(auto).entry::<Node>().and_modify(|mut n| n.width = Val::Percent(100.0));
     on_click(commands, auto, skin::auto_weights);
     commands.entity(weights).add_children(&[w_hint, method, auto]);
@@ -268,7 +268,7 @@ fn skin_tools(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         "Click a part to select the whole piece (a tooth, an eye, a buckle); drag to box-select through the model. Shift adds, Ctrl takes away. Then give the selection to the bone picked below.",
     );
     let s_count = note(commands, fonts, "");
-    renzora_ember::reactive::tracked::bind_text(commands, s_count, |w| {
+    renzora_ui::reactive::tracked::bind_text(commands, s_count, |w| {
         let n = w.get_resource::<SkinEdit>().map(super::skin_select::count).unwrap_or(0);
         if n == 0 { "Nothing selected.".to_string() } else { format!("{n} vertices selected.") }
     });
@@ -278,7 +278,7 @@ fn skin_tools(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let inv = action(commands, fonts, "Invert", super::skin_select::invert);
     let grow = action(commands, fonts, "Grow", super::skin_select::grow);
     commands.entity(pick).add_children(&[all, none_b, inv, grow]);
-    let rigid = renzora_ember::widgets::accent_button(commands, fonts, accent(), "Bind Rigidly to Bone");
+    let rigid = renzora_ui::widgets::accent_button(commands, fonts, accent(), "Bind Rigidly to Bone");
     commands.entity(rigid).entry::<Node>().and_modify(|mut n| n.width = Val::Percent(100.0));
     on_click(commands, rigid, super::skin_select::bind_rigidly);
     let value = skin_slider(commands, fonts, "Weight", 0.0, 1.0, |s| s.set_value, |s, v| s.set_value = v);
@@ -326,7 +326,7 @@ fn paint_bone_snapshot(w: &Rx) -> KeyedSnapshot {
                     Node { width: Val::Percent(100.0), height: Val::Px(22.0), align_items: AlignItems::Center, padding: UiRect::horizontal(Val::Px(6.0)), border_radius: BorderRadius::all(Val::Px(4.0)), ..default() },
                     BackgroundColor(if on { rgb(accent()).with_alpha(0.28) } else { Color::NONE }),
                     UiInteraction::default(),
-                    renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                    renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
                 ))
                 .id();
             let t = c.spawn((Text::new(short_name(&name)), ui_font(&f.ui, 12.0), TextColor(rgb(text_primary())))).id();
@@ -362,9 +362,9 @@ fn pose_library(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let col = column(commands);
     let hint = note(commands, fonts, "Save the pose on the stage, and put it back on any frame with a click. Applies to the selected bones, or all.");
     let r = row(commands);
-    let name = renzora_ember::widgets::text_input(commands, &fonts.ui, "Pose name", "");
+    let name = renzora_ui::widgets::text_input(commands, &fonts.ui, "Pose name", "");
     commands.entity(name).entry::<Node>().and_modify(|mut n| n.flex_grow = 1.0);
-    renzora_ember::widgets::bind_text_input(
+    renzora_ui::widgets::bind_text_input(
         commands,
         name,
         |w: &Rx| w.get_resource::<PoseLibrary>().map(|l| l.name.clone()).unwrap_or_default(),
@@ -565,7 +565,7 @@ fn skin_inspector(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         }
     });
     let r2 = row(commands);
-    let save_b = renzora_ember::widgets::accent_button(commands, fonts, accent(), "Save Weights");
+    let save_b = renzora_ui::widgets::accent_button(commands, fonts, accent(), "Save Weights");
     on_click(commands, save_b, skin::save);
     let revert = action(commands, fonts, "Revert", skin::revert);
     commands.entity(r2).add_children(&[save_b, revert]);

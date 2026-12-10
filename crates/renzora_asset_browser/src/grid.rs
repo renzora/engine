@@ -14,13 +14,13 @@ use std::path::{Path, PathBuf};
 use bevy::picking::Pickable;
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_bg, bind_with};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::{rgb, text_muted, text_primary};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::widgets::text_input;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_bg, bind_with};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::{rgb, text_muted, text_primary};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::widgets::text_input;
+use renzora_ui::UiInteraction;
 
 use crate::drag_drop::drop_target_tint;
 use crate::ops::{asset_type_info, folder_color, icon_for};
@@ -440,7 +440,7 @@ fn list_row(commands: &mut Commands, fonts: &EmberFonts, entry: &Entry, fav: boo
             w.get::<UiInteraction>(row),
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed)
         );
-        let st = &w.resource::<renzora_ember::style::Theme>().asset_tile;
+        let st = &w.resource::<renzora_ui::style::Theme>().asset_tile;
         if selected {
             st.card_selected.color()
         } else if hovered {
@@ -533,7 +533,7 @@ fn tile(commands: &mut Commands, fonts: &EmberFonts, entry: &Entry, zoom: f32, f
                 ..default()
             },
             BackgroundColor(Color::NONE),
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
             UiInteraction::default(),
             AssetTile {
                 path: entry.path.clone(),
@@ -556,7 +556,7 @@ fn tile(commands: &mut Commands, fonts: &EmberFonts, entry: &Entry, zoom: f32, f
             w.get::<UiInteraction>(col),
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed)
         );
-        let st = &w.resource::<renzora_ember::style::Theme>().asset_tile;
+        let st = &w.resource::<renzora_ui::style::Theme>().asset_tile;
         if selected {
             st.card_selected.color()
         } else if hovered {
@@ -577,7 +577,7 @@ fn tile(commands: &mut Commands, fonts: &EmberFonts, entry: &Entry, zoom: f32, f
         },
         move |w, e, selected: &bool| {
             let (sel, norm) = {
-                let st = &w.resource::<renzora_ember::style::Theme>().asset_tile;
+                let st = &w.resource::<renzora_ui::style::Theme>().asset_tile;
                 (st.border_selected.color(), st.border.color())
             };
             if let Some(mut bc) = w.get_mut::<BorderColor>(e) {
@@ -598,11 +598,11 @@ fn tile(commands: &mut Commands, fonts: &EmberFonts, entry: &Entry, zoom: f32, f
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::popup_bg())),
+            BackgroundColor(rgb(renzora_ui::theme::popup_bg())),
         ))
         .id();
     bind_bg(commands, thumb, |w| {
-        w.resource::<renzora_ember::style::Theme>().asset_tile.thumb_bg.color()
+        w.resource::<renzora_ui::style::Theme>().asset_tile.thumb_bg.color()
     });
     let icon = icon_text(commands, &fonts.phosphor, icon_for(&entry.path, is_dir), type_color, icon_sz);
     commands.entity(thumb).add_child(icon);
@@ -610,8 +610,8 @@ fn tile(commands: &mut Commands, fonts: &EmberFonts, entry: &Entry, zoom: f32, f
     // Star badge on favorited assets.
     if fav {
         let star = icon_text(commands, &fonts.phosphor, "star", (255, 200, 70), 12.0);
-        renzora_ember::reactive::tracked::bind_text_color(commands, star, |w| {
-            w.resource::<renzora_ember::style::Theme>().asset_tile.star.color()
+        renzora_ui::reactive::tracked::bind_text_color(commands, star, |w| {
+            w.resource::<renzora_ui::style::Theme>().asset_tile.star.color()
         });
         commands.entity(star).insert(Node {
             position_type: PositionType::Absolute,
@@ -865,7 +865,7 @@ fn tile(commands: &mut Commands, fonts: &EmberFonts, entry: &Entry, zoom: f32, f
         .spawn((
             Text::new(type_label),
             ui_font(&fonts.ui, 9.0),
-            TextColor(rgb(renzora_ember::theme::text_muted())),
+            TextColor(rgb(renzora_ui::theme::text_muted())),
             bevy::text::TextLayout::no_wrap(),
             Node {
                 overflow: Overflow::clip(),

@@ -15,7 +15,7 @@
 //! ## Why this lives in the contract crate
 //!
 //! Because a plugin has to be able to declare script functions too, and a
-//! plugin reaches exactly three crates: `bevy`, `renzora` and `renzora_ember`.
+//! plugin reaches exactly three crates: `bevy`, `renzora` and `renzora_ui`.
 //! While this lived in `renzora_scripting` it was unreachable from `plugins/`,
 //! so the one mechanism designed to let any crate extend the script API was
 //! open only to crates compiled into the engine. `renzora_scripting` re-exports

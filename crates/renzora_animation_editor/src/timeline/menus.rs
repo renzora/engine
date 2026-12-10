@@ -9,19 +9,19 @@
 
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_animation::{AnimClipSlot, AnimatorComponent, AnimatorState};
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_text_color};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_text_color};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     drag_value, menu_item, menu_sep, screen_menu, screen_menu_parts, text_input, trigger_rect, DragRange,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::{AnimEditorAction, AnimEditorBridge, AnimationEditorState};
 
@@ -122,7 +122,7 @@ fn spawn_new_clip_card(world: &mut World, at: Vec2) {
         let field = text_input(&mut commands, &fonts.ui, &renzora_lang_api::t_or("timeline.clip_name", "Clip name"), "");
         commands.entity(field).insert((
             NewClipNameField,
-            Node { flex_grow: 1.0, min_width: Val::Px(0.0), height: Val::Px(26.0), padding: UiRect::axes(Val::Px(renzora_ember::widgets::PAD_X), Val::Px(1.0)), align_items: AlignItems::Center, border: UiRect::all(Val::Px(1.0)), border_radius: BorderRadius::all(Val::Px(6.0)), ..default() },
+            Node { flex_grow: 1.0, min_width: Val::Px(0.0), height: Val::Px(26.0), padding: UiRect::axes(Val::Px(renzora_ui::widgets::PAD_X), Val::Px(1.0)), align_items: AlignItems::Center, border: UiRect::all(Val::Px(1.0)), border_radius: BorderRadius::all(Val::Px(6.0)), ..default() },
         ));
         let create = solid_button(&mut commands, &fonts, &renzora_lang_api::t_or("timeline.create", "Create"), NewClipBtn);
         commands.entity(row).add_children(&[field, create]);
@@ -156,7 +156,7 @@ fn spawn_rename_clip_card(world: &mut World, at: Vec2, current: &str) {
         let field = text_input(&mut commands, &fonts.ui, &renzora_lang_api::t_or("timeline.clip_name", "Clip name"), current);
         commands.entity(field).insert((
             RenameClipField(current.to_string()),
-            Node { flex_grow: 1.0, min_width: Val::Px(0.0), height: Val::Px(26.0), padding: UiRect::axes(Val::Px(renzora_ember::widgets::PAD_X), Val::Px(1.0)), align_items: AlignItems::Center, border: UiRect::all(Val::Px(1.0)), border_radius: BorderRadius::all(Val::Px(6.0)), ..default() },
+            Node { flex_grow: 1.0, min_width: Val::Px(0.0), height: Val::Px(26.0), padding: UiRect::axes(Val::Px(renzora_ui::widgets::PAD_X), Val::Px(1.0)), align_items: AlignItems::Center, border: UiRect::all(Val::Px(1.0)), border_radius: BorderRadius::all(Val::Px(6.0)), ..default() },
         ));
         let rename = solid_button(&mut commands, &fonts, &renzora_lang_api::t_or("timeline.rename", "Rename"), RenameClipBtn);
         commands.entity(row).add_children(&[field, rename]);
@@ -167,7 +167,7 @@ fn spawn_rename_clip_card(world: &mut World, at: Vec2, current: &str) {
 
 pub(super) fn rename_clip_click(
     q: Query<&UiInteraction, (With<RenameClipBtn>, Changed<UiInteraction>)>,
-    field: Query<(&renzora_ember::widgets::EmberTextInput, &RenameClipField)>,
+    field: Query<(&renzora_ui::widgets::EmberTextInput, &RenameClipField)>,
     cmds: Option<Res<EditorCommands>>,
 ) {
     let Some(cmds) = cmds else { return };
@@ -348,7 +348,7 @@ pub(super) fn overflow_open(
     let ev_field = text_input(&mut commands, &fonts.ui, "event", "");
     commands.entity(ev_field).insert((
         MarkerNameField,
-        Node { flex_grow: 1.0, min_width: Val::Px(0.0), height: Val::Px(24.0), padding: UiRect::axes(Val::Px(renzora_ember::widgets::PAD_X), Val::Px(1.0)), align_items: AlignItems::Center, border: UiRect::all(Val::Px(1.0)), border_radius: BorderRadius::all(Val::Px(5.0)), ..default() },
+        Node { flex_grow: 1.0, min_width: Val::Px(0.0), height: Val::Px(24.0), padding: UiRect::axes(Val::Px(renzora_ui::widgets::PAD_X), Val::Px(1.0)), align_items: AlignItems::Center, border: UiRect::all(Val::Px(1.0)), border_radius: BorderRadius::all(Val::Px(5.0)), ..default() },
     ));
     let ev_btn = ghost_button(&mut commands, &fonts, "flag", &renzora_lang_api::t_or("timeline.add_event", "Add at playhead"), AddMarkerBtn);
     commands.entity(ev_row).add_children(&[ev_field, ev_btn]);
@@ -374,7 +374,7 @@ pub(super) fn overflow_open(
 
     // Row height: three presets (Alt+wheel steps between them and beyond).
     let rows_row = labeled_row(&mut commands, &fonts, &renzora_lang_api::t_or("timeline.row_height", "Row height"));
-    commands.entity(rows_row).insert(renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or(
+    commands.entity(rows_row).insert(renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or(
         "timeline.row_height_tip",
         "Alt+wheel over the timeline also changes it",
     )));

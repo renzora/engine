@@ -121,7 +121,7 @@ impl Plugin for EngineEditorPlugin {
         // Streaming debug panel — snapshot refresh only while the panel is the
         // active tab (hidden panel costs nothing), throttled to 4 Hz.
         {
-            use renzora_ember::panel::RegisterPanelContent;
+            use renzora_ui::panel::RegisterPanelContent;
             app.init_resource::<streaming_panel::StreamingDebugSnapshot>()
                 .register_panel_content("streaming_debug", true, streaming_panel::build)
                 // `systems` applies `panel_active("streaming_debug")` itself — the

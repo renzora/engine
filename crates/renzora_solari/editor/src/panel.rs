@@ -11,12 +11,12 @@ use bevy::prelude::*;
 use bevy::solari::realtime::HISTOGRAM_BINS;
 
 use renzora_solari_api::{SolariDebugMode, SolariDiagnostics, SolariDiagnosticsRequest, SolariFrameStats};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, bind_text_color, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{button, collapsible, dropdown, line_chart_live, slider_ranged, toggle_switch, ChartStyle};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, bind_text_color, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{button, collapsible, dropdown, line_chart_live, slider_ranged, toggle_switch, ChartStyle};
+use renzora_ui::UiInteraction;
 
 pub(crate) const PANEL: &str = "solari_debug";
 

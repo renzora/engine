@@ -2,7 +2,7 @@
 
 How ember keeps UI in step with the world without rebuilding it: bindings, keyed lists, dependency tracking, and the rules that keep them correct and cheap.
 
-The code is `crates/renzora_ember/src/reactive/` (`mod.rs` for the drivers, `rx.rs` for the tracker, `tracked.rs` for the constructors) and `crates/renzora_ember/src/virtual_scroll.rs`.
+The code is `crates/renzora_ui/src/reactive/` (`mod.rs` for the drivers, `rx.rs` for the tracker, `tracked.rs` for the constructors) and `crates/renzora_ui/src/virtual_scroll.rs`.
 
 ## The model
 
@@ -20,7 +20,7 @@ The value diff matters even with the gate in front of it. Bevy's change detectio
 
 ## Bindings
 
-Import the constructors from `renzora_ember::reactive::tracked`. Each takes the target entity and a closure over `&Rx`:
+Import the constructors from `renzora_ui::reactive::tracked`. Each takes the target entity and a closure over `&Rx`:
 
 | Constructor | Closure returns | Writes |
 |---|---|---|
@@ -32,7 +32,7 @@ Import the constructors from `renzora_ember::reactive::tracked`. Each takes the 
 | `bind_2way(commands, e, get, set)` | `T` | the widget's `Bound<T>`, and state through `set` on a user edit |
 
 ```rust
-use renzora_ember::reactive::tracked::{bind_display, bind_text};
+use renzora_ui::reactive::tracked::{bind_display, bind_text};
 
 bind_text(commands, label, |rx| {
     let stats = rx.resource::<MyStats>();
@@ -45,7 +45,7 @@ bind_display(commands, warning_row, |rx| rx.resource::<MyStats>().over_budget);
 
 Bindings are registered through `commands` and installed when the commands apply. A binding is dropped when its target entity despawns.
 
-The same constructors exist untracked in `renzora_ember::reactive` (closures over `&World`). They work, and they run every frame. Nothing in the workspace uses them for bindings any more; reach for `tracked`.
+The same constructors exist untracked in `renzora_ui::reactive` (closures over `&World`). They work, and they run every frame. Nothing in the workspace uses them for bindings any more; reach for `tracked`.
 
 ### `Rx`: the tracking accessor
 
@@ -101,8 +101,8 @@ The gate reads change ticks, so a write that bypasses them is invisible to every
 A keyed list (`<For>` in Solid) owns the children of one container. Its snapshot returns one `(key, content hash)` per row in display order, plus a builder for row `i`:
 
 ```rust
-use renzora_ember::reactive::tracked::keyed_list;
-use renzora_ember::reactive::KeyedSnapshot;
+use renzora_ui::reactive::tracked::keyed_list;
+use renzora_ui::reactive::KeyedSnapshot;
 
 keyed_list(commands, list, |rx| {
     let names: Vec<String> = rx.resource::<MyItems>().names.clone();
@@ -119,7 +119,7 @@ keyed_list(commands, list, |rx| {
     KeyedSnapshot {
         items,
         build: Box::new(move |c, fonts, i| {
-            c.spawn((Text::new(names[i].clone()), renzora_ember::font::ui_font(&fonts.ui, 12.0)))
+            c.spawn((Text::new(names[i].clone()), renzora_ui::font::ui_font(&fonts.ui, 12.0)))
                 .id()
         }),
     }
@@ -134,7 +134,7 @@ A `keyed_list` registered from inside a row builder works: registrations are sta
 
 ### Virtualized lists
 
-A keyed list builds every row it is given. For a list longer than the screen, use `renzora_ember::virtual_scroll::virtual_scroll(commands, container, overscan, snapshot)` with the same full-list snapshot. Only rows in (or `overscan` rows beyond) the viewport are built, and two spacers stand in for the rest so the scroll height stays right. It measures row height and column count from the laid-out children each frame, so it adapts to zoom, wrapping and DPI with no per-panel constants. The Hierarchy and the asset browser use it.
+A keyed list builds every row it is given. For a list longer than the screen, use `renzora_ui::virtual_scroll::virtual_scroll(commands, container, overscan, snapshot)` with the same full-list snapshot. Only rows in (or `overscan` rows beyond) the viewport are built, and two spacers stand in for the rest so the scroll height stays right. It measures row height and column count from the laid-out children each frame, so it adapts to zoom, wrapping and DPI with no per-panel constants. The Hierarchy and the asset browser use it.
 
 `virtual_scroll_versioned(commands, container, overscan, version, snapshot)` also skips the snapshot on frames where `version` and the scroll window are unchanged. Choose a version that changes when the rendered row content changes and no more often: the material picker hashes each row's path and selection state but not its thumbnail handle, since thumbnails stream in and would invalidate the list nearly every frame of a load.
 
@@ -155,7 +155,7 @@ Liveness goes first because only the closure itself can report a dead target, an
 
 ### Raw reactions
 
-`renzora_ember::reactive::react(commands, f)` runs an `FnMut(&mut World) -> bool` every frame until it returns `false`. It has no target, so it is never parked and its cost is reported against no name. `react_anchored(commands, anchor, f)` ties it to an entity: it is dropped when the anchor despawns and parked when the anchor is collapsed. Use the anchored form for anything that belongs to a widget (text inputs and colour pickers do). Do not anchor work that must keep running while its panel is hidden, such as export progress.
+`renzora_ui::reactive::react(commands, f)` runs an `FnMut(&mut World) -> bool` every frame until it returns `false`. It has no target, so it is never parked and its cost is reported against no name. `react_anchored(commands, anchor, f)` ties it to an entity: it is dropped when the anchor despawns and parked when the anchor is collapsed. Use the anchored form for anything that belongs to a widget (text inputs and colour pickers do). Do not anchor work that must keep running while its panel is hidden, such as export progress.
 
 ## Layout churn
 
@@ -174,7 +174,7 @@ Start the editor with `RENZORA_UI_CHURN=1` and once a second the Console (catego
 [ui-churn]   chrome: text re-measured, 0.1/frame, e.g. 812v0 "54 FPS (18.4ms)"
 ```
 
-`chrome` is everything outside a dock panel. An idle editor should show only the status bar's text a few times a second; anything at one change a frame or more while nothing moves is a bug of the kinds above. The probe only reads change ticks, so it adds no changes of its own, and it costs nothing when the variable is unset (`crates/renzora_ember/src/ui_churn.rs`).
+`chrome` is everything outside a dock panel. An idle editor should show only the status bar's text a few times a second; anything at one change a frame or more while nothing moves is a bug of the kinds above. The probe only reads change ticks, so it adds no changes of its own, and it costs nothing when the variable is unset (`crates/renzora_ui/src/ui_churn.rs`).
 
 The same variable prints `[ui-bindings]` lines: how many bindings were walked, skipped by the gate, run, changed and parked; what closures and keyed lists cost; why the bindings that ran were not skipped (untracked, nothing recorded, or the first dependency that changed); and the most expensive and most frequently changing bindings. A tracked binding that runs every frame without changing a value usually reads a resource some system takes as `ResMut` and writes through every frame.
 
@@ -205,5 +205,5 @@ Start the editor (or a bench run) with `RENZORA_UI_OVERDRAW=<file>` and every tw
 Measured in release, the dependency gate skips about 98% of bindings and saves about 91% of their cost. But 900 typical bindings cost about 0.23 ms a frame to begin with, so the bindings layer is rarely what makes the editor slow. Check `RENZORA_UI_CHURN` and the profiler first: layout churn and rebuild spikes (a panel that respawns its whole content) are far more often the cause. Always measure this in release; a debug build exaggerates the closures and hides the gate's own cost.
 
 ```sh
-cargo test --profile dist -p renzora_ember --lib reactive::bench -- --nocapture --ignored
+cargo test --profile dist -p renzora_ui --lib reactive::bench -- --nocapture --ignored
 ```

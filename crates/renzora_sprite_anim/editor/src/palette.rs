@@ -12,10 +12,10 @@ use bevy::prelude::*;
 use bevy::ui::{ComputedNode, ScrollPosition};
 
 use renzora_project_api::SplashState;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::theme::{accent, rgb};
-use renzora_ember::widgets::{EmberScroll, ScrollThumb, ScrollbarBusy};
-use renzora_ember::{UiCursor, UiInteraction};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::theme::{accent, rgb};
+use renzora_ui::widgets::{EmberScroll, ScrollThumb, ScrollbarBusy};
+use renzora_ui::{UiCursor, UiInteraction};
 
 use crate::panel::{GridLine, SelCellMark, SheetImageNode, ZoomInBtn, ZoomOutBtn};
 use crate::{CurrentSheet, SheetGrid, SheetSelection, SheetZoom};
@@ -29,13 +29,13 @@ pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
         (
-            zoom_step_buttons.in_set(renzora_ember::UiInteractionReactions),
+            zoom_step_buttons.in_set(renzora_ui::UiInteractionReactions),
             // Reads wheel and motion messages: left ungated.
             zoom_pan_sheet,
             // Work only on the panel's own sheet image, which exists only while
             // the panel is shown; their `Local`s are caches keyed by that image.
             (apply_sheet_zoom, sync_grid_overlay, update_cell_marks)
-                .run_if(renzora_ember::dock::panel_active("sprite_anim")),
+                .run_if(renzora_ui::dock::panel_active("sprite_anim")),
             // Holds a drag anchor that has to see the button come up.
             select_cells_from_sheet,
         )

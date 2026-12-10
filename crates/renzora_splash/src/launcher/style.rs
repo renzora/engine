@@ -19,8 +19,8 @@ use bevy::ui::{BackgroundGradient, ColorStop, Gradient, LinearGradient};
 pub use super::fields::BareField;
 pub use super::pager::{paged, scrolled};
 
-use renzora_ember::reactive::Rx;
-use renzora_ember::UiInteraction;
+use renzora_ui::reactive::Rx;
+use renzora_ui::UiInteraction;
 
 // ── Palette ──────────────────────────────────────────────────────────────────
 
@@ -166,7 +166,7 @@ pub(crate) fn load_faces(mut fonts: ResMut<Assets<Font>>) {
 /// which draws thousands of labels and must keep them on a handful of sizes;
 /// the launcher draws a few dozen, and the design's 13 / 15 / 20 / 28 / 44 are
 /// what make its hierarchy read. Snapped, 15 and 13 became the same size.
-pub fn font(fonts: &renzora_ember::font::EmberFonts, face: Face, px: f32) -> TextFont {
+pub fn font(fonts: &renzora_ui::font::EmberFonts, face: Face, px: f32) -> TextFont {
     let source = match face {
         Face::Regular => fonts.ui.clone(),
         Face::Mono => fonts.mono.clone(),
@@ -176,7 +176,7 @@ pub fn font(fonts: &renzora_ember::font::EmberFonts, face: Face, px: f32) -> Tex
     };
     TextFont {
         font: source,
-        font_size: bevy::text::FontSize::Px(px * renzora_ember::font::ui_font_scale()),
+        font_size: bevy::text::FontSize::Px(px * renzora_ui::font::ui_font_scale()),
         ..default()
     }
 }
@@ -184,7 +184,7 @@ pub fn font(fonts: &renzora_ember::font::EmberFonts, face: Face, px: f32) -> Tex
 /// A text node: the common case, so a page reads as a list of words.
 pub fn label(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     s: impl Into<String>,
     face: Face,
     px: f32,
@@ -195,7 +195,7 @@ pub fn label(
             Text::new(s.into()),
             font(fonts, face, px),
             TextColor(color),
-            renzora_ember::interaction::PASS_THROUGH,
+            renzora_ui::interaction::PASS_THROUGH,
         ))
         .id()
 }
@@ -299,11 +299,11 @@ pub fn elide(s: &str, max: usize) -> String {
 /// "All releases" link).
 pub fn page_header(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     caption_text: &str,
     title: &str,
 ) -> (Entity, Entity) {
-    use renzora_ember::interaction::PASS_THROUGH;
+    use renzora_ui::interaction::PASS_THROUGH;
 
     let row = commands
         .spawn((
@@ -353,11 +353,11 @@ pub fn page_header(
 /// once broke over two lines with the name on its own.
 pub fn heading(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     light: &str,
     bold: Option<&str>,
 ) -> Entity {
-    use renzora_ember::interaction::PASS_THROUGH;
+    use renzora_ui::interaction::PASS_THROUGH;
     let h = commands
         .spawn((
             Text::new(light.to_string()),
@@ -382,7 +382,7 @@ pub fn heading(
 
 /// An uppercase, letter-spaced caption above a heading, as the date sits over
 /// the greeting.
-pub fn caption(commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, s: &str) -> Entity {
+pub fn caption(commands: &mut Commands, fonts: &renzora_ui::font::EmberFonts, s: &str) -> Entity {
     let e = label(commands, fonts, s.to_uppercase(), Face::Regular, 13.0, text_muted());
     commands.entity(e).insert(bevy::text::LetterSpacing::Px(1.8));
     e
@@ -391,12 +391,12 @@ pub fn caption(commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts,
 /// A small rounded tag: "3D", "Free", "Nightly", "feat".
 pub fn chip(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     s: &str,
     fg: Color,
     bg: Color,
 ) -> Entity {
-    use renzora_ember::interaction::PASS_THROUGH;
+    use renzora_ui::interaction::PASS_THROUGH;
     let chip = commands
         .spawn((
             Node {
@@ -420,7 +420,7 @@ pub fn chip(
 /// node; give it a marker.
 pub fn text_link(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     icon: Option<&str>,
     s: &str,
 ) -> Entity {
@@ -430,7 +430,7 @@ pub fn text_link(
 /// [`text_link`] at a size and in colours of its own.
 pub fn link_in(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     icon: Option<&str>,
     s: &str,
     px: f32,
@@ -438,10 +438,10 @@ pub fn link_in(
     hover: Color,
 ) -> Entity {
     use bevy::window::SystemCursorIcon;
-    use renzora_ember::cursor_icon::HoverCursor;
-    use renzora_ember::font::icon_text;
-    use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-    use renzora_ember::reactive::tracked::bind_text_color;
+    use renzora_ui::cursor_icon::HoverCursor;
+    use renzora_ui::font::icon_text;
+    use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+    use renzora_ui::reactive::tracked::bind_text_color;
 
     let link = commands
         .spawn((
@@ -476,7 +476,7 @@ pub use crate::waves::Frosted;
 
 /// A glass card: the frosted panel every page's content sits in.
 pub fn glass_card(commands: &mut Commands) -> Entity {
-    use renzora_ember::interaction::PASS_THROUGH;
+    use renzora_ui::interaction::PASS_THROUGH;
     commands
         .spawn((
             Node {
@@ -499,16 +499,16 @@ pub fn glass_card(commands: &mut Commands) -> Entity {
 /// text; otherwise an outline on glass. Returns the button; give it a marker.
 pub fn pill_button(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     icon: Option<&str>,
     label: &str,
     primary: bool,
 ) -> Entity {
     use bevy::window::SystemCursorIcon;
-    use renzora_ember::cursor_icon::HoverCursor;
-    use renzora_ember::font::icon_text;
-    use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-    use renzora_ember::reactive::tracked::bind_bg;
+    use renzora_ui::cursor_icon::HoverCursor;
+    use renzora_ui::font::icon_text;
+    use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+    use renzora_ui::reactive::tracked::bind_bg;
 
     let btn = commands
         .spawn((
@@ -567,15 +567,15 @@ pub fn pill_button(
 /// under the pointer. Returns the button; give it a marker.
 pub fn accent_button(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     icon: Option<&str>,
     label: &str,
 ) -> Entity {
     use bevy::window::SystemCursorIcon;
-    use renzora_ember::cursor_icon::HoverCursor;
-    use renzora_ember::font::icon_text;
-    use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-    use renzora_ember::reactive::tracked::bind_with;
+    use renzora_ui::cursor_icon::HoverCursor;
+    use renzora_ui::font::icon_text;
+    use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+    use renzora_ui::reactive::tracked::bind_with;
 
     let stops = |lift: f32| {
         let (a, b) = (rgb(CYAN), rgb(VIOLET));

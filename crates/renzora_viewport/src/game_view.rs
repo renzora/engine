@@ -11,7 +11,7 @@
 use bevy::prelude::*;
 
 use renzora_project_api::PlayModeState;
-use renzora_ember::dock::FocusPanelRequest;
+use renzora_ui::dock::FocusPanelRequest;
 
 pub fn register(app: &mut App) {
     use renzora_editor_framework::SplashState;

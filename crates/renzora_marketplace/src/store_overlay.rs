@@ -25,8 +25,8 @@ use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
 use renzora_shell_api::RenzoraShellExt;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::overlay_val;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::overlay_val;
 
 /// The id the shell button and the asset browser both write. Defined in the
 /// contract crate, because the asset browser writes it too and neither crate

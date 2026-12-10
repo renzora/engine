@@ -8,13 +8,13 @@
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_project_api::CurrentProject;
 use renzora_editor_framework::{open_asset_tab, AssetDragPayload, DocTabKind};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{accent, rgb};
-use renzora_ember::UiInteraction;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{accent, rgb};
+use renzora_ui::UiInteraction;
 
 use renzora_shader::material::graph::{MaterialDomain, MaterialGraph};
 use renzora_shader::material::material_ref::MaterialRef;

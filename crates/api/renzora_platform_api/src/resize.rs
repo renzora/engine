@@ -8,7 +8,7 @@
 //! point, and it is also why a press meant for a handle keeps landing on the
 //! content underneath it: any consumer that decides "was this press mine?"
 //! **geometrically**, by a cursor-inside-my-rect test, knows nothing about
-//! what is drawn on top. (`UiCursor::cursor_over` in renzora_ember comes from
+//! what is drawn on top. (`UiCursor::cursor_over` in renzora_ui comes from
 //! picking, so a handle that blocks the pointer does clear it; the flag still
 //! covers the geometric tests, and the rest of the drag, which goes on after
 //! the cursor has left the handle.) It is what made dragging the hierarchy panel's edge divider
@@ -19,10 +19,10 @@
 //!
 //! The flag lives here, in the contract crate, rather than beside the handles
 //! that raise it, because its readers span crates that share nothing else —
-//! `renzora_ember` raises it, and `renzora_gizmo` (which links no UI crate) is
+//! `renzora_ui` raises it, and `renzora_gizmo` (which links no UI crate) is
 //! one of the consumers that must obey it.
 //!
-//! [`ResizeBusy`] is raised by `renzora_ember::resize`, which owns the
+//! [`ResizeBusy`] is raised by `renzora_ui::resize`, which owns the
 //! `ResizeHandle` marker and the `PreUpdate` refresh; see that module for how
 //! a handle also blocks picking so `UiInteraction`-based consumers never see
 //! the press at all.
@@ -55,7 +55,7 @@ impl ResizeBusy {
 
 /// Read the flag from an optional resource — the shape consumers outside the
 /// editor's UI crates use, since the resource only exists once
-/// `renzora_ember`'s plugin has registered it.
+/// `renzora_ui`'s plugin has registered it.
 pub fn resize_in_flight(busy: &Option<Res<ResizeBusy>>) -> bool {
     busy.as_ref().is_some_and(|b| b.active())
 }

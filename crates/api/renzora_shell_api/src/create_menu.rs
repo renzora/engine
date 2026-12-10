@@ -28,7 +28,7 @@
 //!
 //! The same reason `ScriptBackend` does: the two crates that need this type are
 //! the editor and an INSTALLED PLUGIN, and a plugin compiles against the staged
-//! SDK, which offers `bevy`, `renzora` and `renzora_ember`. A registry defined in
+//! SDK, which offers `bevy`, `renzora` and `renzora_ui`. A registry defined in
 //! either panel's crate could not be named from a plugin at all.
 
 use bevy::prelude::*;

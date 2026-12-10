@@ -16,10 +16,10 @@ use bevy::prelude::*;
 
 use renzora_viewport_api::ViewportWork;
 use renzora_project_api::PlayModeState;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_display, bind_text, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{accent, panel_bg, rgb, text_muted, text_primary};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_display, bind_text, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{accent, panel_bg, rgb, text_muted, text_primary};
 
 /// Bar size in logical pixels.
 const BAR_WIDTH: f32 = 260.0;

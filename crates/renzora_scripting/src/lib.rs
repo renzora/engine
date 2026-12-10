@@ -1,7 +1,7 @@
 // Moved to the contract crate, for the same reason `diagnostics::script` was
 // (see below) and with more force: a language backend is supposed to be a
 // marketplace plugin, and an installed plugin is compiled against the staged
-// SDK, which offers `bevy`, `renzora` and `renzora_ember` and nothing else. So
+// SDK, which offers `bevy`, `renzora` and `renzora_ui` and nothing else. So
 // while `ScriptBackend` lived here, no plugin could implement one. The Lua
 // backend had been unbuildable since the FFI it used instead was deleted.
 //

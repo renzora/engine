@@ -23,11 +23,11 @@ use bevy::prelude::*;
 
 use renzora_shell_api::inspector_pages::InspectorPage;
 use renzora_editor_framework::InspectorRegistry;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_bg, bind_display};
-use renzora_ember::theme::{accent, mix, panel_bg, rgb, text_muted, text_primary};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_bg, bind_display};
+use renzora_ui::theme::{accent, mix, panel_bg, rgb, text_muted, text_primary};
+use renzora_ui::UiInteraction;
 
 use super::{c, inspected_entity, phosphor_glyph, InspectorState};
 
@@ -138,9 +138,9 @@ pub(crate) fn build_rail_host(commands: &mut Commands) -> Entity {
                 overflow: Overflow::scroll_x(),
                 ..default()
             },
-            BorderColor::all(c(renzora_ember::theme::divider())),
+            BorderColor::all(c(renzora_ui::theme::divider())),
             bevy::ui::ScrollPosition::default(),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             RailHost,
             Name::new("inspector-page-strip"),
         ))
@@ -156,7 +156,7 @@ pub(crate) fn build_rail_host(commands: &mut Commands) -> Entity {
 /// scrollable range, so only the near edge needs guarding.
 pub(crate) fn page_strip_wheel(
     mut wheel: MessageReader<bevy::input::mouse::MouseWheel>,
-    mut strips: Query<(&renzora_ember::UiCursor, &mut bevy::ui::ScrollPosition), With<RailHost>>,
+    mut strips: Query<(&renzora_ui::UiCursor, &mut bevy::ui::ScrollPosition), With<RailHost>>,
 ) {
     use bevy::input::mouse::MouseScrollUnit;
     let mut delta = 0.0;
@@ -256,8 +256,8 @@ fn rail_button(
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(tooltip),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(tooltip),
             RailButton(sel),
             Name::new("inspector-page-button"),
         ))
@@ -269,7 +269,7 @@ fn rail_button(
             return rgb(accent()).with_alpha(0.26);
         }
         match w.get::<UiInteraction>(btn) {
-            Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ember::theme::hover_bg()),
+            Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ui::theme::hover_bg()),
             _ => Color::NONE,
         }
     });
@@ -423,7 +423,7 @@ fn fact_row(commands: &mut Commands, fonts: &EmberFonts, label: &str, value: &st
     let v = commands
         .spawn((Text::new(value), ui_font(&fonts.ui, 12.0), TextColor(rgb(text_primary()))))
         .id();
-    renzora_ember::widgets::ellipsize(commands, v, value, None);
+    renzora_ui::widgets::ellipsize(commands, v, value, None);
     let row = commands
         .spawn(Node {
             width: Val::Percent(100.0),
@@ -453,7 +453,7 @@ fn list_line(commands: &mut Commands, fonts: &EmberFonts, text: &str) -> Entity 
     let t = commands
         .spawn((Text::new(text), ui_font(&fonts.ui, 12.0), TextColor(rgb(text_primary()))))
         .id();
-    renzora_ember::widgets::ellipsize(commands, t, text, None);
+    renzora_ui::widgets::ellipsize(commands, t, text, None);
     t
 }
 

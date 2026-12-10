@@ -9,8 +9,8 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::UiInteraction;
 
 use crate::documents::close_doc_tab_by_id;
 
@@ -56,7 +56,7 @@ fn any_unsaved(tabs: &renzora_shell_api::DocumentTabState) -> bool {
 /// turns that handler off — see `renzora_runtime::add_default_rendering` — and
 /// routes the request here instead.
 ///
-/// Float dock windows are deliberately not touched: `renzora_ember`'s
+/// Float dock windows are deliberately not touched: `renzora_ui`'s
 /// `process_dock_window_closes` already answers their close requests, and it has
 /// to, because their camera and UI root must go in the same command batch.
 pub(crate) fn exit_on_os_close(
@@ -124,7 +124,7 @@ pub(crate) fn process_exit_request(
 /// `apply_theme` paints it the highlight color rather than the plain one.
 /// The unsaved-changes overlay, as `(root, cancel, discard, confirm)`.
 ///
-/// A thin wrapper over [`renzora_ember::widgets::confirm_dialog`], which owns
+/// A thin wrapper over [`renzora_ui::widgets::confirm_dialog`], which owns
 /// the shape. This used to lay the overlay out itself, and the scene-conflict
 /// prompt then wrote the same forty lines again — sizing, padding and the
 /// button row being exactly the things that should not drift between two
@@ -137,7 +137,7 @@ fn spawn_prompt(
     body: String,
     confirm_label: &str,
 ) -> (Entity, Entity, Entity, Entity) {
-    let (root, buttons) = renzora_ember::widgets::confirm_dialog(
+    let (root, buttons) = renzora_ui::widgets::confirm_dialog(
         commands,
         fonts,
         "Unsaved Changes",

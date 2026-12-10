@@ -53,11 +53,11 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
 use renzora_viewport_api::{RenderToggles, ViewportSettings, VisualizationMode};
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_glyph, icon_text, ui_font, EmberFonts};
-use renzora_ember::theme::{rgb, tab_active, text_muted, text_primary};
-use renzora_ember::widgets::{popup_anchor, popup_panel, HoverTooltip, Popup};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_glyph, icon_text, ui_font, EmberFonts};
+use renzora_ui::theme::{rgb, tab_active, text_muted, text_primary};
+use renzora_ui::widgets::{popup_anchor, popup_panel, HoverTooltip, Popup};
+use renzora_ui::UiInteraction;
 
 use crate::tool_buttons::SIDE_ICON;
 use crate::toolbar::display::DisplayTrigger;
@@ -186,7 +186,7 @@ pub(crate) fn register(app: &mut App) {
     app.add_systems(
         Update,
         (
-            shading_clicks.in_set(renzora_ember::UiInteractionReactions),
+            shading_clicks.in_set(renzora_ui::UiInteractionReactions),
             shading_visuals,
             // Acts on the edges of play, which only a write to the state makes.
             // The state test shares the condition so a change made on the splash
@@ -257,7 +257,7 @@ pub(crate) fn build_dropdown(commands: &mut Commands, fonts: &EmberFonts) -> Ent
 
     // Gone in play mode: the point of play mode is to see the game, and a
     // shading switch is an authoring control.
-    renzora_ember::reactive::tracked::bind_display(commands, anchor, |w| {
+    renzora_ui::reactive::tracked::bind_display(commands, anchor, |w| {
         !w.get_resource::<renzora_project_api::PlayModeState>()
             .map(|p| p.is_in_play_mode())
             .unwrap_or(false)

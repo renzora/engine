@@ -5,11 +5,11 @@ use bevy::prelude::*;
 
 use crate::auth::marketplace::MediaItem;
 use crate::thumbs::HubThumbs;
-use renzora_ember::reactive::KeyedSnapshot;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_with, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
+use renzora_ui::reactive::KeyedSnapshot;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_with, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
 
 use super::{apply_thumb, empty_snapshot, thumb_image, ItemOverlay, StripThumbBtn, HUE_STORE};
 
@@ -127,7 +127,7 @@ fn strip_thumb(commands: &mut Commands, url: &str, index: usize, selected: bool)
             BorderColor::all(if selected { rgb(HUE_STORE) } else { rgb(border()) }),
             UiInteraction::default(),
             StripThumbBtn(index),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("gallery-thumb"),
         ))
         .id();

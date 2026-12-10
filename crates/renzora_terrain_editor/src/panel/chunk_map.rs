@@ -14,12 +14,12 @@
 //! [`super::canvas`] for why.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_scene_api::EditorCamera;
 use renzora_editor_framework::EditorSelection;
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
 
 use renzora_terrain::data::{TerrainChunkData, TerrainChunkOf, TerrainChunkStreamedOut, TerrainData};
 use renzora_terrain::grid::{apply_grid_resize, plan_grid_resize, GridEdge};

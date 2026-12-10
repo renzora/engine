@@ -21,12 +21,12 @@ use bevy::prelude::*;
 
 use renzora_project_api::CurrentProject;
 use renzora_editor_framework::{DocTabKind, SplashState};
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::bind_bg;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{overlay_val_parts, scroll_view, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::bind_bg;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{overlay_val_parts, scroll_view, HoverTooltip};
+use renzora_ui::UiInteraction;
 use renzora_particles::asset::{parse_vfx, write_vfx, Connection, Dimension, Emitter, PinValue, VfxAsset, VfxGraph, VfxNode};
 use renzora_particles::presets::PRESETS;
 
@@ -392,7 +392,7 @@ fn card(commands: &mut Commands, fonts: &EmberFonts, index: usize, t: &Template)
             BackgroundColor(rgb(card_bg())),
             BorderColor::all(rgb(border())),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new(t.description),
             TemplateCard(index),
             Name::new("vfx-template-card"),
@@ -505,13 +505,13 @@ pub fn empty_state(commands: &mut Commands, fonts: &EmberFonts, hint: &str) -> E
             },
             BackgroundColor(rgb(accent())),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             NewEffectButton,
         ))
         .id();
     bind_bg(commands, button, move |w| {
         let hot = matches!(w.get::<UiInteraction>(button), Some(UiInteraction::Hovered | UiInteraction::Pressed));
-        if hot { renzora_ember::theme::mix(accent(), text_primary(), 0.15) } else { rgb(accent()) }
+        if hot { renzora_ui::theme::mix(accent(), text_primary(), 0.15) } else { rgb(accent()) }
     });
     let plus = icon_text(commands, &fonts.phosphor, "file-plus", on_accent(), 14.0);
     let label = commands.spawn((Text::new("New Effect"), ui_font(&fonts.ui, 12.0), TextColor(rgb(on_accent())), PASS_THROUGH)).id();

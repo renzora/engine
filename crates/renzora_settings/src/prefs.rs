@@ -15,7 +15,7 @@ use renzora_editor_framework::EditorSettings;
 /// read `EditorSettings`). Change-detected, so it's a no-op most frames.
 pub(crate) fn sync_drag_value_rail_sweep(
     settings: Res<EditorSettings>,
-    mut config: ResMut<renzora_ember::widgets::DragValueConfig>,
+    mut config: ResMut<renzora_ui::widgets::DragValueConfig>,
 ) {
     if settings.is_changed() && config.rail_quick_drag != settings.drag_value_rail_sweep {
         config.rail_quick_drag = settings.drag_value_rail_sweep;
@@ -27,7 +27,7 @@ pub(crate) fn sync_drag_value_rail_sweep(
 /// honours it — same one-way sync as the rail-sweep toggle above.
 pub(crate) fn sync_scroll_speed(
     settings: Res<EditorSettings>,
-    mut config: ResMut<renzora_ember::widgets::ScrollConfig>,
+    mut config: ResMut<renzora_ui::widgets::ScrollConfig>,
 ) {
     if settings.is_changed() && config.speed != settings.scroll_speed {
         config.speed = settings.scroll_speed;

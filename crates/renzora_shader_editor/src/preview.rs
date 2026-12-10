@@ -197,12 +197,12 @@ fn setup_shader_preview(
 /// compile.
 fn sync_shader_preview_camera(
     editor_state: Res<ShaderEditorState>,
-    dock: Option<Res<renzora_ember::dock::Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
-    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
+    fixed: Option<Res<renzora_ui::dock::FixedDock>>,
+    wins: Option<Res<renzora_ui::dock::DockWindows>>,
     mut camera: Query<&mut Camera, With<ShaderPreviewCamera>>,
 ) {
-    let visible = renzora_ember::dock::panel_visible_anywhere(
+    let visible = renzora_ui::dock::panel_visible_anywhere(
         "shader_preview",
         dock.as_deref(),
         fixed.as_deref(),

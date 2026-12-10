@@ -25,13 +25,13 @@ use renzora_shell_api::RenzoraShellExt;
 
 use crate::auth::marketplace::AssetSummary;
 use crate::auth::session::AuthSession;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_display, bind_text};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_display, bind_text};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     button, folder_new_button, folder_picker, overlay_sized, overlay_val, FolderPick,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 use renzora_theme::ThemeManager;
 
 use crate::install;
@@ -400,7 +400,7 @@ pub(crate) fn open(world: &mut World, asset: AssetSummary) {
                     ..default()
                 })
                 .id();
-            let check = renzora_ember::widgets::checkbox(&mut commands, false);
+            let check = renzora_ui::widgets::checkbox(&mut commands, false);
             let label = commands
                 .spawn((
                     Text::new(
@@ -531,7 +531,7 @@ fn install_buttons(
     pick: Res<FolderPick>,
     mut jobs: ResMut<InstallJobs>,
     companion: Option<Res<renzora_platform_api::CompanionJobs>>,
-    checks: Query<&renzora_ember::reactive::Bound<bool>>,
+    checks: Query<&renzora_ui::reactive::Bound<bool>>,
     mut commands: Commands,
 ) {
     for (interaction, btn) in &dismiss {
@@ -890,7 +890,7 @@ fn build_progress_step(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     });
 
     // Determinate: the catalogue gave a size.
-    let track = renzora_ember::widgets::progress_sized(commands, 0.0, 420.0, 8.0);
+    let track = renzora_ui::widgets::progress_sized(commands, 0.0, 420.0, 8.0);
     commands.entity(track).insert(InstallBarTrack);
     bind_display(commands, track, |w| {
         w.get_resource::<OverlayInstall>()
@@ -898,7 +898,7 @@ fn build_progress_step(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     });
 
     // Indeterminate: it did not, so the bar sweeps instead of lying.
-    let busy = renzora_ember::widgets::progress_indeterminate(commands, 420.0, 8.0);
+    let busy = renzora_ui::widgets::progress_indeterminate(commands, 420.0, 8.0);
     commands.entity(busy).insert(InstallBusyBar);
     bind_display(commands, busy, |w| {
         w.get_resource::<OverlayInstall>()
@@ -1061,7 +1061,7 @@ fn install_thumb(commands: &mut Commands, fonts: &EmberFonts, a: &AssetSummary) 
         ))
         .id();
 
-    let ph = renzora_ember::font::icon_text(commands, &fonts.phosphor, "package", text_muted(), 30.0);
+    let ph = renzora_ui::font::icon_text(commands, &fonts.phosphor, "package", text_muted(), 30.0);
     commands.entity(frame).add_child(ph);
 
     if let Some(url) = a.thumbnail_url.clone() {
@@ -1077,7 +1077,7 @@ fn install_thumb(commands: &mut Commands, fonts: &EmberFonts, a: &AssetSummary) 
                 },
             ))
             .id();
-        renzora_ember::reactive::tracked::bind_with(
+        renzora_ui::reactive::tracked::bind_with(
             commands,
             img,
             move |w| w.get_resource::<crate::thumbs::HubThumbs>().and_then(|t| t.get(&url)),

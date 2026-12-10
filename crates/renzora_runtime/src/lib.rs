@@ -29,9 +29,9 @@ use bevy::prelude::*;
 #[cfg(feature = "dynamic_linking")]
 extern crate renzora_dylib;
 
-// The UI framework (`renzora_ember`, `renzora::ui`) is inside that same image:
+// The UI framework (`renzora_ui`, `renzora::ui`) is inside that same image:
 // `dynamic_linking` turns on `renzora_dylib/ui`. So the line above is also what
-// makes rustc resolve `renzora_ember` to the shared copy, and a native plugin
+// makes rustc resolve `renzora_ui` to the shared copy, and a native plugin
 // drawing a panel shares the editor's theme palette, stylesheet, UI font scale
 // and viewport-toolbar lists instead of getting a private set that fails
 // silently. It used to be a second image, `renzora_ember_dylib`.
@@ -666,7 +666,7 @@ pub fn add_default_rendering(app: &mut App, is_editor: bool) {
                 // and running every DSO destructor on the way. The editor's own
                 // × has always routed through `ExitRequest`; this makes the OS
                 // request the same request. `renzora_shell::exit_on_os_close`
-                // is the other half, and `renzora_ember`'s dock already handles
+                // is the other half, and `renzora_ui`'s dock already handles
                 // its float windows' close requests for its own reasons.
                 close_when_requested: !is_editor,
                 ..default()
@@ -1677,7 +1677,7 @@ fn classify_graph_material(
 #[cfg(feature = "ui")]
 fn resolve_script_font(
     name: &str,
-    registry: Option<&renzora_ember::font::FontRegistry>,
+    registry: Option<&renzora_ui::font::FontRegistry>,
     asset: &AssetServer,
 ) -> bevy::text::FontSource {
     use bevy::text::{Font, FontSource};
@@ -1704,9 +1704,9 @@ fn resolve_script_font(
 #[cfg(feature = "ui")]
 fn handle_font_script_actions(
     trigger: On<renzora_scripting_api::ScriptAction>,
-    registry: Option<Res<renzora_ember::font::FontRegistry>>,
+    registry: Option<Res<renzora_ui::font::FontRegistry>>,
     asset: Res<AssetServer>,
-    mut fonts: Option<ResMut<renzora_ember::font::EmberFonts>>,
+    mut fonts: Option<ResMut<renzora_ui::font::EmberFonts>>,
     mut text_q: Query<&mut bevy::text::TextFont>,
 ) {
     let action = trigger.event();
@@ -1750,9 +1750,9 @@ fn apply_game_ui_font(
     mut done: ResMut<GameUiFontApplied>,
     session: Option<Res<renzora_project_api::EditorSession>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
-    registry: Option<Res<renzora_ember::font::FontRegistry>>,
+    registry: Option<Res<renzora_ui::font::FontRegistry>>,
     asset: Res<AssetServer>,
-    fonts: Option<ResMut<renzora_ember::font::EmberFonts>>,
+    fonts: Option<ResMut<renzora_ui::font::EmberFonts>>,
     mut text_q: Query<&mut bevy::text::TextFont>,
 ) {
     // Editor uses EditorSettings.ui_font — only the shipped game adopts the

@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::reactive::Rx;
-use renzora_ember::UiInteraction;
+use renzora_ui::reactive::Rx;
+use renzora_ui::UiInteraction;
 
 use crate::interact::open_file;
 use crate::state::{
@@ -293,7 +293,7 @@ pub(crate) fn folder_color(name: &str) -> (u8, u8, u8) {
         "textures" | "images" => (150, 230, 130),
         "models" | "meshes" => (255, 170, 100),
         "audio" | "sounds" | "music" => (200, 130, 230),
-        // Matches the `.anim` accent in `renzora_ember::file_kind`, so a folder
+        // Matches the `.anim` accent in `renzora_ui::file_kind`, so a folder
         // of clips is the same teal as the clips inside it.
         "animations" | "animation" | "anims" => (90, 215, 205),
         "prefabs" => (130, 180, 255),
@@ -306,16 +306,16 @@ pub(crate) fn folder_color(name: &str) -> (u8, u8, u8) {
 /// Accent color + human-readable type label for a file, by extension. Drives the
 /// tile's type subtitle and bottom accent strip. Folders are handled separately.
 ///
-/// The table itself lives in `renzora_ember::file_kind` — the folder picker
+/// The table itself lives in `renzora_ui::file_kind` — the folder picker
 /// lists files now and needs the same answers, and it cannot reach a crate that
 /// depends on it. Two tables would have drifted the first time an extension was
 /// added to one of them.
 pub(crate) fn asset_type_info(path: &Path) -> ((u8, u8, u8), &'static str) {
-    renzora_ember::file_kind::type_info(path)
+    renzora_ui::file_kind::type_info(path)
 }
 
 pub(crate) fn icon_for(path: &Path, is_dir: bool) -> &'static str {
-    renzora_ember::file_kind::icon_for(path, is_dir)
+    renzora_ui::file_kind::icon_for(path, is_dir)
 }
 
 /// A favorites/recent shortcut row: navigate (folder) or open (file).
@@ -408,7 +408,7 @@ pub(crate) fn paste_from_clipboard(
     };
     let dest = state.current.clone().unwrap_or_else(|| root.clone());
 
-    let Some(text) = renzora_ember::widgets::clipboard::get_text() else {
+    let Some(text) = renzora_ui::widgets::clipboard::get_text() else {
         return;
     };
     let sources = clipboard_paths(&text);

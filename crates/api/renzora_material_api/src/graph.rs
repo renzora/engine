@@ -2,7 +2,7 @@
 //!
 //! The graph models differ in what a node *does* and agree on everything
 //! else — pins, types, connections, comment boxes — so that agreement lives
-//! here, and `renzora_ember`'s reusable `node_graph_view` can render any of them.
+//! here, and `renzora_ui`'s reusable `node_graph_view` can render any of them.
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};

@@ -18,17 +18,17 @@
 
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_scene_api::ShapeRegistry;
 use renzora_editor_framework::{EditorSelection, EntityLabelColor, InspectorRegistry, SpawnRegistry};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::theme::rgb;
-use renzora_ember::widgets::{
+use renzora_ui::font::EmberFonts;
+use renzora_ui::theme::rgb;
+use renzora_ui::widgets::{
     category_color, menu_item, menu_item_styled, menu_sep, menu_submenu, menu_submenu_styled,
     screen_menu, MenuAction, SearchEntry,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 use renzora_undo::{execute, GroupAsChildrenCmd, UndoContext};
 
 use crate::LABEL_COLORS;
@@ -101,7 +101,7 @@ pub(crate) fn hier_context_menu(
         (),
         Or<(
             With<renzora_ui_api::UiCanvas>,
-            With<renzora_ember::game_ui::UiWidget>,
+            With<renzora_ui::game_ui::UiWidget>,
         )>,
     >,
     list_area: Query<&UiCursor, With<HierListArea>>,
@@ -263,7 +263,7 @@ pub(crate) fn hier_context_menu(
     if is_cam {
         let (row, content) = menu_submenu(&mut commands, &fonts, "video-camera", &renzora_lang_api::t("hierarchy.context.camera"));
         let items = [
-            menu_item_styled(&mut commands, &fonts, "star", &renzora_lang_api::t("hierarchy.context.set_default_camera"), (255, 200, 80), renzora_ember::theme::text_primary(), move |w| {
+            menu_item_styled(&mut commands, &fonts, "star", &renzora_lang_api::t("hierarchy.context.set_default_camera"), (255, 200, 80), renzora_ui::theme::text_primary(), move |w| {
                 set_default_camera(w, target)
             }),
             menu_item(&mut commands, &fonts, "frame-corners", &renzora_lang_api::t("hierarchy.context.snap_to_viewport"), move |w| {
@@ -298,7 +298,7 @@ pub(crate) fn hier_context_menu(
     }
 
     kids.push(menu_sep(&mut commands));
-    kids.push(menu_item_styled(&mut commands, &fonts, "trash", &renzora_lang_api::t("hierarchy.context.delete"), renzora_ember::theme::close_red(), renzora_ember::theme::close_red(), move |w| {
+    kids.push(menu_item_styled(&mut commands, &fonts, "trash", &renzora_lang_api::t("hierarchy.context.delete"), renzora_ui::theme::close_red(), renzora_ui::theme::close_red(), move |w| {
         let entities: Vec<Entity> = match w.get_resource::<EditorSelection>() {
             Some(s) if s.is_selected(target) => s.get_all(),
             _ => vec![target],
@@ -389,7 +389,7 @@ fn add_entity_rows(commands: &mut Commands, fonts: &EmberFonts, entries: Vec<Sea
                         &icon,
                         &label,
                         accent,
-                        renzora_ember::theme::text_primary(),
+                        renzora_ui::theme::text_primary(),
                         action,
                     )
                 })
@@ -454,7 +454,7 @@ fn swatch_grid(commands: &mut Commands, target: Entity) -> Entity {
                         ..default()
                     },
                     BackgroundColor(Color::srgb_u8(color[0], color[1], color[2])),
-                    BorderColor::all(rgb(renzora_ember::theme::border())),
+                    BorderColor::all(rgb(renzora_ui::theme::border())),
                     UiInteraction::default(),
                     MenuAction(Box::new(move |w: &mut World| {
                         let before = w.get::<EntityLabelColor>(target).copied();

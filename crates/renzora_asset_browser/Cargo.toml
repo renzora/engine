@@ -10,7 +10,7 @@ renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_lang_api = { path = "../api/renzora_lang_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
 # For `starter_rust`: the crate that runs scripts owns what a new one looks
 # like, so this and the Hierarchy's Create menu write the same file.

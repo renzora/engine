@@ -432,7 +432,7 @@ where
         try_pack(&key, &mut packer, &mut visited, &mut queue, &mut on_packed);
     }
     // The UI's design tokens, which templates name by `$token`, never by
-    // path (see `renzora_ember::markup::tokens`). Packed when the project has
+    // path (see `renzora_ui::markup::tokens`). Packed when the project has
     // them; without them every `$accent` in a shipped game resolves to nothing.
     try_pack("ui/tokens.toml", &mut packer, &mut visited, &mut queue, &mut on_packed);
 

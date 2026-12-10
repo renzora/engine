@@ -30,7 +30,7 @@ use std::path::PathBuf;
 
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_animation::{
     blend_tree::{Blend1DEntry, BlendSpaceEntry, BlendTree},
@@ -38,17 +38,17 @@ use renzora_animation::{
     AnimatorComponent,
 };
 use renzora_editor_framework::{EditorCommands, SplashState};
-use renzora_ember::reactive::Rx;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::inspector::inspector_stripe;
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text, bind_text_color, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::reactive::Rx;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::inspector::inspector_stripe;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text, bind_text_color, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     bind_text_input, checkbox, drag_value, menu_item, screen_menu, text_input, DragRange,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::AnimationEditorState;
 
@@ -557,7 +557,7 @@ fn state_row(commands: &mut Commands, fonts: &EmberFonts, idx: usize, shape: Mot
     // Resolve the star's target name reactively (state names can be renamed).
     {
         let i = idx;
-        renzora_ember::reactive::tracked::bind_with(
+        renzora_ui::reactive::tracked::bind_with(
             commands,
             star,
             move |w| {

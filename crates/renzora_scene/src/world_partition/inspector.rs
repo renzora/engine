@@ -13,13 +13,13 @@
 
 use bevy::prelude::*;
 use renzora_scene_api::WorldPartition;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::inspector::{inspector_body, inspector_row};
-use renzora_ember::reactive::tracked::{bind_2way, bind_text};
-use renzora_ember::reactive::{Bound, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{drag_value, icon_label_button, toggle_switch, DragRange};
-use renzora_ember::{UiCursor, UiInteraction};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::inspector::{inspector_body, inspector_row};
+use renzora_ui::reactive::tracked::{bind_2way, bind_text};
+use renzora_ui::reactive::{Bound, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{drag_value, icon_label_button, toggle_switch, DragRange};
+use renzora_ui::{UiCursor, UiInteraction};
 
 use super::map::{self, CellState, PartitionMap, PartitionMapView};
 
@@ -219,7 +219,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts, entity: Entity, p: &WorldP
             BorderColor::all(rgb(border())),
             UiInteraction::default(),
             UiCursor::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             PartitionMapView::default(),
             Name::new("world-partition-map"),
         ))

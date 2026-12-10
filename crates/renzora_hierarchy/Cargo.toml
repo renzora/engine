@@ -13,7 +13,7 @@ renzora_log_api = { path = "../api/renzora_log_api" }
 renzora_editor_api = { path = "../api/renzora_editor_api" }
 renzora_undo = { path = "../renzora_undo" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 renzora_ui_api = { path = "../api/renzora_ui_api" }
 bevy = { workspace = true }
 # The create-file menu plugins register.

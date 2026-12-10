@@ -5,13 +5,13 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::FieldValue;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text};
-use renzora_ember::widgets::{
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text};
+use renzora_ui::widgets::{
     bind_text_input, drag_value, dropdown, dropdown_with_warnings, text_input, toggle_switch, DragRange,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use super::assets::build_asset_field;
 use super::section::{AddKeyframeBtn, FieldButton, ResetBtn};
@@ -111,16 +111,16 @@ pub(super) fn build_field_row_with_label(
         return row;
     }
     let row = match label_text {
-        Some(lbl) => renzora_ember::inspector::inspector_row_with_label(commands, lbl, value),
+        Some(lbl) => renzora_ui::inspector::inspector_row_with_label(commands, lbl, value),
         None => {
             let label = field_label_loc(field.name);
-            renzora_ember::inspector::inspector_row(commands, &fonts.ui, &label, value)
+            renzora_ui::inspector::inspector_row(commands, &fonts.ui, &label, value)
         }
     };
     // Three axis fields beside a label run out of room first: on a narrow
     // panel the label moves above them.
     if matches!(field.kind, FieldKind::Vec3 { .. }) {
-        renzora_ember::inspector::stack_when_narrow(commands, row);
+        renzora_ui::inspector::stack_when_narrow(commands, row);
     }
     // A field whose value reads as `None` is not applicable right now, and
     // `collect` leaves it out of a section it builds. One that stops applying
@@ -166,7 +166,7 @@ fn build_reset_button(commands: &mut Commands, fonts: &EmberFonts, btn: ResetBtn
             },
             UiInteraction::default(),
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             btn,
             Name::new("field-reset"),
         ))
@@ -175,7 +175,7 @@ fn build_reset_button(commands: &mut Commands, fonts: &EmberFonts, btn: ResetBtn
         commands,
         fonts,
         "arrow-counter-clockwise",
-        renzora_ember::theme::text_muted(),
+        renzora_ui::theme::text_muted(),
         11.0,
     );
     commands.entity(btn).add_child(glyph);
@@ -262,7 +262,7 @@ fn build_add_keyframe_button(
             },
             UiInteraction::default(),
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             AddKeyframeBtn { entity, component, field },
             Name::new("field-add-keyframe"),
         ))
@@ -291,7 +291,7 @@ fn build_field_value(
     match field.kind {
         FieldKind::Float { speed, min, max } => {
             let init = if let FieldInit::Float(v) = field.init { v } else { 0.0 };
-            let dv = drag_value(commands, &fonts.ui, "", renzora_ember::theme::value_text(), init, speed.max(0.001));
+            let dv = drag_value(commands, &fonts.ui, "", renzora_ui::theme::value_text(), init, speed.max(0.001));
             if max > min {
                 commands.entity(dv).insert(DragRange { min, max });
             }
@@ -306,7 +306,7 @@ fn build_field_value(
                 },
                 move |w, v: &f32| record_field_change(w, entity, name, get_fn.clone(), set_fn.clone(), FieldValue::Float(*v)),
             );
-            renzora_ember::inspector::fill_control(commands, dv);
+            renzora_ui::inspector::fill_control(commands, dv);
             commands.entity(value_parent).add_child(dv);
         }
         FieldKind::Int { min, max } => {
@@ -314,8 +314,8 @@ fn build_field_value(
             // Quarter-unit-per-pixel scrub (4 px per whole step) with the model
             // snapped to integers — the snap is what stops the rounded set_fn
             // read-back from fighting the drag.
-            let dv = drag_value(commands, &fonts.ui, "", renzora_ember::theme::value_text(), init, 0.25);
-            commands.entity(dv).insert(renzora_ember::widgets::DragSnap(1.0));
+            let dv = drag_value(commands, &fonts.ui, "", renzora_ui::theme::value_text(), init, 0.25);
+            commands.entity(dv).insert(renzora_ui::widgets::DragSnap(1.0));
             if max > min {
                 commands.entity(dv).insert(DragRange { min, max });
             }
@@ -330,7 +330,7 @@ fn build_field_value(
                 },
                 move |w, v: &f32| record_field_change(w, entity, name, get_fn.clone(), set_fn.clone(), FieldValue::Float(*v)),
             );
-            renzora_ember::inspector::fill_control(commands, dv);
+            renzora_ui::inspector::fill_control(commands, dv);
             commands.entity(value_parent).add_child(dv);
         }
         FieldKind::Vec3 { speed } => {
@@ -362,7 +362,7 @@ fn build_field_value(
                         }
                     },
                 );
-                renzora_ember::inspector::fill_control(commands, dv);
+                renzora_ui::inspector::fill_control(commands, dv);
                 commands.entity(value_parent).add_child(dv);
             }
         }
@@ -385,7 +385,7 @@ fn build_field_value(
         FieldKind::Color => {
             let (get_fn, set_fn, name) = (field.get_fn.clone(), field.set_fn.clone(), field.name);
             let get_r = get_fn.clone();
-            let editor = renzora_ember::inspector::color_field(
+            let editor = renzora_ui::inspector::color_field(
                 commands,
                 move |w| match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                     Some(FieldValue::Color(c)) => c,
@@ -398,7 +398,7 @@ fn build_field_value(
         FieldKind::ColorRgba => {
             let (get_fn, set_fn, name) = (field.get_fn.clone(), field.set_fn.clone(), field.name);
             let get_r = get_fn.clone();
-            let editor = renzora_ember::inspector::color_field_rgba(
+            let editor = renzora_ui::inspector::color_field_rgba(
                 commands,
                 move |w| match tracked_read(w, entity, &cid, |world| get_r(world, entity)) {
                     Some(FieldValue::ColorRgba(c)) => c,
@@ -426,7 +426,7 @@ fn build_field_value(
                 },
                 move |w, v: String| record_field_change(w, entity, name, get_fn.clone(), set_fn.clone(), FieldValue::String(v)),
             );
-            renzora_ember::inspector::fill_control(commands, ti);
+            renzora_ui::inspector::fill_control(commands, ti);
             commands.entity(value_parent).add_child(ti);
         }
         FieldKind::Enum { options } => {
@@ -468,7 +468,7 @@ fn build_field_value(
                     }
                 },
             );
-            renzora_ember::inspector::fill_control(commands, dd);
+            renzora_ui::inspector::fill_control(commands, dd);
             commands.entity(value_parent).add_child(dd);
         }
         FieldKind::CheckedEnum { options } => {
@@ -504,21 +504,21 @@ fn build_field_value(
                     }
                 },
             );
-            renzora_ember::inspector::fill_control(commands, dd);
+            renzora_ui::inspector::fill_control(commands, dd);
             commands.entity(value_parent).add_child(dd);
             // The selected option's warning, beside the box, so a choice that
             // is not taking effect says so without opening the menu. Built
             // from the snapshot: picking another option changes the section's
             // signature (see `rebuild`), which rebuilds the row with the new one.
             if let Some(Some(reason)) = warnings.get(sel) {
-                let warn = phosphor_glyph(commands, fonts, "warning", renzora_ember::theme::warn_amber(), 13.0);
+                let warn = phosphor_glyph(commands, fonts, "warning", renzora_ui::theme::warn_amber(), 13.0);
                 commands.entity(warn).insert((
                     Node { flex_shrink: 0.0, ..default() },
                     // Tracked only for the tooltip; it is not a control, so it
                     // keeps the plain arrow rather than the hand.
                     UiInteraction::default(),
-                    renzora_ember::cursor_icon::NoAutoCursor,
-                    renzora_ember::widgets::HoverTooltip::new(reason.clone()),
+                    renzora_ui::cursor_icon::NoAutoCursor,
+                    renzora_ui::widgets::HoverTooltip::new(reason.clone()),
                 ));
                 commands.entity(value_parent).add_child(warn);
             }
@@ -547,7 +547,7 @@ fn build_field_value(
                     record_field_change(w, entity, name, get_fn.clone(), set_fn.clone(), FieldValue::Float(*i as f32));
                 },
             );
-            renzora_ember::inspector::fill_control(commands, dd);
+            renzora_ui::inspector::fill_control(commands, dd);
             commands.entity(value_parent).add_child(dd);
         }
         FieldKind::Asset => {
@@ -565,7 +565,7 @@ fn build_field_value(
         }
         FieldKind::Button { icon } => {
             let btn_label = field_label_loc(field.name);
-            let btn = renzora_ember::widgets::icon_label_button(commands, fonts, icon, &btn_label);
+            let btn = renzora_ui::widgets::icon_label_button(commands, fonts, icon, &btn_label);
             commands.entity(btn).insert((
                 Node {
                     flex_grow: 1.0,
@@ -596,7 +596,7 @@ fn build_field_value(
                 .spawn((
                     Text::new(text),
                     ui_font(&fonts.ui, 11.0),
-                    TextColor(c(renzora_ember::theme::text_muted())),
+                    TextColor(c(renzora_ui::theme::text_muted())),
                 ))
                 .id();
             // `ReadOnly` was the ONE field kind with no binding: its value was

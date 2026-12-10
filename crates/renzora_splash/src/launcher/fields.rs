@@ -16,8 +16,8 @@
 //! editor field.
 
 use bevy::prelude::*;
-use renzora_ember::style::Styled;
-use renzora_ember::widgets::EmberTextInput;
+use renzora_ui::style::Styled;
+use renzora_ui::widgets::EmberTextInput;
 
 use super::style::{ca, text, text_faint};
 
@@ -53,7 +53,7 @@ fn paint_fields(
     // The editor's inputs set 12px for a dense inspector row; a form box on
     // the launcher is 44px tall and 12px sat lost in it. The caret sizes
     // itself from this, so it stays as tall as the text.
-    let size = bevy::text::FontSize::Px(FIELD_PX * renzora_ember::font::ui_font_scale());
+    let size = bevy::text::FontSize::Px(FIELD_PX * renzora_ui::font::ui_font_scale());
     for (input, mut bg, border, bare) in &mut fields {
         let (fill, edge) = if bare {
             (Color::NONE, Color::NONE)

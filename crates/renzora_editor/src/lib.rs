@@ -32,7 +32,7 @@
 #![allow(linker_messages)]
 
 // Linked for its side effect only — see the dependency comment in
-// `Cargo.toml`. Its presence is what makes `renzora` and `renzora_ember` (the UI
+// `Cargo.toml`. Its presence is what makes `renzora` and `renzora_ui` (the UI
 // framework, inside the same image) resolve to the shared image instead of
 // being embedded here, which is what keeps the translation table, the Console
 // buffers and the theme palette one thing per process rather than one per image.

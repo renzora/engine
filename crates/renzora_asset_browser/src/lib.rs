@@ -33,8 +33,8 @@ pub mod thumbnails;
 
 use bevy::prelude::*;
 use renzora_editor_framework::{EditorCommands, SplashState};
-use renzora_ember::dock::panel_active;
-use renzora_ember::panel::RegisterPanelContent;
+use renzora_ui::dock::panel_active;
+use renzora_ui::panel::RegisterPanelContent;
 
 /// Route a double-clicked asset to the right editor: scripts/shaders go to
 /// the code editor, .material / .particle get their dedicated
@@ -157,17 +157,17 @@ impl Plugin for AssetBrowserPlugin {
                     menus::sort_menu_open,
                     layout::view_toggle_click,
                 )
-                    .in_set(renzora_ember::UiInteractionReactions),
+                    .in_set(renzora_ui::UiInteractionReactions),
                 interact::search_sync.run_if(any_match_filter::<(
                     With<state::AssetSearch>,
-                    Changed<renzora_ember::widgets::EmberTextInput>,
+                    Changed<renzora_ui::widgets::EmberTextInput>,
                 )>),
                 interact::request_thumbnails,
                 thumbnails::scan_folder_previews,
                 interact::tree_nav_click.run_if(interact::tree_nav_may_act),
                 interact::tree_search_sync.run_if(any_match_filter::<(
                     With<state::TreeSearch>,
-                    Changed<renzora_ember::widgets::EmberTextInput>,
+                    Changed<renzora_ui::widgets::EmberTextInput>,
                 )>),
                 state::load_persisted,
                 // A respawned grid is new, and a view switch while the panel
@@ -190,7 +190,7 @@ impl Plugin for AssetBrowserPlugin {
             (
                 breadcrumb::fit_breadcrumb.run_if(breadcrumb::crumbs_may_have_moved),
                 (breadcrumb::crumb_menu_open, breadcrumb::crumb_ellipsis_open)
-                    .in_set(renzora_ember::UiInteractionReactions),
+                    .in_set(renzora_ui::UiInteractionReactions),
                 list_switch::slide_list_knob.run_if(list_switch::list_knob_moving),
             )
                 .run_if(in_state(SplashState::Editor))

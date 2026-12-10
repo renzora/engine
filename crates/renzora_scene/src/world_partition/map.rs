@@ -10,8 +10,8 @@ use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use renzora_scene_api::{EditorCamera, PartitionCell, PartitionCellPinned, WorldPartition};
-use renzora_ember::theme::*;
-use renzora_ember::{UiCursor, UiInteraction};
+use renzora_ui::theme::*;
+use renzora_ui::{UiCursor, UiInteraction};
 use renzora_engine::scene_stream::SceneStreams;
 
 /// What one cell is doing.

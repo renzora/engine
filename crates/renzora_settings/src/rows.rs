@@ -7,10 +7,10 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::Rx;
-use renzora_ember::widgets::{drag_value, dropdown, toggle_switch, DragRange};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::Rx;
+use renzora_ui::widgets::{drag_value, dropdown, toggle_switch, DragRange};
 
 /// Width of the control slot on the right of a [`settings_row`].
 ///
@@ -38,7 +38,7 @@ pub(crate) fn settings_row(
     label: &str,
     control: Entity,
 ) {
-    use renzora_ember::theme::{divider, rgb, text_primary};
+    use renzora_ui::theme::{divider, rgb, text_primary};
     let lbl = commands
         .spawn((
             Text::new(label),
@@ -67,7 +67,7 @@ pub(crate) fn settings_row(
         ))
         .id();
     commands.entity(slot).add_child(control);
-    renzora_ember::inspector::fill_if_growable(commands, control);
+    renzora_ui::inspector::fill_if_growable(commands, control);
     let row = commands
         .spawn((
             Node {
@@ -93,7 +93,7 @@ pub(crate) fn note_row(commands: &mut Commands, fonts: &EmberFonts, body: Entity
         .spawn((
             Text::new(text),
             ui_font(&fonts.ui, 11.0),
-            TextColor(renzora_ember::theme::rgb(renzora_ember::theme::text_muted())),
+            TextColor(renzora_ui::theme::rgb(renzora_ui::theme::text_muted())),
         ))
         .id();
     let row = commands
@@ -134,7 +134,7 @@ pub(crate) fn text_button<M: Component>(
     label: &str,
     marker: M,
 ) -> Entity {
-    let btn = renzora_ember::widgets::button(commands, &fonts.ui, label);
+    let btn = renzora_ui::widgets::button(commands, &fonts.ui, label);
     commands.entity(btn).insert(marker);
     btn
 }
@@ -180,7 +180,7 @@ where
     G: Fn(&Rx) -> f32 + Send + Sync + 'static,
     S: Fn(&mut World, &f32) + Send + Sync + 'static,
 {
-    let dv = drag_value(commands, &fonts.ui, "", renzora_ember::theme::value_text(), init, step);
+    let dv = drag_value(commands, &fonts.ui, "", renzora_ui::theme::value_text(), init, step);
     if max > min {
         commands.entity(dv).insert(DragRange { min, max });
     }

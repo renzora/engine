@@ -4,8 +4,8 @@
 //! editor bundle is present.
 
 use bevy::prelude::*;
-use renzora_ember::reactive::Rx;
-use renzora_ember::UiInteraction;
+use renzora_ui::reactive::Rx;
+use renzora_ui::UiInteraction;
 use renzora_editor_api::InspectorEntry;
 
 use renzora_physics::{
@@ -112,7 +112,7 @@ pub fn register_physics_inspectors(app: &mut App) {
     app.add_systems(
         bevy::prelude::Update,
         (edit_collider_click, stamp_strip_click)
-            .in_set(renzora_ember::UiInteractionReactions)
+            .in_set(renzora_ui::UiInteractionReactions)
             .run_if(bevy::prelude::in_state(renzora_project_api::SplashState::Editor)),
     );
 
@@ -354,11 +354,11 @@ fn subtree_has_collision_shape(world: &Rx, root: Entity) -> bool {
 
 /// Native (bevy_ui / ember) drawer for `PhysicsBodyData` — mirrors the inspector layout.
 fn physics_body_native(world: &mut World, entity: Entity) -> Entity {
-    use renzora_ember::font::ui_font;
-    use renzora_ember::inspector::{inspector_body, inspector_row};
-    use renzora_ember::reactive::tracked::bind_2way;
-    use renzora_ember::theme::{rgb, text_muted};
-    use renzora_ember::widgets::{drag_value, dropdown, DragRange};
+    use renzora_ui::font::ui_font;
+    use renzora_ui::inspector::{inspector_body, inspector_row};
+    use renzora_ui::reactive::tracked::bind_2way;
+    use renzora_ui::theme::{rgb, text_muted};
+    use renzora_ui::widgets::{drag_value, dropdown, DragRange};
 
     let Some(b) = world.get::<PhysicsBodyData>(entity) else {
         return world.spawn(Node::default()).id();
@@ -411,7 +411,7 @@ fn physics_body_native(world: &mut World, entity: Entity) -> Entity {
 
         // Numeric fields (label, init, step, min, max, get, set).
         let float_row =
-            |commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, label: &'static str, init: f32, step: f32, min: f32, max: f32, get: fn(&PhysicsBodyData) -> f32, set: fn(&mut PhysicsBodyData, f32)| {
+            |commands: &mut Commands, fonts: &renzora_ui::font::EmberFonts, label: &'static str, init: f32, step: f32, min: f32, max: f32, get: fn(&PhysicsBodyData) -> f32, set: fn(&mut PhysicsBodyData, f32)| {
                 let dv = drag_value(commands, &fonts.ui, "", (210, 210, 220), init, step);
                 commands.entity(dv).insert(DragRange { min, max });
                 bind_2way(
@@ -429,7 +429,7 @@ fn physics_body_native(world: &mut World, entity: Entity) -> Entity {
 
         // Continuous collision detection, for bodies fast enough to pass
         // through a thin wall in one step.
-        let ccd = renzora_ember::widgets::toggle_switch(commands, false);
+        let ccd = renzora_ui::widgets::toggle_switch(commands, false);
         bind_2way(
             commands,
             ccd,
@@ -450,8 +450,8 @@ fn physics_body_native(world: &mut World, entity: Entity) -> Entity {
         rows.push(float_row(commands, fonts, "Max Speed", 0.0, 0.1, 0.0, f32::MAX, |b| b.max_linear_speed, |b, v| b.max_linear_speed = v));
         rows.push(float_row(commands, fonts, "Max Spin", 0.0, 0.1, 0.0, f32::MAX, |b| b.max_angular_speed, |b, v| b.max_angular_speed = v));
 
-        let toggle_row = |commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, label: &'static str, get: fn(&PhysicsBodyData) -> bool, set: fn(&mut PhysicsBodyData, bool)| {
-            let t = renzora_ember::widgets::toggle_switch(commands, false);
+        let toggle_row = |commands: &mut Commands, fonts: &renzora_ui::font::EmberFonts, label: &'static str, get: fn(&PhysicsBodyData) -> bool, set: fn(&mut PhysicsBodyData, bool)| {
+            let t = renzora_ui::widgets::toggle_switch(commands, false);
             bind_2way(
                 commands,
                 t,
@@ -470,7 +470,7 @@ fn physics_body_native(world: &mut World, entity: Entity) -> Entity {
         // the value itself shown only while it is on. Turning one on starts
         // from a value that changes nothing visible (the middle, unit moments)
         // rather than from zero, which for inertia would mean "the colliders'".
-        let vec3_row = |commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, label: &'static str, get: fn(&PhysicsBodyData) -> Option<Vec3>, set: fn(&mut PhysicsBodyData, Vec3)| {
+        let vec3_row = |commands: &mut Commands, fonts: &renzora_ui::font::EmberFonts, label: &'static str, get: fn(&PhysicsBodyData) -> Option<Vec3>, set: fn(&mut PhysicsBodyData, Vec3)| {
             const AXES: [(&str, (u8, u8, u8)); 3] = [("X", (230, 90, 90)), ("Y", (130, 200, 90)), ("Z", (90, 150, 230))];
             let group = commands.spawn(Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(4.0), flex_grow: 1.0, min_width: Val::Px(0.0), ..default() }).id();
             let mut kids = Vec::new();
@@ -492,7 +492,7 @@ fn physics_body_native(world: &mut World, entity: Entity) -> Entity {
             }
             commands.entity(group).add_children(&kids);
             let row = inspector_row(commands, &fonts.ui, label, group);
-            renzora_ember::reactive::tracked::bind_display(commands, row, move |w| {
+            renzora_ui::reactive::tracked::bind_display(commands, row, move |w| {
                 w.get::<PhysicsBodyData>(entity).and_then(get).is_some()
             });
             row
@@ -527,12 +527,12 @@ fn physics_body_native(world: &mut World, entity: Entity) -> Entity {
 
 /// One "Lock Axes" row: a label + three X/Y/Z checkboxes bound to the body's
 /// translation- or rotation-lock flags.
-fn lock_row(commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, entity: Entity, label: &str, rotation: bool) -> Entity {
-    use renzora_ember::font::ui_font;
-    use renzora_ember::inspector::inspector_row;
-    use renzora_ember::reactive::tracked::bind_2way;
-    use renzora_ember::theme::{rgb, text_muted};
-    use renzora_ember::widgets::checkbox;
+fn lock_row(commands: &mut Commands, fonts: &renzora_ui::font::EmberFonts, entity: Entity, label: &str, rotation: bool) -> Entity {
+    use renzora_ui::font::ui_font;
+    use renzora_ui::inspector::inspector_row;
+    use renzora_ui::reactive::tracked::bind_2way;
+    use renzora_ui::theme::{rgb, text_muted};
+    use renzora_ui::widgets::checkbox;
 
     let group = commands
         .spawn(Node {
@@ -722,11 +722,11 @@ fn shape_of(w: &Rx, e: Entity) -> Option<CollisionShapeType> {
 /// the Edit/Stamp/Strip buttons, the shape dropdown, the per-shape parameters
 /// (shown/hidden by shape type), and offset/friction/restitution/sensor.
 fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
-    use renzora_ember::font::{icon_text, ui_font};
-    use renzora_ember::inspector::{inspector_body, inspector_row};
-    use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text};
-    use renzora_ember::theme::{accent, card_bg, rgb, text_muted, text_primary};
-    use renzora_ember::widgets::{drag_value, dropdown, toggle_switch, DragRange};
+    use renzora_ui::font::{icon_text, ui_font};
+    use renzora_ui::inspector::{inspector_body, inspector_row};
+    use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text};
+    use renzora_ui::theme::{accent, card_bg, rgb, text_muted, text_primary};
+    use renzora_ui::widgets::{drag_value, dropdown, toggle_switch, DragRange};
 
     let Some(s) = world.get::<CollisionShapeData>(entity) else {
         return world.spawn(Node::default()).id();
@@ -751,7 +751,7 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
             })
             .id();
 
-        let float_row = |commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, label: &'static str, speed: f32, min: f32, max: f32, get: fn(&CollisionShapeData) -> f32, set: fn(&mut CollisionShapeData, f32)| {
+        let float_row = |commands: &mut Commands, fonts: &renzora_ui::font::EmberFonts, label: &'static str, speed: f32, min: f32, max: f32, get: fn(&CollisionShapeData) -> f32, set: fn(&mut CollisionShapeData, f32)| {
             let dv = drag_value(commands, &fonts.ui, "", (210, 210, 220), 0.0, speed);
             commands.entity(dv).insert(DragRange { min, max });
             bind_2way(
@@ -763,7 +763,7 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
             inspector_row(commands, &fonts.ui, label, dv)
         };
 
-        let vec3_row = |commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, label: &'static str, speed: f32, get: fn(&CollisionShapeData) -> Vec3, set: fn(&mut CollisionShapeData, Vec3)| {
+        let vec3_row = |commands: &mut Commands, fonts: &renzora_ui::font::EmberFonts, label: &'static str, speed: f32, get: fn(&CollisionShapeData) -> Vec3, set: fn(&mut CollisionShapeData, Vec3)| {
             const AXES: [(&str, (u8, u8, u8)); 3] = [("X", (230, 90, 90)), ("Y", (130, 200, 90)), ("Z", (90, 150, 230))];
             let group = commands.spawn(Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(4.0), flex_grow: 1.0, min_width: Val::Px(0.0), ..default() }).id();
             let mut kids = Vec::new();
@@ -805,7 +805,7 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
         let r_edit = inspector_row(commands, &fonts.ui, "Edit Collider", edit_btn);
 
         // Apply to children: Stamp / Strip.
-        let action_button = |commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, icon: &str, label: &str| {
+        let action_button = |commands: &mut Commands, fonts: &renzora_ui::font::EmberFonts, icon: &str, label: &str| {
             let btn = commands
                 .spawn((
                     Node { flex_direction: FlexDirection::Row, align_items: AlignItems::Center, column_gap: Val::Px(4.0), padding: UiRect::axes(Val::Px(8.0), Val::Px(4.0)), border_radius: BorderRadius::all(Val::Px(4.0)), ..default() },
@@ -927,7 +927,7 @@ fn collision_shape_native(world: &mut World, entity: Entity) -> Entity {
 
         // How this collider's friction and restitution meet another's.
         let combine_names: Vec<&str> = CoefficientCombine::ALL.iter().map(|c| c.label()).collect();
-        let combine_row = |commands: &mut Commands, fonts: &renzora_ember::font::EmberFonts, label: &'static str, get: fn(&CollisionShapeData) -> CoefficientCombine, set: fn(&mut CollisionShapeData, CoefficientCombine)| {
+        let combine_row = |commands: &mut Commands, fonts: &renzora_ui::font::EmberFonts, label: &'static str, get: fn(&CollisionShapeData) -> CoefficientCombine, set: fn(&mut CollisionShapeData, CoefficientCombine)| {
             let dd = dropdown(commands, fonts, &combine_names, 0);
             bind_2way(
                 commands,
@@ -997,17 +997,17 @@ const SHOWN_LAYERS: u32 = 8;
 /// A row of layer checkboxes bound to one bitmask of the collision shape.
 fn layer_row(
     commands: &mut Commands,
-    fonts: &renzora_ember::font::EmberFonts,
+    fonts: &renzora_ui::font::EmberFonts,
     entity: Entity,
     label: &str,
     get: fn(&CollisionShapeData) -> u32,
     set: fn(&mut CollisionShapeData, u32),
 ) -> Entity {
-    use renzora_ember::font::ui_font;
-    use renzora_ember::inspector::inspector_row;
-    use renzora_ember::reactive::tracked::bind_2way;
-    use renzora_ember::theme::{rgb, text_muted};
-    use renzora_ember::widgets::checkbox;
+    use renzora_ui::font::ui_font;
+    use renzora_ui::inspector::inspector_row;
+    use renzora_ui::reactive::tracked::bind_2way;
+    use renzora_ui::theme::{rgb, text_muted};
+    use renzora_ui::widgets::checkbox;
 
     let group = commands
         .spawn(Node {

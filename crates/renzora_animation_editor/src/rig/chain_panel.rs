@@ -18,11 +18,11 @@ use bevy::mesh::VertexAttributeValues;
 use bevy::prelude::*;
 
 use renzora_scene_api::{EditedMesh, MakeBendable, MeshColor, MeshInstanceData, MeshPrimitive};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, keyed_list};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{button, spin_slider};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, keyed_list};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{button, spin_slider};
 use renzora_rig::chain::{self, ChainSpec};
 use renzora_rig::glb::{Geometry, Glb};
 
@@ -124,7 +124,7 @@ pub(crate) fn chain_builder(commands: &mut Commands, fonts: &EmberFonts) -> Enti
     });
     commands.entity(r).add_children(&[place, clear]);
     bind_display(commands, r, |w| subject(w.untracked()).is_some_and(|e| !is_shape(w.untracked(), e)));
-    let build = renzora_ember::widgets::accent_button(commands, fonts, accent(), "Build Chain");
+    let build = renzora_ui::widgets::accent_button(commands, fonts, accent(), "Build Chain");
     commands.entity(build).entry::<Node>().and_modify(|mut n| n.width = Val::Percent(100.0));
     on_click(commands, build, build_chain);
     commands.entity(body).add_children(&[hint, shape, bones, points, r, build]);

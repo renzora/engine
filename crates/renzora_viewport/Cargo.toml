@@ -15,7 +15,7 @@ renzora_lang_api = { path = "../api/renzora_lang_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }
 renzora_undo = { path = "../renzora_undo" }
 renzora_theme = { path = "../renzora_theme" }
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
 bevy = { workspace = true }
 renzora = { path = "../shared/renzora", default-features = false, features = ["editor"] }
@@ -36,7 +36,7 @@ renzora_shader = { path = "../renzora_shader" }
 renzora_terrain = { path = "../renzora_terrain" }
 renzora_engine = { path = "../renzora_engine" }
 renzora_import = { path = "../renzora_import" }
-renzora_ember_editor = { path = "../renzora_ember/editor" }
+renzora_ui_editor = { path = "../renzora_ui/editor" }
 serde_json = "1"
 # Reading the legacy `[editor].viewport` table straight out of a project.toml
 # during migration — see `persistence::legacy_viewport_prefs`.

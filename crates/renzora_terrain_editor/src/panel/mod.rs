@@ -21,7 +21,7 @@ use bevy::prelude::*;
 
 use renzora_editor_api::AppEditorExt;
 use renzora_editor_framework::{EditorSelection, SplashState};
-use renzora_ember::reactive::Rx;
+use renzora_ui::reactive::Rx;
 
 use renzora_terrain::data::{TerrainBrushType, TerrainData, TerrainSettings};
 use renzora_terrain::paint::SurfacePaintSettings;
@@ -46,7 +46,7 @@ pub struct TerrainToolsPanel;
 
 /// The Terrain component's body, built for the terrain the inspector shows.
 fn terrain_tools_native(world: &mut World, entity: Entity) -> Entity {
-    renzora_ember::inspector::inspector_body(world, move |c, f| build::build(c, f, entity))
+    renzora_ui::inspector::inspector_body(world, move |c, f| build::build(c, f, entity))
 }
 
 impl Plugin for TerrainToolsPanel {

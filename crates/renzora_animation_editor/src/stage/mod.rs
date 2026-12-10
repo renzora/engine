@@ -120,7 +120,7 @@ impl Default for StageUi {
 pub(crate) const STAGE_PANEL: &str = "stage";
 
 /// Run condition: the stage is in the dock somewhere.
-pub(crate) fn stage_mounted(dock: Option<Res<renzora_ember::dock::Dock>>) -> bool {
+pub(crate) fn stage_mounted(dock: Option<Res<renzora_ui::dock::Dock>>) -> bool {
     dock.is_some_and(|d| d.tree.contains_panel(STAGE_PANEL))
 }
 

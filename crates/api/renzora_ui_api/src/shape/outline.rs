@@ -86,6 +86,35 @@ fn chamfered(size: Vec2, cuts: Vec4) -> Vec<Vec2> {
     out
 }
 
+/// The slice of the ellipse of `size` from `start` degrees (0 at the top,
+/// clockwise) through `sweep`, hollowed to `inner` of the radius.
+///
+/// A slice with a hole is its rim one way and its inner edge back the other,
+/// which is one outline only while the two do not meet, so its sweep stops
+/// just short of a whole turn. A whole turn with no hole is the ellipse.
+fn arc(size: Vec2, start: f32, sweep: f32, inner: f32) -> Vec<Vec2> {
+    let half = size * 0.5;
+    let inner = inner.clamp(0.0, 0.99);
+    let most = if inner > 0.0 { 359.5 } else { 360.0 };
+    let sweep = sweep.clamp(0.0, most);
+    if sweep >= 360.0 {
+        return ring(size, ellipse_segments(size), 0.0);
+    }
+    let at = |degrees: f32| {
+        let a = degrees.to_radians();
+        Vec2::new(a.sin() * half.x, a.cos() * half.y)
+    };
+    let steps = ((ellipse_segments(size) as f32 * sweep / 360.0).ceil() as usize).max(2);
+    let rim: Vec<Vec2> = (0..=steps).map(|i| at(start + sweep * i as f32 / steps as f32)).collect();
+    let mut out = rim.clone();
+    if inner > 0.0 {
+        out.extend(rim.iter().rev().map(|p| *p * inner));
+    } else {
+        out.push(Vec2::ZERO);
+    }
+    out
+}
+
 impl Shape2d {
     /// The outline in the entity's local frame, counter-clockwise.
     ///
@@ -113,6 +142,7 @@ impl Shape2d {
             ),
             Shape2dKind::Skew => round_corners(skewed(self.size, self.skew), self.corner_radius),
             Shape2dKind::Chamfer => round_corners(chamfered(self.size, self.chamfer), self.corner_radius),
+            Shape2dKind::Arc => arc(self.size, self.arc_start, self.arc_sweep, self.arc_inner),
             Shape2dKind::Polygon => self.traced_points(),
         };
         if signed_area(&points) < 0.0 {
@@ -384,5 +414,35 @@ mod tests {
         assert!(contains(&outline, Vec2::new(1.9, 0.9)));
         assert!(!contains(&outline, Vec2::new(2.1, 0.0)));
         assert_eq!(shape.bounds(), Some((Vec2::new(-2.0, -1.0), Vec2::new(2.0, 1.0))));
+    }
+
+    #[test]
+    fn a_quarter_pie_runs_clockwise_from_the_top() {
+        let s = Shape2d { kind: Shape2dKind::Arc, size: Vec2::splat(100.0), arc_sweep: 90.0, ..default() };
+        let outline = s.outline();
+        // The top, the right, and the middle that closes it; nothing on the left.
+        assert!(outline.iter().any(|p| (*p - Vec2::new(0.0, 50.0)).length() < 1e-3));
+        assert!(outline.iter().any(|p| (*p - Vec2::new(50.0, 0.0)).length() < 1e-3));
+        assert!(outline.contains(&Vec2::ZERO));
+        assert!(outline.iter().all(|p| p.x >= -1e-3 && p.y >= -1e-3));
+        assert!(contains(&outline, Vec2::new(20.0, 20.0)));
+        assert!(!contains(&outline, Vec2::new(-20.0, 20.0)));
+    }
+
+    #[test]
+    fn a_band_has_its_hole_and_stops_short_of_a_whole_turn() {
+        let s = Shape2d {
+            kind: Shape2dKind::Arc,
+            size: Vec2::splat(100.0),
+            arc_sweep: 360.0,
+            arc_inner: 0.5,
+            ..default()
+        };
+        let outline = s.outline();
+        assert!(!contains(&outline, Vec2::ZERO), "the middle is the hole");
+        assert!(contains(&outline, Vec2::new(0.0, -37.0)), "the band goes all the way round");
+        // A whole turn with no hole is the whole ellipse.
+        let disc = Shape2d { arc_inner: 0.0, ..s };
+        assert!(contains(&disc.outline(), Vec2::ZERO));
     }
 }

@@ -6,10 +6,10 @@ use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 use bevy::text::{FontSize, FontWeight, FontWidth, LetterSpacing, LineHeight, TextFont};
 
-use renzora_ember::font::{ui_font, EmberFonts, FontRegistry};
-use renzora_ember::reactive::bind_2way;
-use renzora_ember::theme::{rgb, text_muted, value_text};
-use renzora_ember::widgets::{drag_value, font_picker, DragRange};
+use renzora_ui::font::{ui_font, EmberFonts, FontRegistry};
+use renzora_ui::reactive::bind_2way;
+use renzora_ui::theme::{rgb, text_muted, value_text};
+use renzora_ui::widgets::{drag_value, font_picker, DragRange};
 
 pub fn register(app: &mut App) {
     use renzora_editor_framework::AppEditorExt;

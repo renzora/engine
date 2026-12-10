@@ -13,7 +13,7 @@
 //! agree because there is exactly one definition of the component.
 //!
 //! The reason it matters is plugins. A native plugin is compiled against `bevy`,
-//! `renzora` and `renzora_ember` and nothing else, so before this move a plugin
+//! `renzora` and `renzora_ui` and nothing else, so before this move a plugin
 //! could not put a grid under anything — not a model preview, not a turntable,
 //! not its own editing surface — because the type it needed lived in a crate it
 //! could not reach. Moving two plain-data components costs this crate no

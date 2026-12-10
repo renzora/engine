@@ -26,8 +26,8 @@ use renzora_editor_api::EditorSelection;
 use renzora_project_api::SplashState;
 use renzora_animation::{AnimClipSlot, AnimatorComponent, AnimatorState};
 use renzora_animation_editor::AnimationEditorState;
-use renzora_ember::widgets::EmberTextInput;
-use renzora_ember::UiInteraction;
+use renzora_ui::widgets::EmberTextInput;
+use renzora_ui::UiInteraction;
 
 /// The 2D sprite entity the panel operates on — the selection, when it's a
 /// sprite. `None` shows the "select a sprite" hint.
@@ -102,8 +102,8 @@ impl Plugin for SpriteAnimEditorPlugin {
             Update,
             (
                 (sync_target, sync_current_sheet, sync_grid_from_sheet)
-                    .run_if(renzora_ember::dock::panel_active("sprite_anim")),
-                create_clip_button.in_set(renzora_ember::UiInteractionReactions),
+                    .run_if(renzora_ui::dock::panel_active("sprite_anim")),
+                create_clip_button.in_set(renzora_ui::UiInteractionReactions),
             )
                 .run_if(in_state(SplashState::Editor)),
         );

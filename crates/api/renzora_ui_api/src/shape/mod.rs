@@ -55,17 +55,26 @@ pub enum Shape2dKind {
     Skew,
     /// A rectangle with its corners cut off by `chamfer`.
     Chamfer,
+    /// A slice of the ellipse that fits `size`, from `arc_start` degrees (0 at
+    /// the top, turning clockwise) through `arc_sweep` degrees, hollowed out
+    /// to `arc_inner` of the way to the middle: a pie slice with no hole, a
+    /// band of a ring with one. A cooldown, a dial's arc, a pie chart.
+    ///
+    /// One outline cannot hold a hole, so a band stops just short of a whole
+    /// turn. A whole ring is an [`Shape2dKind::Ellipse`] with only a stroke.
+    Arc,
 }
 
 impl Shape2dKind {
     /// Every kind, in the order a picker lists them.
-    pub const ALL: [Shape2dKind; 7] = [
+    pub const ALL: [Shape2dKind; 8] = [
         Shape2dKind::Rectangle,
         Shape2dKind::Ellipse,
         Shape2dKind::RegularPolygon,
         Shape2dKind::Star,
         Shape2dKind::Skew,
         Shape2dKind::Chamfer,
+        Shape2dKind::Arc,
         Shape2dKind::Polygon,
     ];
 
@@ -122,6 +131,16 @@ pub struct Shape2d {
     /// units: top-left, top-right, bottom-right, bottom-left.
     #[reflect(default = "default_chamfer")]
     pub chamfer: Vec4,
+    /// Where a [`Shape2dKind::Arc`] starts, in degrees from the top, clockwise.
+    #[reflect(default)]
+    pub arc_start: f32,
+    /// How far round a [`Shape2dKind::Arc`] goes, in degrees.
+    #[reflect(default = "default_arc_sweep")]
+    pub arc_sweep: f32,
+    /// How far a [`Shape2dKind::Arc`] is hollowed out, as a share of the
+    /// radius: 0 is a pie slice, 0.8 a thin band.
+    #[reflect(default)]
+    pub arc_inner: f32,
     /// Turns the outline of a regular polygon or a star inside its size, in
     /// degrees: 30 lays a hexagon flat on its side.
     #[reflect(default)]
@@ -173,6 +192,10 @@ fn default_chamfer() -> Vec4 {
     Vec4::splat(12.0)
 }
 
+fn default_arc_sweep() -> f32 {
+    270.0
+}
+
 impl Default for Shape2d {
     fn default() -> Self {
         Self {
@@ -185,6 +208,9 @@ impl Default for Shape2d {
             star_depth: default_star_depth(),
             skew: default_skew(),
             chamfer: default_chamfer(),
+            arc_start: 0.0,
+            arc_sweep: default_arc_sweep(),
+            arc_inner: 0.0,
             angle: 0.0,
             color: [1.0, 1.0, 1.0, 1.0],
             texture: String::new(),

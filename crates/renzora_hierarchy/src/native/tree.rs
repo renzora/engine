@@ -15,8 +15,8 @@ use std::sync::Arc;
 
 use bevy::platform::collections::HashSet;
 use bevy::prelude::*;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::KeyedSnapshot;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::KeyedSnapshot;
 
 use crate::cache::HierarchyTreeCache;
 use crate::state::EntityNode;
@@ -193,7 +193,7 @@ pub(crate) fn hier_flat_version(world: &Rx) -> u64 {
 /// The keyed-list snapshot: the **full** row list (one `(key, hash)` per visible
 /// tree row) plus a builder over the cached rows. Virtualization — building only
 /// the rows in the scroll window — is handled generically by
-/// [`renzora_ember::virtual_scroll`], which wraps this. Cheap per frame: a clone
+/// [`renzora_ui::virtual_scroll`], which wraps this. Cheap per frame: a clone
 /// of the cached `items` + an `Arc` clone of the row data.
 pub(crate) fn hierarchy_snapshot(world: &Rx) -> KeyedSnapshot {
     let Some(flat) = world.get_resource::<HierFlatCache>() else {

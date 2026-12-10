@@ -14,17 +14,17 @@
 //! `text_input`/`bind_text_input` editing primitives.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_editor_framework::SplashState;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::inspector::color_field;
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_2way, bind_with};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, checkbox, drag_value, text_input, DragRange};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::inspector::color_field;
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_2way, bind_with};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, checkbox, drag_value, text_input, DragRange};
+use renzora_ui::UiInteraction;
 use renzora_editor_framework::AssetDragPayload;
 use renzora_shader::material::graph::{PinTemplate, PinType, PinValue};
 

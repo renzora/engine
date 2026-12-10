@@ -1,12 +1,12 @@
 //! Editor workspace layouts (which panels go where, per ribbon workspace).
 //!
 //! The dock **model** (`DockTree`, mutations, `DropZone`) now lives in
-//! [`renzora_ember::dock`] — it's the reusable, UI-framework half. This module
+//! [`renzora_ui::dock`] — it's the reusable, UI-framework half. This module
 //! is the editor-specific part: it builds concrete `DockTree`s for the editor's
 //! workspaces using that model. Re-exported here so the rest of the shell keeps
 //! importing `dock::DockTree` etc. unchanged.
 
-pub use renzora_ember::dock::{DockTree, DropZone, SplitDirection};
+pub use renzora_ui::dock::{DockTree, DropZone, SplitDirection};
 
 use std::collections::BTreeMap;
 
@@ -401,7 +401,7 @@ impl BottomDockMode {
 }
 
 /// The global bottom panel's persisted state — one per editor, not one per
-/// workspace, which is the whole point of it (see [`renzora_ember::dock::FixedDock`]).
+/// workspace, which is the whole point of it (see [`renzora_ui::dock::FixedDock`]).
 ///
 /// `height` is logical px, not a ratio: the panel is sized in absolute terms in
 /// both modes, so there is no sibling to be a fraction of, and a ratio would

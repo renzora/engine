@@ -8,11 +8,11 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
 
 use crate::overlay::ImportOverlayState;
 
@@ -240,7 +240,7 @@ pub(super) fn list_row(commands: &mut Commands, fonts: &EmberFonts, spec: RowSpe
 
 /// The include-checkbox on a scene-tree row.
 ///
-/// Hand-rolled rather than [`renzora_ember::widgets::checkbox`] because that one
+/// Hand-rolled rather than [`renzora_ui::widgets::checkbox`] because that one
 /// owns its state in a `Bound<bool>` it flips on click, and these rows are
 /// rebuilt from the exclusion set whenever it changes — two sources of truth for
 /// the same tick, where the widget's would win the frame and then be overwritten.

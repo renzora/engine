@@ -16,15 +16,15 @@ use crossbeam_channel::{unbounded, Receiver, Sender};
 use renzora_shell_api::RenzoraShellExt;
 use renzora_project_api::SplashState;
 use crate::auth::docs::{DocPage, DocSearchResult, DocVersions, Sidebar};
-use renzora_ember::dock::panel_active;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::{Bound, KeyedSnapshot};
-use renzora_ember::reactive::tracked::keyed_list_tokened;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{dropdown, markdown_view, text_input, EmberTextInput, HoverTint};
-use renzora_ember::UiInteraction;
+use renzora_ui::dock::panel_active;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::{Bound, KeyedSnapshot};
+use renzora_ui::reactive::tracked::keyed_list_tokened;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{dropdown, markdown_view, text_input, EmberTextInput, HoverTint};
+use renzora_ui::UiInteraction;
 
 use crate::toasts::{ToastQueue, Tone};
 use crate::util::{self, hash64};
@@ -332,7 +332,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         |w| w.get_resource::<LearnPanel>().map(|p| p.version).unwrap_or(0),
         sidebar_snapshot,
     );
-    let side_scroll = renzora_ember::widgets::scroll_view(commands, side_list);
+    let side_scroll = renzora_ui::widgets::scroll_view(commands, side_list);
     commands.entity(side_scroll).insert(Node {
         width: Val::Percent(100.0),
         flex_grow: 1.0,
@@ -362,7 +362,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         |w| w.get_resource::<LearnPanel>().map(|p| p.version).unwrap_or(0),
         page_snapshot,
     );
-    let page_scroll = renzora_ember::widgets::scroll_view(commands, page_inner);
+    let page_scroll = renzora_ui::widgets::scroll_view(commands, page_inner);
     commands.entity(page_scroll).insert(Node {
         width: Val::Percent(100.0),
         flex_grow: 1.0,
@@ -483,13 +483,13 @@ fn sidebar_snapshot(w: &Rx) -> KeyedSnapshot {
                             border_radius: BorderRadius::all(Val::Px(4.0)),
                             ..default()
                         },
-                        BackgroundColor(renzora_ember::widgets::tint(HUE_LEARN, 26)),
+                        BackgroundColor(renzora_ui::widgets::tint(HUE_LEARN, 26)),
                     ))
                     .id();
                 let bar = commands
                     .spawn((
                         Node { width: Val::Px(3.0), height: Val::Px(12.0), border_radius: BorderRadius::all(Val::Px(2.0)), ..default() },
-                        BackgroundColor(renzora_ember::widgets::tint(HUE_LEARN, 255)),
+                        BackgroundColor(renzora_ui::widgets::tint(HUE_LEARN, 255)),
                     ))
                     .id();
                 let t = commands
@@ -512,15 +512,15 @@ fn sidebar_snapshot(w: &Rx) -> KeyedSnapshot {
                             ..default()
                         },
                         BackgroundColor(if *active {
-                            renzora_ember::widgets::tint(HUE_LEARN, 50)
+                            renzora_ui::widgets::tint(HUE_LEARN, 50)
                         } else {
                             rgb(stripe)
                         }),
                         UiInteraction::default(),
                         HoverTint::solid(
-                            if *active { renzora_ember::widgets::tint(HUE_LEARN, 50) } else { rgb(stripe) },
+                            if *active { renzora_ui::widgets::tint(HUE_LEARN, 50) } else { rgb(stripe) },
                             rgb(hover_bg()),
-                            renzora_ember::widgets::tint(HUE_LEARN, 60),
+                            renzora_ui::widgets::tint(HUE_LEARN, 60),
                         ),
                         DocPageBtn(slug.clone()),
                     ))
@@ -530,7 +530,7 @@ fn sidebar_snapshot(w: &Rx) -> KeyedSnapshot {
                         Text::new(title.clone()),
                         ui_font(&fonts.ui, 10.5),
                         TextColor(if *active {
-                            renzora_ember::widgets::tint(HUE_LEARN, 255)
+                            renzora_ui::widgets::tint(HUE_LEARN, 255)
                         } else {
                             rgb(text_primary())
                         }),

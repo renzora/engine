@@ -9,9 +9,9 @@ use bevy::prelude::*;
 
 use renzora_physics_api::physics::{PhysicsBackends, PhysicsDim};
 use renzora_project_api::{AspectMode, CurrentProject, RenderingMode, StretchMode, TextureFilter, WindowMode};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, section, text_input};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, section, text_input};
 use renzora_viewport::settings::GraphicsQuality;
 
 use crate::lang::tr;
@@ -168,7 +168,7 @@ pub(crate) fn tab_project(
     // A project font is saved by its path, not the name shown: a shipped game
     // reads its fonts from the packed archive and has no folder to list, so a
     // bare name found nothing there. A name saved before this still selects.
-    use renzora_ember::font::FontRegistry;
+    use renzora_ui::font::FontRegistry;
     let font_path = |registry: Option<&FontRegistry>, name: &str| {
         registry.and_then(|r| r.project_fonts().into_iter().find(|(n, _)| n == name).map(|(_, p)| p))
     };

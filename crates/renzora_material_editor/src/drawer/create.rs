@@ -11,13 +11,13 @@ use std::path::Path;
 use bevy::prelude::*;
 
 use renzora_project_api::CurrentProject;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::theme::{rgb, text_muted};
-use renzora_ember::widgets::{
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::theme::{rgb, text_muted};
+use renzora_ui::widgets::{
     button, folder_new_button, folder_picker, overlay_sized, text_input, EmberForm, EmberTextInput,
     FolderPick,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use super::drop::{create_material_at, default_material_stem, sanitize_stem};
 use super::MatCreateBtn;

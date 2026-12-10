@@ -2,7 +2,7 @@
 //! for the old egui crash window. A dimmed backdrop + centered panel showing
 //! the previous session's error / location / backtrace, with Copy-to-clipboard
 //! and Close. Moved out of `renzora_engine::crash` so the lean runtime carries
-//! no `renzora_ember` dependency; the data it reads (`CrashReport`,
+//! no `renzora_ui` dependency; the data it reads (`CrashReport`,
 //! `CrashReportWindowState`) still lives in `renzora_engine::crash`.
 
 use renzora_engine::crash::{CrashReport, CrashReportWindowState};
@@ -10,11 +10,11 @@ use renzora_engine::crash::{CrashReport, CrashReportWindowState};
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::BLOCK;
-use renzora_ember::UiInteraction;
-use renzora_ember::theme::{border, popup_bg, rgb, text_muted, text_primary};
-use renzora_ember::widgets::{button, scroll_area, OverlaySurface};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::BLOCK;
+use renzora_ui::UiInteraction;
+use renzora_ui::theme::{border, popup_bg, rgb, text_muted, text_primary};
+use renzora_ui::widgets::{button, scroll_area, OverlaySurface};
 
 #[derive(Component)]
 pub(crate) struct CrashOverlayRoot;

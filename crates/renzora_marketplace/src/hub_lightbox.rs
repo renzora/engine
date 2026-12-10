@@ -5,11 +5,11 @@
 
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_project_api::SplashState;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::UiInteraction;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::UiInteraction;
 
 use crate::thumbs::HubThumbs;
 
@@ -80,7 +80,7 @@ fn build(commands: &mut Commands, url: &str) -> Entity {
             BLOCK,
             UiInteraction::default(),
             UiCursor::default(),
-            renzora_ember::widgets::OverlaySurface,
+            renzora_ui::widgets::OverlaySurface,
             HubLightboxRoot,
             Name::new("hub-image-lightbox"),
         ))
@@ -100,7 +100,7 @@ fn build(commands: &mut Commands, url: &str) -> Entity {
         ))
         .id();
     let u = url.to_string();
-    renzora_ember::reactive::tracked::bind_with(
+    renzora_ui::reactive::tracked::bind_with(
         commands,
         img,
         move |w| w.get_resource::<HubThumbs>().and_then(|t| t.get(&u)),

@@ -150,7 +150,7 @@ impl Plugin for MarketplacePlugin {
 
         // Relative image and link paths in catalogue markdown (an item's
         // description) resolve against the same server the client talks to.
-        app.insert_resource(renzora_ember::widgets::MarkdownBaseUrl(
+        app.insert_resource(renzora_ui::widgets::MarkdownBaseUrl(
             auth::client::api_base().to_string(),
         ));
 

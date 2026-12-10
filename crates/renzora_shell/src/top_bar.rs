@@ -9,13 +9,13 @@
 
 use bevy::prelude::*;
 use bevy::ui::BackgroundGradient;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::font::{glyph, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::theme::{rgb, text_muted, text_primary, window_bg};
-use renzora_ember::widgets::{chip_border, chip_gradient, CollapseRow, Collapsible, CHIP_RADIUS};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{glyph, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::theme::{rgb, text_muted, text_primary, window_bg};
+use renzora_ui::widgets::{chip_border, chip_gradient, CollapseRow, Collapsible, CHIP_RADIUS};
+use renzora_ui::UiInteraction;
 
 /// The least a side zone of the top bar must hold, in logical px: the mark,
 /// the menu glyph and the document icon on the left, Play and the three window
@@ -79,8 +79,8 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
             // Host for a themeable shader effect (matrix rain, …). The driver in
             // ember paints it as this node's background when the active theme sets
             // `effects.top_bar`; the menus/buttons render on top.
-            renzora_ember::widgets::ThemeShaderSurface {
-                surface: renzora_ember::widgets::ThemeSurface::TopBar,
+            renzora_ui::widgets::ThemeShaderSurface {
+                surface: renzora_ui::widgets::ThemeSurface::TopBar,
             },
             // The bar is the window drag handle; empty areas (zones pass through)
             // reach it, while interactive children (menus/buttons) block it.
@@ -161,7 +161,7 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
         },
         UiInteraction::default(),
         CommandPaletteBtn,
-        renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+        renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
     ));
     // Reactive ribbon — one button per workspace in `ShellLayouts`. Capped the
     // same way the document tabs are, so a project with a dozen workspaces folds
@@ -172,9 +172,9 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
     // never give up. A fixed budget kept the ribbon at full width on a narrow
     // window and squeezed the side zones until their contents overlapped it.
     let side_min = if os_title_bar { SIDE_MIN_NO_WINDOW_BUTTONS } else { SIDE_MIN };
-    let (ribbon_strip, ribbon) = renzora_ember::widgets::overflow_strip(
+    let (ribbon_strip, ribbon) = renzora_ui::widgets::overflow_strip(
         commands,
-        renzora_ember::widgets::OverflowBudget::FillUpTo {
+        renzora_ui::widgets::OverflowBudget::FillUpTo {
             measure: bar,
             reserve: 2.0 * side_min + CENTER_EXTRAS,
             max: RIBBON_W,
@@ -184,7 +184,7 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
     commands
         .entity(ribbon)
         .insert((WorkspaceDropZone, UiCursor::default()));
-    renzora_ember::reactive::tracked::keyed_list(commands, ribbon, ribbon_snapshot);
+    renzora_ui::reactive::tracked::keyed_list(commands, ribbon, ribbon_snapshot);
     let add = commands
         .spawn((
             Node {
@@ -199,7 +199,7 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
             WorkspaceAddBtn,
             WorkspaceDropZone,
             UiCursor::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("workspace-add"),
         ))
         .id();
@@ -258,7 +258,7 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
                 BackgroundColor(Color::NONE),
                 UiInteraction::default(),
                 WebFullscreenBtn,
-                renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             ))
             .id();
         let g = glyph(commands, "corners-out", text_muted(), 14.0);
@@ -266,7 +266,7 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
         commands.entity(btn).add_child(g);
         // Same hover treatment as the desktop minimize/maximize buttons — a
         // faint wash, no red (nothing here is destructive).
-        renzora_ember::reactive::tracked::bind_bg(commands, btn, move |w| {
+        renzora_ui::reactive::tracked::bind_bg(commands, btn, move |w| {
             match w.get::<UiInteraction>(btn) {
                 Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => {
                     Color::srgba(1.0, 1.0, 1.0, 0.09)
@@ -274,7 +274,7 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
                 _ => Color::NONE,
             }
         });
-        renzora_ember::reactive::tracked::bind_text_color(commands, g, move |w| {
+        renzora_ui::reactive::tracked::bind_text_color(commands, g, move |w| {
             match w.get::<UiInteraction>(btn) {
                 Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(text_primary()),
                 _ => rgb(text_muted()),
@@ -308,7 +308,7 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
                 BackgroundColor(Color::NONE),
                 UiInteraction::default(),
                 WindowBtn(action),
-                renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             ))
             .id();
         // The glyph is a child; `PASS_THROUGH` lets the hover/click land on
@@ -323,7 +323,7 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
 
         // Hover fill on the button: minimize/maximize get a faint wash; close
         // goes the standard Windows close-red.
-        renzora_ember::reactive::tracked::bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
+        renzora_ui::reactive::tracked::bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => {
                 if is_close {
                     Color::srgb_u8(232, 17, 35)
@@ -335,7 +335,7 @@ pub(crate) fn build_top_bar(commands: &mut Commands, font: &bevy::text::FontSour
         });
         // Glyph color tracks the parent button's hover: the close × turns white
         // on its red fill; the other two brighten from muted to primary.
-        renzora_ember::reactive::tracked::bind_text_color(commands, g, move |w| {
+        renzora_ui::reactive::tracked::bind_text_color(commands, g, move |w| {
             match w.get::<UiInteraction>(btn) {
                 Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => {
                     if is_close {
@@ -393,8 +393,8 @@ fn settings_button(commands: &mut Commands) -> Entity {
         },
         UiInteraction::default(),
         SettingsBtn,
-        renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t("common.settings")),
-        renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+        renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t("common.settings")),
+        renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
     ));
     gear
 }
@@ -520,8 +520,8 @@ fn shell_action_button(
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
             ShellActionBtn(id),
-            renzora_ember::widgets::HoverTooltip::new(tooltip),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(tooltip),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new(format!("top-action:{id}")),
         ))
         .id();
@@ -534,20 +534,20 @@ fn shell_action_button(
                 .entity(btn)
                 .insert((ShellActionHue(c), chip_gradient(c, false), chip_border(c, false)));
         }
-        None => renzora_ember::reactive::tracked::bind_bg(commands, btn, move |w| {
+        None => renzora_ui::reactive::tracked::bind_bg(commands, btn, move |w| {
             let hot = matches!(
                 w.get::<UiInteraction>(btn),
                 Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed)
             );
             if hot {
-                rgb(renzora_ember::theme::hover_bg())
+                rgb(renzora_ui::theme::hover_bg())
             } else {
                 Color::NONE
             }
         }),
     }
 
-    let ic = renzora_ember::font::icon_text(
+    let ic = renzora_ui::font::icon_text(
         commands,
         &fonts.phosphor,
         icon,
@@ -711,7 +711,7 @@ fn build_traffic_lights(commands: &mut Commands) -> Entity {
                 BackgroundColor(rgb(color)),
                 UiInteraction::default(),
                 WindowBtn(action),
-                renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             ))
             .id();
 
@@ -726,7 +726,7 @@ fn build_traffic_lights(commands: &mut Commands) -> Entity {
         let g = glyph(commands, name, ink, GLYPH);
         // Pass, or the glyph would eat the hover the button needs to answer.
         commands.entity(g).insert(PASS_THROUGH);
-        renzora_ember::reactive::tracked::bind_text_color(commands, g, move |w| {
+        renzora_ui::reactive::tracked::bind_text_color(commands, g, move |w| {
             let showing = matches!(
                 w.get::<UiInteraction>(group),
                 Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed)

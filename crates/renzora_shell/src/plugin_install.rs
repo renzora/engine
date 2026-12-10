@@ -19,10 +19,10 @@ use std::path::{Path, PathBuf};
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::theme::{rgb, text_muted, text_primary};
-use renzora_ember::widgets::{button, overlay_sized};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::theme::{rgb, text_muted, text_primary};
+use renzora_ui::widgets::{button, overlay_sized};
+use renzora_ui::UiInteraction;
 
 #[cfg(target_os = "windows")]
 const PLUGIN_EXT: &str = "dll";

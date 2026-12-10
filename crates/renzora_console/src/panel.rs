@@ -29,22 +29,22 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::UiCursor;
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text, bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::UiCursor;
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text, bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::{
     accent, border, close_red, faint_bg, header_bg, hover_bg, mix, play_green, popup_bg, rgb,
     text_muted, text_primary, warn_amber,
 };
-use renzora_ember::widgets::{
+use renzora_ui::widgets::{
     screen_menu_est_height, screen_menu_under, menu_item_styled, menu_sep, scroll_view,
     scroll_view_pinned, search_input, text_input, trigger_rect, EmberScroll, EmberTextInput,
     HoverTooltip,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::state::{ConsoleState, LogEntry, LogLevel};
 
@@ -271,8 +271,8 @@ fn view<'a>(rx: &'a Rx) -> Option<&'a ConsoleView> {
 
 // ── Build helpers ───────────────────────────────────────────────────────────
 
-fn hover_pointer() -> renzora_ember::cursor_icon::HoverCursor {
-    renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer)
+fn hover_pointer() -> renzora_ui::cursor_icon::HoverCursor {
+    renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer)
 }
 
 fn vsep(commands: &mut Commands) -> Entity {
@@ -724,10 +724,10 @@ fn build_log_row(commands: &mut Commands, fonts: &EmberFonts, r: &RowData) -> En
     // usual hover wash.
     bind_bg(commands, row, move |w| {
         if view(w).is_some_and(|v| v.selected == Some(key)) {
-            return renzora_ember::inspector::list_row_selected();
+            return renzora_ui::inspector::list_row_selected();
         }
         match w.get::<UiInteraction>(row) {
-            Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => renzora_ember::inspector::list_row_hover(),
+            Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => renzora_ui::inspector::list_row_hover(),
             _ => Color::NONE,
         }
     });
@@ -1061,7 +1061,7 @@ fn build_suggestion(commands: &mut Commands, fonts: &EmberFonts, cmd: &'static C
         .id();
     bind_bg(commands, row, move |w| {
         if lit {
-            return renzora_ember::theme::menu_hover_bg();
+            return renzora_ui::theme::menu_hover_bg();
         }
         match w.get::<UiInteraction>(row) {
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(hover_bg()),
@@ -1108,7 +1108,7 @@ pub fn register(app: &mut App) {
         )
             .chain()
             .run_if(in_state(SplashState::Editor))
-            .run_if(renzora_ember::dock::panel_active(PANEL_ID)),
+            .run_if(renzora_ui::dock::panel_active(PANEL_ID)),
     );
 }
 
@@ -1149,7 +1149,7 @@ pub(crate) fn console_buttons(
                     }
                     out.push('\n');
                 }
-                renzora_ember::widgets::clipboard::set_text(&out);
+                renzora_ui::widgets::clipboard::set_text(&out);
             }
             ConsoleBtn::Level(level) => match level {
                 LogLevel::Info => state.show_info = !state.show_info,
@@ -1168,7 +1168,7 @@ pub(crate) fn console_buttons(
             }
             ConsoleBtn::CopyEntry => {
                 if let Some(e) = view.selected.and_then(|k| entry_at(&state, k)) {
-                    renzora_ember::widgets::clipboard::set_text(&e.message);
+                    renzora_ui::widgets::clipboard::set_text(&e.message);
                 }
             }
             ConsoleBtn::CloseDetail => view.selected = None,

@@ -14,10 +14,10 @@
 //! untouched would invite edits that do nothing.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{menu_item, screen_menu};
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{menu_item, screen_menu};
 use renzora_particles::asset::NodeId;
 use renzora_particles::params::{find_track, new_pin_track, ParamTarget};
 

@@ -7,13 +7,13 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::Rx;
-use renzora_ember::settings_sections::SettingsSectionRegistry;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{section, toggle_switch};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::Rx;
+use renzora_ui::settings_sections::SettingsSectionRegistry;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{section, toggle_switch};
+use renzora_ui::UiInteraction;
 
 use crate::lang::tr;
 use crate::rows::{focus_hide, note_row, settings_row};
@@ -147,7 +147,7 @@ pub(crate) fn plugins_section(
             ..default()
         })
         .id();
-    let open = renzora_ember::widgets::icon_label_button(
+    let open = renzora_ui::widgets::icon_label_button(
         commands,
         fonts,
         "folder-open",
@@ -177,7 +177,7 @@ pub(crate) fn plugins_section(
             Name::new("plugin-grid"),
         ))
         .id();
-    renzora_ember::reactive::tracked::keyed_list(commands, grid, plugin_cards);
+    renzora_ui::reactive::tracked::keyed_list(commands, grid, plugin_cards);
     commands.entity(body).add_child(grid);
 }
 
@@ -206,11 +206,11 @@ fn update_summary_row(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             Name::new("plugin-update-summary"),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_display(commands, row, |w| {
+    renzora_ui::reactive::tracked::bind_display(commands, row, |w| {
         w.get_resource::<renzora_platform_api::PluginUpdates>().is_some_and(|u| !u.is_empty())
     });
 
-    let ic = renzora_ember::font::icon_text(
+    let ic = renzora_ui::font::icon_text(
         commands,
         &fonts.phosphor,
         "arrow-circle-up",
@@ -227,7 +227,7 @@ fn update_summary_row(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             Node { flex_grow: 1.0, min_width: Val::Px(0.0), ..default() },
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_text(commands, label, |w| {
+    renzora_ui::reactive::tracked::bind_text(commands, label, |w| {
         let Some(u) = w.get_resource::<renzora_platform_api::PluginUpdates>() else {
             return String::new();
         };
@@ -249,7 +249,7 @@ fn update_summary_row(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         }
     });
 
-    let open = renzora_ember::widgets::icon_label_button(
+    let open = renzora_ui::widgets::icon_label_button(
         commands,
         fonts,
         "storefront",
@@ -284,8 +284,8 @@ struct PluginCard {
     removable: bool,
 }
 
-fn plugin_cards(rx: &Rx) -> renzora_ember::reactive::KeyedSnapshot {
-    use renzora_ember::reactive::KeyedSnapshot;
+fn plugin_cards(rx: &Rx) -> renzora_ui::reactive::KeyedSnapshot {
+    use renzora_ui::reactive::KeyedSnapshot;
 
     let empty = || KeyedSnapshot {
         items: Vec::new(),
@@ -427,7 +427,7 @@ fn plugin_card(commands: &mut Commands, fonts: &EmberFonts, card: &PluginCard) -
     // tinted square, which keeps every card the same shape — a card that
     // collapsed to text when art was missing would make the grid ragged, and
     // most plugins do not ship art.
-    let thumb = renzora_ember::widgets::file_image_tile(
+    let thumb = renzora_ui::widgets::file_image_tile(
         commands,
         fonts,
         renzora_platform_api::plugin_thumbnail_path(&card.id).unwrap_or_default(),
@@ -460,7 +460,7 @@ fn plugin_card(commands: &mut Commands, fonts: &EmberFonts, card: &PluginCard) -
                 PASS_THROUGH,
             ))
             .id();
-        let ic = renzora_ember::font::icon_text(
+        let ic = renzora_ui::font::icon_text(
             commands,
             &fonts.phosphor,
             "arrow-up",
@@ -540,7 +540,7 @@ fn plugin_card(commands: &mut Commands, fonts: &EmberFonts, card: &PluginCard) -
     // gap would make the grid read as two different kinds of card.
     let mut children = vec![spacer];
     if card.removable {
-        let del = renzora_ember::widgets::icon_button(commands, fonts, "trash");
+        let del = renzora_ui::widgets::icon_button(commands, fonts, "trash");
         commands.entity(del).insert((
             PluginDelete { id: card.id.clone() },
             // Same reason as the switch: a press that passes through to whatever
@@ -671,7 +671,7 @@ pub(crate) fn plugin_delete_click(
                 // The overlay root is not kept: `plugin_delete_confirm_click`
                 // closes whatever is open, the same way Escape and the backdrop
                 // already do, so nothing needs to remember which one this was.
-                let (_, buttons) = renzora_ember::widgets::confirm_dialog(
+                let (_, buttons) = renzora_ui::widgets::confirm_dialog(
                     &mut commands,
                     fonts,
                     &tr("settings.plugin.delete_title"),
@@ -709,7 +709,7 @@ pub(crate) fn plugin_delete_click(
 /// arrive from.
 pub(crate) fn plugin_delete_confirm_click(
     q: Query<(&UiInteraction, &PluginDeleteConfirm), Changed<UiInteraction>>,
-    overlays: Query<Entity, With<renzora_ember::widgets::Overlay>>,
+    overlays: Query<Entity, With<renzora_ui::widgets::Overlay>>,
     mut inventory: Option<ResMut<renzora_platform_api::PluginInventory>>,
     mut disabled: Option<ResMut<renzora_platform_api::DisabledPlugins>>,
     mut commands: Commands,

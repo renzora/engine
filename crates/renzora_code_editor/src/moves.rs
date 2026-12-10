@@ -56,7 +56,7 @@ pub(crate) fn follow_asset_moves(
     // The tab on screen is drawn from the widget's own copy of the text, which
     // would push the old path back on the next keystroke.
     commands.queue(move |world: &mut World| {
-        renzora_ember::widgets::rewrite_code_lines(world, &|line| ev.rewrite_text(line));
+        renzora_ui::widgets::rewrite_code_lines(world, &|line| ev.rewrite_text(line));
     });
 }
 

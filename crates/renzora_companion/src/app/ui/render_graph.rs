@@ -9,9 +9,9 @@
 //! by time (GPU time where Bevy measured the pass, CPU time otherwise).
 
 use bevy::prelude::*;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{graph_node_view, graph_wire_view, node_graph_view, GraphEdit, NodeGraphView};
+use renzora_ui::font::EmberFonts;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{graph_node_view, graph_wire_view, node_graph_view, GraphEdit, NodeGraphView};
 use renzora_profiler::{ProfileFrame, Span};
 
 use super::profiler::SelectedFrame;
@@ -68,10 +68,10 @@ pub(crate) fn build(app: &mut App) {
 
 /// Step to the next camera's run of the schedule.
 fn cycle_camera(
-    pressed: Query<&renzora_ember::UiInteraction, (Changed<renzora_ember::UiInteraction>, With<CameraCycle>)>,
+    pressed: Query<&renzora_ui::UiInteraction, (Changed<renzora_ui::UiInteraction>, With<CameraCycle>)>,
     mut shown: ResMut<Shown>,
 ) {
-    if pressed.iter().any(|i| *i == renzora_ember::UiInteraction::Pressed) && !shown.runs.is_empty() {
+    if pressed.iter().any(|i| *i == renzora_ui::UiInteraction::Pressed) && !shown.runs.is_empty() {
         shown.camera = (shown.camera + 1) % shown.runs.len();
         shown.selected = None;
     }

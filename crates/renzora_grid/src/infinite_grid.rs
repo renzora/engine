@@ -91,7 +91,7 @@ impl Plugin for InfiniteGridPlugin {
 
 // `InfiniteGrid` and `InfiniteGridSettings` are defined in the contract crate,
 // not here. They are plain data — a marker and a struct of `Color`s and `f32`s —
-// and a native plugin can only reach `bevy`, `renzora` and `renzora_ember`, so
+// and a native plugin can only reach `bevy`, `renzora` and `renzora_ui`, so
 // leaving them here meant no plugin could put a ground plane under its own
 // preview. This crate keeps what actually needs the render graph: the pipeline,
 // the uniform, the draw command and the phase item below.

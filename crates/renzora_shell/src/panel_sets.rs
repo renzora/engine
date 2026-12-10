@@ -3,25 +3,25 @@
 //! reorders them by drag.
 //!
 //! A "set" is a whole dock tree the panel can be showing. The *live* one is in
-//! [`renzora_ember::dock::FixedDock`]; the copies here are only refreshed when
+//! [`renzora_ui::dock::FixedDock`]; the copies here are only refreshed when
 //! the user switches away from one, which is why [`activate_panel_set`] parks
 //! the live tree before handing ember the new one.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
-use renzora_ember::font::{glyph, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::theme::{accent, divider, play_green, rgb, text_muted, text_primary};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{glyph, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::theme::{accent, divider, play_green, rgb, text_muted, text_primary};
+use renzora_ui::UiInteraction;
 
 use crate::bottom_dock::{BottomDock, BottomDockBtn, BOTTOM_DOCK_Z};
 use crate::dock::{self, DockTree};
 
 /// The bottom panel's named tab-sets, and which one is live.
 ///
-/// Mirrors how [`crate::ShellLayouts`] relates to [`renzora_ember::dock::Dock`]:
-/// the *live* tree is the one in [`renzora_ember::dock::FixedDock`], and
+/// Mirrors how [`crate::ShellLayouts`] relates to [`renzora_ui::dock::Dock`]:
+/// the *live* tree is the one in [`renzora_ui::dock::FixedDock`], and
 /// `sets[active].1` is only refreshed when the user switches away from it (or
 /// when the layout is saved). Reading the active slot's tree straight out of
 /// here therefore gives you the panel as it was when it last went out of view,
@@ -57,7 +57,7 @@ fn next_panel_set_name(taken: &[(String, DockTree)]) -> String {
 /// exactly those edits.
 fn activate_panel_set(
     sets: &mut BottomPanelSets,
-    fixed: &mut renzora_ember::dock::FixedDock,
+    fixed: &mut renzora_ui::dock::FixedDock,
     index: usize,
 ) {
     if index >= sets.sets.len() {
@@ -186,13 +186,13 @@ pub(crate) fn build_bottom_set_menu(commands: &mut Commands, fonts: &EmberFonts)
                 display: Display::None,
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::popup_bg())),
+            BackgroundColor(rgb(renzora_ui::theme::popup_bg())),
             BorderColor::all(rgb(divider())),
             GlobalZIndex(BOTTOM_DOCK_Z + 3),
             // Not decoration: without both of these the menu is invisible to
             // `correct_pointer_state`, so a click on one of its rows *also*
             // lands in whatever panel is behind it.
-            renzora_ember::widgets::OverlaySurface,
+            renzora_ui::widgets::OverlaySurface,
             UiCursor::default(),
             // Same reason as the trigger: the panel's own background hangs over
             // the dock header's resize filler.
@@ -251,8 +251,8 @@ pub(crate) fn build_bottom_set_menu(commands: &mut Commands, fonts: &EmberFonts)
             // resolution, so the filler won and the dropdown showed a resize
             // cursor. Blocking keeps the hover here, where it belongs.
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::Popup::new(panel),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::Popup::new(panel),
             // No tooltip: the control already reads as what it is (a named set
             // plus a caret), and a bubble over the panel's own top edge covers
             // the tabs it's about to switch.
@@ -263,7 +263,7 @@ pub(crate) fn build_bottom_set_menu(commands: &mut Commands, fonts: &EmberFonts)
             Name::new("bottom-set-trigger"),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, trigger, move |w| {
+    renzora_ui::reactive::tracked::bind_bg(commands, trigger, move |w| {
         match w.get::<UiInteraction>(trigger) {
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => {
                 Color::srgba(1.0, 1.0, 1.0, 0.09)
@@ -305,14 +305,14 @@ fn bottom_set_row(
             // against node centres, which drift under UI scaling — the lesson
             // `ribbon_interact` and the document tabs both learned the hard way.
             UiCursor::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("bottom-set-row"),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, row, move |w| {
+    renzora_ui::reactive::tracked::bind_bg(commands, row, move |w| {
         match w.get::<UiInteraction>(row) {
             Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => {
-                rgb(renzora_ember::theme::hover_bg())
+                rgb(renzora_ui::theme::hover_bg())
             }
             _ => Color::NONE,
         }
@@ -347,7 +347,7 @@ fn build_bottom_set_rename_field(
     index: usize,
     name: &str,
 ) -> Entity {
-    let input = renzora_ember::widgets::text_input(commands, font, "Name", name);
+    let input = renzora_ui::widgets::text_input(commands, font, "Name", name);
     commands.entity(input).insert((
         BottomSetRenameInput(index),
         Node {
@@ -484,7 +484,7 @@ pub(crate) fn sync_bottom_set_menu(
                 UiInteraction::default(),
                 BLOCK,
                 BottomSetRenameBtn(i),
-                renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
                 Name::new("bottom-set-rename"),
             ))
             .id();
@@ -542,7 +542,7 @@ pub(crate) fn bottom_set_menu_click(
     pencils: Query<(&UiInteraction, &BottomSetRenameBtn), Changed<UiInteraction>>,
     mut sets: ResMut<BottomPanelSets>,
     mut rename: ResMut<BottomSetRename>,
-    mut fixed: ResMut<renzora_ember::dock::FixedDock>,
+    mut fixed: ResMut<renzora_ui::dock::FixedDock>,
     mut bottom: ResMut<BottomDock>,
     triggers: Query<Entity, With<BottomSetTrigger>>,
     mut commands: Commands,
@@ -594,7 +594,7 @@ pub(crate) fn bottom_set_menu_click(
         // list it was opened against.
         rename.0 = None;
         for trigger in &triggers {
-            renzora_ember::widgets::close_popup(&mut commands, trigger);
+            renzora_ui::widgets::close_popup(&mut commands, trigger);
         }
     }
 }
@@ -624,7 +624,7 @@ pub(crate) fn bottom_set_drag(
     items: Query<(&BottomSetItem, &UiCursor)>,
     mut nodes: Query<&mut Node>,
     mut sets: ResMut<BottomPanelSets>,
-    mut fixed: ResMut<renzora_ember::dock::FixedDock>,
+    mut fixed: ResMut<renzora_ui::dock::FixedDock>,
     triggers: Query<Entity, With<BottomSetTrigger>>,
     mut commands: Commands,
 ) {
@@ -712,7 +712,7 @@ pub(crate) fn bottom_set_drag(
             activate_panel_set(&mut sets, &mut fixed, st.index);
         }
         for trigger in &triggers {
-            renzora_ember::widgets::close_popup(&mut commands, trigger);
+            renzora_ui::widgets::close_popup(&mut commands, trigger);
         }
         return;
     }
@@ -749,7 +749,7 @@ pub(crate) fn bottom_set_rename_live(rename: Res<BottomSetRename>) -> bool {
 /// Focus the panel-set rename field the frame it spawns, so the pencil puts the
 /// caret in the name rather than only drawing a box.
 pub(crate) fn bottom_set_focus_rename(
-    mut fields: Query<&mut renzora_ember::widgets::EmberTextInput, Added<BottomSetRenameInput>>,
+    mut fields: Query<&mut renzora_ui::widgets::EmberTextInput, Added<BottomSetRenameInput>>,
 ) {
     for mut input in &mut fields {
         input.focused = true;
@@ -762,7 +762,7 @@ pub(crate) fn bottom_set_rename_commit(
     mut rename: ResMut<BottomSetRename>,
     keys: Res<ButtonInput<KeyCode>>,
     fields: Query<(
-        &renzora_ember::widgets::EmberTextInput,
+        &renzora_ui::widgets::EmberTextInput,
         &BottomSetRenameInput,
     )>,
     mut sets: ResMut<BottomPanelSets>,

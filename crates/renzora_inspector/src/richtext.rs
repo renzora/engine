@@ -20,13 +20,13 @@ use bevy::prelude::*;
 use bevy::text::{TextColor, TextFont, TextSpan};
 
 use renzora_editor_framework::EditorCommands;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::bind_2way;
-use renzora_ember::theme::{rgb, section_bg, text_muted};
-use renzora_ember::widgets::{
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::bind_2way;
+use renzora_ui::theme::{rgb, section_bg, text_muted};
+use renzora_ui::widgets::{
     bind_text_input, drag_value, icon_button, icon_label_button, text_input, DragRange,
 };
-use renzora_ember::{UiInteraction, UiInteractionReactions};
+use renzora_ui::{UiInteraction, UiInteractionReactions};
 
 pub fn register(app: &mut App) {
     use renzora_editor_framework::{AppEditorExt, SplashState};
@@ -40,7 +40,7 @@ pub fn register(app: &mut App) {
             (add_span_click, remove_span_click).in_set(UiInteractionReactions),
         )
             .run_if(in_state(SplashState::Editor))
-            .run_if(renzora_ember::dock::panel_active("inspector")),
+            .run_if(renzora_ui::dock::panel_active("inspector")),
     );
 }
 

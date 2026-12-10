@@ -14,13 +14,13 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_text_color};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, text_input};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_text_color};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, text_input};
+use renzora_ui::UiInteraction;
 
 use crate::capabilities::{Capability, CAPABILITIES, SECTIONS};
 use crate::overlay::{ExportOverlayState, PackagingMode};
@@ -215,7 +215,7 @@ fn build_group(commands: &mut Commands, fonts: &EmberFonts, sid: &'static str, h
     bind_text(commands, chev, move |w| {
         let open = filtering(w) || !w.get_resource::<ExportOverlayState>().is_some_and(|s| s.collapsed_sections.contains(sid));
         let name = if open { "caret-down" } else { "caret-right" };
-        renzora_ember::phosphor_map::icon_glyph(name).unwrap_or('\u{E4C6}').to_string()
+        renzora_ui::phosphor_map::icon_glyph(name).unwrap_or('\u{E4C6}').to_string()
     });
     let ht = commands
         .spawn((Text::new(heading.to_string()), ui_font(&fonts.ui, 12.5), TextColor(rgb(text_primary())), PASS_THROUGH))
@@ -298,7 +298,7 @@ fn feature_row(commands: &mut Commands, fonts: &EmberFonts, cap: &'static Capabi
     let changed = tag(commands, fonts, &renzora_lang_api::t("export.features.changed"), AMBER, ca(AMBER.0, AMBER.1, AMBER.2, 34));
     commands.entity(changed).insert((
         UiInteraction::default(),
-        renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t("export.features.changed_tooltip")),
+        renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t("export.features.changed_tooltip")),
     ));
     bind_display(commands, changed, move |w| w.get_resource::<ExportOverlayState>().is_some_and(|s| is_changed(s, id)));
     let spacer = commands.spawn((Node { flex_grow: 1.0, ..default() }, PASS_THROUGH)).id();
@@ -307,8 +307,8 @@ fn feature_row(commands: &mut Commands, fonts: &EmberFonts, cap: &'static Capabi
     let info = icon_text(commands, &fonts.phosphor, "info", text_muted(), 13.0);
     commands.entity(info).insert((
         UiInteraction::default(),
-        renzora_ember::widgets::HoverTooltip::new(cap_help),
-        renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Help),
+        renzora_ui::widgets::HoverTooltip::new(cap_help),
+        renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Help),
     ));
     let sw = switch_control(commands, false);
     bind_2way(

@@ -12,9 +12,9 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::bind_display;
-use renzora_ember::theme::{panel_bg, rgb, text_muted};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::bind_display;
+use renzora_ui::theme::{panel_bg, rgb, text_muted};
 use renzora_project_api::PlayModeState;
 
 /// Build the cover for a viewport's content node. Slot 0 only, like the other

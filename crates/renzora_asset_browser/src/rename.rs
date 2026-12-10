@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
 
-use renzora_ember::widgets::EmberTextInput;
+use renzora_ui::widgets::EmberTextInput;
 
 use crate::grid::display_name;
 use crate::ops::delete_asset;
@@ -96,7 +96,7 @@ pub(crate) fn rename_shortcut(keys: Res<ButtonInput<KeyCode>>, mut state: ResMut
 /// the key in an earlier schedule sidesteps the ordering entirely.
 pub(crate) fn asset_delete_shortcut(
     mut keys: ResMut<ButtonInput<KeyCode>>,
-    roots: Query<&renzora_ember::UiCursor, With<AssetRoot>>,
+    roots: Query<&renzora_ui::UiCursor, With<AssetRoot>>,
     state: Res<NativeAssets>,
     mut commands: Commands,
 ) {

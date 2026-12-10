@@ -462,7 +462,7 @@ fn run_pending_captures(
 #[derive(bevy::ecs::system::SystemParam)]
 struct SpriteCaptureKit<'w, 's> {
     materials: ResMut<'w, Assets<SpriteGraphExt>>,
-    fonts: Option<Res<'w, renzora_ember::font::EmberFonts>>,
+    fonts: Option<Res<'w, renzora_ui::font::EmberFonts>>,
     /// The sample sprite's image, made once and shared by every capture.
     sample: Local<'s, Option<Handle<Image>>>,
 }

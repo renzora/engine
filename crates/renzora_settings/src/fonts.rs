@@ -5,7 +5,7 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::{EditorSettings, MonoFont, UiFont};
-use renzora_ember::font::EmberFonts;
+use renzora_ui::font::EmberFonts;
 
 use crate::state::OverlayState;
 
@@ -16,8 +16,8 @@ use crate::state::OverlayState;
 fn ui_font_source(
     choice: &UiFont,
     fonts: &EmberFonts,
-    builtin: Option<&renzora_ember::font::BuiltinUiFonts>,
-    registry: &renzora_ember::font::FontRegistry,
+    builtin: Option<&renzora_ui::font::BuiltinUiFonts>,
+    registry: &renzora_ui::font::FontRegistry,
 ) -> bevy::text::FontSource {
     use bevy::text::FontSource;
     match choice {
@@ -40,7 +40,7 @@ fn ui_font_source(
 fn mono_font_source(
     choice: &MonoFont,
     fonts: &EmberFonts,
-    registry: &renzora_ember::font::FontRegistry,
+    registry: &renzora_ui::font::FontRegistry,
 ) -> bevy::text::FontSource {
     use bevy::text::FontSource;
     match choice {
@@ -57,7 +57,7 @@ fn mono_font_source(
 /// `fonts/` folder), mark the settings overlay dirty so an open panel rebuilds
 /// and the font dropdowns re-list. Harmless when the panel is closed.
 pub(crate) fn refresh_settings_on_font_change(
-    registry: Res<renzora_ember::font::FontRegistry>,
+    registry: Res<renzora_ui::font::FontRegistry>,
     mut state: ResMut<OverlayState>,
 ) {
     if registry.is_changed() {
@@ -72,8 +72,8 @@ pub(crate) fn refresh_settings_on_font_change(
 /// so icon (phosphor) text and 3D gizmo stroke text are never touched.
 pub(crate) fn apply_font_settings(
     settings: Res<EditorSettings>,
-    registry: Res<renzora_ember::font::FontRegistry>,
-    builtin: Option<Res<renzora_ember::font::BuiltinUiFonts>>,
+    registry: Res<renzora_ui::font::FontRegistry>,
+    builtin: Option<Res<renzora_ui::font::BuiltinUiFonts>>,
     fonts: Option<ResMut<EmberFonts>>,
     // The theme font override applied last run, so a theme switching its font
     // on/off re-triggers the swap even when settings/registry are unchanged.
@@ -82,14 +82,14 @@ pub(crate) fn apply_font_settings(
     // source match alone counted it as editor text: a scene's labels were
     // scaled by the editor's Font Size (17/14 by default) and drawn larger in
     // the editor than in the game, which never runs this.
-    mut text_q: Query<&mut TextFont, Without<renzora_ember::game_ui::UiWidget>>,
+    mut text_q: Query<&mut TextFont, Without<renzora_ui::game_ui::UiWidget>>,
 ) {
     let Some(mut fonts) = fonts else {
         return;
     };
     // A folder theme can override the UI font; it wins over the user's setting
     // while active. Reverts to the setting when the theme clears it (`None`).
-    let theme_ui = renzora_ember::font::theme_ui_font();
+    let theme_ui = renzora_ui::font::theme_ui_font();
     // Re-apply when the choice changes, when the registry changes (a project font
     // may have just finished loading, so the chosen name now resolves), or when
     // the theme font override flips. The no-op early-outs below keep extra runs
@@ -126,10 +126,10 @@ pub(crate) fn apply_font_settings(
     // scale); existing UI/mono text is rescaled here by the ratio of the change
     // so sizes track the slider.
     let new_scale = (settings.font_size / 14.0).clamp(0.1, 4.0);
-    let old_scale = renzora_ember::font::ui_font_scale();
+    let old_scale = renzora_ui::font::ui_font_scale();
     if (new_scale - old_scale).abs() > f32::EPSILON {
         let ratio = new_scale / old_scale;
-        renzora_ember::font::set_ui_font_scale(new_scale);
+        renzora_ui::font::set_ui_font_scale(new_scale);
         let ui_src = fonts.ui.clone();
         let mono_src = fonts.mono.clone();
         for mut tf in &mut text_q {

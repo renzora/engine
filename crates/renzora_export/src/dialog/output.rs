@@ -4,12 +4,12 @@
 use bevy::prelude::*;
 
 use renzora_project_api::WindowMode;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_2way, bind_display, bind_text};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, drag_value, radio_group, text_input};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_2way, bind_display, bind_text};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, drag_value, radio_group, text_input};
+use renzora_ui::UiInteraction;
 
 use crate::overlay::ExportOverlayState;
 use crate::templates::Platform;

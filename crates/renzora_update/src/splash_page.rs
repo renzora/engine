@@ -30,12 +30,12 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::UiInteraction;
 use renzora_splash::style::{self as splash, Face};
 use renzora_splash::{register_splash_section, SplashSection};
 
@@ -819,7 +819,7 @@ fn version_row(
             BLOCK,
             VersionRow(tag.to_string()),
             HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTint::solid(
+            renzora_ui::widgets::HoverTint::solid(
                 if selected { splash::glass_strong() } else { Color::NONE },
                 splash::glass(),
                 splash::panel_hover(),

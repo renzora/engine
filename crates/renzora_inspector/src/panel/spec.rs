@@ -9,7 +9,7 @@ use bevy::ecs::component::ComponentId;
 use bevy::prelude::*;
 
 use renzora_editor_framework::{FieldValue, NativeInspectorDrawer};
-use renzora_ember::reactive::Rx;
+use renzora_ui::reactive::Rx;
 
 use super::{GetFn, Mutate, Pred, SetEnabled, SetFn};
 

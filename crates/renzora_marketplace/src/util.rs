@@ -9,10 +9,10 @@
 
 use crate::auth::AuthSession;
 use bevy::prelude::*;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::rgb;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::rgb;
+use renzora_ui::UiInteraction;
 
 /// True when a user is signed in.
 pub(crate) fn signed_in(w: &Rx) -> bool {
@@ -44,7 +44,7 @@ pub(crate) fn pill_button(
             },
             BackgroundColor(rgb(bg)),
             UiInteraction::default(),
-            renzora_ember::widgets::HoverTint::solid(
+            renzora_ui::widgets::HoverTint::solid(
                 rgb(bg),
                 rgb(lighten(bg, 22)),
                 rgb(lighten(bg, 40)),
@@ -76,8 +76,8 @@ pub(crate) fn hash64<T: std::hash::Hash + ?Sized>(t: &T) -> u64 {
 }
 
 /// A keyed snapshot with no rows.
-pub(crate) fn empty_snapshot() -> renzora_ember::reactive::KeyedSnapshot {
-    renzora_ember::reactive::KeyedSnapshot {
+pub(crate) fn empty_snapshot() -> renzora_ui::reactive::KeyedSnapshot {
+    renzora_ui::reactive::KeyedSnapshot {
         items: Vec::new(),
         build: Box::new(|commands, _fonts, _i| commands.spawn(Node::default()).id()),
     }

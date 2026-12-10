@@ -5,13 +5,13 @@
 use bevy::prelude::*;
 
 use renzora_project_api::SplashState;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_display, bind_text, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
-use renzora_ember::widgets::{menu_item, screen_menu};
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_display, bind_text, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
+use renzora_ui::widgets::{menu_item, screen_menu};
 
 use crate::preview::{PreviewMesh, ShaderPreviewImage};
 use crate::ShaderEditorState;
@@ -81,7 +81,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             BackgroundColor(rgb(popup_bg())),
             BorderColor::all(rgb(border())),
             UiInteraction::default(),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             MeshComboBtn,
         ))
         .id();
@@ -144,7 +144,7 @@ fn note(commands: &mut Commands, fonts: &EmberFonts, text: &str) -> Entity {
 }
 
 fn mesh_combo_open(
-    q: Query<(&UiInteraction, &renzora_ember::UiCursor, &bevy::ui::ComputedNode), (With<MeshComboBtn>, Changed<UiInteraction>)>,
+    q: Query<(&UiInteraction, &renzora_ui::UiCursor, &bevy::ui::ComputedNode), (With<MeshComboBtn>, Changed<UiInteraction>)>,
     windows: Query<&Window>,
     fonts: Option<Res<EmberFonts>>,
     mut commands: Commands,

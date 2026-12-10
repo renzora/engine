@@ -10,8 +10,8 @@ use bevy::prelude::*;
 use renzora_editor_framework::{
     EditorCommands, MaterialThumbnailRegistry, ModelThumbnailRegistry, SceneThumbnailRegistry,
 };
-use renzora_ember::widgets::EmberTextInput;
-use renzora_ember::UiInteraction;
+use renzora_ui::widgets::EmberTextInput;
+use renzora_ui::UiInteraction;
 
 use crate::ops::track_recent;
 use crate::state::{

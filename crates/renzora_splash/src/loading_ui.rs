@@ -10,12 +10,12 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::BLOCK;
-use renzora_ember::reactive::tracked::{bind_text, bind_with};
-use renzora_ember::reactive::Rx;
-use renzora_ember::widgets::OverlaySurface;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::BLOCK;
+use renzora_ui::reactive::tracked::{bind_text, bind_with};
+use renzora_ui::reactive::Rx;
+use renzora_ui::widgets::OverlaySurface;
+use renzora_ui::UiInteraction;
 
 use crate::loading::{EditorLoadingOverlayActive, LoadingTasks};
 use crate::SplashState;
@@ -163,7 +163,7 @@ fn spawn_loading(
         backdrop.insert((
             BLOCK,
             UiInteraction::default(),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             OverlaySurface,
             EditorOverlayRoot,
         ));

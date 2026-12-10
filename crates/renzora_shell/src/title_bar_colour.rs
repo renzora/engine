@@ -34,7 +34,7 @@ pub(crate) fn sync_title_bar_colour(
     if !renzora_shell_api::EDITOR_OS_FRAME {
         return;
     }
-    let (r, g, b) = renzora_ember::theme::window_bg();
+    let (r, g, b) = renzora_ui::theme::window_bg();
     let rgb = [r, g, b];
     // Forget closed windows, so a new one reusing the entity is coloured.
     applied.retain(|(e, _)| windows.contains(*e));

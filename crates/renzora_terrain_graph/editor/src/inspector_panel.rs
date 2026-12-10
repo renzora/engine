@@ -13,12 +13,12 @@
 use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{bind_text_input, checkbox, drag_value, dropdown, text_input, DragRange, DragSnap, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{bind_text_input, checkbox, drag_value, dropdown, text_input, DragRange, DragSnap, HoverTooltip};
+use renzora_ui::UiInteraction;
 use renzora_terrain_graph::catalog::{node_def, ParamDef, ParamKind};
 use renzora_terrain_graph::{BuildState, ParamValue, TerrainGenerator, TerrainGraphBuilds};
 
@@ -345,7 +345,7 @@ fn expose_button(commands: &mut Commands, fonts: &EmberFonts, exposed: bool) -> 
             Node { width: Val::Px(22.0), height: Val::Px(22.0), align_items: AlignItems::Center, justify_content: JustifyContent::Center, border_radius: BorderRadius::all(Val::Px(4.0)), flex_shrink: 0.0, ..default() },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new(if exposed { "Exposed: terrains using this graph can override it. Click to stop." } else { "Expose, so each terrain using this graph can set its own value" }),
         ))
         .id();
@@ -357,7 +357,7 @@ fn expose_button(commands: &mut Commands, fonts: &EmberFonts, exposed: bool) -> 
         }
     });
     let icon = icon_text(commands, &fonts.phosphor, "push-pin", if exposed { accent() } else { text_muted() }, 12.0);
-    commands.entity(icon).insert(renzora_ember::interaction::PASS_THROUGH);
+    commands.entity(icon).insert(renzora_ui::interaction::PASS_THROUGH);
     commands.entity(btn).add_child(icon);
     btn
 }
@@ -459,7 +459,7 @@ pub struct TerrainGraphInspectorPanel;
 
 impl Plugin for TerrainGraphInspectorPanel {
     fn build(&self, app: &mut App) {
-        use renzora_ember::panel::RegisterPanelContent;
+        use renzora_ui::panel::RegisterPanelContent;
         app.init_resource::<InspectorTarget>();
         app.register_panel_content(PANEL, true, build).systems(
             Update,

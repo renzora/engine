@@ -13,14 +13,14 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_text_color, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
-use renzora_ember::widgets::{drag_value, DragRange};
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_text_color, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
+use renzora_ui::widgets::{drag_value, DragRange};
 use renzora_project_api::SplashState;
 
 use crate::state::{LevelCommand, LevelPreset, LevelPresetsState};
@@ -117,7 +117,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             },
             BackgroundColor(rgb(close_red())),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             ClearBtn,
             Name::new("level-presets-clear"),
         ))
@@ -210,7 +210,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     // whole job is the cards. The description belongs on the card, where the
     // cursor already is; see `card`'s tooltip.
 
-    let scroll = renzora_ember::widgets::scroll_view(commands, grid);
+    let scroll = renzora_ui::widgets::scroll_view(commands, grid);
 
     commands
         .entity(root)
@@ -250,12 +250,12 @@ fn preset_card(commands: &mut Commands, fonts: &EmberFonts, preset: LevelPreset)
             BackgroundColor(rgb(section_bg())),
             BorderColor::all(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             // Where the description lives now that the pinned detail panel is
             // gone: on the card, under the cursor that is already asking about
             // it, instead of in a block that describes one card and sits under
             // all of them.
-            renzora_ember::widgets::HoverTooltip::new(preset.description()),
+            renzora_ui::widgets::HoverTooltip::new(preset.description()),
             PresetCard(preset),
             Name::new(format!("preset:{}", preset.label())),
         ))
@@ -314,7 +314,7 @@ fn preset_card(commands: &mut Commands, fonts: &EmberFonts, preset: LevelPreset)
 /// Reactive accent border for a card: solid accent when selected, a dim accent
 /// on hover, transparent otherwise (mirrors the egui rect_stroke logic).
 fn bind_with_border(commands: &mut Commands, card: Entity, preset: LevelPreset) {
-    renzora_ember::reactive::tracked::bind_with(
+    renzora_ui::reactive::tracked::bind_with(
         commands,
         card,
         move |w| {

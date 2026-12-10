@@ -5,16 +5,16 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_display, bind_text, bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     drag_value, dropdown, folder_new_button, folder_picker_folded, progress_indeterminate,
     radio_group, scroll_view,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use renzora_import::settings::{SceneStructure, UpAxis};
 
@@ -512,7 +512,7 @@ fn env_toggle_row(
     get: fn(&crate::preview3d::ImportPreviewEnv) -> bool,
     set: fn(&mut crate::preview3d::ImportPreviewEnv, bool),
 ) -> Entity {
-    use renzora_ember::widgets::toggle_switch;
+    use renzora_ui::widgets::toggle_switch;
     let row = commands
         .spawn((
             Node {

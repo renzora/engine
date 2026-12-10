@@ -21,8 +21,8 @@
 
 use bevy::prelude::*;
 use renzora_lang_api::t as tr;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::UiInteraction;
 
 use crate::hot_reload::{PendingSceneReloads, SceneConflicts};
 
@@ -72,7 +72,7 @@ pub(crate) fn spawn_conflict_prompt(
     // and the title bar's × all keep the editor's version, which means the safe
     // answer is already reachable without aiming and the destructive one should
     // have to be clicked. See `confirm_dialog`.
-    let (root, buttons) = renzora_ember::widgets::confirm_dialog(
+    let (root, buttons) = renzora_ui::widgets::confirm_dialog(
         &mut commands,
         &fonts,
         &tr("scene.conflict.title"),

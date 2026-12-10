@@ -19,8 +19,8 @@
 
 use bevy::prelude::*;
 use renzora_platform_api::{RustToolchain, RustToolchainAnswer};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::UiInteraction;
 
 #[derive(Component)]
 pub(crate) struct ToolchainPromptRoot;
@@ -68,7 +68,7 @@ pub(crate) fn spawn_prompt(
 
     // "Install" last, so it takes the accent: every way of dismissing is
     // "Not now", which leaves the machine as it was. See `confirm_dialog`.
-    let (root, buttons) = renzora_ember::widgets::confirm_dialog(
+    let (root, buttons) = renzora_ui::widgets::confirm_dialog(
         &mut commands,
         &fonts,
         "Install Rust?",

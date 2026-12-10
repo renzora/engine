@@ -12,13 +12,13 @@ use bevy::prelude::*;
 use bevy::ui::UiTransform;
 
 use renzora_animation_api::{Interp, KeyCurve, KeyMode, PropertyKey, TrackValue};
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{drag_value, screen_menu_parts, MenuAction};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{drag_value, screen_menu_parts, MenuAction};
+use renzora_ui::UiInteraction;
 
 use crate::AnimationEditorState;
 
@@ -330,7 +330,7 @@ pub(super) fn open_requested_popover(
             let step = if is_bool { 1.0 } else if matches!(k.lane, Lane::Bone { channel: 1, .. }) { 0.5 } else { 0.01 };
             let dv = drag_value(&mut commands, &fonts.mono, label, *color, 0.0, step);
             if is_bool {
-                commands.entity(dv).insert((renzora_ember::widgets::DragRange { min: 0.0, max: 1.0 }, renzora_ember::widgets::DragSnap(1.0)));
+                commands.entity(dv).insert((renzora_ui::widgets::DragRange { min: 0.0, max: 1.0 }, renzora_ui::widgets::DragSnap(1.0)));
             }
             commands.entity(dv).entry::<Node>().and_modify(|mut n| {
                 n.flex_grow = 1.0;
@@ -482,7 +482,7 @@ fn mode_button(commands: &mut Commands, fonts: &EmberFonts, mode: KeyMode, tip: 
             Node { width: Val::Px(54.0), flex_direction: FlexDirection::Column, align_items: AlignItems::Center, row_gap: Val::Px(4.0), padding: UiRect::axes(Val::Px(2.0), Val::Px(6.0)), border_radius: BorderRadius::all(Val::Px(7.0)), ..default() },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::widgets::HoverTooltip::new(super::keymode::mode_label_tr(mode, tip)),
+            renzora_ui::widgets::HoverTooltip::new(super::keymode::mode_label_tr(mode, tip)),
             super::curves::KeyModeBtn(mode),
         ))
         .id();

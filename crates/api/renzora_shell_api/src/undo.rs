@@ -10,7 +10,7 @@
 //! drawer, a shape library, a node-graph editor; and the one thing every one of
 //! them must do is make its edits undoable. That was impossible while the whole
 //! of undo lived in `renzora_undo`, which a plugin cannot link: it depends on
-//! `renzora_editor_framework`, `renzora_ember` and `renzora_engine`.
+//! `renzora_editor_framework`, `renzora_ui` and `renzora_engine`.
 //!
 //! Those dependencies turn out to belong to the *concrete commands* — spawn a
 //! shape, reparent, retitle a document tab — not to the machinery. The trait,
@@ -163,9 +163,9 @@ pub fn record(world: &mut World, context: UndoContext, cmd: Box<dyn UndoCommand>
     // No stacks means no undo system — `UndoPlugin` is `Editor`-scoped, so a
     // shipped game has none. Recording history where nothing can replay it is
     // a no-op, not an error, and `resource_scope` would have made it a panic:
-    // every caller but one is an `_editor` crate, but `markup::writeback` sits
-    // in `renzora_ember`, which is compiled into the game. `seal` and the
-    // `scene_edited` write below already tolerate this; only this half did not.
+    // a caller compiled into the game (such as `renzora_ui`) must not need to
+    // check first. `seal` and the `scene_edited` write below already tolerate
+    // this; only this half did not.
     if !world.contains_resource::<UndoStacks>() {
         return;
     }

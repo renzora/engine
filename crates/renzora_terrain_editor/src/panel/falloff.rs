@@ -9,9 +9,9 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
 
 use renzora_terrain::data::{compute_brush_falloff, BrushFalloffType, TerrainSettings};
 use renzora_terrain::paint::SurfacePaintSettings;
@@ -88,8 +88,8 @@ pub(crate) fn curve_index(ft: BrushFalloffType) -> usize {
 pub(super) fn falloff_card_rows(commands: &mut Commands, fonts: &EmberFonts, target: FalloffTarget) -> Vec<Entity> {
     let names: Vec<&str> = CURVES.iter().map(|(_, n)| *n).collect();
     let (picker, content) = row(commands, fonts, "Falloff");
-    let dd = renzora_ember::widgets::dropdown_compact(commands, fonts, &names, 0, 92.0);
-    renzora_ember::reactive::tracked::bind_2way(
+    let dd = renzora_ui::widgets::dropdown_compact(commands, fonts, &names, 0, 92.0);
+    renzora_ui::reactive::tracked::bind_2way(
         commands,
         dd,
         move |w| curve_index(read(w, target).0),

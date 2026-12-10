@@ -19,7 +19,7 @@
 //!
 //! A second, tiny `App` is the way out: bare `DefaultPlugins`, one window, a
 //! handful of nodes. It runs, finishes, and the process restarts into the
-//! ordinary editor with everything in place. Nothing here uses `renzora_ember`,
+//! ordinary editor with everything in place. Nothing here uses `renzora_ui`,
 //! deliberately — the theme, fonts and stylesheet all live behind engine plugins
 //! this app does not have, and pulling them in would make setup depend on most
 //! of the thing it exists to set up.

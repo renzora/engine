@@ -31,7 +31,7 @@ use renzora_viewport_api::{
 use renzora_scene_api::{EditorCamera2d, Node2d, PickBounds2d, ViewportCamera2d};
 use renzora_project_api::PlayModeState;
 use renzora_editor_framework::EditorSelection;
-use renzora_ember::font::{ui_font, EmberFonts};
+use renzora_ui::font::{ui_font, EmberFonts};
 
 /// Marker on every top-level node the 2D overlay spawns, so the whole thing
 /// can be cleared in one query each frame before it's rebuilt. Holds the
@@ -1039,7 +1039,7 @@ fn render_overlay_2d(
                     ))
                     .id();
                 if let Some(fonts) = fonts.as_ref() {
-                    let icon = renzora_ember::font::icon_text(
+                    let icon = renzora_ui::font::icon_text(
                         &mut commands,
                         &fonts.phosphor,
                         "arrow-clockwise",

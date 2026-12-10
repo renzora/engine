@@ -9,8 +9,8 @@ use renzora_editor_framework::{EditorCommands, EditorSelection};
 use renzora_undo::{execute, LockToggleCmd, UndoContext, VisibilityToggleCmd};
 
 use bevy::ui::{ComputedNode, ScrollPosition};
-use renzora_ember::widgets::EmberScroll;
-use renzora_ember::UiInteraction;
+use renzora_ui::widgets::EmberScroll;
+use renzora_ui::UiInteraction;
 
 use crate::cache::HierarchyTreeCache;
 use crate::state::EntityNode;
@@ -377,7 +377,7 @@ fn find_tree_node(nodes: &[EntityNode], target: Entity) -> Option<&EntityNode> {
 /// navigation system and the [`renzora_project_api::ArrowKeysClaimed`] publisher so
 /// the claim can never disagree with what the keys actually do.
 fn owns_arrow_keys(
-    focused: Option<&renzora_ember::dock::FocusedPanel>,
+    focused: Option<&renzora_ui::dock::FocusedPanel>,
     play_mode: Option<&renzora_project_api::PlayModeState>,
     input_focus: &renzora_project_api::InputFocusState,
     rename: &super::rename::HierRename,
@@ -406,7 +406,7 @@ fn owns_arrow_keys(
 /// wrote, and a stuck `true` swallows arrow-key scrolling in every panel until
 /// you bring the tree back. It's a handful of resource reads.
 pub(crate) fn publish_arrow_claim(
-    focused: Option<Res<renzora_ember::dock::FocusedPanel>>,
+    focused: Option<Res<renzora_ui::dock::FocusedPanel>>,
     play_mode: Option<Res<renzora_project_api::PlayModeState>>,
     input_focus: Res<renzora_project_api::InputFocusState>,
     rename: Res<super::rename::HierRename>,
@@ -450,7 +450,7 @@ pub(crate) fn publish_arrow_claim(
 /// direction. Shift-click ranges work because they're one-shot.
 pub(crate) fn hierarchy_arrow_keys(
     keys: Res<ButtonInput<KeyCode>>,
-    focused: Option<Res<renzora_ember::dock::FocusedPanel>>,
+    focused: Option<Res<renzora_ui::dock::FocusedPanel>>,
     play_mode: Option<Res<renzora_project_api::PlayModeState>>,
     input_focus: Res<renzora_project_api::InputFocusState>,
     rename: Res<super::rename::HierRename>,

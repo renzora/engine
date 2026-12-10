@@ -6,9 +6,9 @@ use bevy::prelude::*;
 
 use renzora_project_api::CurrentProject;
 use renzora_editor_framework::MaterialThumbnailRegistry;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{border, placeholder, rgb, text_primary};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{border, placeholder, rgb, text_primary};
 
 use renzora_shader::material::codegen::MaterialParam;
 use renzora_shader::material::graph::MaterialGraph;

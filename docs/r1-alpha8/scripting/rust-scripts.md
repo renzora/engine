@@ -210,7 +210,7 @@ renzora::script!(update);
 
 ## Drawing
 
-`ctx.painter()` returns a `Painter` for the entity's draw surface. It appends `DrawCmd`s to the `ScriptDrawBuffer` resource, which `renzora_ember::game_ui::script_canvas` reconciles into a pool of UI shape entities under the canvas node. A surface exists only where game UI markup has a node with the `canvas` attribute (`<node canvas width="300px" height="300px">`), owned by the entity the markup is bound to; `ctx.surface_size()` returns its size, and `ScriptHook::Draw` carries it.
+`ctx.painter()` returns a `Painter` for the entity's draw surface. It appends `DrawCmd`s to the `ScriptDrawBuffer` resource, which `renzora_ui::game_ui::script_canvas` reconciles into a pool of UI shape entities under the canvas node. A surface exists only where game UI markup has a `<canvas>` element (`<canvas width="300px" height="300px"></canvas>`), owned by the entity the markup is bound to; `ctx.surface_size()` returns its size, and `ScriptHook::Draw` carries it.
 
 | Method | Draws |
 |---|---|

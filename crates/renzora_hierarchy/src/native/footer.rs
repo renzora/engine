@@ -18,10 +18,10 @@ use renzora_editor_api::{
     HierarchyRenameRequest,
 };
 use renzora_editor_framework::{EditorCommands, EditorSelection};
-use renzora_ember::font::{icon_text, EmberFonts};
-use renzora_ember::theme::rgb;
-use renzora_ember::widgets::{HoverTooltip, TooltipAnchorAbove};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, EmberFonts};
+use renzora_ui::theme::rgb;
+use renzora_ui::widgets::{HoverTooltip, TooltipAnchorAbove};
+use renzora_ui::UiInteraction;
 
 use super::rename::HierRename;
 
@@ -109,7 +109,7 @@ pub(crate) fn build_footer(commands: &mut Commands, fonts: &EmberFonts) -> Entit
                 flex_shrink: 0.0,
                 ..default()
             },
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
             Name::new("hierarchy-footer"),
         ))
         .id();
@@ -150,7 +150,7 @@ pub(crate) fn build_footer(commands: &mut Commands, fonts: &EmberFonts) -> Entit
                     &mut commands,
                     &fonts.phosphor,
                     entry.icon,
-                    renzora_ember::theme::text_muted(),
+                    renzora_ui::theme::text_muted(),
                     FOOTER_ICON_PX,
                 );
                 commands.entity(glyph).insert(bevy::picking::Pickable::IGNORE);
@@ -159,7 +159,7 @@ pub(crate) fn build_footer(commands: &mut Commands, fonts: &EmberFonts) -> Entit
                 // so its reads cannot be recorded. It runs every frame and only
                 // writes `Node.display` when the answer changes.
                 let visible = entry.visible.clone();
-                renzora_ember::reactive::bind_display(&mut commands, button, move |w| visible(w));
+                renzora_ui::reactive::bind_display(&mut commands, button, move |w| visible(w));
                 buttons.push(button);
             }
             if let Ok(mut footer) = commands.get_entity(footer) {
@@ -183,9 +183,9 @@ pub(crate) fn hier_footer_hover(
     for (interaction, children) in &buttons {
         let lit = matches!(interaction, UiInteraction::Hovered | UiInteraction::Pressed);
         let want = TextColor(rgb(if lit {
-            renzora_ember::theme::text_primary()
+            renzora_ui::theme::text_primary()
         } else {
-            renzora_ember::theme::text_muted()
+            renzora_ui::theme::text_muted()
         }));
         for child in children.iter() {
             if let Ok(mut color) = glyphs.get_mut(child) {

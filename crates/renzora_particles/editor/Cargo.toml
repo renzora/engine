@@ -20,7 +20,7 @@ renzora_particles = { path = ".." }
 renzora_gizmo = { path = "../../renzora_gizmo" }
 renzora_editor_framework = { path = "../../renzora_editor_framework" }
 # The effect editor's panels: the node graph view, inline editors, menus.
-renzora_ember = { path = "../../renzora_ember" }
+renzora_ui = { path = "../../renzora_ui" }
 # Edits go on the document's own undo stack, as the material editor's do.
 renzora_undo = { path = "../../renzora_undo" }
 # The inspector drawer reuses its asset drop slot.

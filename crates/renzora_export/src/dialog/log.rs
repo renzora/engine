@@ -9,19 +9,19 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_display, bind_text, bind_text_color};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{scroll_area, spinner};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_display, bind_text, bind_text_color};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{scroll_area, spinner};
+use renzora_ui::UiInteraction;
 
 use crate::overlay::{ExportOverlayState, ExportProgress};
 
 use super::widgets::{cursor, mode_label, pill_button, txt};
 use super::{CancelOrBackBtn, CloseBtn, CopyLogBtn, LogScroll, OpenFolderBtn, GREEN, RED};
 
-fn progress(w: &renzora_ember::reactive::Rx) -> Option<ExportProgress> {
+fn progress(w: &renzora_ui::reactive::Rx) -> Option<ExportProgress> {
     w.get_resource::<ExportOverlayState>().map(|s| s.progress.clone())
 }
 
@@ -147,7 +147,7 @@ pub(super) fn build_log_view(commands: &mut Commands, fonts: &EmberFonts) -> Ent
     view
 }
 
-fn running(w: &renzora_ember::reactive::Rx) -> bool {
+fn running(w: &renzora_ui::reactive::Rx) -> bool {
     w.get_resource::<ExportOverlayState>().is_some_and(|s| s.active_task.is_some())
 }
 

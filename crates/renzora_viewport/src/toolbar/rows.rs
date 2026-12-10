@@ -11,13 +11,13 @@ use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
 use renzora_viewport_api::{ProjectionMode, ViewportSettings};
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{border, rgb, text_muted, text_primary, value_text};
-use renzora_ember::widgets::{drag_value, toggle_switch, DragRange};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{border, rgb, text_muted, text_primary, value_text};
+use renzora_ui::widgets::{drag_value, toggle_switch, DragRange};
+use renzora_ui::UiInteraction;
 use renzora_theme::ThemeManager;
 
 use super::camera::{HeaderClick, ProjOption, SnapBtnKind};
@@ -31,7 +31,7 @@ macro_rules! toggle_row {
             $c,
             $f,
             $label,
-            |w: &renzora_ember::reactive::Rx| {
+            |w: &renzora_ui::reactive::Rx| {
                 w.get_resource::<renzora_viewport_api::ViewportSettings>()
                     .map(|s| s.$($field)+)
                     .unwrap_or(false)
@@ -53,7 +53,7 @@ macro_rules! drag_row {
     ($c:expr, $f:expr, $label:expr, $min:expr, $max:expr, $step:expr, $($field:tt)+) => {
         crate::toolbar::rows::drag_row_build(
             $c, $f, $label, $min, $max, $step,
-            |w: &renzora_ember::reactive::Rx| {
+            |w: &renzora_ui::reactive::Rx| {
                 w.get_resource::<renzora_viewport_api::ViewportSettings>()
                     .map(|s| s.$($field)+)
                     .unwrap_or($min)
@@ -241,7 +241,7 @@ pub(super) fn snap_button(
                 border_radius: BorderRadius::all(Val::Px(3.0)),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::hover_bg())),
+            BackgroundColor(rgb(renzora_ui::theme::hover_bg())),
             UiInteraction::default(),
             kind,
             click,

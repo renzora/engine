@@ -92,7 +92,7 @@ A load requested by a game (a script's scene load, pushed to `PendingSceneLoad`)
 
 A scene names every component by its full type path, and a Rust type path changes whenever the type moves module or crate. The loader resolves each path in three steps:
 
-1. **Exact match** in the type registry.
+1. **Exact match** in the type registry. A path under an engine crate that was renamed is also tried under the crate's new name: the UI framework was `renzora_ember` before `r1-alpha8` and is now `renzora_ui`, so `renzora_ember::interaction::UiInteraction` in an older scene reads as `renzora_ui::interaction::UiInteraction`.
 2. **Short name.** If the exact path is unknown, the last segment (`Health`) is matched against registered types. This handles a type that **moved** without any action from you. It only applies when the short name is unambiguous: if two registered types are both called `Health`, the entry is skipped rather than given to the wrong one.
 3. **Alias.** For a type that was **renamed**, register an alias from the old name to the new one in the owning plugin's `build`:
 

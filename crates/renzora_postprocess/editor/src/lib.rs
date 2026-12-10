@@ -21,15 +21,15 @@ use bevy::prelude::*;
 use renzora_editor_api::{AppEditorExt, EditorCommands, InspectorEntry};
 use renzora_project_api::SplashState;
 use renzora_render_api::{PostEffect, PostEffects};
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::inspector::{fill_control, inspector_row};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::theme::{accent, border, rgb, section_bg, text_muted};
-use renzora_ember::widgets::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::inspector::{fill_control, inspector_row};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::theme::{accent, border, rgb, section_bg, text_muted};
+use renzora_ui::widgets::{
     drag_value, section_with_header_icon_open, toggle_switch, DragRange, DragSnap, HoverTooltip,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 use renzora_postprocess::library::EffectStatus;
 use renzora_postprocess::{effect_file, EffectLibrary, FieldKind, FieldRole};
 
@@ -198,7 +198,7 @@ fn drop_zone(commands: &mut Commands, fonts: &EmberFonts, entity: Entity) -> Ent
             },
             BackgroundColor(Color::srgba(1.0, 1.0, 1.0, 0.02)),
             BorderColor::all(rgb(border())),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             DropZone { entity },
             Name::new("post-effects-drop"),
         ))
@@ -435,7 +435,7 @@ fn drop_effect(
     mouse: Res<ButtonInput<MouseButton>>,
     payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
-    zones: Query<(&renzora_ember::UiCursor, &DropZone)>,
+    zones: Query<(&renzora_ui::UiCursor, &DropZone)>,
     cmds: Option<Res<EditorCommands>>,
     mut cache: Local<EffectFileCache>,
 ) {
@@ -473,7 +473,7 @@ fn drop_effect(
 /// the same test as [`drop_effect`], so it never lights for a drop it refuses.
 fn drop_highlight(
     payload: Option<Res<renzora_editor_api::AssetDragPayload>>,
-    mut zones: Query<(&renzora_ember::UiCursor, &mut BorderColor), With<DropZone>>,
+    mut zones: Query<(&renzora_ui::UiCursor, &mut BorderColor), With<DropZone>>,
     mut cache: Local<EffectFileCache>,
 ) {
     if payload.is_none() {
@@ -509,7 +509,7 @@ impl Plugin for PostProcessEditorPlugin {
                 // Exclusive, a sync point for the schedule even when it finds
                 // nothing, and it walks `EffectsRoot`s only.
                 rebuild.run_if(any_with_component::<EffectsRoot>),
-                button_clicks.in_set(renzora_ember::UiInteractionReactions),
+                button_clicks.in_set(renzora_ui::UiInteractionReactions),
                 // With no drag, all either does is forget its file cache, which
                 // the frame the drag ends covers; the highlight also repaints its
                 // zones, so it keeps running while there are any. The set's
@@ -518,7 +518,7 @@ impl Plugin for PostProcessEditorPlugin {
                 // removal, leaving the caches holding a file's stale answer.
                 drop_effect.run_if(
                     in_state(SplashState::Editor)
-                        .and_then(renzora_ember::dock::panel_active("inspector"))
+                        .and_then(renzora_ui::dock::panel_active("inspector"))
                         .and_then(
                             resource_exists::<renzora_editor_api::AssetDragPayload>
                                 .or_eager(resource_removed::<renzora_editor_api::AssetDragPayload>),
@@ -526,7 +526,7 @@ impl Plugin for PostProcessEditorPlugin {
                 ),
                 drop_highlight.run_if(
                     in_state(SplashState::Editor)
-                        .and_then(renzora_ember::dock::panel_active("inspector"))
+                        .and_then(renzora_ui::dock::panel_active("inspector"))
                         .and_then(
                             any_with_component::<DropZone>
                                 .or_eager(resource_removed::<renzora_editor_api::AssetDragPayload>),
@@ -534,7 +534,7 @@ impl Plugin for PostProcessEditorPlugin {
                 ),
             )
                 .run_if(in_state(SplashState::Editor))
-                .run_if(renzora_ember::dock::panel_active("inspector")),
+                .run_if(renzora_ui::dock::panel_active("inspector")),
         );
     }
 }

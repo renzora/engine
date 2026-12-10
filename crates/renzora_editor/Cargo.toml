@@ -109,7 +109,7 @@ editor = [
     "dep:renzora_solari_editor",
     "dep:renzora_forward_decal_editor",
     "renzora_network/editor",
-    "dep:renzora_ember_editor",
+    "dep:renzora_ui_editor",
     "dep:renzora_navmesh_editor",
 ]
 
@@ -210,7 +210,7 @@ renzora_forward_decal_editor = { path = "../renzora_forward_decal/editor", optio
 renzora_network         = { path = "../renzora_network" }
 renzora_animation       = { path = "../renzora_animation" }
 renzora_terrain         = { path = "../renzora_terrain" }
-renzora_ember_editor    = { path = "../renzora_ember/editor", optional = true }
+renzora_ui_editor    = { path = "../renzora_ui/editor", optional = true }
 renzora_navmesh         = { path = "../renzora_navmesh" }
 renzora_navmesh_editor  = { path = "../renzora_navmesh/editor", optional = true }
 
@@ -242,7 +242,7 @@ renzora_virtual_geometry_editor = { path = "../renzora_virtual_geometry/editor" 
 # ── The shared images, for their side effect only ────────────────────────────
 #
 # This crate calls nothing in either. Their presence in ITS link graph is what
-# makes `renzora` and `renzora_ember` resolve to the one shared image rather than
+# makes `renzora` and `renzora_ui` resolve to the one shared image rather than
 # being embedded here a second time — the rule every `*_dylib` already follows,
 # and one this crate needs for the same reason now that it is a loadable image
 # rather than an rlib the executable swallowed.

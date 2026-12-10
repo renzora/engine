@@ -151,7 +151,7 @@ pub fn record_plugin(world: &mut World, id: impl Into<String>, state: PluginStat
 ///
 /// WebP first because that is what the store publishes now. The rest are what a
 /// plugin author might reasonably have on disk, and all four decode with the
-/// features `renzora_ember` already enables.
+/// features `renzora_ui` already enables.
 #[cfg(not(target_arch = "wasm32"))]
 const THUMBNAIL_FILES: &[&str] =
     &["thumbnail.webp", "thumbnail.png", "thumbnail.jpg", "thumbnail.jpeg"];

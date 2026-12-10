@@ -71,7 +71,7 @@ struct SpritePreviewTracker {
 }
 
 pub(crate) fn plugin(app: &mut App) {
-    let panel = renzora_ember::dock::panel_active("material_preview");
+    let panel = renzora_ui::dock::panel_active("material_preview");
     app.init_resource::<SpritePreviewTracker>().add_systems(
         Update,
         (
@@ -177,12 +177,12 @@ fn spawn_rig(
 fn sync_camera(
     state: Res<MaterialEditorState>,
     orbit: Res<MaterialPreviewOrbit>,
-    dock: Option<Res<renzora_ember::dock::Dock>>,
-    fixed: Option<Res<renzora_ember::dock::FixedDock>>,
-    wins: Option<Res<renzora_ember::dock::DockWindows>>,
+    dock: Option<Res<renzora_ui::dock::Dock>>,
+    fixed: Option<Res<renzora_ui::dock::FixedDock>>,
+    wins: Option<Res<renzora_ui::dock::DockWindows>>,
     mut camera: Query<(&mut Camera, &mut Projection), With<SpritePreviewCamera>>,
 ) {
-    let visible = renzora_ember::dock::panel_visible_anywhere(
+    let visible = renzora_ui::dock::panel_visible_anywhere(
         "material_preview",
         dock.as_deref(),
         fixed.as_deref(),

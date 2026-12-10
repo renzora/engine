@@ -9,14 +9,14 @@
 
 use bevy::prelude::*;
 use bevy::ui::ComputedNode;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 
 use renzora_project_api::CurrentProject;
 use renzora_editor_framework::{AssetDragPayload, DocTabKind};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{menu_item, screen_menu};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{menu_item, screen_menu};
+use renzora_ui::UiInteraction;
 
 use renzora_shader::material::landscape_preset::ALPINE_LANDSCAPE_PATH;
 use renzora_terrain::data::{StampBrushData, StampPreset, TerrainBrushType, TerrainData, TerrainSettings};

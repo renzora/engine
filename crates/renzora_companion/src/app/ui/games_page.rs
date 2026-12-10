@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 use bevy::prelude::*;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::theme::*;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::theme::*;
 
 use super::{button, card, mono, text, Page, UiAction};
 use crate::app::capture::Capture;
@@ -153,7 +153,7 @@ fn list_games(
                 BackgroundColor(rgb(faint_bg())),
             ))
             .id();
-        let icon = renzora_ember::font::icon_text(
+        let icon = renzora_ui::font::icon_text(
             &mut commands,
             &fonts.phosphor,
             if info.local { "desktop" } else { "device-mobile" },

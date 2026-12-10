@@ -13,7 +13,7 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::dock::{Dock, DockDirty};
+use renzora_ui::dock::{Dock, DockDirty};
 
 use crate::ribbon::{apply_workspace, select_workspace};
 use crate::save_prompts::{CloseTabPromptRoot, TabCloseRequest};

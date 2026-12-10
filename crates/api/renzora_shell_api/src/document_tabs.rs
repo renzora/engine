@@ -114,7 +114,7 @@ impl DocTabKind {
     }
 
     /// Phosphor icon *name* (kebab-case) for this tab kind. A name-based
-    /// renderer (e.g. `renzora_ember::font::icon_glyph`) resolves it to a glyph.
+    /// renderer (e.g. `renzora_ui::font::icon_glyph`) resolves it to a glyph.
     pub fn icon(self) -> &'static str {
         match self {
             DocTabKind::Scene => "film-slate",
@@ -145,7 +145,7 @@ impl DocTabKind {
             DocTabKind::Particle => (230, 160, 90),
             DocTabKind::Script => (120, 170, 255),
             DocTabKind::Shader => (220, 120, 255),
-            // Matches the `.tgraph` tile accent in `renzora_ember::file_kind`.
+            // Matches the `.tgraph` tile accent in `renzora_ui::file_kind`.
             DocTabKind::TerrainGraph => (150, 190, 110),
             // The asset browser's own colour for a Template (`native.rs:2281`),
             // which is the promise this doc-comment makes.

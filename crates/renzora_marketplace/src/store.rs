@@ -15,14 +15,14 @@ use crossbeam_channel::{unbounded, Receiver};
 
 use crate::auth::marketplace::{AssetSummary, MarketplaceListResponse};
 use crate::auth::session::AuthSession;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::{Bound, KeyedSnapshot};
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_bg, bind_display, bind_text, bind_with, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{dropdown, text_input, EmberTextInput};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::{Bound, KeyedSnapshot};
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_bg, bind_display, bind_text, bind_with, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{dropdown, text_input, EmberTextInput};
+use renzora_ui::UiInteraction;
 use renzora_project_api::SplashState;
 use renzora_theme::ThemeManager;
 
@@ -621,7 +621,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         ))
         .id();
     keyed_list(commands, grid, assets_snapshot);
-    let grid_scroll = renzora_ember::widgets::scroll_view(commands, grid);
+    let grid_scroll = renzora_ui::widgets::scroll_view(commands, grid);
     let pager = build_pager(commands, fonts);
     let browse = commands
         .spawn(Node { width: Val::Percent(100.0), flex_grow: 1.0, min_height: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), ..default() })
@@ -648,7 +648,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .id();
     commands.entity(back_row).add_child(back);
     let uploader = crate::upload_panel::build(commands, fonts);
-    let uploader_scroll = renzora_ember::widgets::scroll_view(commands, uploader);
+    let uploader_scroll = renzora_ui::widgets::scroll_view(commands, uploader);
     commands.entity(publish).add_children(&[back_row, uploader_scroll]);
 
     commands.entity(right).add_children(&[toolbar, home, browse, publish]);
@@ -759,7 +759,7 @@ fn build_upload_button(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             UiInteraction::default(),
             StoreUploadBtn,
             Name::new("store-upload"),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
         ))
         .id();
     let up_icon = icon_text(commands, &fonts.phosphor, "upload-simple", text_primary(), 13.0);
@@ -799,7 +799,7 @@ fn build_sidebar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(1.0), ..default() })
         .id();
     keyed_list(commands, cats, categories_snapshot);
-    let cats_scroll = renzora_ember::widgets::scroll_view(commands, cats);
+    let cats_scroll = renzora_ui::widgets::scroll_view(commands, cats);
     // The category list takes whatever height is left; the sort and filters
     // below it are fixed. Otherwise eleven categories push the filters off the
     // bottom of a short window and there is no way to reach them.
@@ -890,7 +890,7 @@ fn build_updates_row(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             BackgroundColor(Color::NONE),
             BorderColor::all(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             StoreUpdatesRow,
             Name::new("store-updates"),
         ))
@@ -919,7 +919,7 @@ fn build_updates_row(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     // the count having to be read. The same amber the card pill and the Settings
     // grid use. See `renzora_platform_api::PLUGIN_UPDATE_AMBER`.
     let ic = icon_text(commands, &fonts.phosphor, "arrow-circle-up", text_muted(), 13.0);
-    renzora_ember::reactive::tracked::bind_text_color(commands, ic, |w| {
+    renzora_ui::reactive::tracked::bind_text_color(commands, ic, |w| {
         if pending_updates(w) > 0 {
             rgb(renzora_platform_api::PLUGIN_UPDATE_AMBER)
         } else {
@@ -1136,7 +1136,7 @@ fn category_row(commands: &mut Commands, fonts: &EmberFonts, slug: Option<String
             BackgroundColor(Color::NONE),
             BorderColor::all(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             StoreCatRow(slug.clone()),
             Name::new("store-cat"),
         ))
@@ -1353,8 +1353,8 @@ fn asset_card(
             // card's state could hide itself the instant the cursor reached it,
             // and flicker. `cursor_over` is a rect test and does not care what
             // is on top.
-            renzora_ember::UiCursor::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::UiCursor::default(),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("store-card"),
         ))
         .id();
@@ -1454,8 +1454,8 @@ fn asset_card(
                 // the pass-through default the press carried on to the card behind,
                 // so previewing a theme opened the detail overlay as well.
                 BLOCK,
-                renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-                renzora_ember::widgets::HoverTooltip::new("Preview this theme live".to_string()),
+                renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                renzora_ui::widgets::HoverTooltip::new("Preview this theme live".to_string()),
             ))
             .id();
         let ic = icon_text(commands, &fonts.phosphor, "eye", (235, 235, 240), 11.0);
@@ -1493,7 +1493,7 @@ fn asset_card(
         .spawn((
             Node { width: Val::Percent(100.0), overflow: Overflow::clip(), ..default() },
             PASS_THROUGH,
-            renzora_ember::widgets::HoverTooltip::new(a.name.clone()),
+            renzora_ui::widgets::HoverTooltip::new(a.name.clone()),
         ))
         .id();
     let name = commands
@@ -1647,7 +1647,7 @@ fn build_home(commands: &mut Commands) -> Entity {
     keyed_list(commands, sections, sections_snapshot);
 
     commands.entity(col).add_child(sections);
-    let scroll = renzora_ember::widgets::scroll_view(commands, col);
+    let scroll = renzora_ui::widgets::scroll_view(commands, col);
     bind_display(commands, scroll, |w| {
         let d = w.resource::<HubStoreData>();
         !d.publishing && d.is_home()
@@ -1732,7 +1732,7 @@ fn see_all_card(commands: &mut Commands, fonts: &EmberFonts, slug: &str) -> Enti
             // the label.
             UiInteraction::default(),
             StoreSeeAllBtn(slug.to_string()),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("store-see-all"),
         ))
         .id();
@@ -1757,8 +1757,8 @@ fn see_all_card(commands: &mut Commands, fonts: &EmberFonts, slug: &str) -> Enti
             // is the thing that visibly reacts.
             UiInteraction::default(),
             StoreSeeAllBtn(slug.to_string()),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTint::solid(
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTint::solid(
                 Color::NONE,
                 rgb(hover_bg()),
                 rgb(section_bg()),
@@ -1883,7 +1883,7 @@ fn build_section(
 /// The price it used to carry moved to the meta line as text, so nothing is
 /// hidden — only the *button* is.
 ///
-/// Bound to `card`'s [`UiCursor`](renzora_ember::UiCursor) rather than its `UiInteraction`,
+/// Bound to `card`'s [`UiCursor`](renzora_ui::UiCursor) rather than its `UiInteraction`,
 /// because this pill blocks focus and would otherwise steal the hover it depends
 /// on the moment the cursor arrived.
 fn get_pill(
@@ -1965,8 +1965,8 @@ fn get_pill(
         S::UpdateBlocked => {
             commands.entity(pill).insert((
                 StoreEngineUpdateBtn,
-                renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-                renzora_ember::widgets::HoverTooltip::new(
+                renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                renzora_ui::widgets::HoverTooltip::new(
                     "This update needs a newer editor.".to_string(),
                 ),
             ));
@@ -1974,7 +1974,7 @@ fn get_pill(
         _ => {
             commands.entity(pill).insert((
                 StoreInstallBtn(a.clone()),
-                renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+                renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             ));
         }
     }
@@ -1986,7 +1986,7 @@ fn get_pill(
         }
     });
     bind_display(commands, pill, move |w| {
-        w.get::<renzora_ember::UiCursor>(card)
+        w.get::<renzora_ui::UiCursor>(card)
             .is_some_and(|r| r.cursor_over)
     });
 

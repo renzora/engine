@@ -4,8 +4,8 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::reactive::Rx;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::reactive::Rx;
 
 use renzora_import::settings::{SceneStructure, UpAxis};
 

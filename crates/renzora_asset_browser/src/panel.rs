@@ -7,18 +7,18 @@ use bevy::picking::Pickable;
 use bevy::prelude::*;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{
     bind_2way, bind_bg, bind_display, bind_text, bind_with, keyed_list, keyed_list_tokened,
 };
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::{accent, panel_bg, popup_bg, rgb, text_muted, text_primary};
-use renzora_ember::virtual_scroll::virtual_scroll_versioned;
-use renzora_ember::widgets::{
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::{accent, panel_bg, popup_bg, rgb, text_muted, text_primary};
+use renzora_ui::virtual_scroll::virtual_scroll_versioned;
+use renzora_ui::widgets::{
     icon_label_button_collapsing_parts, scroll_view, slider, text_input, EmberTextInput,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::breadcrumb::{crumb_snapshot, CRUMB_GAP};
 use crate::grid::{grid_snapshot, grid_token, list_entries};
@@ -53,7 +53,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 min_height: Val::Px(0.0),
                 ..default()
             },
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             AssetRoot,
         ))
         .id();
@@ -74,7 +74,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     // marquee, as it does in the grid.
     commands
         .entity(tree_scroll)
-        .insert((TreeArea, renzora_ember::UiCursor::default()));
+        .insert((TreeArea, renzora_ui::UiCursor::default()));
     let tree_pane = commands
         .spawn((
             Node {
@@ -132,7 +132,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 column_gap: Val::Px(6.0),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::header_bg())),
+            BackgroundColor(rgb(renzora_ui::theme::header_bg())),
             Name::new("assets-narrow-header"),
         ))
         .id();
@@ -171,7 +171,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 flex_shrink: 0.0,
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::border())),
+            BackgroundColor(rgb(renzora_ui::theme::border())),
             UiInteraction::default(),
             Splitter,
             Name::new("assets-splitter"),
@@ -186,7 +186,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         if dragging || hovered {
             rgb(accent())
         } else {
-            rgb(renzora_ember::theme::border())
+            rgb(renzora_ui::theme::border())
         }
     });
 
@@ -200,7 +200,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 min_height: Val::Px(0.0),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::panel_bg())),
+            BackgroundColor(rgb(renzora_ui::theme::panel_bg())),
         ))
         .id();
 
@@ -233,7 +233,7 @@ pub(crate) fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let grid_scroll = scroll_view(commands, grid);
     // Mark the grid viewport so the marquee knows when a press lands in empty
     // grid space (vs. on a tile or the tree).
-    commands.entity(grid_scroll).insert((GridArea, renzora_ember::UiCursor::default()));
+    commands.entity(grid_scroll).insert((GridArea, renzora_ui::UiCursor::default()));
 
     let footer = build_footer(commands, fonts);
 
@@ -370,7 +370,7 @@ fn import_button(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             HoverCursor(SystemCursorIcon::Pointer),
             AddMenuBtn,
             TreeAddBtn,
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             Name::new("assets-import"),
         ))
         .id();
@@ -380,9 +380,9 @@ fn import_button(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             Some(UiInteraction::Hovered) => 0.10,
             _ => 0.0,
         };
-        renzora_ember::theme::mix(accent(), (255, 255, 255), lift)
+        renzora_ui::theme::mix(accent(), (255, 255, 255), lift)
     });
-    let on = renzora_ember::theme::on_accent();
+    let on = renzora_ui::theme::on_accent();
     let ic = icon_text(commands, &fonts.phosphor, "download-simple", on, 13.0);
     let label = commands
         .spawn((
@@ -421,7 +421,7 @@ fn build_toolbar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 overflow: Overflow::clip(),
                 ..default()
             },
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
             Name::new("assets-toolbar"),
         ))
         .id();
@@ -440,7 +440,7 @@ fn build_toolbar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 margin: UiRect::horizontal(Val::Px(6.0)),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::border())),
+            BackgroundColor(rgb(renzora_ui::theme::border())),
         ))
         .id();
 
@@ -458,7 +458,7 @@ fn build_toolbar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
             HoverCursor(SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t_or("assets.back", "Up one folder")),
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t_or("assets.back", "Up one folder")),
             AssetBack,
             Name::new("assets-back"),
         ))
@@ -467,7 +467,7 @@ fn build_toolbar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     commands.entity(back_icon).insert(Pickable::IGNORE);
     commands.entity(back).add_child(back_icon);
     bind_bg(commands, back, move |w| match w.get::<UiInteraction>(back) {
-        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ember::theme::hover_bg()),
+        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ui::theme::hover_bg()),
         _ => Color::NONE,
     });
     // Collapsed at the project root (nowhere to go up to), fully removed from
@@ -511,7 +511,7 @@ fn build_toolbar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     );
     commands
         .entity(sort_btn)
-        .insert((SortMenuBtn, renzora_ember::UiCursor::default()));
+        .insert((SortMenuBtn, renzora_ui::UiCursor::default()));
     ghost(commands, sort_btn);
     bind_text(commands, sort_label, |w: &Rx| {
         w.get_resource::<NativeAssets>().map(|s| s.sort.label()).unwrap_or_default()
@@ -532,14 +532,14 @@ fn build_toolbar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
 fn ghost(commands: &mut Commands, btn: Entity) {
     commands
         .entity(btn)
-        .remove::<renzora_ember::style::Styled>()
+        .remove::<renzora_ui::style::Styled>()
         .insert(BackgroundColor(Color::NONE));
     commands.entity(btn).entry::<Node>().and_modify(|mut n| {
         n.height = Val::Px(CONTROL_H);
         n.border_radius = BorderRadius::all(Val::Px(7.0));
     });
     bind_bg(commands, btn, move |w| match w.get::<UiInteraction>(btn) {
-        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ember::theme::hover_bg()),
+        Some(UiInteraction::Hovered) | Some(UiInteraction::Pressed) => rgb(renzora_ui::theme::hover_bg()),
         _ => Color::NONE,
     });
 }
@@ -600,8 +600,8 @@ fn search_box(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 border_radius: BorderRadius::all(Val::Px(7.0)),
                 ..default()
             },
-            BackgroundColor(rgb(renzora_ember::theme::faint_bg())),
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BackgroundColor(rgb(renzora_ui::theme::faint_bg())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
             Name::new("assets-search"),
         ))
         .id();
@@ -625,7 +625,7 @@ fn view_button(commands: &mut Commands, fonts: &EmberFonts, list: bool) -> Entit
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
             HoverCursor(SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(if list {
+            renzora_ui::widgets::HoverTooltip::new(if list {
                 renzora_lang_api::t_or("assets.view.list", "List view")
             } else {
                 renzora_lang_api::t_or("assets.view.grid", "Grid view")
@@ -643,7 +643,7 @@ fn view_button(commands: &mut Commands, fonts: &EmberFonts, list: bool) -> Entit
         if active {
             Color::srgba(1.0, 1.0, 1.0, 0.07)
         } else if hovered {
-            rgb(renzora_ember::theme::hover_bg())
+            rgb(renzora_ui::theme::hover_bg())
         } else {
             Color::NONE
         }
@@ -681,7 +681,7 @@ fn build_footer(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                 border: UiRect::top(Val::Px(1.0)),
                 ..default()
             },
-            BorderColor::all(rgb(renzora_ember::theme::border())),
+            BorderColor::all(rgb(renzora_ui::theme::border())),
             Name::new("assets-footer"),
         ))
         .id();

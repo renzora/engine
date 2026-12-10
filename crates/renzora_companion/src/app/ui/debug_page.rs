@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 
 use bevy::prelude::*;
 use renzora_diagnostics_api::probes::{ProbeItem, ProbeLevel, ProbeReport};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::theme::*;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::theme::*;
 
 use super::{button, card, mono, text, Page, UiAction};
 use crate::app::capture::Capture;
@@ -67,7 +67,7 @@ pub(crate) fn spawn(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             ProbeList,
         ))
         .id();
-    let list_scroll = renzora_ember::widgets::scroll_view(commands, list);
+    let list_scroll = renzora_ui::widgets::scroll_view(commands, list);
     let list_column = commands
         .spawn((
             Node {
@@ -105,7 +105,7 @@ pub(crate) fn spawn(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         ))
         .id();
     commands.entity(grid).add_child(hint);
-    let grid_scroll = renzora_ember::widgets::scroll_view(commands, grid);
+    let grid_scroll = renzora_ui::widgets::scroll_view(commands, grid);
     let grid_column = commands
         .spawn(Node { flex_grow: 1.0, min_width: Val::Px(0.0), flex_direction: FlexDirection::Column, ..default() })
         .id();

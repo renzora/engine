@@ -18,7 +18,7 @@ renzora_undo = { path = "../renzora_undo" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
 bevy = { workspace = true }
 # bevy_ui-native panel content.
-renzora_ember = { path = "../renzora_ember" }
+renzora_ui = { path = "../renzora_ui" }
 
 [lints]
 workspace = true

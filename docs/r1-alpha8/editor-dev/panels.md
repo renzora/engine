@@ -6,7 +6,7 @@ This page is the engine-side view: how the dock, the shell and the panel registr
 
 ## The model
 
-The editor shell (`renzora_shell`) is plain `bevy_ui`. The dock model it lays panels out with (`DockTree`, splits, tabs, drag-docking, drop zones) lives in `renzora_ember::dock`; the shell supplies the workspace layouts and the chrome around them (top bar, ribbon, status bar). A panel is a tree of ordinary UI entities (`Node`, `Text`, `BackgroundColor`) built into a dock leaf, plus a little metadata so the dock tab and the Add Panel picker can name it.
+The editor shell (`renzora_shell`) is plain `bevy_ui`. The dock model it lays panels out with (`DockTree`, splits, tabs, drag-docking, drop zones) lives in `renzora_ui::dock`; the shell supplies the workspace layouts and the chrome around them (top bar, ribbon, status bar). A panel is a tree of ordinary UI entities (`Node`, `Text`, `BackgroundColor`) built into a dock leaf, plus a little metadata so the dock tab and the Add Panel picker can name it.
 
 Panels come from editor-scope plugins: a crate whose plugin table in `Cargo.toml` says `scope = "Editor"`. Those plugins are linked into the `renzora_editor` image, so none of this code exists in a shipped game.
 
@@ -17,7 +17,7 @@ A panel is two registrations, made from the plugin's `build`:
 | Call | Trait | What it does |
 |---|---|---|
 | `register_shell_panel(id, title, icon, category)` | `renzora_shell_api::RenzoraShellExt` | Puts the panel's title, Phosphor icon name and Add Panel category into `ShellPanelRegistry`. |
-| `register_panel_content(id, scroll, build)` | `renzora_ember::panel::RegisterPanelContent` | Registers the function that builds the panel's content, and marks the id in `NativePanelIds` so the shell does not draw its placeholder there. |
+| `register_panel_content(id, scroll, build)` | `renzora_ui::panel::RegisterPanelContent` | Registers the function that builds the panel's content, and marks the id in `NativePanelIds` so the shell does not draw its placeholder there. |
 
 The two are separate because they live in different crates for a dependency reason: the metadata is contract vocabulary (`renzora_shell_api`, which a game also links), while content building needs the UI framework. A native plugin reaches the trait as `renzora::RenzoraShellExt`.
 
@@ -37,7 +37,7 @@ where
     F: Fn(&mut Commands, &EmberFonts) -> Entity + Send + Sync + 'static;
 ```
 
-- `icon` is resolved through `renzora_ember::font::icon_glyph`. An unknown name gives no glyph rather than an error.
+- `icon` is resolved through `renzora_ui::font::icon_glyph`. An unknown name gives no glyph rather than an error.
 - `scroll` wraps the content in a scroll view. Pass `false` when the panel scrolls itself.
 - `build` returns the root entity of the content. `EmberFonts` carries `ui`, `mono` (both `FontSource`) and `phosphor` (`Handle<Font>`).
 - The returned `PanelScope` is where the panel's systems go (see below).
@@ -47,10 +47,10 @@ where
 ```rust
 use bevy::prelude::*;
 use renzora_editor_api::EditorSelection;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::bind_text;
-use renzora_ember::theme::{accent, rgb, text_muted, text_primary};
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::bind_text;
+use renzora_ui::theme::{accent, rgb, text_muted, text_primary};
 use renzora_shell_api::RenzoraShellExt;
 
 const PANEL_ID: &str = "selection_count";
@@ -127,7 +127,7 @@ The consequence: a system added through `.systems(..)` cannot be ordered against
 | Method | Use |
 |---|---|
 | `.systems(schedule, systems)` | View systems: run only while the panel is visible. The default. |
-| `.always(schedule, systems)` | Work that must not pause: an in-flight load, autosave, teardown that has to see a despawn. Also for a system that must sit at a particular point of a schedule; gate it yourself with `.run_if(renzora_ember::dock::panel_active("my_panel"))`. |
+| `.always(schedule, systems)` | Work that must not pause: an in-flight load, autosave, teardown that has to see a despawn. Also for a system that must sit at a particular point of a schedule; gate it yourself with `.run_if(renzora_ui::dock::panel_active("my_panel"))`. |
 | `.app()` | The underlying `&mut App`, for resources, assets and reflection. |
 
 "Visible" means the live tab in any dock area: the primary dock, the global bottom panel (`FixedDock`) or a torn-off window (`DockWindows`). A panel dragged into the bottom panel keeps updating, because it is on screen.
@@ -136,7 +136,7 @@ The consequence: a system added through `.systems(..)` cannot be ordered against
 
 ### The regression guard
 
-`crates/renzora_ember/tests/panel_systems_gated.rs` fails if a file that calls `register_panel_content` also has an ungated `app.add_systems`. It checks for gating of any kind, so a per-system `.run_if(panel_active(..))` passes. A system that really must run while hidden is exempted at the call site, where the reason travels with the code:
+`crates/renzora_ui/tests/panel_systems_gated.rs` fails if a file that calls `register_panel_content` also has an ungated `app.add_systems`. It checks for gating of any kind, so a per-system `.run_if(panel_active(..))` passes. A system that really must run while hidden is exempted at the call site, where the reason travels with the code:
 
 ```rust
 // panel-systems-ungated: poll_store drains in-flight async requests
@@ -161,7 +161,7 @@ The built-in workspaces are Scene, UI, Scripting, Animation, Materials and Parti
 
 ### Depth inside a dock area
 
-The bottom panel is overlaid at `GlobalZIndex(100)`. `GlobalZIndex` lifts a node into the root stacking order, so any panel content that uses one below 100 disappears under the bottom panel's background once a user docks that panel there. Use `renzora_ember::stacking::ZTier` for depth inside panel content (see [Widgets](/docs/r1-alpha8/editor-dev/widgets#depth-inside-panel-content)).
+The bottom panel is overlaid at `GlobalZIndex(100)`. `GlobalZIndex` lifts a node into the root stacking order, so any panel content that uses one below 100 disappears under the bottom panel's background once a user docks that panel there. Use `renzora_ui::stacking::ZTier` for depth inside panel content (see [Widgets](/docs/r1-alpha8/editor-dev/widgets#depth-inside-panel-content)).
 
 ## Press guards
 
@@ -169,8 +169,8 @@ A panel that acts on a press in its own empty space (clear the selection, start 
 
 | Resource | Set while | Import |
 |---|---|---|
-| `ScrollbarBusy` | a visible scroll track is pressed, or a thumb is being dragged | `renzora_ember::widgets::ScrollbarBusy` |
-| `ResizeBusy` | the button is held after a press on any `ResizeHandle`: a dock divider, the bottom panel's grip, a floating window's edge, the window's own edges | `renzora_platform_api::resize::ResizeBusy` (also at `renzora_ember::resize::ResizeBusy`) |
+| `ScrollbarBusy` | a visible scroll track is pressed, or a thumb is being dragged | `renzora_ui::widgets::ScrollbarBusy` |
+| `ResizeBusy` | the button is held after a press on any `ResizeHandle`: a dock divider, the bottom panel's grip, a floating window's edge, the window's own edges | `renzora_platform_api::resize::ResizeBusy` (also at `renzora_ui::resize::ResizeBusy`) |
 
 A divider's visible line is 1 px but its grab strip is 11 px, so it overhangs about 5 px into the panes on both sides, inside your content rect. Bail out when either flag is set:
 
@@ -226,7 +226,7 @@ Top-bar buttons follow the same seam. `register_shell_action` adds a labelled ch
 
 There is no shared toolbar strip. A panel's controls are built inside its own content (the code editor and the material graph do this), so they are only built when the panel is docked and only drawn when it is visible.
 
-The viewport is the exception, for a dependency reason. The shell has to put things in the viewport (its scene tabs), and `renzora_shell` depends on `renzora_viewport`, not the other way round. So `renzora_ember::toolbar` offers two mount points the viewport builds from:
+The viewport is the exception, for a dependency reason. The shell has to put things in the viewport (its scene tabs), and `renzora_shell` depends on `renzora_viewport`, not the other way round. So `renzora_ui::toolbar` offers two mount points the viewport builds from:
 
 | Function | Where it mounts |
 |---|---|
@@ -251,7 +251,7 @@ The arguments are a stable id, a Phosphor icon, the English link label, the orde
 - A page gets exactly one screen. Give its root `flex_grow: 1.0` and `min_height: Val::Px(0.0)` so it fills that screen, and put any list that can outgrow it in `style::scrolled(commands, list)`, which scrolls it inside the page with a scrollbar in the launcher's colours. It takes the height its parent column has left, so it can sit under a heading in the same column, and it leaves a gap under the scrollbar. `style::paged(commands, fonts, list)` instead shows a screen of whole items at a time with ‹ › buttons, for short items turned through rather than read. Do not use a bare `scroll_view`: its scrollbar takes the editor theme's grey.
 - Setting `renzora_splash::ActiveSection` to a page's id glides the launcher to that page.
 - Put `style::Frosted` on a card to blur the backdrop behind it, as the launcher's own cards do. Give it a translucent fill such as `style::surface()`, or the blur cannot be seen. A card scrolled partly out of its list only blurs the part still showing, and only the first 32 cards on screen are blurred.
-- Text boxes (`renzora_ember::widgets::text_input`) take the launcher's colours on their own while the launcher is up: a dark violet field whose edge brightens on focus. For a box that sits inside a control of its own, such as a search pill, add `style::BareField` and it draws no fill or edge at all. Keep the box's horizontal padding at `renzora_ember::widgets::PAD_X` if you replace its `Node`, since the caret is placed from it.
+- Text boxes (`renzora_ui::widgets::text_input`) take the launcher's colours on their own while the launcher is up: a dark violet field whose edge brightens on focus. For a box that sits inside a control of its own, such as a search pill, add `style::BareField` and it draws no fill or edge at all. Keep the box's horizontal padding at `renzora_ui::widgets::PAD_X` if you replace its `Node`, since the caret is placed from it.
 - The link label is translated through `splash.section.<id>`; the string passed in is only the fallback, since `Plugin::build` runs before a language is chosen.
 - The page host gives a page its side margins and no background: a page stands on the launcher's animated sky, and only its cards are frosted glass. Pad a page vertically only, starting at `style::PAGE_TOP`.
 - Build the page from `renzora_splash::style` so it matches the others: `page_header` (a caption over the 44px heading, with a slot on the right for one control), `label` and `font` with a `Face` (the launcher ships Inter Light, SemiBold and Bold as well as Regular, since a static font has no weights of its own), `chip`, `pill_button`, `accent_button` (the cyan-to-violet pill for the one action on a page that starts something) and `text_link`.

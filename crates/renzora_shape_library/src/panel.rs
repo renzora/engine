@@ -17,13 +17,13 @@ use bevy::window::PrimaryWindow;
 use renzora_editor_api::{Shape2dCatalogue, Shape2dDrag};
 use renzora_scene_api::ShapeRegistry;
 use renzora_editor_framework::{EditorCommands, ShapeDragState, SplashState};
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_with, keyed_list_tokened};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{checkbox, ellipsize, scroll_view, slider_ranged, text_input, EmberTextInput, HoverTooltip};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_with, keyed_list_tokened};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{checkbox, ellipsize, scroll_view, slider_ranged, text_input, EmberTextInput, HoverTooltip};
+use renzora_ui::UiInteraction;
 use renzora_undo::{self, SpawnShapeCmd, UndoContext};
 
 use crate::groups::{color_of, group_of, GROUPS};
@@ -593,7 +593,7 @@ fn shape_tile(
             BackgroundColor(rgb(card_bg())),
             BorderColor::all(rgb(border())),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             HoverTooltip::new(name),
             shape,
             Name::new(format!("shape:{id}")),

@@ -46,7 +46,7 @@
 //!
 //! Nothing that matters. If a plugin asks for `serde` and the engine already
 //! links its own, the plugin gets a second, privately linked copy. That is fine
-//! for an ordinary library — the reason `renzora` and `renzora_ember` must be
+//! for an ordinary library — the reason `renzora` and `renzora_ui` must be
 //! shared is their process-global state (the translation table, the theme
 //! palette), and a crate without such state has nothing to disagree about.
 //!

@@ -27,12 +27,12 @@ use renzora_animation::{
     AnimClip, AnimClipSlot, AnimatorComponent, AnimatorState,
 };
 use renzora_editor_framework::{EditorCommands, EditorSelection, SplashState};
-use renzora_ember::reactive::Rx;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::{KeyedSnapshot};
-use renzora_ember::reactive::tracked::{bind_text, bind_text_color, keyed_list};
-use renzora_ember::theme::*;
-use renzora_ember::UiInteraction;
+use renzora_ui::reactive::Rx;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::{KeyedSnapshot};
+use renzora_ui::reactive::tracked::{bind_text, bind_text_color, keyed_list};
+use renzora_ui::theme::*;
+use renzora_ui::UiInteraction;
 
 use crate::AnimationEditorState;
 

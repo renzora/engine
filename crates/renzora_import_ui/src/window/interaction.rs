@@ -1,7 +1,7 @@
 //! Every click the window answers, and the verdict the worker is waiting on.
 
 use bevy::prelude::*;
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::overlay::{close_overlay, ImportOverlayState, ImportProgress};
 
@@ -13,7 +13,7 @@ use super::{
 
 /// Turn ember's folder pick into the import's target directory.
 ///
-/// [`FolderPick`](renzora_ember::widgets::FolderPick) is a single global
+/// [`FolderPick`](renzora_ui::widgets::FolderPick) is a single global
 /// resource shared by every picker in the editor and it outlives the overlay
 /// that seeded it, so this is deliberately narrow: only while the import window
 /// is up, and only for a path that is actually inside the open project. A pick
@@ -28,7 +28,7 @@ use super::{
 /// a pick made since this system last ran counts, and the window's own picker
 /// makes one when it spawns, so whatever another dialog left behind never does.
 pub(super) fn dest_folder_sync(
-    pick: Option<Res<renzora_ember::widgets::FolderPick>>,
+    pick: Option<Res<renzora_ui::widgets::FolderPick>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
     mut state: Option<ResMut<ImportOverlayState>>,
 ) {

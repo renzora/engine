@@ -19,11 +19,11 @@ use std::hash::{Hash, Hasher};
 use bevy::prelude::*;
 
 use renzora_audio::MixerState;
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, bind_text};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{drag_value, dropdown, scroll_view, DragRange};
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, bind_text};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{drag_value, dropdown, scroll_view, DragRange};
 
 use super::strips::{bus_name, read, tint, write, BusRef};
 
@@ -168,7 +168,7 @@ fn name_cell(commands: &mut Commands, fonts: &EmberFonts, bus: BusRef) -> Entity
             BackgroundColor(tint(BUS_GRAY)),
         ))
         .id();
-    renzora_ember::reactive::tracked::bind_bg(commands, bar, move |rx| tint(read(rx, bus, |s| s.color)));
+    renzora_ui::reactive::tracked::bind_bg(commands, bar, move |rx| tint(read(rx, bus, |s| s.color)));
     let name = label(commands, fonts, "", text_primary(), 13.0);
     bind_text(commands, name, move |rx| bus_name(rx, bus));
     commands.entity(c).add_children(&[bar, name]);

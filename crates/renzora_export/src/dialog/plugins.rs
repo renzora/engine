@@ -3,11 +3,11 @@
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
-use renzora_ember::font::{ui_font, EmberFonts};
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_2way, bind_display};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::toggle_switch;
+use renzora_ui::font::{ui_font, EmberFonts};
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_2way, bind_display};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::toggle_switch;
 
 use crate::overlay::{ExportOverlayState, PackagingMode, PluginLinkMode};
 use crate::templates::Platform;
@@ -237,7 +237,7 @@ pub(super) fn build_plugins_tab(commands: &mut Commands, fonts: &EmberFonts, p: 
                     ))
                     .id();
 
-                let thumb = renzora_ember::widgets::file_image_tile(
+                let thumb = renzora_ui::widgets::file_image_tile(
                     &mut c,
                     &fonts,
                     renzora_platform_api::plugin_thumbnail_path(&id).unwrap_or_default(),
@@ -267,12 +267,12 @@ pub(super) fn build_plugins_tab(commands: &mut Commands, fonts: &EmberFonts, p: 
                             BackgroundColor(rgb(renzora_platform_api::PLUGIN_UPDATE_AMBER)),
                             BorderColor::all(Color::srgba(0.06, 0.06, 0.08, 0.75)),
                             PASS_THROUGH,
-                            renzora_ember::widgets::HoverTooltip::new(
+                            renzora_ui::widgets::HoverTooltip::new(
                                 renzora_lang_api::t("export.plugins.update_tooltip"),
                             ),
                         ))
                         .id();
-                    let bic = renzora_ember::font::icon_text(
+                    let bic = renzora_ui::font::icon_text(
                         &mut c,
                         &fonts.phosphor,
                         "arrow-up",

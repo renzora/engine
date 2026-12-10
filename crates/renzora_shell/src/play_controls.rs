@@ -18,11 +18,11 @@
 use bevy::prelude::*;
 use bevy::ui::BackgroundGradient;
 
-use renzora_ember::font::{glyph, ui_font};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::theme::{play_green, rgb, text_muted, text_primary};
-use renzora_ember::widgets::{chip_border, chip_gradient, CHIP_RADIUS};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{glyph, ui_font};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::theme::{play_green, rgb, text_muted, text_primary};
+use renzora_ui::widgets::{chip_border, chip_gradient, CHIP_RADIUS};
+use renzora_ui::UiInteraction;
 
 /// The Play button, in the top bar's right zone just ahead of the Marketplace.
 /// It sits in the top bar rather than the viewport's tool strip because running
@@ -74,9 +74,9 @@ fn build_play_caret(commands: &mut Commands) -> Entity {
             BackgroundGradient::default(),
             BorderColor::all(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::UiCursor::default(),
+            renzora_ui::UiCursor::default(),
             TopBarPlayCaret,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("top-bar-play-caret"),
         ))
         .id();
@@ -109,7 +109,7 @@ pub(crate) fn request_play_scene(world: &mut World, scene: String) {
 type CaretPress<'w, 's> = Query<
     'w,
     's,
-    (&'static UiInteraction, &'static renzora_ember::UiCursor, &'static bevy::ui::ComputedNode),
+    (&'static UiInteraction, &'static renzora_ui::UiCursor, &'static bevy::ui::ComputedNode),
     (Changed<UiInteraction>, With<TopBarPlayCaret>),
 >;
 
@@ -118,7 +118,7 @@ type CaretPress<'w, 's> = Query<
 pub(crate) fn play_caret_click(
     carets: CaretPress,
     windows: Query<&Window>,
-    fonts: Option<Res<renzora_ember::font::EmberFonts>>,
+    fonts: Option<Res<renzora_ui::font::EmberFonts>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
     mut commands: Commands,
 ) {
@@ -127,8 +127,8 @@ pub(crate) fn play_caret_click(
     let Some((win_w, cursor)) = windows.iter().find_map(|w| w.cursor_position().map(|c| (w.width(), c))) else {
         return;
     };
-    let rect = renzora_ember::widgets::trigger_rect(cursor, rcp, cn);
-    let (menu, root) = renzora_ember::widgets::screen_menu_parts(&mut commands, rect.min.x, rect.max.y + 2.0);
+    let rect = renzora_ui::widgets::trigger_rect(cursor, rcp, cn);
+    let (menu, root) = renzora_ui::widgets::screen_menu_parts(&mut commands, rect.min.x, rect.max.y + 2.0);
     // The button sits at the top bar's right end, so the menu opens leftward
     // from it rather than hanging past it toward the window's edge.
     let right = (win_w - rect.max.x).max(0.0);
@@ -141,12 +141,12 @@ pub(crate) fn play_caret_click(
 
     let scene = open_scene(&project);
     let items = [
-        renzora_ember::widgets::menu_item(&mut commands, &fonts, "play", &renzora_lang_api::t_or("play.game", "Play Game"), |w| {
+        renzora_ui::widgets::menu_item(&mut commands, &fonts, "play", &renzora_lang_api::t_or("play.game", "Play Game"), |w| {
             if let Some(mut pm) = w.get_resource_mut::<renzora_project_api::PlayModeState>() {
                 pm.request_play = true;
             }
         }),
-        renzora_ember::widgets::menu_item(
+        renzora_ui::widgets::menu_item(
             &mut commands,
             &fonts,
             "play-circle",
@@ -154,7 +154,7 @@ pub(crate) fn play_caret_click(
             move |w| request_play_scene(w, scene.clone()),
         ),
         // Physics on the scene being edited, in the editor; Stop restores it.
-        renzora_ember::widgets::menu_item(&mut commands, &fonts, "atom", &renzora_lang_api::t("common.simulate"), |w| {
+        renzora_ui::widgets::menu_item(&mut commands, &fonts, "atom", &renzora_lang_api::t("common.simulate"), |w| {
             if let Some(mut pm) = w.get_resource_mut::<renzora_project_api::PlayModeState>() {
                 pm.request_simulate = true;
             }
@@ -238,7 +238,7 @@ fn build_play_button(commands: &mut Commands, font: &bevy::text::FontSource) -> 
             BorderColor::all(Color::NONE),
             UiInteraction::default(),
             TopBarPlayBtn,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
             Name::new("top-bar-play"),
         ))
         .id();
@@ -328,7 +328,7 @@ pub(crate) fn update_play_button(
     theme: Option<Res<renzora_theme::ThemeManager>>,
     scene_cams: Query<(), With<renzora_scene_api::SceneCamera>>,
     global_cam: Option<Res<GlobalSceneHasCamera>>,
-    mut icons: Query<&mut renzora_ember::icons::Icon, With<TopBarPlayIcon>>,
+    mut icons: Query<&mut renzora_ui::icons::Icon, With<TopBarPlayIcon>>,
     mut labels: Query<(&mut Text, &mut TextColor), With<TopBarPlayLabel>>,
     mut fills: Query<(&mut BackgroundGradient, &mut BorderColor, &UiInteraction), With<TopBarPlayBtn>>,
 ) {

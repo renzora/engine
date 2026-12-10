@@ -2,7 +2,7 @@
 //!
 //! These types live in the contract crate for the same reason `AudioLink` does.
 //! The panels that draw them are moving out of the workspace and into a native
-//! plugin, and a native plugin links `bevy`, `renzora` and `renzora_ember` and
+//! plugin, and a native plugin links `bevy`, `renzora` and `renzora_ui` and
 //! nothing else (`Externs` in `renzora_plugin_build`). A panel reading
 //! `renzora_shader::material::perf::MaterialPerfStats` could never be a plugin,
 //! however small the type was.

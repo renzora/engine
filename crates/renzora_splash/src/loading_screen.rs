@@ -24,10 +24,10 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::font::EmberFonts;
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_display, bind_text};
-use renzora_ember::reactive::Rx;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_display, bind_text};
+use renzora_ui::reactive::Rx;
 
 use crate::launcher::style::{self, Face};
 use crate::loading::{LoadingBytes, LoadingTasks, TextureLoadProgress};

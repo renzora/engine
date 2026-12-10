@@ -7,14 +7,14 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::cursor_icon::HoverCursor;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::interaction::PASS_THROUGH;
-use renzora_ember::reactive::tracked::{bind_2way, bind_bg, bind_text, bind_text_color};
-use renzora_ember::reactive::Rx;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{drag_value, dropdown_compact, segmented, toggle_switch, DragRange, DragSnap};
-use renzora_ember::UiInteraction;
+use renzora_ui::cursor_icon::HoverCursor;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::interaction::PASS_THROUGH;
+use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_text, bind_text_color};
+use renzora_ui::reactive::Rx;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{drag_value, dropdown_compact, segmented, toggle_switch, DragRange, DragSnap};
+use renzora_ui::UiInteraction;
 
 use super::LABEL_W;
 
@@ -207,7 +207,7 @@ where
     if let Some(s) = snap {
         commands.entity(dv).insert(DragSnap(s));
     }
-    renzora_ember::inspector::fill_control(commands, dv);
+    renzora_ui::inspector::fill_control(commands, dv);
     bind_2way(commands, dv, get, move |w: &mut World, v: &f32| {
         let v = if max > min { v.clamp(min, max) } else { *v };
         set(w, &v);
@@ -396,7 +396,7 @@ pub(super) fn bind_choice_border<F>(commands: &mut Commands, e: Entity, chosen: 
 where
     F: for<'w> Fn(&Rx<'w>) -> bool + Send + Sync + 'static,
 {
-    renzora_ember::reactive::tracked::bind_with(
+    renzora_ui::reactive::tracked::bind_with(
         commands,
         e,
         move |w| if chosen(w) { rgb(accent()) } else { Color::NONE },

@@ -10,11 +10,11 @@ use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
 use renzora_editor_framework::NativeInspectorDrawer;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::bind_2way;
-use renzora_ember::widgets::{toggle_switch, Section};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::bind_2way;
+use renzora_ui::widgets::{toggle_switch, Section};
+use renzora_ui::UiInteraction;
 
 use super::cull::SectionCull;
 use super::reorder::{build_grip, InspectorSectionRoot};
@@ -198,7 +198,7 @@ const CARD_HEADER_RADIUS: f32 = CARD_RADIUS - CARD_INSET;
 /// it. Mixed between two theme colours, so a light theme gets a card a step
 /// darker instead.
 pub(super) fn card_bg() -> Color {
-    use renzora_ember::theme::{mix, panel_bg, text_primary};
+    use renzora_ui::theme::{mix, panel_bg, text_primary};
     mix(panel_bg(), text_primary(), 0.03)
 }
 
@@ -369,7 +369,7 @@ pub(super) fn build_section(
     // `sec.title` stays the English identity (sort priority, collapse-state key);
     // localize only the displayed string.
     let sec_title = comp_name_loc(sec.title);
-    let (root, header, body) = renzora_ember::widgets::section_with_header_open(
+    let (root, header, body) = renzora_ui::widgets::section_with_header_open(
         commands,
         fonts,
         sec.icon,
@@ -438,7 +438,7 @@ pub(super) fn info_card(
     header_bg: (u8, u8, u8),
 ) -> (Entity, Entity) {
     let (root, header, body) =
-        renzora_ember::widgets::section_with_header_open(commands, fonts, icon, title, accent, header_bg, true);
+        renzora_ui::widgets::section_with_header_open(commands, fonts, icon, title, accent, header_bg, true);
     card_frame(commands, root, header, body, true);
     (root, body)
 }
@@ -530,12 +530,12 @@ fn build_section_rest(
     // tier switched off still shows an "on" toggle and live settings, so without
     // this the header positively asserts the opposite of what the viewport does.
     if let Some((tier, gate)) = sec.gate {
-        let warn = phosphor_glyph(commands, fonts, "warning", renzora_ember::theme::warn_amber(), 13.0);
+        let warn = phosphor_glyph(commands, fonts, "warning", renzora_ui::theme::warn_amber(), 13.0);
         commands.entity(warn).insert((
             // `HoverTooltip` is driven off the entity's own `UiInteraction`, so the
             // glyph has to track one to be hoverable at all.
             UiInteraction::default(),
-            renzora_ember::widgets::HoverTooltip::new(quality_gate_tooltip(tier, gate)),
+            renzora_ui::widgets::HoverTooltip::new(quality_gate_tooltip(tier, gate)),
             // Pass, not Block: the glyph sits on the header's click target, and a
             // press on it should still collapse the section like a press anywhere
             // else on the bar. (Block is right for the toggle and trash below,
@@ -572,12 +572,12 @@ fn build_section_rest(
     // trash on every other card, and it left the drop zone in the body free to
     // be only a drop zone. Styled like the trash glyph beside it.
     if sec.type_id == "script_component" {
-        let plus = phosphor_glyph(commands, fonts, "plus", renzora_ember::theme::text_muted(), 13.0);
+        let plus = phosphor_glyph(commands, fonts, "plus", renzora_ui::theme::text_muted(), 13.0);
         commands.entity(plus).insert((
             UiInteraction::default(),
             BLOCK,
-            renzora_ember::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
-            renzora_ember::widgets::HoverTooltip::new(renzora_lang_api::t("comp.script.add")),
+            renzora_ui::cursor_icon::HoverCursor(bevy::window::SystemCursorIcon::Pointer),
+            renzora_ui::widgets::HoverTooltip::new(renzora_lang_api::t("comp.script.add")),
             crate::scripts::AddScriptBtn { entity },
         ));
         extra.push(plus);
@@ -588,7 +588,7 @@ fn build_section_rest(
     // registry `remove_fn` stays — it's also the undo half of Add Component.
     let hide_trash = matches!(sec.type_id, "script_component" | "material_ref");
     if let (Some(remove_fn), false) = (sec.remove_fn.clone(), hide_trash) {
-        let trash = phosphor_glyph(commands, fonts, "trash", renzora_ember::theme::text_muted(), 13.0);
+        let trash = phosphor_glyph(commands, fonts, "trash", renzora_ui::theme::text_muted(), 13.0);
         commands.entity(trash).insert((
             UiInteraction::default(),
             BLOCK,

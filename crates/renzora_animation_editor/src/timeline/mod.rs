@@ -1,5 +1,5 @@
 //! The animation timeline panel, built on the reusable
-//! [`renzora_ember::widgets::timeline_view`] shell: one toolbar row (clip
+//! [`renzora_ui::widgets::timeline_view`] shell: one toolbar row (clip
 //! picker, record, transport, time readout, speed, snap, Keys / Curves), a
 //! nested track list with a filter, and keyframe lanes over the shared ruler /
 //! playhead / scrub canvas.
@@ -32,8 +32,8 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::SplashState;
-use renzora_ember::panel::RegisterPanelContent;
-use renzora_ember::UiInteractionReactions;
+use renzora_ui::panel::RegisterPanelContent;
+use renzora_ui::UiInteractionReactions;
 
 pub(crate) mod build;
 pub(crate) mod clip;
@@ -331,7 +331,7 @@ impl Plugin for TimelinePanel {
 /// (ember's `sync_panes`), so [`AnimTimeline`] existing means the panel is
 /// showing. The rest covers what can outlive it for a while:
 ///
-/// - a [`ScreenMenu`](renzora_ember::widgets::ScreenMenu): the clip picker, the
+/// - a [`ScreenMenu`](renzora_ui::widgets::ScreenMenu): the clip picker, the
 ///   overflow menu, the context menus, the rename card and the key popover are
 ///   all root-spawned menus whose clicks these systems handle;
 /// - a held or just-released mouse button: a drag begun in the panel finishes
@@ -345,7 +345,7 @@ impl Plugin for TimelinePanel {
 /// each system behind this either finds nothing to do or keeps a cache only the
 /// panel reads (`rebuild_runs`, `auto_fit_clip`), which catches up on the
 /// first frame the panel is back, ahead of everything that reads it.
-type TimelineUi = Or<(With<AnimTimeline>, With<renzora_ember::widgets::ScreenMenu>)>;
+type TimelineUi = Or<(With<AnimTimeline>, With<renzora_ui::widgets::ScreenMenu>)>;
 
 fn timeline_ui_live(
     ui: Query<(), TimelineUi>,

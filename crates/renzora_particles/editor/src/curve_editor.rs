@@ -21,17 +21,17 @@
 //! dragged; the compiler sorts anyway.
 
 use bevy::prelude::*;
-use renzora_ember::UiCursor;
+use renzora_ui::UiCursor;
 use bevy::window::SystemCursorIcon;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::inspector::color_field_rgba;
-use renzora_ember::interaction::{BLOCK, PASS_THROUGH};
-use renzora_ember::reactive::tracked::{bind_2way, bind_text, bind_with, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{close_button, dropdown, drag_value, line_chart_live, ChartStyle, HoverTooltip, OverlaySurface};
-use renzora_ember::UiInteraction;
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::inspector::color_field_rgba;
+use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
+use renzora_ui::reactive::tracked::{bind_2way, bind_text, bind_with, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{close_button, dropdown, drag_value, line_chart_live, ChartStyle, HoverTooltip, OverlaySurface};
+use renzora_ui::UiInteraction;
 use renzora_particles::asset::{NodeId, PinValue};
 use renzora_particles::curve::{CurvePoint, CurveTable, Ease, GradientStop, GradientTable};
 
@@ -180,7 +180,7 @@ pub fn table_preview(commands: &mut Commands, target: PropTarget) -> Entity {
             BackgroundColor(rgb(window_bg())),
             BorderColor::all(rgb(border())),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(SystemCursorIcon::Pointer),
             HoverTooltip::new(if target.gradient { "Click to edit the gradient" } else { "Click to edit the curve" }),
             Name::new("vfx-table-preview"),
         ))
@@ -323,7 +323,7 @@ fn small_button(commands: &mut Commands, fonts: &EmberFonts, icon: &str, label: 
             },
             BackgroundColor(Color::NONE),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(SystemCursorIcon::Pointer),
+            renzora_ui::cursor_icon::HoverCursor(SystemCursorIcon::Pointer),
             action,
             Name::new("vfx-key-action"),
         ))
@@ -470,7 +470,7 @@ fn key_handle(commands: &mut Commands, index: usize, plot: Entity, gradient: boo
             BackgroundColor(rgb(window_bg())),
             BorderColor::all(rgb(accent())),
             UiInteraction::default(),
-            renzora_ember::cursor_icon::HoverCursor(SystemCursorIcon::Grab),
+            renzora_ui::cursor_icon::HoverCursor(SystemCursorIcon::Grab),
             KeyHandle { index, plot },
             Name::new("vfx-key-handle"),
         ))

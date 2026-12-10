@@ -11,7 +11,7 @@
 use bevy::prelude::*;
 use bevy::ui::{ComputedNode, ScrollPosition, UiGlobalTransform};
 
-use renzora_ember::widgets::Section;
+use renzora_ui::widgets::Section;
 
 use super::section::SectionBodySpec;
 use super::{InspectorRoot, InspectorSectionHeader};
@@ -133,7 +133,7 @@ fn cull_action(
 /// which is why the overscan exists — a frame of lag at scroll speed is well
 /// inside the slack.
 ///
-/// Deliberately not built on [`renzora_ember::virtual_scroll`], which the rest of
+/// Deliberately not built on [`renzora_ui::virtual_scroll`], which the rest of
 /// the editor's lists use. That windows a `keyed_list` by measuring one row stride
 /// and assuming every item shares it — exact for the asset grid and the hierarchy,
 /// and wrong here: a collapsed section is one header, an open one with a native

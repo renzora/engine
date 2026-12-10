@@ -122,7 +122,7 @@ impl InspectorExpandDefault {
 /// Available proportional (UI) font families.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum UiFont {
-    /// Inter, embedded. The default: see `renzora_ember::font::INTER` for why.
+    /// Inter, embedded. The default: see `renzora_ui::font::INTER` for why.
     #[default]
     Inter,
     /// The operating system's default UI font (Segoe UI on Windows, San

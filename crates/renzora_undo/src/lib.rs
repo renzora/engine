@@ -83,7 +83,7 @@ impl Plugin for UndoPlugin {
                 Update,
                 route_undo_context.run_if(
                     resource_changed_or_removed::<renzora_shell_api::EditorContext>
-                        .or_eager(resource_changed_or_removed::<renzora_ember::dock::FocusedPanel>)
+                        .or_eager(resource_changed_or_removed::<renzora_ui::dock::FocusedPanel>)
                         .or_eager(resource_changed::<UndoStacks>),
                 ),
             )
@@ -176,7 +176,7 @@ fn seal_gesture(world: &mut World) {
 /// stack.
 fn route_undo_context(
     editor_ctx: Option<Res<renzora_shell_api::EditorContext>>,
-    focused: Option<Res<renzora_ember::dock::FocusedPanel>>,
+    focused: Option<Res<renzora_ui::dock::FocusedPanel>>,
     mut stacks: ResMut<UndoStacks>,
 ) {
     use renzora_shell_api::{DocTabKind, EditorContext};
@@ -840,38 +840,16 @@ pub fn delete_entities_with_undo(world: &mut World, entities: &[Entity]) {
 pub fn delete_entities_with_undo_reselect(world: &mut World, entities: &[Entity]) {
     use renzora_editor_framework::HierarchyOrder;
 
-    // Markup nodes are deleted from the `.html`, not from the world. Despawning
-    // one only removes it until the next rebuild — and a rebuild is exactly what
-    // the next insert or move triggers, so deleting and then editing brought
-    // every deleted node back. Handled here rather than at each Delete call site
-    // so the keypress, the context menu and anything else all agree.
-    //
-    // Not undoable: the file is the record, the same as for a move or an insert.
-    //
-    // One markup node per delete. Each removal rewrites the file, but the parsed
-    // template in memory is only replaced when the reload lands — so a second
-    // cut in the same call would be computed against spans that have already
-    // moved, and would take out the wrong bytes. Better to remove one and say so
-    // than to corrupt the template.
-    let is_markup = |w: &World, e: Entity| {
-        w.get::<renzora_ember::markup::provenance::MarkupSource>(e)
-            .is_some()
-    };
-    let markup: Vec<Entity> = entities.iter().copied().filter(|e| is_markup(world, *e)).collect();
+    // A live template's node is rebuilt from its `.html` on the next load, so
+    // despawning it would only hide it until then. It is deleted in its file;
+    // the user is told so, and the rest of the selection is deleted as usual.
+    // Handled here rather than at each Delete call site so the keypress, the
+    // context menu and anything else all agree.
     let entities: Vec<Entity> = entities
         .iter()
         .copied()
-        .filter(|e| !is_markup(world, *e))
+        .filter(|e| !renzora_ui::markup::edit::refuse_live_template_edit(world, *e))
         .collect();
-    if let Some(first) = markup.first() {
-        renzora_ember::markup::writeback::remove_node_in_markup(world, *first);
-        if markup.len() > 1 {
-            warn!(
-                "ui delete: removed one node; {} more were skipped — delete them one at a time so each edit sees the current file",
-                markup.len() - 1
-            );
-        }
-    }
     if entities.is_empty() {
         return;
     }

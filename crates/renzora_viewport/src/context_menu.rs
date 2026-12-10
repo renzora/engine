@@ -14,8 +14,8 @@ use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
 
 use renzora_editor_framework::EditorSelection;
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::{menu_item, menu_item_styled, menu_sep, screen_menu_flip};
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::{menu_item, menu_item_styled, menu_sep, screen_menu_flip};
 use renzora_project_api::{InputFocusState, PlayModeState};
 use renzora_scene_api::HierarchyOrder;
 use renzora_viewport_api::{ViewportMode, ViewportSettings, ViewportState, ViewportView};
@@ -134,8 +134,8 @@ fn show_menu(world: &mut World, at: Vec2, vp_rect: Rect, win_h: f32, in_2d: bool
             &fonts,
             "trash",
             &t("hierarchy.context.delete"),
-            renzora_ember::theme::close_red(),
-            renzora_ember::theme::close_red(),
+            renzora_ui::theme::close_red(),
+            renzora_ui::theme::close_red(),
             move |w| renzora_undo::delete_entities_with_undo_reselect(w, &to_delete),
         ));
         commands.entity(menu).add_children(&items);

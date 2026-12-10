@@ -7,8 +7,8 @@
 use bevy::prelude::*;
 
 use renzora_editor_framework::{EditorSettings, ExternalSceneEdits};
-use renzora_ember::font::EmberFonts;
-use renzora_ember::widgets::section;
+use renzora_ui::font::EmberFonts;
+use renzora_ui::widgets::section;
 
 use crate::lang::{loc_opt, tr};
 use crate::rows::{ctl_drag, ctl_dropdown, ctl_toggle, focus_hide, note_row, settings_row};

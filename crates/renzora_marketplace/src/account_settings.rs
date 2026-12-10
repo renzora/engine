@@ -17,17 +17,17 @@ use crate::auth::account::{
 };
 use crate::auth::account::MeResponse;
 use crate::auth::AuthSession;
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::{Bound, KeyedSnapshot};
-use renzora_ember::reactive::tracked::keyed_list_tokened;
-use renzora_ember::reactive::Rx;
-use renzora_ember::reactive::tracked::{bind_2way, bind_display};
-use renzora_ember::settings_sections::RegisterSettingsSection;
-use renzora_ember::theme::*;
-use renzora_ember::widgets::{
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::{Bound, KeyedSnapshot};
+use renzora_ui::reactive::tracked::keyed_list_tokened;
+use renzora_ui::reactive::Rx;
+use renzora_ui::reactive::tracked::{bind_2way, bind_display};
+use renzora_ui::settings_sections::RegisterSettingsSection;
+use renzora_ui::theme::*;
+use renzora_ui::widgets::{
     bind_text_input, dropdown, password_input, text_input, EmberTextInput,
 };
-use renzora_ember::UiInteraction;
+use renzora_ui::UiInteraction;
 
 use crate::toasts::{ToastQueue, Tone};
 use crate::util::{self, hash64, session_clone};
@@ -479,7 +479,7 @@ fn comm_switch(
     set: fn(&mut CommunicationPrefs, bool),
 ) {
     let row = setting_row(commands, fonts, label, desc);
-    let sw = renzora_ember::widgets::toggle_switch(commands, true);
+    let sw = renzora_ui::widgets::toggle_switch(commands, true);
     bind_2way::<bool, _, _>(
         commands,
         sw,

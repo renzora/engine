@@ -298,7 +298,7 @@ pub struct ImportTargetDir(pub String);
 /// express: files that are **already on disk** and need no dialog. The pipeline
 /// itself is `renzora_import::run_import_pipeline`, which takes `&mut World` and
 /// so is out of reach of anything that cannot link that crate — notably a native
-/// plugin, which links only `bevy`, `renzora` and `renzora_ember`.
+/// plugin, which links only `bevy`, `renzora` and `renzora_ui`.
 ///
 /// That gap is not cosmetic. A downloader that writes a glTF into the project
 /// and stops has produced a model the engine loads *untextured*: no extracted

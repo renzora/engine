@@ -148,5 +148,5 @@ pub use renzora_text_mesh as text_mesh;
 pub mod ui {
     pub use renzora_ui_api::*;
     #[cfg(feature = "ui")]
-    pub use renzora_ember::*;
+    pub use renzora_ui::*;
 }

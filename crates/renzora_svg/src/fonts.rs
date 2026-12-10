@@ -18,7 +18,7 @@
 //! Glyphs no font in the database covers (CJK, emoji, unless the project
 //! supplies a font for them) are skipped, which is usvg's behaviour too.
 //!
-//! The bundled copy is this crate's own (the same file `renzora_ember` and
+//! The bundled copy is this crate's own (the same file `renzora_ui` and
 //! `renzora_shell` embed): a runtime crate cannot depend on the UI library to
 //! borrow its bytes, and the contract crate stays free of binary assets.
 

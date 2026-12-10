@@ -20,12 +20,12 @@ use std::hash::{Hash, Hasher};
 
 use bevy::prelude::*;
 
-use renzora_ember::font::{icon_text, ui_font, EmberFonts};
-use renzora_ember::reactive::tracked::{bind_2way, keyed_list};
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
-use renzora_ember::theme::{accent, rgb, tab_active, text_muted, text_primary};
-use renzora_ember::widgets::{bind_text_input, dropdown, icon_button, text_input, HoverTooltip, ScrollThumb, ScrollbarBusy};
-use renzora_ember::{UiCursor, UiInteraction};
+use renzora_ui::font::{icon_text, ui_font, EmberFonts};
+use renzora_ui::reactive::tracked::{bind_2way, keyed_list};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::theme::{accent, rgb, tab_active, text_muted, text_primary};
+use renzora_ui::widgets::{bind_text_input, dropdown, icon_button, text_input, HoverTooltip, ScrollThumb, ScrollbarBusy};
+use renzora_ui::{UiCursor, UiInteraction};
 use renzora_project_api::SplashState;
 use renzora_tilemap::terrain::{block_mask, DIRECTIONS};
 use renzora_tilemap::{TerrainMode, TileTerrain, TilemapLayer, TilesetHandle};
@@ -85,7 +85,7 @@ pub(crate) fn register(app: &mut App) {
             // palette), so a hidden panel has nothing for them to do. The two
             // sync systems recompute from state, and the marks keep a content
             // key, so both catch up on the first frame the panel shows again.
-            .run_if(renzora_ember::dock::panel_active(crate::panel::PANEL)),
+            .run_if(renzora_ui::dock::panel_active(crate::panel::PANEL)),
     );
 }
 

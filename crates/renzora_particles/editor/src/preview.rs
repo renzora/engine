@@ -30,8 +30,8 @@ use bevy::ui::ComputedNode;
 
 use renzora_viewport_api::VFX_PREVIEW_LAYER;
 use renzora_scene_api::{EditorLocked, HideInHierarchy, IsolatedCamera};
-use renzora_ember::dock::{Dock, DockWindows, FixedDock};
-use renzora_ember::UiInteraction;
+use renzora_ui::dock::{Dock, DockWindows, FixedDock};
+use renzora_ui::UiInteraction;
 use renzora_particles::asset::Dimension;
 use renzora_particles::gpu::ActiveBackend;
 use renzora_particles::{ParticlePlayback, ParticleRuntime, ParticleSystem};
@@ -215,7 +215,7 @@ impl Plugin for VfxPreviewPlugin {
                 Update,
                 (report_size, resize, orbit_input, place_cameras, sync_effect, drive_effect, sync_backdrop, collect_stats)
                     .chain()
-                    .run_if(renzora_ember::dock::panel_active(PANEL)),
+                    .run_if(renzora_ui::dock::panel_active(PANEL)),
             );
     }
 }
@@ -331,7 +331,7 @@ fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>, mut meshes: 
 }
 
 fn visible(dock: Option<&Dock>, fixed: Option<&FixedDock>, wins: Option<&DockWindows>) -> bool {
-    renzora_ember::dock::panel_visible_anywhere(PANEL, dock, fixed, wins)
+    renzora_ui::dock::panel_visible_anywhere(PANEL, dock, fixed, wins)
 }
 
 fn sync_cameras(

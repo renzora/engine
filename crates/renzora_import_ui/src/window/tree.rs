@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 
-use renzora_ember::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::reactive::{KeyedSnapshot, Rx};
 
 use crate::staged::thousands;
 
