@@ -1,5 +1,10 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 13:50
+- feat(ui): sliced, tiled, cropped, flipped and sprite-sheet images no longer keep a game UI canvas on the older renderer
+- feat(ui): the palette's shape widgets and script canvases are drawn by the 2D shape renderer
+- feat(2d): `ShapeTextureRegion` draws part of a shape's texture, flipped or nine-sliced
+
 ## 2026-12-10 13:18
 - fix(ui): a UI template that does not parse is reported with its line number and the line itself, as plain text in the Console
 - refactor(ui): the markup loader and parser are split into modules by concern, and an unused per-widget style sheet is removed

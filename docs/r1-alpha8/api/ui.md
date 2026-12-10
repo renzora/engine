@@ -127,6 +127,8 @@ fn glowing_button() -> Shape2d {
 |---|---|---|
 | `renzora::ui::shape::ShapeTexture` | component | An image to fill the shape with, given as a loaded handle. Wins over the `texture` path on `Shape2d`. Not saved: it is for images made or loaded at run time |
 | `renzora::ui::shape::ShapeClip` | component | A world-space rectangle the shape is cut to, edges smoothed. Not saved |
+| `renzora::ui::shape::ShapeTextureRegion` | component | The part of the texture each repeat shows (`uv_start` to `uv_end`, 0 to 1; a start past the end flips that axis), and an optional `ShapeSlice`. How a sprite-sheet frame or a cropped image is drawn. Not saved |
+| `renzora::ui::shape::ShapeSlice` | struct | A nine-slice for `ShapeTextureRegion`: border widths in world units (`border`) and as a share of the region (`border_uv`), each left, top, right, bottom, and how long one copy of the edges and the middle is (`sides_repeat`, `center_repeat`; 0 stretches) |
 | `renzora::ui::shape::ShapeBuildSet` | system set | Where shapes are turned into meshes and materials, in `PostUpdate` before transforms propagate. Change a `Shape2d` before it to see the change the same frame |
 | `renzora::ui::shape::ShapeLateBuildSet` | system set | A second build pass late in `PostUpdate`, before asset events go out. A system that can only change a `Shape2d` after transforms propagate (for example from a UI layout) orders itself before this one to still see the change the same frame. A shape is built at most once a frame |
 | `renzora::ui::shape::ShapeOutlineOnly` | component | The shape is only an outline its owner draws (a game UI element's box is painted in it). The renderer builds nothing for it, and the Shape 2D card shows only its kind, corners and points. Not saved |

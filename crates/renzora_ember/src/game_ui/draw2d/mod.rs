@@ -25,7 +25,9 @@
 //!   components bevy_ui would have drawn (background, border, shadow,
 //!   gradients, image, outline, markup's `shape`). Copying from those, rather
 //!   than from the markup, is what keeps hover colours, fades and every widget
-//!   built from plain boxes working without each one knowing about this.
+//!   built from plain boxes working without each one knowing about this. The
+//!   shape widgets, which bevy_ui drew with shaders of their own, are copied
+//!   from their components (`widget_shapes`).
 //! - `text` hands bevy_ui's own laid-out glyphs to the sprite renderer, so the
 //!   text is the very same glyphs in the very same places.
 //!
@@ -39,7 +41,7 @@
 //!
 //! A canvas that holds something this cannot draw yet stays on bevy_ui, whole
 //! (`classify`): a widget with a shader of its own (colour pickers, gauges,
-//! charts, the script canvas), a text field, a sliced or tiled image. So does
+//! charts), a text field, a camera view. So does
 //! every canvas when no 2D shape renderer is installed (a dedicated server, an
 //! export without 2D), and a world-space canvas, which renders through a
 //! camera of its own.
@@ -49,6 +51,7 @@ mod classify;
 mod paint;
 mod particles;
 mod text;
+mod widget_shapes;
 
 use bevy::prelude::*;
 

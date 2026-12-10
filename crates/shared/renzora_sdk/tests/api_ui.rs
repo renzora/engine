@@ -90,7 +90,7 @@ mod drawing {
     use bevy::prelude::*;
     use renzora::ui::shape::{
         Shape2d, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeLateBuildSet, ShapeOutlineOnly, ShapePointsEditing,
-        ShapeRenderer, ShapeTexture,
+        ShapeRenderer, ShapeSlice, ShapeTexture, ShapeTextureRegion,
     };
 
     fn portrait(commands: &mut Commands, picture: Handle<Image>, window: Rect) {
@@ -98,7 +98,22 @@ mod drawing {
         frame.corner_radius = 16.0;
         frame.texture_size = Vec2::new(128.0, 128.0);
         frame.texture_offset = Vec2::new(64.0, -64.0);
-        commands.spawn((frame, ShapeTexture(picture), ShapeClip(window)));
+        // The right half of the picture, mirrored.
+        let half = ShapeTextureRegion { uv_start: Vec2::new(1.0, 0.0), uv_end: Vec2::new(0.5, 1.0), slice: None };
+        commands.spawn((frame, ShapeTexture(picture), ShapeClip(window), half));
+    }
+
+    fn panel(commands: &mut Commands, sheet: Handle<Image>) {
+        let mut box_ = Shape2d::rect(Vec2::new(300.0, 120.0));
+        box_.texture_size = box_.size;
+        box_.texture_offset = Vec2::new(150.0, -60.0);
+        let slice = ShapeSlice {
+            border: Vec4::splat(16.0),
+            border_uv: Vec4::splat(0.25),
+            sides_repeat: Vec2::ZERO,
+            center_repeat: Vec2::new(32.0, 32.0),
+        };
+        commands.spawn((box_, ShapeTexture(sheet), ShapeTextureRegion { slice: Some(slice), ..default() }));
     }
 
     fn installed(renderer: Option<Res<ShapeRenderer>>) -> bool {

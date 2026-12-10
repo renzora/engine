@@ -41,7 +41,8 @@ use bevy::prelude::*;
 pub use renzora_ui_api::shape::{curve, outline, style};
 pub use renzora_ui_api::shape::{
     GradientKind, GradientStop, PointCurve, PointMode, Shape2d, Shape2dKind, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeGlow, ShapeLateBuildSet, ShapeOutlineOnly,
-    ShapeGradient, ShapePointsEditing, ShapeShadow, ShapeStroke, ShapeTexture, StrokeAlign, MAX_GRADIENT_STOPS, MAX_SHADOWS,
+    ShapeGradient, ShapePointsEditing, ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTextureRegion, StrokeAlign,
+    MAX_GRADIENT_STOPS, MAX_SHADOWS,
 };
 
 pub use material::{ShapeMaterial, ShapeParams};

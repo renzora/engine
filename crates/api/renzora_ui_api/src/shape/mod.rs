@@ -264,6 +264,44 @@ pub struct ShapeTexture(pub Handle<Image>);
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct ShapeClip(pub Rect);
 
+/// Which part of the texture each repeat of it shows, and whether that part is
+/// nine-sliced. Without it a repeat is the whole texture.
+///
+/// Game UI draws a sprite-sheet frame, a cropped or flipped image and a
+/// nine-sliced panel this way. Not reflected and never saved, like
+/// [`ShapeTexture`]: it is worked out from the UI's image each frame.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct ShapeTextureRegion {
+    /// The region's corner at the start of a repeat (its top-left), in texture
+    /// coordinates from 0 to 1. A corner past `uv_end` on an axis flips the
+    /// image along it.
+    pub uv_start: Vec2,
+    pub uv_end: Vec2,
+    pub slice: Option<ShapeSlice>,
+}
+
+impl Default for ShapeTextureRegion {
+    fn default() -> Self {
+        Self { uv_start: Vec2::ZERO, uv_end: Vec2::ONE, slice: None }
+    }
+}
+
+/// A nine-sliced region: its corners keep their size, its edges and middle
+/// stretch or repeat to fill one repeat of the texture (which for a sliced
+/// image is the whole shape).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ShapeSlice {
+    /// How wide each border draws, in world units: left, top, right, bottom.
+    pub border: Vec4,
+    /// The same borders as a share of the region: left, top, right, bottom.
+    pub border_uv: Vec4,
+    /// How long one copy of the top and bottom edges (`x`) and of the left and
+    /// right edges (`y`) is, in world units; 0 stretches it instead.
+    pub sides_repeat: Vec2,
+    /// The same for the middle, across (`x`) and down (`y`).
+    pub center_repeat: Vec2,
+}
+
 /// Where shapes are turned into their mesh and material, in `PostUpdate`
 /// before transforms propagate. Anything that writes a [`Shape2d`] late in the
 /// frame (game UI sizing a shape from its layout) orders itself before this

@@ -10,7 +10,9 @@ use renzora_scene_api::{PickBounds2d, PickOutline2d};
 
 use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
 use crate::mesh::shape_mesh;
-use crate::{Shape2d, ShapeBuildSet, ShapeClip, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture};
+use crate::{
+    Shape2d, ShapeBuildSet, ShapeClip, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture, ShapeTextureRegion,
+};
 
 /// The mesh and material this entity's shape owns.
 ///
@@ -31,7 +33,8 @@ pub(crate) struct ShapeHandles {
     built: BuiltFrom,
 }
 
-type BuiltFrom = (Tick, Option<Tick>, Option<Tick>);
+/// The shape's, its texture's, its clip's and its texture region's.
+type BuiltFrom = (Tick, Option<Tick>, Option<Tick>, Option<Tick>);
 
 pub(crate) fn register(app: &mut App) {
     app.configure_sets(PostUpdate, ShapeBuildSet.before(TransformSystems::Propagate))
@@ -44,7 +47,13 @@ pub(crate) fn register(app: &mut App) {
 }
 
 type Unbuilt = (
-    Or<(Changed<Shape2d>, Without<ShapeHandles>, Changed<ShapeTexture>, Changed<ShapeClip>)>,
+    Or<(
+        Changed<Shape2d>,
+        Without<ShapeHandles>,
+        Changed<ShapeTexture>,
+        Changed<ShapeClip>,
+        Changed<ShapeTextureRegion>,
+    )>,
     // Its owner draws it (see `ShapeOutlineOnly`).
     Without<ShapeOutlineOnly>,
 );
@@ -59,6 +68,7 @@ fn build_shapes(
             Option<&PickBounds2d>,
             Option<Ref<ShapeTexture>>,
             Option<Ref<ShapeClip>>,
+            Option<Ref<ShapeTextureRegion>>,
         ),
         Unbuilt,
     >,
@@ -72,9 +82,13 @@ fn build_shapes(
         return;
     }
     let filter = project.map(|p| p.config.rendering_2d.image_filter).unwrap_or_default();
-    for (entity, shape, handles, bounds, texture, clip) in &mut shapes {
-        let built: BuiltFrom =
-            (shape.last_changed(), texture.as_ref().map(|t| t.last_changed()), clip.as_ref().map(|c| c.last_changed()));
+    for (entity, shape, handles, bounds, texture, clip, region) in &mut shapes {
+        let built: BuiltFrom = (
+            shape.last_changed(),
+            texture.as_ref().map(|t| t.last_changed()),
+            clip.as_ref().map(|c| c.last_changed()),
+            region.as_ref().map(|r| r.last_changed()),
+        );
         if handles.as_ref().is_some_and(|h| h.built == built) {
             continue;
         }
@@ -84,6 +98,9 @@ fn build_shapes(
         let mut params = ShapeParams::of(shape);
         if let Some(clip) = clip {
             params.clip = Vec4::new(clip.0.min.x, clip.0.min.y, clip.0.max.x, clip.0.max.y);
+        }
+        if let Some(region) = region {
+            params.set_region(&region, shape.texture_size);
         }
         let texture = match texture {
             Some(t) => Some(t.0.clone()),

@@ -19,6 +19,10 @@
 // from the unwrapped coordinates so the seam where fract jumps back to 0 does
 // not pick a tiny mip and flash a line.
 //
+// A texture region (`ShapeTextureRegion`) narrows each repeat to part of the
+// image, a sprite-sheet frame or a crop, and can nine-slice it: that too is a
+// remap of the coordinate before sampling, in `region_uv`.
+//
 // The output side (tonemapping, sRGB and Oklab output) is Bevy's own
 // ColorMaterial's, so a shape in the default colour matches a sprite tinted the
 // same.
@@ -53,6 +57,11 @@ struct ShapeParams {
     settings: vec4<f32>,
     stroke_band: vec4<f32>,
     clip: vec4<f32>,
+    texture_region: vec4<f32>,
+    slice_border: vec4<f32>,
+    slice_border_uv: vec4<f32>,
+    slice_repeat: vec4<f32>,
+    slice_tile: vec4<f32>,
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> params: ShapeParams;
@@ -90,6 +99,53 @@ fn outline_distance(p: vec2<f32>) -> f32 {
     }
     let d = sqrt(best);
     return select(d, -d, inside);
+}
+
+// A nine-slice's borders along one axis, `a` before and `b` after, shrunk
+// together when one repeat `len` is too short to hold both, so the corners meet
+// rather than overlap.
+fn fitted_borders(len: f32, a: f32, b: f32) -> vec2<f32> {
+    let k = min(1.0, len / max(a + b, 1e-5));
+    return vec2<f32>(a, b) * k;
+}
+
+// Where along one axis of the region (0 to 1) a nine-sliced point `p` world
+// units into a repeat `len` long samples. The borders keep their width; the
+// middle stretches, or repeats every `repeat` units when that is above 0.
+fn slice_axis(p: f32, len: f32, border: vec2<f32>, border_uv: vec2<f32>, repeat: f32) -> f32 {
+    if p < border.x {
+        return p / border.x * border_uv.x;
+    }
+    if p > len - border.y {
+        return 1.0 - (len - p) / border.y * border_uv.y;
+    }
+    let q = p - border.x;
+    var f = q / max(len - border.x - border.y, 1e-5);
+    if repeat > 0.0 {
+        f = fract(q / repeat);
+    }
+    return border_uv.x + f * (1.0 - border_uv.x - border_uv.y);
+}
+
+// The texture coordinate a point `uv` (counted in repeats, rows running down)
+// samples: its place in the repeat, nine-sliced when the region says so, then
+// carried into the region, which a flipped image gives back to front.
+fn region_uv(uv: vec2<f32>) -> vec2<f32> {
+    var t = fract(uv);
+    if params.slice_tile.z > 0.5 {
+        let tile = params.slice_tile.xy;
+        let p = t * tile;
+        let bx = fitted_borders(tile.x, params.slice_border.x, params.slice_border.z);
+        let by = fitted_borders(tile.y, params.slice_border.y, params.slice_border.w);
+        // The top and bottom rows are edges, whose middle follows the sides'
+        // repeat; so are the left and right columns, down.
+        let edge_row = p.y < by.x || p.y > tile.y - by.y;
+        let edge_column = p.x < bx.x || p.x > tile.x - bx.y;
+        let r = params.slice_repeat;
+        t.x = slice_axis(p.x, tile.x, bx, params.slice_border_uv.xz, select(r.z, r.x, edge_row));
+        t.y = slice_axis(p.y, tile.y, by, params.slice_border_uv.yw, select(r.w, r.y, edge_column));
+    }
+    return mix(params.texture_region.xy, params.texture_region.zw, t);
 }
 
 fn srgb_to_linear(c: vec3<f32>) -> vec3<f32> {
@@ -207,7 +263,10 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     let uv = in.uv;
     // Sampled before choosing a layer: the screen-space gradients need every
     // pixel of the quad to take the same path.
-    let texel = textureSampleGrad(shape_texture, shape_sampler, fract(uv), dpdx(uv), dpdy(uv));
+    // The gradients are the unwrapped ones scaled to the region; a slice's
+    // borders are drawn at another scale, but UI images rarely carry mips.
+    let span = params.texture_region.zw - params.texture_region.xy;
+    let texel = textureSampleGrad(shape_texture, shape_sampler, region_uv(uv), dpdx(uv) * span, dpdy(uv) * span);
     let data = in.color;
     let layer = u32(data.z + 0.5);
     // Also before choosing a layer, for the same reason: the smoothed edge is

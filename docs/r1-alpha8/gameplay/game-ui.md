@@ -465,14 +465,13 @@ Players won't all have a 1280 x 720 window. **Scale Mode** decides what happens:
 
 ### How a canvas is drawn
 
-A screen canvas is drawn by the same renderer as [2D shapes](/docs/r1-alpha8/world/2d): every box becomes a smooth-edged shape, with its fill, gradient, border, shadows, glow and picture, and its text is drawn from the same glyphs. That is what lets UI and 2D art share shapes, and it looks the same as before, hover and press styles and fades included.
+A screen canvas is drawn by the same renderer as [2D shapes](/docs/r1-alpha8/world/2d): every box becomes a smooth-edged shape, with its fill, gradient, border, shadows, glow and picture, and its text is drawn from the same glyphs. That is what lets UI and 2D art share shapes, and it looks the same as before, hover and press styles and fades included. Pictures are drawn as the older renderer drew them: stretched, repeated, nine-sliced, cropped, flipped or one frame of a sprite sheet. So are the palette's shape widgets (circle, rectangle, polygon, triangle, arc, wedge, line, radial progress) and a script `canvas`.
 
 A canvas stays on the older UI renderer, as a whole, while it holds something the shape renderer does not draw yet:
 
-- a widget with a drawing of its own: colour picker, gauge, chart, curve or gradient editor, node graph, waveform, the shape widgets from the palette, or a script `canvas`
+- a widget with a drawing of its own: colour picker, gauge, chart, curve or gradient editor, node graph or waveform
 - a text input
 - a camera view (`<viewport>`)
-- a sliced, tiled, cropped, flipped or sprite-sheet image
 
 So does a `world` canvas, and every canvas in a game exported without 2D rendering.
 

@@ -24,6 +24,7 @@ use bevy::ecs::query::QueryData;
 use bevy::math::Affine2;
 use bevy::prelude::*;
 use bevy::text::TextLayoutInfo;
+use bevy::ui::widget::NodeImageMode;
 use bevy::ui::{
     BackgroundGradient, BorderGradient, BoxShadow, CalculatedClip, ComputedNode, ComputedStackIndex, Gradient,
     Outline, UiGlobalTransform, Val,
@@ -32,7 +33,7 @@ use bevy::ui::{
 use renzora_scene_api::HideInHierarchy;
 use renzora_ui_api::shape::{
     GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeFrame, ShapeGlow, ShapeGradient,
-    ShapeShadow, ShapeStroke, ShapeTexture, StrokeAlign, MAX_SHADOWS,
+    ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTextureRegion, StrokeAlign, MAX_SHADOWS,
 };
 
 use super::text::UiTextProxy;
@@ -47,6 +48,8 @@ pub(super) const STACK_STEP: f32 = 0.01;
 #[derive(Component, Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Role {
     Paint,
+    /// A shape widget's shapes, bottom first (see `widget_shapes`).
+    Widget(u8),
     Image,
     /// One side of a border whose sides differ: top, right, bottom, left.
     Side(u8),
@@ -61,6 +64,7 @@ impl Role {
         STACK_STEP
             * match self {
                 Role::Paint => 0.0,
+                Role::Widget(i) => 0.1 + 0.01 * i as f32,
                 Role::Image => 0.2,
                 Role::Side(_) => 0.3,
                 Role::Outline => 0.4,
@@ -110,6 +114,7 @@ pub(crate) struct BoxLook {
     /// The element's own outline (see `game_ui::element_shape`).
     own_shape: Option<&'static Shape2d>,
     frame: Option<&'static ShapeFrame>,
+    widget: super::widget_shapes::WidgetShapes,
 }
 
 /// One part a box wants drawn this frame.
@@ -118,8 +123,16 @@ struct Want {
     /// `None` for text, which is drawn from the box's own glyphs.
     shape: Option<Shape2d>,
     texture: Option<Handle<Image>>,
+    /// The part of `texture` it shows, when that is not the whole picture.
+    region: Option<ShapeTextureRegion>,
     /// Where its centre is from the box's, in the box's own pixels, y down.
     offset: Vec2,
+}
+
+impl Want {
+    fn new(role: Role, shape: Option<Shape2d>) -> Self {
+        Self { role, shape, texture: None, region: None, offset: Vec2::ZERO }
+    }
 }
 
 type ProxyState<'a> = (
@@ -131,6 +144,7 @@ type ProxyState<'a> = (
     &'a mut RenderLayers,
     Option<&'a ShapeTexture>,
     Option<&'a ShapeClip>,
+    Option<&'a ShapeTextureRegion>,
 );
 
 /// Bring every drawn box's hidden entities up to date, and take them away
@@ -146,6 +160,7 @@ fn sync_paint(
     mut proxies: Query<ProxyState, With<UiDrawProxyOf>>,
     pairs: Res<super::GameUiLayoutCameras>,
     images: Res<Assets<Image>>,
+    layouts: Res<Assets<TextureAtlasLayout>>,
     mut visited: Local<EntityHashSet>,
     mut stack: Local<Vec<Entity>>,
     mut wants: Local<Vec<Want>>,
@@ -172,7 +187,7 @@ fn sync_paint(
             visited.insert(node);
 
             wants.clear();
-            box_wants(&look, &images, &mut wants);
+            box_wants(&look, &images, &layouts, &mut wants);
             // `None` when clipped away entirely; a box with no clip is
             // `Some(None)`.
             let clip = look.clip.map_or(Some(None), world_clip);
@@ -245,7 +260,7 @@ fn update_proxy(
     layers: &RenderLayers,
     clip: Option<Rect>,
 ) {
-    let Ok((_, shape, mut current, mut global, mut visibility, mut current_layers, texture, current_clip)) =
+    let Ok((_, shape, mut current, mut global, mut visibility, mut current_layers, texture, current_clip, region)) =
         proxies.get_mut(proxy)
     else {
         return;
@@ -285,6 +300,16 @@ fn update_proxy(
         }
         (None, None) => {}
     }
+    match (region, want.region) {
+        (Some(have), Some(wanted)) if *have == wanted => {}
+        (_, Some(wanted)) => {
+            ec.insert(wanted);
+        }
+        (Some(_), None) => {
+            ec.remove::<ShapeTextureRegion>();
+        }
+        (None, None) => {}
+    }
 }
 
 fn spawn_proxy(
@@ -320,6 +345,9 @@ fn spawn_proxy(
     }
     if let Some(clip) = clip {
         ec.insert(ShapeClip(clip));
+    }
+    if let Some(region) = want.region {
+        ec.insert(region);
     }
 }
 
@@ -421,7 +449,7 @@ pub(super) fn world_clip(clip: &CalculatedClip) -> Option<Option<Rect>> {
 }
 
 /// Everything a box draws, as the parts to draw it with.
-fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
+fn box_wants(look: &BoxLookItem, images: &Assets<Image>, layouts: &Assets<TextureAtlasLayout>, out: &mut Vec<Want>) {
     let computed = look.computed;
     let size = computed.size();
     // Physical pixels per logical one: markup and `Val::Px` are logical.
@@ -437,7 +465,7 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
     if let Some(shape) = look.box_shape {
         let mut paint = markup_shape(shape, size, scale);
         shaped(&mut paint, size);
-        out.push(Want { role: Role::Paint, shape: Some(paint), texture: shape.image.clone(), offset: Vec2::ZERO });
+        out.push(Want { texture: shape.image.clone(), ..Want::new(Role::Paint, Some(paint)) });
         if let Some(Want { shape: Some(paint), texture: Some(image), .. }) = out.last_mut() {
             cover_image(paint, size, images.get(image.id()).map(|i| i.size_f32()));
         }
@@ -478,7 +506,13 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
         }
         if draws {
             shaped(&mut paint, size);
-            out.push(Want { role: Role::Paint, shape: Some(paint), texture: None, offset: Vec2::ZERO });
+            out.push(Want::new(Role::Paint, Some(paint)));
+        }
+
+        let mut widget = Vec::new();
+        look.widget.shapes(size, scale, &mut widget);
+        for (i, shape) in widget.into_iter().enumerate() {
+            out.push(Want::new(Role::Widget(i as u8), Some(shape)));
         }
 
         // A border whose sides differ, side by side.
@@ -497,7 +531,7 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
                 };
                 let mut side = Shape2d { kind: Shape2dKind::Rectangle, size: side_size, ..default() };
                 side.color = colour;
-                out.push(Want { role: Role::Side(i as u8), shape: Some(side), texture: None, offset });
+                out.push(Want { offset, ..Want::new(Role::Side(i as u8), Some(side)) });
             }
         }
 
@@ -506,9 +540,17 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
             if tint[3] > 0.0 {
                 let mut picture = Shape2d { kind: Shape2dKind::Rectangle, size, corner_radius: radius, ..default() };
                 picture.color = tint;
-                stretch_image(&mut picture, size);
-                shaped(&mut picture, size);
-                out.push(Want { role: Role::Image, shape: Some(picture), texture: Some(image.image.clone()), offset: Vec2::ZERO });
+                // `None` while a picture that needs its size to place is
+                // still loading: drawn whole for a frame, a sprite sheet would
+                // flash every frame at once.
+                if let Some(region) = place_image(&mut picture, image, images, layouts, size, scale) {
+                    shaped(&mut picture, size);
+                    out.push(Want {
+                        texture: Some(image.image.clone()),
+                        region,
+                        ..Want::new(Role::Image, Some(picture))
+                    });
+                }
             }
         }
     }
@@ -529,13 +571,99 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, out: &mut Vec<Want>) {
             ring.stroke = ShapeStroke { enabled: true, width, color: colour, align: StrokeAlign::Inside, ..default() };
             let ring_size = ring.size;
             shaped(&mut ring, ring_size);
-            out.push(Want { role: Role::Outline, shape: Some(ring), texture: None, offset: Vec2::ZERO });
+            out.push(Want::new(Role::Outline, Some(ring)));
         }
     }
 
     if look.text {
-        out.push(Want { role: Role::Text, shape: None, texture: None, offset: Vec2::ZERO });
+        out.push(Want::new(Role::Text, None));
     }
+}
+
+/// Lay an `<image>`'s picture over its box the way bevy_ui does: which part of
+/// the texture it shows (a sprite-sheet frame, a crop, flipped), and whether it
+/// is stretched, repeated or nine-sliced. Returns the region to draw, `None`
+/// inside when it is the whole picture stretched; `None` outside when the
+/// picture is not loaded yet and its size is needed.
+///
+/// Sizes follow bevy_ui's own: a nine-slice's borders are its texels times
+/// `min(box / region, max_corner_scale)` in logical pixels, and a repeated part
+/// repeats every texel extent times `stretch_value` logical pixels.
+fn place_image(
+    shape: &mut Shape2d,
+    image: &ImageNode,
+    images: &Assets<Image>,
+    layouts: &Assets<TextureAtlasLayout>,
+    size: Vec2,
+    scale: f32,
+) -> Option<Option<ShapeTextureRegion>> {
+    stretch_image(shape, size);
+    let whole = image.texture_atlas.is_none()
+        && image.rect.is_none()
+        && matches!(image.image_mode, NodeImageMode::Auto | NodeImageMode::Stretch);
+    if whole && !image.flip_x && !image.flip_y {
+        return Some(None);
+    }
+    let texture = images.get(image.image.id())?.size_f32();
+    if texture.x <= 0.0 || texture.y <= 0.0 {
+        return None;
+    }
+    // As bevy_ui combines them: `rect` is inside the atlas frame when there
+    // is one.
+    let frame = image.texture_atlas.as_ref().and_then(|a| a.texture_rect(layouts)).map(|r| r.as_rect());
+    let texels = match (frame, image.rect) {
+        (None, None) => Rect::from_corners(Vec2::ZERO, texture),
+        (None, Some(r)) => r,
+        (Some(f), None) => f,
+        (Some(f), Some(r)) => Rect::from_corners(r.min + f.min, r.max + f.min),
+    };
+    let extent = texels.size().max(Vec2::splat(1.0));
+    let (mut start, mut end) = (texels.min / texture, texels.max / texture);
+    if image.flip_x {
+        std::mem::swap(&mut start.x, &mut end.x);
+    }
+    if image.flip_y {
+        std::mem::swap(&mut start.y, &mut end.y);
+    }
+    let mut region = ShapeTextureRegion { uv_start: start, uv_end: end, slice: None };
+
+    match &image.image_mode {
+        NodeImageMode::Tiled { tile_x, tile_y, stretch_value } => {
+            let every = extent * stretch_value.max(0.001) * scale;
+            shape.texture_size = Vec2::new(
+                if *tile_x { every.x } else { size.x },
+                if *tile_y { every.y } else { size.y },
+            )
+            .max(Vec2::splat(1.0));
+        }
+        NodeImageMode::Sliced(slicer) => {
+            let logical = size / scale;
+            let fit = (logical / extent).min_element().min(slicer.max_corner_scale);
+            let b = &slicer.border;
+            // Left, top, right, bottom, in the region's own orientation; a
+            // flipped image draws its right border on the left.
+            let mut insets = Vec4::new(b.min_inset.x, b.min_inset.y, b.max_inset.x, b.max_inset.y);
+            if image.flip_x {
+                insets = Vec4::new(insets.z, insets.y, insets.x, insets.w);
+            }
+            if image.flip_y {
+                insets = Vec4::new(insets.x, insets.w, insets.z, insets.y);
+            }
+            let middle = (extent - Vec2::new(insets.x + insets.z, insets.y + insets.w)).max(Vec2::ZERO);
+            let repeat = |mode: &bevy::sprite::SliceScaleMode| match mode {
+                bevy::sprite::SliceScaleMode::Stretch => Vec2::ZERO,
+                bevy::sprite::SliceScaleMode::Tile { stretch_value } => middle * stretch_value.max(0.001) * scale,
+            };
+            region.slice = Some(ShapeSlice {
+                border: insets * fit * scale,
+                border_uv: insets / Vec4::new(extent.x, extent.y, extent.x, extent.y),
+                sides_repeat: repeat(&slicer.sides_scale_mode),
+                center_repeat: repeat(&slicer.center_scale_mode),
+            });
+        }
+        NodeImageMode::Auto | NodeImageMode::Stretch => {}
+    }
+    Some(Some(region))
 }
 
 /// One radius for the box's corners: `Shape2d` rounds all four alike, so the
@@ -818,5 +946,88 @@ mod tests {
         let u = (-100.0 + shape.texture_offset.x) / shape.texture_size.x;
         let v = -(50.0 + shape.texture_offset.y) / shape.texture_size.y;
         assert!(u.abs() < 1e-5 && v.abs() < 1e-5);
+    }
+
+    /// A 64 by 32 picture, and the assets `place_image` reads.
+    fn picture() -> (Assets<Image>, Assets<TextureAtlasLayout>, Handle<Image>) {
+        use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+        let mut images = Assets::<Image>::default();
+        let size = Extent3d { width: 64, height: 32, depth_or_array_layers: 1 };
+        let image = Image::new_fill(
+            size,
+            TextureDimension::D2,
+            &[0, 0, 0, 255],
+            TextureFormat::Rgba8Unorm,
+            bevy::asset::RenderAssetUsages::default(),
+        );
+        let handle = images.add(image);
+        (images, Assets::default(), handle)
+    }
+
+    #[test]
+    fn a_whole_picture_needs_no_region_and_no_loaded_image() {
+        let mut shape = Shape2d::default();
+        let image = ImageNode::new(Handle::default());
+        let placed = place_image(&mut shape, &image, &Assets::default(), &Assets::default(), Vec2::splat(10.0), 1.0);
+        assert_eq!(placed, Some(None));
+    }
+
+    #[test]
+    fn a_sprite_sheet_frame_shows_its_cell_and_a_flip_turns_it_round() {
+        let (images, mut layouts, handle) = picture();
+        let layout = layouts.add(TextureAtlasLayout::from_grid(UVec2::new(16, 16), 4, 2, None, None));
+        let mut image = ImageNode::from_atlas_image(handle, TextureAtlas { layout, index: 5 });
+        let mut shape = Shape2d::default();
+        let region = place_image(&mut shape, &image, &images, &layouts, Vec2::splat(32.0), 1.0).unwrap().unwrap();
+        // Cell 5 is the second row's second cell: texels 16..32 across, 16..32 down.
+        assert_eq!(region.uv_start, Vec2::new(0.25, 0.5));
+        assert_eq!(region.uv_end, Vec2::new(0.5, 1.0));
+
+        image.flip_x = true;
+        let region = place_image(&mut shape, &image, &images, &layouts, Vec2::splat(32.0), 1.0).unwrap().unwrap();
+        assert_eq!(region.uv_start, Vec2::new(0.5, 0.5));
+        assert_eq!(region.uv_end, Vec2::new(0.25, 1.0));
+    }
+
+    #[test]
+    fn a_picture_still_loading_is_not_drawn_when_its_size_is_needed() {
+        let mut image = ImageNode::new(Handle::default());
+        image.rect = Some(Rect::new(0.0, 0.0, 8.0, 8.0));
+        let placed = place_image(&mut Shape2d::default(), &image, &Assets::default(), &Assets::default(), Vec2::ONE, 1.0);
+        assert_eq!(placed, None);
+    }
+
+    #[test]
+    fn slice_borders_scale_as_bevy_ui_draws_them() {
+        let (images, layouts, handle) = picture();
+        let slicer = bevy::sprite::TextureSlicer {
+            border: bevy::sprite::BorderRect::all(8.0),
+            center_scale_mode: bevy::sprite::SliceScaleMode::Tile { stretch_value: 1.0 },
+            ..default()
+        };
+        let image = ImageNode::new(handle).with_mode(NodeImageMode::Sliced(slicer));
+        let mut shape = Shape2d::default();
+        // A box larger than the picture both ways: corners at full size,
+        // doubled for a scale factor of 2.
+        let region = place_image(&mut shape, &image, &images, &layouts, Vec2::new(400.0, 200.0), 2.0).unwrap().unwrap();
+        let slice = region.slice.unwrap();
+        assert_eq!(slice.border, Vec4::splat(16.0));
+        assert_eq!(slice.border_uv, Vec4::new(8.0 / 64.0, 8.0 / 32.0, 8.0 / 64.0, 8.0 / 32.0));
+        assert_eq!(slice.sides_repeat, Vec2::ZERO, "the sides stretch");
+        // The middle is 48 by 16 texels, repeated at that size in logical pixels.
+        assert_eq!(slice.center_repeat, Vec2::new(96.0, 32.0));
+
+        // A box half the picture's width shrinks the corners with it.
+        let region = place_image(&mut shape, &image, &images, &layouts, Vec2::new(32.0, 64.0), 1.0).unwrap().unwrap();
+        assert_eq!(region.slice.unwrap().border, Vec4::splat(4.0));
+    }
+
+    #[test]
+    fn a_tiled_picture_repeats_at_its_own_size_along_the_tiled_axis() {
+        let (images, layouts, handle) = picture();
+        let image = ImageNode::new(handle).with_mode(NodeImageMode::Tiled { tile_x: true, tile_y: false, stretch_value: 0.5 });
+        let mut shape = Shape2d::default();
+        place_image(&mut shape, &image, &images, &layouts, Vec2::new(300.0, 90.0), 2.0).unwrap();
+        assert_eq!(shape.texture_size, Vec2::new(64.0, 90.0));
     }
 }

@@ -80,6 +80,19 @@ pub struct ShapeParams {
     /// `zw` its upper one. All zero (the default) is no clip, which the shader
     /// tells by `z` not being past `x`.
     pub clip: Vec4,
+    /// A [`crate::ShapeTextureRegion`]: where a repeat starts in the texture
+    /// (`xy`) and ends (`zw`). The whole texture, `(0, 0, 1, 1)`, without one.
+    pub texture_region: Vec4,
+    /// A nine-slice's borders in world units, left, top, right, bottom.
+    pub slice_border: Vec4,
+    /// The same borders as a share of the region.
+    pub slice_border_uv: Vec4,
+    /// How long one copy of the edges (`xy`) and the middle (`zw`) is, in
+    /// world units; 0 stretches.
+    pub slice_repeat: Vec4,
+    /// One repeat of the texture in world units (`xy`, the shape's
+    /// `texture_size`); `z` is 1 when the region is sliced.
+    pub slice_tile: Vec4,
 }
 
 impl ShapeParams {
@@ -90,6 +103,8 @@ impl ShapeParams {
             fill: GradientParams::of(&shape.gradient, shape.color, lo, hi),
             stroke: GradientParams::of(&shape.stroke.gradient, shape.stroke.color, lo, hi),
             glow_color: linear(shape.glow.color),
+            // All zero would squeeze the texture to its corner texel.
+            texture_region: Vec4::new(0.0, 0.0, 1.0, 1.0),
             ..default()
         };
         let mut count = 0;
@@ -111,6 +126,25 @@ impl ShapeParams {
             out.stroke_band = Vec4::new(inner, outer, 1.0, 0.0);
         }
         out
+    }
+
+    /// Show only `region` of the texture in each repeat, sliced if it says so.
+    /// `tile` is the shape's `texture_size`, one repeat in world units.
+    pub fn set_region(&mut self, region: &crate::ShapeTextureRegion, tile: Vec2) {
+        self.texture_region = Vec4::new(region.uv_start.x, region.uv_start.y, region.uv_end.x, region.uv_end.y);
+        if let Some(slice) = region.slice {
+            self.slice_border = slice.border.max(Vec4::ZERO);
+            self.slice_border_uv = slice.border_uv.clamp(Vec4::ZERO, Vec4::ONE);
+            self.slice_repeat = Vec4::new(
+                slice.sides_repeat.x,
+                slice.sides_repeat.y,
+                slice.center_repeat.x,
+                slice.center_repeat.y,
+            )
+            .max(Vec4::ZERO);
+            let tile = tile.abs().max(Vec2::splat(0.001));
+            self.slice_tile = Vec4::new(tile.x, tile.y, 1.0, 0.0);
+        }
     }
 }
 
@@ -251,6 +285,28 @@ mod tests {
         let p = ShapeParams::of(&s);
         assert_eq!(p.settings.y as usize, MAX_SHADOWS);
         assert_eq!(p.shadow_geometry[1].z, 30.0);
+    }
+
+    #[test]
+    fn a_shape_samples_its_whole_texture_unless_a_region_narrows_it() {
+        let s = Shape2d::default();
+        let mut p = ShapeParams::of(&s);
+        assert_eq!(p.texture_region, Vec4::new(0.0, 0.0, 1.0, 1.0));
+        assert_eq!(p.slice_tile.z, 0.0, "not sliced");
+
+        let flipped = crate::ShapeTextureRegion { uv_start: Vec2::new(0.5, 0.0), uv_end: Vec2::new(0.25, 1.0), slice: None };
+        p.set_region(&flipped, s.texture_size);
+        assert_eq!(p.texture_region, Vec4::new(0.5, 0.0, 0.25, 1.0));
+
+        let slice = crate::ShapeSlice {
+            border: Vec4::splat(8.0),
+            border_uv: Vec4::splat(0.25),
+            sides_repeat: Vec2::ZERO,
+            center_repeat: Vec2::splat(16.0),
+        };
+        p.set_region(&crate::ShapeTextureRegion { slice: Some(slice), ..default() }, Vec2::new(200.0, 50.0));
+        assert_eq!(p.slice_tile, Vec4::new(200.0, 50.0, 1.0, 0.0));
+        assert_eq!(p.slice_repeat, Vec4::new(0.0, 0.0, 16.0, 16.0));
     }
 
     #[test]
