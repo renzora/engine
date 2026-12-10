@@ -24,6 +24,7 @@ mod error;
 mod load;
 mod syntax;
 mod util;
+mod values;
 
 pub use adaptor::{AssetLoadAdaptor, AssetServerAdaptor, LoadContextAdaptor};
 pub use components::{

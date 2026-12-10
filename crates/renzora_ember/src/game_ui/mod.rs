@@ -750,7 +750,7 @@ fn rehydrate_ui_images(
 /// every `.html` template is, and what anyone writing one expects, because it is
 /// what HTML does.
 ///
-/// The two collided because `loader.rs` gives every markup node a [`UiWidget`]
+/// The two collided because `markup/loader/apply.rs` gives every markup node a [`UiWidget`]
 /// so the canvas editor can hit-test individual elements. That made this system
 /// reverse the draw order of every template: the near-universal idiom of a
 /// background `<image>` declared before the content it sits behind painted

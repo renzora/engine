@@ -1002,7 +1002,7 @@ fn spawn_shell(
 /// Only canvases, not their contents: a canvas's widgets come from its `.html`
 /// and are rebuilt from that file on every load, so the tree would be offering
 /// rows whose edits the next rebuild discards. They are already excluded — see
-/// the `HideInHierarchy` note in `markup/loader.rs`.
+/// the `HideInHierarchy` note in `markup/loader/apply.rs`.
 ///
 /// `HierarchyFilter` has existed for this since before the UI workspace did —
 /// its own doc gives "UI workspace only shows cameras + canvases" as the

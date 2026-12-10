@@ -1,6 +1,6 @@
 //! Markup interaction → script `on_ui` bridge.
 //!
-//! The loader (`loader.rs`) attaches the parser's `OnUiPress` / `OnUiEnter` /
+//! The loader (`loader/apply.rs`) attaches the parser's `OnUiPress` / `OnUiEnter` /
 //! `OnUiExit` components to entities whose markup uses `on_press="..."` etc.
 //! This module owns the bevy_ui-side: it watches `Changed<UiInteraction>` and
 //! turns each transition into a [`renzora::UiCallback`] queued for

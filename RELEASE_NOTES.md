@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 13:18
+- fix(ui): a UI template that does not parse is reported with its line number and the line itself, as plain text in the Console
+- refactor(ui): the markup loader and parser are split into modules by concern, and an unused per-widget style sheet is removed
+
 ## 2026-12-10 12:14
 - refactor(ui): the HTML markup parser is part of `renzora_ember`, and the vendored `bevy_hui` crate is gone
 - refactor(editor): the editor's window-state types moved from `renzora_ui` into `renzora_shell_api`, and the `renzora_ui` crate is gone

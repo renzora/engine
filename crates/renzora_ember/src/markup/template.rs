@@ -1,18 +1,18 @@
 //! Runtime: bind a serializable template *path* to the entity tree the
 //! renzora loader builds from the `.html` file.
 //!
-//! `HtmlTemplatePath` lives in `renzora_game_ui` (so the canvas/viewport can
-//! spawn it without depending on this crate), and `renzora_game_ui` registers
-//! it for reflection. This module owns the loader trigger.
+//! `HtmlTemplatePath` is defined with the game UI components
+//! (`game_ui::components`), which register it for reflection. This module owns
+//! the loader trigger.
 //!
 //! **Single entity model.** `HtmlTemplatePath` sits on the entity the user
 //! spawned. As soon as it's set, an observer waits for the parsed
 //! `HtmlTemplate` asset to become available, then `build_template_onto` walks
 //! the AST and attaches the markup's components/children directly to that same
-//! entity. There's no opaque "scope root" wrapper, no `HtmlNode`, no
-//! `HtmlStyle` — just the components the loader writes.
+//! entity. There's no opaque "scope root" wrapper: just the components the
+//! loader writes.
 //!
-//! Hot-reload (Phase C): `hot_reload_templates` watches `AssetEvent::Modified`
+//! Hot-reload: `hot_reload_templates` watches `AssetEvent::Modified`
 //! and re-queues the holders, so `finalize_pending_templates` despawns the old
 //! children and re-runs the loader. Saving a template in the code editor forces
 //! the asset re-read that drives this.
@@ -66,7 +66,7 @@ fn on_template_path_inserted(
 ///     children, then we'd build on top, doubling the tree. The Insert observer
 ///     can't help here: it fires before the scene loader has finished parenting
 ///     the children, so it would see an empty `Children` and clear nothing.
-///   * **Hot-reload** of the `.html` asset (Phase C — re-inserts `PendingTemplate`
+///   * **Hot-reload** of the `.html` asset (re-inserts `PendingTemplate`
 ///     against the same entity).
 ///   * **Path edit** in the inspector (`HtmlTemplatePath` reinserted with a new
 ///     value; the observer re-queues `PendingTemplate`).
@@ -136,7 +136,7 @@ fn finalize_pending_templates(
         }
 
         // Hidden from the hierarchy like every node the loader builds under it —
-        // see the note beside the `HideInHierarchy` insert in `loader.rs`. The
+        // see the note beside the `HideInHierarchy` insert in `loader/apply.rs`. The
         // wrapper needs its own because that marker does not cascade in the
         // hierarchy panel.
         let child = commands.spawn(renzora_scene_api::HideInHierarchy).id();
@@ -235,7 +235,7 @@ fn request_reload_for_external_edits(
     }
 }
 
-/// Hot-reload (Phase C): when a template the editor saved has finished
+/// Hot-reload: when a template the editor saved has finished
 /// re-reading from disk, rebuild every canvas that uses it.
 ///
 /// We re-queue **all** `HtmlTemplatePath` holders rather than tracking which one

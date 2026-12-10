@@ -54,16 +54,16 @@ fn all_ui_templates_parse() {
                 }
             }
             Err(e) => {
-                // `format` resolves error spans against the real source buffer
-                // (file + line + snippet). The `Debug` impl has no source to
-                // resolve against, so it can't point at the failing line.
+                // `message` resolves error spans against the real source buffer
+                // (file, line and the line itself). The `Debug` impl has no
+                // source to resolve against, so it can't point at the line.
                 let msg = match &e {
                     nom::Err::Error(v) | nom::Err::Failure(v) => {
-                        v.format(&bytes, &path.display().to_string())
+                        v.message(&bytes, &path.display().to_string())
                     }
-                    nom::Err::Incomplete(_) => "incomplete input".to_string(),
+                    nom::Err::Incomplete(_) => format!("{}: incomplete input", path.display()),
                 };
-                failures.push(format!("{}: {msg}", path.display()));
+                failures.push(msg);
             }
         }
     }

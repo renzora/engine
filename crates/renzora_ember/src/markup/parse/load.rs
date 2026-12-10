@@ -39,7 +39,7 @@ impl AssetLoader for HtmlAssetLoader {
                 nom::Err::Incomplete(_) => Err(ParseError::Incomplete),
                 nom::Err::Error(err) | nom::Err::Failure(err) => {
                     let file_path = load_context.path().to_string();
-                    Err(ParseError::Nom(err.format(&bytes, &file_path)))
+                    Err(ParseError::Nom(err.message(&bytes, &file_path)))
                 }
             },
         }

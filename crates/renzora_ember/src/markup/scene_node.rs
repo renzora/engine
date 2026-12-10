@@ -32,9 +32,13 @@ pub(crate) fn parse_markup(markup: &UiMarkup, server: &AssetServer) -> Result<Ht
 
 pub(crate) fn parse_html(html: &str, server: &AssetServer) -> Result<HtmlTemplate, String> {
     let mut adaptor = AssetServerAdaptor { server };
-    crate::markup::parse::parse_template::<VerboseHtmlError>(html.as_bytes(), &mut adaptor)
-        .map(|(_, template)| template)
-        .map_err(|err| format!("{err:?}"))
+    match crate::markup::parse::parse_template::<VerboseHtmlError>(html.as_bytes(), &mut adaptor) {
+        Ok((_, template)) => Ok(template),
+        // The caller names the file or node, so the message carries only the
+        // line and what is wrong on it.
+        Err(nom::Err::Error(err) | nom::Err::Failure(err)) => Err(err.message(html.as_bytes(), "")),
+        Err(nom::Err::Incomplete(_)) => Err("the markup ended before it was complete".to_string()),
+    }
 }
 
 /// Take away everything a build of `entity` added, so the next build starts
