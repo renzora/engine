@@ -42,11 +42,11 @@ impl Plugin for ChartPlugin {
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub(crate) struct ChartMaterial {
     #[uniform(0)]
-    data: [Vec4; 8],
+    pub(crate) data: [Vec4; 8],
     #[uniform(0)]
-    color: Vec4,
+    pub(crate) color: Vec4,
     #[uniform(0)]
-    params: Vec4,
+    pub(crate) params: Vec4,
 }
 
 impl UiMaterial for ChartMaterial {

@@ -33,7 +33,7 @@ impl Plugin for ColorPickerPlugin {
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub(crate) struct PickerMaterial {
     #[uniform(0)]
-    params: Vec4,
+    pub(crate) params: Vec4,
 }
 
 impl UiMaterial for PickerMaterial {

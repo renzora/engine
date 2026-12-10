@@ -23,8 +23,10 @@ use bevy::ecs::entity::EntityHashSet;
 use bevy::ecs::query::QueryData;
 use bevy::math::Affine2;
 use bevy::prelude::*;
-use bevy::text::TextLayoutInfo;
-use bevy::ui::widget::NodeImageMode;
+use bevy::input_focus::InputFocus;
+use bevy::text::{EditableText, TextColor, TextCursorStyle, TextLayoutInfo, TextReadWriteMode};
+use bevy::camera::RenderTarget;
+use bevy::ui::widget::{NodeImageMode, ViewportNode};
 use bevy::ui::{
     BackgroundGradient, BorderGradient, BoxShadow, CalculatedClip, ComputedNode, ComputedStackIndex, Gradient,
     Outline, UiGlobalTransform, Val,
@@ -51,10 +53,18 @@ pub(crate) enum Role {
     /// A shape widget's shapes, bottom first (see `widget_shapes`).
     Widget(u8),
     Image,
+    /// What a `<viewport>`'s camera sees.
+    CameraView,
     /// One side of a border whose sides differ: top, right, bottom, left.
     Side(u8),
     Outline,
+    /// One row of an editable field's selection, top first.
+    Selection(u8),
     Text,
+    /// One row of the underline under text an IME is still composing.
+    Underline(u8),
+    /// An editable field's caret.
+    Caret,
 }
 
 impl Role {
@@ -66,9 +76,13 @@ impl Role {
                 Role::Paint => 0.0,
                 Role::Widget(i) => 0.1 + 0.01 * i as f32,
                 Role::Image => 0.2,
+                Role::CameraView => 0.25,
                 Role::Side(_) => 0.3,
                 Role::Outline => 0.4,
+                Role::Selection(_) => 0.45,
                 Role::Text => 0.5,
+                Role::Underline(_) => 0.55,
+                Role::Caret => 0.6,
             }
     }
 }
@@ -106,8 +120,13 @@ pub(crate) struct BoxLook {
     gradient: Option<&'static BackgroundGradient>,
     border_gradient: Option<&'static BorderGradient>,
     image: Option<&'static ImageNode>,
+    camera_view: Option<&'static ViewportNode>,
     outline: Option<&'static Outline>,
-    text: Has<TextLayoutInfo>,
+    text: Option<&'static TextLayoutInfo>,
+    field: Option<&'static EditableText>,
+    cursor_style: Option<&'static TextCursorStyle>,
+    read_write: Option<&'static TextReadWriteMode>,
+    text_colour: Option<&'static TextColor>,
     box_shape: Option<&'static BoxShape>,
     shape_layer: Has<ShapeLayer>,
     proxies: Option<&'static UiDrawProxies>,
@@ -115,6 +134,7 @@ pub(crate) struct BoxLook {
     own_shape: Option<&'static Shape2d>,
     frame: Option<&'static ShapeFrame>,
     widget: super::widget_shapes::WidgetShapes,
+    shader_widget: super::widget_materials::WidgetMaterials,
 }
 
 /// One part a box wants drawn this frame.
@@ -127,11 +147,14 @@ struct Want {
     region: Option<ShapeTextureRegion>,
     /// Where its centre is from the box's, in the box's own pixels, y down.
     offset: Vec2,
+    /// Part of an editable field's text, so clipped to the field's content
+    /// box: the text scrolls inside it, and bevy_ui cuts it off there.
+    in_field: bool,
 }
 
 impl Want {
     fn new(role: Role, shape: Option<Shape2d>) -> Self {
-        Self { role, shape, texture: None, region: None, offset: Vec2::ZERO }
+        Self { role, shape, texture: None, region: None, offset: Vec2::ZERO, in_field: false }
     }
 }
 
@@ -161,6 +184,9 @@ fn sync_paint(
     pairs: Res<super::GameUiLayoutCameras>,
     images: Res<Assets<Image>>,
     layouts: Res<Assets<TextureAtlasLayout>>,
+    focus: Option<Res<InputFocus>>,
+    targets: Query<&RenderTarget>,
+    materials: super::widget_materials::WidgetMaterialAssets,
     mut visited: Local<EntityHashSet>,
     mut stack: Local<Vec<Entity>>,
     mut wants: Local<Vec<Want>>,
@@ -187,7 +213,15 @@ fn sync_paint(
             visited.insert(node);
 
             wants.clear();
-            box_wants(&look, &images, &layouts, &mut wants);
+            let focused = focus.as_ref().is_some_and(|f| f.get() == Some(node));
+            // A `<viewport>` shows its camera's picture, once that camera
+            // draws into an image (bevy_ui sizes the image to the box).
+            let camera_view = look
+                .camera_view
+                .and_then(|v| v.camera)
+                .and_then(|c| targets.get(c).ok())
+                .and_then(|t| t.as_image());
+            box_wants(&look, &images, &layouts, &materials, camera_view, focused, &mut wants);
             // `None` when clipped away entirely; a box with no clip is
             // `Some(None)`.
             let clip = look.clip.map_or(Some(None), world_clip);
@@ -196,6 +230,11 @@ fn sync_paint(
             let clip = clip.flatten();
             let depth = look.stack.get().unwrap_or(0) as f32 * STACK_STEP;
             let world = Affine2::from(*look.transform);
+            // A field's text is cut off at its content box as well.
+            let field_clip = look.field.map(|_| {
+                let content = world_rect(world, look.computed.content_box());
+                clip.map_or(content, |c| c.intersect(content))
+            });
 
             // Where the outline's points are in the 2D view, for the point
             // editor. Only in the 2D world: drawn over a camera's picture,
@@ -220,6 +259,7 @@ fn sync_paint(
             roles.extend(wants.iter().map(|w| w.role));
             for want in wants.drain(..) {
                 let transform = world_transform(world, want.offset, depth + want.role.depth());
+                let clip = if want.in_field { field_clip.or(clip) } else { clip };
                 let found = existing.iter().copied().find(|e| proxies.get(*e).is_ok_and(|p| *p.0 == want.role));
                 match found {
                     Some(proxy) => {
@@ -415,6 +455,20 @@ fn edit_frame(world: Affine2, outline: &Shape2d, computed: &ComputedNode, detail
         * GlobalTransform::from_scale((k * scale).extend(1.0))
 }
 
+/// A rectangle in a box's own frame (its centre at the origin, y down), as
+/// the rectangle round it in the 2D world.
+fn world_rect(world: Affine2, rect: Rect) -> Rect {
+    let corners = [rect.min, Vec2::new(rect.max.x, rect.min.y), rect.max, Vec2::new(rect.min.x, rect.max.y)].map(|c| {
+        let p = world.transform_point2(c);
+        Vec2::new(p.x, -p.y)
+    });
+    let mut bounds = Rect::from_center_size(corners[0], Vec2::ZERO);
+    for c in &corners[1..] {
+        bounds = bounds.union_point(*c);
+    }
+    bounds
+}
+
 /// The rectangle a box is clipped to, in the 2D world. `None` when it is
 /// clipped away entirely, `Some(None)` when it is not clipped. A clip turned
 /// with its box is taken as the rectangle round it.
@@ -449,7 +503,15 @@ pub(super) fn world_clip(clip: &CalculatedClip) -> Option<Option<Rect>> {
 }
 
 /// Everything a box draws, as the parts to draw it with.
-fn box_wants(look: &BoxLookItem, images: &Assets<Image>, layouts: &Assets<TextureAtlasLayout>, out: &mut Vec<Want>) {
+fn box_wants(
+    look: &BoxLookItem,
+    images: &Assets<Image>,
+    layouts: &Assets<TextureAtlasLayout>,
+    materials: &super::widget_materials::WidgetMaterialAssets,
+    camera_view: Option<&Handle<Image>>,
+    focused: bool,
+    out: &mut Vec<Want>,
+) {
     let computed = look.computed;
     let size = computed.size();
     // Physical pixels per logical one: markup and `Val::Px` are logical.
@@ -511,6 +573,7 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, layouts: &Assets<Textur
 
         let mut widget = Vec::new();
         look.widget.shapes(size, scale, &mut widget);
+        look.shader_widget.shapes(materials, size, &mut widget);
         for (i, shape) in widget.into_iter().enumerate() {
             out.push(Want::new(Role::Widget(i as u8), Some(shape)));
         }
@@ -553,6 +616,15 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, layouts: &Assets<Textur
                 }
             }
         }
+
+        if let Some(view) = camera_view {
+            // The whole picture, untinted, in the box's corners.
+            let mut picture = Shape2d { kind: Shape2dKind::Rectangle, size, corner_radius: radius, ..default() };
+            picture.color = [1.0; 4];
+            stretch_image(&mut picture, size);
+            shaped(&mut picture, size);
+            out.push(Want { texture: Some(view.clone()), ..Want::new(Role::CameraView, Some(picture)) });
+        }
     }
 
     if let Some(outline) = look.outline {
@@ -575,9 +647,94 @@ fn box_wants(look: &BoxLookItem, images: &Assets<Image>, layouts: &Assets<Textur
         }
     }
 
-    if look.text {
-        out.push(Want::new(Role::Text, None));
+    if let Some(layout) = look.text {
+        let in_field = look.field.is_some();
+        if let (Some(field), Some(style), Some(mode)) = (look.field, look.cursor_style, look.read_write) {
+            let colour = look.text_colour.map_or(Color::WHITE, |c| c.0);
+            field_wants(computed, field, layout, style, *mode, colour, focused, out);
+        }
+        out.push(Want { in_field, ..Want::new(Role::Text, None) });
     }
+}
+
+/// What an editable field draws besides its glyphs, as bevy_ui draws it: the
+/// selection under the text, the IME's underline and the caret over it. All of
+/// it is laid out by bevy_text in the content box's frame, scrolled by the
+/// field's viewport.
+#[allow(clippy::too_many_arguments)]
+fn field_wants(
+    computed: &ComputedNode,
+    field: &EditableText,
+    layout: &TextLayoutInfo,
+    style: &TextCursorStyle,
+    mode: TextReadWriteMode,
+    text_colour: Color,
+    focused: bool,
+    out: &mut Vec<Want>,
+) {
+    if mode == TextReadWriteMode::Static {
+        return;
+    }
+    let origin = computed.content_box().min - field.viewport.offset;
+    let part = |role: Role, rect: Rect, corner_radius: f32, colour: Color| {
+        let mut shape = Shape2d { kind: Shape2dKind::Rectangle, size: rect.size(), corner_radius, ..default() };
+        shape.color = srgba(colour);
+        Want { offset: origin + rect.center(), in_field: true, ..Want::new(role, Some(shape)) }
+    };
+
+    let selection = if focused && mode == TextReadWriteMode::Editable {
+        style.selection_color
+    } else {
+        style.unfocused_selection_color
+    };
+    if !selection.is_fully_transparent() {
+        let rects = &layout.selection_rects;
+        for (i, rect) in rects.iter().enumerate().take(u8::MAX as usize) {
+            let radius = selection_radius(rects, i, style.selection_radius);
+            out.push(part(Role::Selection(i as u8), *rect, radius, selection));
+        }
+    }
+
+    for (i, rect) in layout.preedit_underline_rects.iter().enumerate().take(u8::MAX as usize) {
+        out.push(part(Role::Underline(i as u8), *rect, 0.0, text_colour));
+    }
+
+    // Kept while the caret blinks off, in no colour, so a blink is a colour
+    // change rather than a part spawned and despawned twice a second.
+    if let Some((lit, rect)) = layout.cursor {
+        if !rect.is_empty() && !style.color.is_fully_transparent() {
+            out.push(part(Role::Caret, rect, 0.0, if lit { style.color } else { Color::NONE }));
+        }
+    }
+}
+
+/// How round one row of a selection is. bevy_ui rounds each corner apart,
+/// less where the row meets the rows above and below; a shape has one radius
+/// for all four, so a row takes the least of its corners. A one-row selection
+/// is therefore exactly as bevy_ui draws it; a taller one loses the rounding
+/// on the corners that bevy_ui would have kept.
+fn selection_radius(rects: &[Rect], i: usize, radius: f32) -> f32 {
+    let row = rects[i];
+    let full = row.height() * radius.clamp(0.0, 0.5);
+    let mut least = full;
+    let mut corner = |gap: f32| least = least.min(gap.clamp(0.0, full));
+    if let Some(prev) = i.checked_sub(1).map(|p| rects[p]) {
+        if row.min.x <= prev.max.x {
+            corner(prev.min.x - row.min.x);
+        }
+        if prev.min.x <= row.max.x {
+            corner(row.max.x - prev.max.x);
+        }
+    }
+    if let Some(next) = rects.get(i + 1) {
+        if row.min.x <= next.max.x {
+            corner(next.min.x - row.min.x);
+        }
+        if next.min.x <= row.max.x {
+            corner(row.max.x - next.max.x);
+        }
+    }
+    least
 }
 
 /// Lay an `<image>`'s picture over its box the way bevy_ui does: which part of
@@ -1029,5 +1186,56 @@ mod tests {
         let mut shape = Shape2d::default();
         place_image(&mut shape, &image, &images, &layouts, Vec2::new(300.0, 90.0), 2.0).unwrap();
         assert_eq!(shape.texture_size, Vec2::new(64.0, 90.0));
+    }
+
+    #[test]
+    fn a_one_row_selection_is_fully_round_and_stacked_rows_meet_square() {
+        let row = Rect::new(10.0, 0.0, 90.0, 20.0);
+        assert_eq!(selection_radius(&[row], 0, 0.25), 5.0);
+        // Two rows sharing their left edge: those corners are square.
+        let below = Rect::new(10.0, 20.0, 50.0, 40.0);
+        assert_eq!(selection_radius(&[row, below], 0, 0.25), 0.0);
+        // A radius past half the height is held at half.
+        assert_eq!(selection_radius(&[row], 0, 2.0), 10.0);
+    }
+
+    /// A field 200 by 40 with nothing inset: its content box's top-left is
+    /// (-100, -20) from its centre.
+    fn field_parts(layout: &TextLayoutInfo, focused: bool, scroll: Vec2) -> Vec<Want> {
+        let computed = ComputedNode { size: Vec2::new(200.0, 40.0), ..default() };
+        let mut field = EditableText::default();
+        field.viewport.offset = scroll;
+        let style = TextCursorStyle::default();
+        let mut out = Vec::new();
+        field_wants(&computed, &field, layout, &style, TextReadWriteMode::Editable, Color::WHITE, focused, &mut out);
+        out
+    }
+
+    #[test]
+    fn a_field_draws_its_selection_and_caret_where_bevy_text_laid_them_scrolled() {
+        let layout = TextLayoutInfo {
+            selection_rects: vec![Rect::new(0.0, 0.0, 40.0, 20.0)],
+            cursor: Some((true, Rect::new(40.0, 0.0, 42.0, 20.0))),
+            ..default()
+        };
+        let parts = field_parts(&layout, true, Vec2::new(10.0, 0.0));
+        let roles: Vec<Role> = parts.iter().map(|p| p.role).collect();
+        assert_eq!(roles, vec![Role::Selection(0), Role::Caret]);
+        assert!(parts.iter().all(|p| p.in_field));
+        // (-100, -20) to the content box, back 10 for the scroll, then the
+        // selection's centre (20, 10).
+        assert_eq!(parts[0].offset, Vec2::new(-90.0, -10.0));
+        assert_eq!(parts[0].shape.as_ref().unwrap().size, Vec2::new(40.0, 20.0));
+        assert_eq!(parts[1].offset, Vec2::new(-69.0, -10.0));
+        // Focused, the selection takes the focused colour.
+        assert_eq!(parts[0].shape.as_ref().unwrap().color, srgba(TextCursorStyle::default().selection_color));
+    }
+
+    #[test]
+    fn a_blinked_off_caret_keeps_its_part_in_no_colour() {
+        let layout = TextLayoutInfo { cursor: Some((false, Rect::new(0.0, 0.0, 2.0, 20.0))), ..default() };
+        let parts = field_parts(&layout, false, Vec2::ZERO);
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].shape.as_ref().unwrap().color[3], 0.0);
     }
 }

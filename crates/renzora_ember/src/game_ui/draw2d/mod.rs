@@ -23,13 +23,17 @@
 //!
 //! - `paint` gives each box hidden 2D entities that copy its look from the
 //!   components bevy_ui would have drawn (background, border, shadow,
-//!   gradients, image, outline, markup's `shape`). Copying from those, rather
+//!   gradients, image, a `<viewport>`'s camera picture, outline, markup's
+//!   `shape`). Copying from those, rather
 //!   than from the markup, is what keeps hover colours, fades and every widget
 //!   built from plain boxes working without each one knowing about this. The
 //!   shape widgets, which bevy_ui drew with shaders of their own, are copied
-//!   from their components (`widget_shapes`).
+//!   from their components (`widget_shapes`), and the gauges, charts,
+//!   waveforms, pickers and curve from their materials (`widget_materials`).
 //! - `text` hands bevy_ui's own laid-out glyphs to the sprite renderer, so the
-//!   text is the very same glyphs in the very same places.
+//!   text is the very same glyphs in the very same places. An editable field's
+//!   selection, caret and IME underline are shapes from `paint`, and its text
+//!   scrolls and clips to its content box as bevy_ui's does.
 //!
 //! The world is in the target's physical pixels, x right and y up, with the
 //! viewport's top-left corner at the origin, so a box's place is its
@@ -40,8 +44,7 @@
 //! # When it does not
 //!
 //! A canvas that holds something this cannot draw yet stays on bevy_ui, whole
-//! (`classify`): a widget with a shader of its own (colour pickers, gauges,
-//! charts), a text field, a camera view. So does
+//! (`classify`): a node graph, which only editor panels hold. So does
 //! every canvas when no 2D shape renderer is installed (a dedicated server, an
 //! export without 2D), and a world-space canvas, which renders through a
 //! camera of its own.
@@ -51,6 +54,7 @@ mod classify;
 mod paint;
 mod particles;
 mod text;
+mod widget_materials;
 mod widget_shapes;
 
 use bevy::prelude::*;

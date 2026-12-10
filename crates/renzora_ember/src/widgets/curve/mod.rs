@@ -31,13 +31,13 @@ impl Plugin for CurveEditorPlugin {
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub(crate) struct CurveMaterial {
     #[uniform(0)]
-    ab: Vec4,
+    pub(crate) ab: Vec4,
     #[uniform(0)]
-    cd: Vec4,
+    pub(crate) cd: Vec4,
     #[uniform(0)]
-    color: Vec4,
+    pub(crate) color: Vec4,
     #[uniform(0)]
-    params: Vec4,
+    pub(crate) params: Vec4,
 }
 
 impl UiMaterial for CurveMaterial {

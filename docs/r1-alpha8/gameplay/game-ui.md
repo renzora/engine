@@ -465,15 +465,9 @@ Players won't all have a 1280 x 720 window. **Scale Mode** decides what happens:
 
 ### How a canvas is drawn
 
-A screen canvas is drawn by the same renderer as [2D shapes](/docs/r1-alpha8/world/2d): every box becomes a smooth-edged shape, with its fill, gradient, border, shadows, glow and picture, and its text is drawn from the same glyphs. That is what lets UI and 2D art share shapes, and it looks the same as before, hover and press styles and fades included. Pictures are drawn as the older renderer drew them: stretched, repeated, nine-sliced, cropped, flipped or one frame of a sprite sheet. So are the palette's shape widgets (circle, rectangle, polygon, triangle, arc, wedge, line, radial progress) and a script `canvas`.
+A screen canvas is drawn by the same renderer as [2D shapes](/docs/r1-alpha8/world/2d): every box becomes a smooth-edged shape, with its fill, gradient, border, shadows, glow and picture, and its text is drawn from the same glyphs. That is what lets UI and 2D art share shapes, and it looks the same as before, hover and press styles and fades included. Pictures are drawn as the older renderer drew them: stretched, repeated, nine-sliced, cropped, flipped or one frame of a sprite sheet. So are the palette's shape widgets (circle, rectangle, polygon, triangle, arc, wedge, line, radial progress), a script `canvas`, the widgets that draw their own picture (`<gauge>`, `<knob>`, `<line_chart>`, `<sparkline>`, `<waveform>`, `<hsv_picker>`, `<curve>`), text fields with their selection and caret, and a `<viewport>`'s camera view. Lines in a chart or curve have square ends rather than round ones.
 
-A canvas stays on the older UI renderer, as a whole, while it holds something the shape renderer does not draw yet:
-
-- a widget with a drawing of its own: colour picker, gauge, chart, curve or gradient editor, node graph or waveform
-- a text input
-- a camera view (`<viewport>`)
-
-So does a `world` canvas, and every canvas in a game exported without 2D rendering.
+A canvas stays on the older UI renderer, as a whole, while it holds a node graph, which is only found in editor panels. So does a `world` canvas, and every canvas in a game exported without 2D rendering.
 
 In the editor's 2D view, screen UI sits inside the game window's outline and pans and zooms with the scene, laid out at the game window's resolution exactly as the game lays it out. A canvas still on the older renderer is shown there too, as a picture, so it is a little soft when zoomed in. In the 3D view the UI stays fixed over the viewport, as the game shows it. Underline and strikethrough are not drawn on a shape-drawn canvas yet, and a box with different radii on its corners uses the largest one for all four.
 

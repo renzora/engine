@@ -35,9 +35,9 @@ impl Plugin for GradientEditorPlugin {
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 pub(crate) struct GradientMaterial {
     #[uniform(0)]
-    colors: [Vec4; MAX_STOPS],
+    pub(crate) colors: [Vec4; MAX_STOPS],
     #[uniform(0)]
-    params: Vec4,
+    pub(crate) params: Vec4,
 }
 
 #[derive(Clone, Copy)]

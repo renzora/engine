@@ -13,7 +13,6 @@
 //! moving that widget onto shapes is the fix, not a longer list.
 
 use bevy::prelude::*;
-use bevy::ui::widget::ViewportNode;
 use bevy::ui_render::prelude::MaterialNode;
 
 use crate::game_ui::UiCanvas;
@@ -23,21 +22,10 @@ use crate::widgets;
 #[derive(Component)]
 pub(crate) struct Wants2d;
 
-/// Widgets with a shader of their own, and the bevy_ui nodes that draw in
-/// ways nothing here copies (another camera's picture, an editable field with
-/// its cursor and selection).
-type ShaderWidgets = Or<(
-    With<MaterialNode<widgets::ChartMaterial>>,
-    With<MaterialNode<widgets::PickerMaterial>>,
-    With<MaterialNode<widgets::CurveMaterial>>,
-    With<MaterialNode<widgets::ArcMaterial>>,
-    With<MaterialNode<widgets::GradientMaterial>>,
-    With<MaterialNode<widgets::CableMaterial>>,
-    With<MaterialNode<widgets::GridMaterial>>,
-    With<MaterialNode<widgets::WaveMaterial>>,
-    With<ViewportNode>,
-    With<bevy::text::EditableText>,
-)>;
+/// Widgets with a shader of their own that nothing here copies: the node
+/// graph's cables and grid, which only editor panels hold. The rest are
+/// copied by `widget_materials`.
+type ShaderWidgets = Or<(With<MaterialNode<widgets::CableMaterial>>, With<MaterialNode<widgets::GridMaterial>>)>;
 
 pub(crate) fn register(app: &mut App) {
     app.add_systems(

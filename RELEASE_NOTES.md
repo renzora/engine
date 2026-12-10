@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 15:41
+- feat(ui): Bevy's editable text fields, with their selection, caret and placeholder, no longer keep a game UI canvas on the older renderer
+- feat(ui): a `<viewport>` camera view no longer keeps a game UI canvas on the older renderer
+- feat(ui): gauges, knobs, line charts, sparklines, waveforms, the colour picker and the curve editor are drawn by the 2D shape renderer
+- fix(ui): colour emoji in 2D-drawn game UI keep their own colours instead of taking the text colour
+
 ## 2026-12-10 13:50
 - feat(ui): sliced, tiled, cropped, flipped and sprite-sheet images no longer keep a game UI canvas on the older renderer
 - feat(ui): the palette's shape widgets and script canvases are drawn by the 2D shape renderer
