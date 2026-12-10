@@ -16,6 +16,9 @@
 //! 3. a UI root routed to that camera via `UiTargetCamera`, carrying a copy of
 //!    the template path plus [`MarkupBindingHost`]`(canvas)` so the markup builds
 //!    there but its bindings resolve against the **canvas** (where the script is).
+//!    `draw2d` then routes the root through a layout and draw camera of its own
+//!    for that camera, exactly as it does a screen canvas, so the UI is drawn
+//!    into the image by the 2D shape renderer.
 //!
 //! The canvas itself gains an unlit quad showing the image (texture mode) or has
 //! its laid-out UI emitted as 3D geometry (mesh mode, see `world_ui_mesh`). The
@@ -484,6 +487,10 @@ fn sync_world_ui_canvases(
                     ..default()
                 },
                 RenderTarget::Image(image_handle.clone().into()),
+                // It draws nothing itself: the UI root is drawn into the image
+                // by the 2D draw camera `draw2d` pairs with it, and the
+                // scene's own sprites and shapes are not on the sign.
+                bevy::camera::visibility::RenderLayers::none(),
                 renzora_scene_api::IsolatedCamera,
                 renzora_scene_api::HideInHierarchy,
                 WorldUiPanelOwner(entity),

@@ -87,7 +87,7 @@ pub(crate) struct DropSlots(pub Vec<(Vec2, Vec2)>);
 /// What a node paints, for [`WidgetGeom::drawn`].
 ///
 /// A gradient fill and a `shape=` count as paint. Both leave the node without
-/// a visible `BackgroundColor` (a shape moves its fill onto a child layer and
+/// a visible `BackgroundColor` (a shape holds its fill in its `BoxShape` and
 /// clears the colour), so with only the colour checked a gradient button or a
 /// hexagon key could not be clicked anywhere but on its label.
 ///
@@ -100,7 +100,7 @@ type Paint<'a> = (
     Has<Text>,
     Has<ImageNode>,
     Option<&'a BackgroundGradient>,
-    Has<renzora_ember::markup::shape::ShapeLayerOf>,
+    Has<renzora_ember::markup::shape::BoxShape>,
     Has<renzora_ember::game_ui::draw2d::UiParticles>,
 );
 

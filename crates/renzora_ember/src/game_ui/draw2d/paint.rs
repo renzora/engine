@@ -40,7 +40,7 @@ use renzora_ui_api::shape::{
 
 use super::text::UiTextProxy;
 use super::{DrawnAs2d, GameUiDrawSet};
-use crate::markup::shape::{BoxShape, ShapeKind, ShapeLayer};
+use crate::markup::shape::{BoxShape, ShapeKind};
 
 /// How far apart in depth two neighbouring boxes in the stacking order are.
 /// Everything one box draws sits inside that gap, in [`Role::depth`] order.
@@ -128,7 +128,6 @@ pub(crate) struct BoxLook {
     read_write: Option<&'static TextReadWriteMode>,
     text_colour: Option<&'static TextColor>,
     box_shape: Option<&'static BoxShape>,
-    shape_layer: Has<ShapeLayer>,
     proxies: Option<&'static UiDrawProxies>,
     /// The element's own outline (see `game_ui::element_shape`).
     own_shape: Option<&'static Shape2d>,
@@ -205,11 +204,6 @@ fn sync_paint(
             let Ok(look) = boxes.get(node) else {
                 continue;
             };
-            // The paint child markup's `shape` hangs under its box: the box
-            // itself is copied from its `BoxShape`.
-            if look.shape_layer {
-                continue;
-            }
             visited.insert(node);
 
             wants.clear();

@@ -1,11 +1,12 @@
-//! Which canvases can be drawn as 2D, and which stay on bevy_ui.
+//! Which canvases can be drawn as 2D, and which are left to bevy_ui's own
+//! drawing (plain boxes, pictures and text, none of the shapes).
 //!
 //! A canvas moves as a whole or not at all. Half a canvas on each renderer
 //! would draw in the wrong order: the 2D pass is laid over the camera after
 //! bevy_ui has drawn, so a box bevy_ui still draws would cover every 2D box,
 //! whatever their stacking says.
 //!
-//! What keeps a canvas on bevy_ui is something it holds that bevy_ui draws in
+//! What leaves a canvas to bevy_ui is something it holds that bevy_ui draws in
 //! a way `paint` and `text` do not copy yet. That is decided by type, from a
 //! fixed list, because component names are not available at run time in this
 //! build (Bevy's `debug` feature is off). A UI material a plugin brings of its
@@ -15,6 +16,7 @@
 use bevy::prelude::*;
 use bevy::ui_render::prelude::MaterialNode;
 
+use crate::game_ui::world_panel::{WorldUiPanelOwner, WorldUiRoot};
 use crate::game_ui::UiCanvas;
 use crate::widgets;
 
@@ -37,18 +39,39 @@ pub(crate) fn register(app: &mut App) {
     );
 }
 
-/// Mark every screen canvas that can be drawn as 2D, and unmark the rest.
+/// A tree of game UI with a camera of its own: a screen canvas, or the root a
+/// world canvas builds its markup under (see `world_panel`).
+pub(crate) type UiTreeRoot = Or<(With<UiCanvas>, With<WorldUiRoot>)>;
+
+/// Whether a UI tree root is laid out and drawn by a camera of its own, as
+/// opposed to a world canvas itself, which is a 3D object and lays nothing
+/// out. A world canvas in mesh mode turns its layout into 3D geometry, so its
+/// root's picture is never shown and is not drawn either.
+pub(crate) fn draws_its_tree(
+    settings: Option<&UiCanvas>,
+    owner: Option<&WorldUiPanelOwner>,
+    owners: &Query<&UiCanvas>,
+) -> bool {
+    match (settings, owner) {
+        (Some(settings), _) => !settings.is_world(),
+        (None, Some(owner)) => owners.get(owner.0).is_ok_and(|c| c.is_world() && !c.is_mesh_mode()),
+        (None, None) => false,
+    }
+}
+
+/// Mark every UI tree that can be drawn as 2D, and unmark the rest.
 fn classify_canvases(
     mut commands: Commands,
     renderer: Option<Res<renzora_ui_api::shape::ShapeRenderer>>,
-    canvases: Query<(Entity, &UiCanvas, Has<Wants2d>)>,
+    canvases: Query<(Entity, Option<&UiCanvas>, Option<&WorldUiPanelOwner>, Has<Wants2d>), UiTreeRoot>,
+    owners: Query<&UiCanvas>,
     children: Query<&Children>,
     shader_widgets: Query<(), ShaderWidgets>,
     mut stack: Local<Vec<Entity>>,
 ) {
-    for (canvas, settings, marked) in &canvases {
+    for (canvas, settings, owner, marked) in &canvases {
         let drawable = renderer.is_some()
-            && !settings.is_world()
+            && draws_its_tree(settings, owner, &owners)
             && subtree_drawable(canvas, &children, &shader_widgets, &mut stack);
         if drawable && !marked {
             commands.entity(canvas).insert(Wants2d);

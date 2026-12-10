@@ -58,8 +58,6 @@ editor_tools = ["dep:arboard", "dep:image", "all_widgets"]
 all_widgets = [
     "node_graph", "color_picker", "curve_editor", "gradient_editor", "gauge",
     "chart", "waveform", "code_editor", "timeline", "canvas",
-    "shape_circle", "shape_arc", "shape_radial_progress", "shape_line",
-    "shape_triangle", "shape_polygon", "shape_rectangle", "shape_wedge", "shape_tri3",
 ]
 node_graph = []
 # The HSV picker (`hsv_picker`); the plain `color_picker` is sliders and stays.
@@ -76,27 +74,18 @@ waveform = []
 code_editor = []
 timeline = []
 # Script drawing: a markup node with `canvas`, drawn by a script's `on_draw`.
-# It renders with five of the shapes below.
-canvas = ["shape_arc", "shape_circle", "shape_line", "shape_rectangle", "shape_tri3"]
-# The game UI's SDF shapes, one material each.
-shape_circle = []
-shape_arc = []
-shape_radial_progress = []
-shape_line = []
-shape_triangle = []
-shape_polygon = []
-shape_rectangle = []
-shape_wedge = []
-shape_tri3 = []
+# The shape widgets it draws with need no feature: they are components the 2D
+# shape renderer draws.
+canvas = []
 
 [dependencies]
 renzora_shell_api = { path = "../api/renzora_shell_api" }
 renzora_viewport_api = { path = "../api/renzora_viewport_api" }
 renzora_scene_api = { path = "../api/renzora_scene_api" }
 # The UI contract: the canvas and UI element data, and the shape vocabulary game
-# UI is drawn with when it is drawn as 2D (`game_ui::draw2d`). The shape
-# renderer is `renzora_shape_2d`, and its absence is what keeps game UI on
-# bevy_ui.
+# UI is drawn with (`game_ui::draw2d`). The shape renderer is
+# `renzora_shape_2d`; without it game UI gets only bevy_ui's own plain boxes,
+# pictures and text, which is why an export with game UI always keeps it.
 renzora_ui_api = { path = "../api/renzora_ui_api" }
 # A UI element's particle effect (`particles="..."`, `game_ui::draw2d::particles`)
 # is a `ParticleSystem` on the canvas's 2D layer. The contract only: the

@@ -45,17 +45,17 @@ pub(crate) fn parse_html(html: &str, server: &AssetServer) -> Result<HtmlTemplat
 /// from the entity's own components: its name, markup, place in the hierarchy
 /// and whatever the user put on it.
 ///
-/// `generated` is the node's children that the build made (a shape's paint
-/// layer, a gauge's readout, a widget element's body): the ones with no markup
-/// of their own. Children that do have markup are scene nodes and stay.
-fn forget_built(commands: &mut Commands, entity: Entity, shape_layer: Option<Entity>, generated: &[Entity]) {
+/// `generated` is the node's children that the build made (a gauge's readout,
+/// a widget element's body): the ones with no markup of their own. Children
+/// that do have markup are scene nodes and stay.
+fn forget_built(commands: &mut Commands, entity: Entity, generated: &[Entity]) {
     use crate::markup::{binding, dnd, transitions, widgets};
     use crate::markup::parse::{OnUiChange, OnUiEnter, OnUiExit, OnUiPress, OnUiSpawn};
 
     for &child in generated {
         commands.entity(child).try_despawn();
     }
-    crate::markup::shape::forget(commands, entity, shape_layer);
+    crate::markup::shape::forget(commands, entity);
     let mut ec = commands.entity(entity);
     crate::markup::vector::forget(&mut ec);
     crate::markup::elements::forget(&mut ec);
@@ -139,17 +139,12 @@ fn rebuild_scene_nodes(
     templates: Res<Assets<HtmlTemplate>>,
     mut keeper: ResMut<TemplateHandles>,
     changed: Query<Entity, Or<(Changed<UiMarkup>, With<AwaitingTemplate>)>>,
-    nodes: Query<(
-        &UiMarkup,
-        Option<&crate::markup::shape::ShapeLayerOf>,
-        Option<&Children>,
-        Option<&crate::markup::animate::UiAnimate>,
-    )>,
+    nodes: Query<(&UiMarkup, Option<&Children>, Option<&crate::markup::animate::UiAnimate>)>,
     generated: Query<(), (With<Node>, Without<UiMarkup>)>,
     mut commands: Commands,
 ) {
     for entity in &changed {
-        let Ok((markup, layer, children, playing)) = nodes.get(entity) else { continue };
+        let Ok((markup, children, playing)) = nodes.get(entity) else { continue };
         let template = match parse_markup(markup, &server) {
             Ok(t) => t,
             Err(err) => {
@@ -167,7 +162,7 @@ fn rebuild_scene_nodes(
         let made: Vec<Entity> = children
             .map(|kids| kids.iter().filter(|k| generated.contains(*k)).collect())
             .unwrap_or_default();
-        forget_built(&mut commands, entity, layer.map(|l| l.0), &made);
+        forget_built(&mut commands, entity, &made);
         // Bindings resolve from the node itself, walking up its ancestors, so
         // a `{{ Health.current }}` finds the component on whichever entity
         // above the node has it: the canvas, or the player it hangs from.

@@ -1,5 +1,10 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 16:43
+- feat(ui): world-space UI canvases are drawn by the 2D shape renderer, with every shape a screen canvas has
+- feat(export): a game with game UI always keeps 2D rendering, which draws its UI
+- refactor(ui): the older game UI renderer is removed, along with the export's nine UI shape toggles
+
 ## 2026-12-10 15:41
 - feat(ui): Bevy's editable text fields, with their selection, caret and placeholder, no longer keep a game UI canvas on the older renderer
 - feat(ui): a `<viewport>` camera view no longer keeps a game UI canvas on the older renderer

@@ -3,9 +3,9 @@
 //! bevy_ui draws every box as a rounded rectangle. Game UI wants hexagon icon
 //! buttons, diamond badges, panels with cut corners and slanted tabs, often
 //! with a gradient fill, a gradient frame and a coloured glow. A `shape` box
-//! keeps its ordinary layout (size, padding, children) and hands its paint to
-//! [`BoxShapeMaterial`], an SDF shader that draws the outline, fill, frame,
-//! glow and drop shadow in one pass.
+//! keeps its ordinary layout (size, padding, children) and its paint is held
+//! in a [`BoxShape`], which the 2D shape renderer draws as the outline, fill,
+//! frame, glow and drop shadow (see `game_ui::draw2d`).
 //!
 //! ## Attributes
 //! - `shape="hexagon"` (point up), `"hexagon flat"`, `"diamond"`,
@@ -27,16 +27,11 @@
 //!   is how a hexagon avatar is made.
 //!
 //! ## How it renders
-//! The paint goes on a child node ([`ShapeLayer`]) that is stretched past the
-//! box on every side by as far as the glow and shadow reach, and sits under
-//! the box's other children. The box itself draws nothing. Hit testing stays
+//! The box's paint is drawn under its children by the 2D shape renderer,
+//! reaching past the box as far as the glow and shadow go. Hit testing stays
 //! the box's rectangle.
 
-use bevy::picking::Pickable;
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
-use bevy::shader::ShaderRef;
-use bevy::ui_render::prelude::{MaterialNode, UiMaterial, UiMaterialPlugin};
 
 use super::decor::{parse_hex_color, GradientParts};
 
@@ -184,7 +179,7 @@ impl ShapeKind {
                     vec2(-w + bottom, h),
                 ]
             }
-            // As many corners as the shader takes, which is round at any
+            // As many corners as an outline keeps, which is round at any
             // size a box is drawn.
             Self::Ellipse => return Self::Polygon(MAX_VERTS as u32).vertices(half),
             // Corners on the ellipse that fits the box, starting at the top
@@ -217,7 +212,7 @@ impl ShapeKind {
     }
 }
 
-/// A gradient as the shape shader takes it: up to [`MAX_STOPS`] colours spaced
+/// A shape's fill or frame gradient: up to [`MAX_STOPS`] colours spaced
 /// evenly, along a CSS angle or out from the centre.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ShapeGradient {
@@ -255,21 +250,9 @@ pub struct BoxShape {
     pub shadow: Option<(Vec2, f32, Color)>,
     /// A picture filling the shape, taken from the box's `ImageNode`.
     pub image: Option<Handle<Image>>,
-    /// 0 to 1, from `opacity` and its fades. Applied to the whole shape in
-    /// the shader, so a picture fades with it.
+    /// 0 to 1, from `opacity` and its fades. Applied to the whole shape, so
+    /// a picture fades with it.
     pub opacity: f32,
-}
-
-impl BoxShape {
-    /// How far past the box the paint can reach, in logical px. The layer is
-    /// stretched by this much on each side.
-    pub fn reach(&self) -> f32 {
-        let glow = self.glow.map_or(0.0, |(r, _)| r);
-        let shadow = self
-            .shadow
-            .map_or(0.0, |(o, blur, _)| blur + o.x.abs().max(o.y.abs()));
-        glow.max(shadow).ceil() + 2.0
-    }
 }
 
 /// Parse `glow="18px #8B5CF6"`: a reach and a colour, in either order.
@@ -286,188 +269,27 @@ pub fn parse_glow(value: &str) -> Option<(f32, Color)> {
     Some((reach?, color.unwrap_or(Color::WHITE)))
 }
 
-/// The child that carries a shape's paint. Points back at its box.
-#[derive(Component)]
-pub struct ShapeLayer {
-    pub owner: Entity,
-    /// How far past the box the layer was made to reach, in logical px. The
-    /// shape is drawn inset by this much. It is kept here rather than taken
-    /// from [`BoxShape::reach`] each frame because a hover glow changes that
-    /// reach while the layer keeps its size: a box whose glow only shows on
-    /// hover was drawn stretched over the room kept for the glow.
-    pub reach: f32,
-}
-
-/// The layer entity of a box, so the box can find it again.
-#[derive(Component)]
-pub struct ShapeLayerOf(pub Entity);
-
 /// Undo the shape on `entity`, so a scene UI node whose markup changed paints
-/// from the new markup: the layer goes, and the box is a plain box until the
-/// rebuild gives it a new `BoxShape`. `layer` is its [`ShapeLayerOf`], if any.
-pub(crate) fn forget(commands: &mut Commands, entity: Entity, layer: Option<Entity>) {
-    if let Some(layer) = layer {
-        commands.entity(layer).try_despawn();
-    }
-    commands.entity(entity).remove::<(BoxShape, ShapeLayerOf)>();
+/// from the new markup: the box is a plain box until the rebuild gives it a
+/// new `BoxShape`.
+pub(crate) fn forget(commands: &mut Commands, entity: Entity) {
+    commands.entity(entity).remove::<BoxShape>();
 }
 
-#[derive(ShaderType, Debug, Clone, Copy, Default, PartialEq)]
-pub struct BoxShapeParams {
-    /// Corners in physical px from the centre, two per vec4.
-    pub verts: [Vec4; MAX_VERTS / 2],
-    /// x corner count, y rounding px, z frame width px, w 1 when an image fills.
-    pub info: Vec4,
-    pub fill: [Vec4; 4],
-    /// x stop count, y angle (radians), z 1 for radial.
-    pub fill_info: Vec4,
-    pub stroke: [Vec4; 4],
-    pub stroke_info: Vec4,
-    pub glow: Vec4,
-    /// x reach px.
-    pub glow_info: Vec4,
-    pub shadow: Vec4,
-    /// xy offset px, z blur px.
-    pub shadow_info: Vec4,
-    /// Cover fit for the image: xy scale, zw offset, applied to the box's uv.
-    pub image_uv: Vec4,
-    /// xy the box's half-size in physical px.
-    pub half: Vec4,
-}
-
-#[derive(Asset, TypePath, AsBindGroup, Debug, Clone)]
-pub struct BoxShapeMaterial {
-    #[uniform(0)]
-    pub params: BoxShapeParams,
-    #[texture(1)]
-    #[sampler(2)]
-    pub image: Option<Handle<Image>>,
-}
-
-impl UiMaterial for BoxShapeMaterial {
-    fn fragment_shader() -> ShaderRef {
-        "embedded://renzora_ember/markup/shape.wesl".into()
-    }
-}
-
-/// Pack a solid colour or a gradient into the shader's stop array. A solid
-/// colour is one stop; nothing at all is zero stops, which draws nothing.
-fn pack_paint(solid: Option<Color>, gradient: Option<&ShapeGradient>) -> ([Vec4; 4], Vec4) {
-    let mut stops = [Vec4::ZERO; 4];
-    let to_v = |c: Color| Vec4::from_array(c.to_linear().to_f32_array());
-    if let Some(c) = solid {
-        stops[0] = to_v(c);
-        return (stops, Vec4::new(1.0, 0.0, 0.0, 0.0));
-    }
-    let Some(g) = gradient else {
-        return (stops, Vec4::ZERO);
-    };
-    for (slot, c) in stops.iter_mut().zip(&g.stops) {
-        *slot = to_v(*c);
-    }
-    let n = g.stops.len().min(MAX_STOPS) as f32;
-    (stops, Vec4::new(n, g.angle_deg.to_radians(), if g.radial { 1.0 } else { 0.0 }, 0.0))
-}
-
-/// Work out the shader parameters for one box. `layer_size` is the layer's
-/// physical size, `reach` how far (logical px) it was made to reach past the
-/// box (see [`ShapeLayer::reach`]), and `scale` converts logical px to
-/// physical.
-pub fn shape_params(
-    shape: &BoxShape,
-    layer_size: Vec2,
-    reach: f32,
-    scale: f32,
-    image_size: Option<Vec2>,
-) -> BoxShapeParams {
-    let pad = reach * scale;
-    let round = shape.round.max(0.0) * scale;
-    let half = (layer_size * 0.5 - Vec2::splat(pad)).max(Vec2::splat(1.0));
-    // Rounding grows the outline outwards, so build it that much smaller and
-    // the rounded shape still fills the box.
-    let inner = (half - Vec2::splat(round)).max(Vec2::splat(0.5));
-    let verts = shape.kind.vertices(inner);
-    let mut packed = [Vec4::ZERO; MAX_VERTS / 2];
-    for (i, v) in verts.iter().enumerate() {
-        let slot = &mut packed[i / 2];
-        if i % 2 == 0 {
-            slot.x = v.x;
-            slot.y = v.y;
-        } else {
-            slot.z = v.x;
-            slot.w = v.y;
-        }
-    }
-
-    let (fill, fill_info) = pack_paint(shape.fill, shape.gradient.as_ref());
-    let stroke_width = if shape.stroke.is_some() || shape.stroke_gradient.is_some() {
-        shape.stroke_width * scale
-    } else {
-        0.0
-    };
-    let (stroke, stroke_info) = pack_paint(
-        if shape.stroke_gradient.is_some() { None } else { shape.stroke },
-        shape.stroke_gradient.as_ref(),
-    );
-    let lin = |c: Color| Vec4::from_array(c.to_linear().to_f32_array());
-    let (glow, glow_info) = match shape.glow {
-        Some((r, c)) => (lin(c), Vec4::new(r * scale, 0.0, 0.0, 0.0)),
-        None => (Vec4::ZERO, Vec4::ZERO),
-    };
-    let (shadow, shadow_info) = match shape.shadow {
-        Some((o, blur, c)) => (lin(c), Vec4::new(o.x * scale, o.y * scale, blur * scale, 0.0)),
-        None => (Vec4::ZERO, Vec4::ZERO),
-    };
-
-    // Cover fit: scale the picture up until it fills the box on both axes
-    // and crop the overflow evenly.
-    let has_image = shape.image.is_some();
-    let image_uv = match image_size {
-        Some(img) if img.x > 0.0 && img.y > 0.0 => {
-            let box_aspect = half.x / half.y;
-            let img_aspect = img.x / img.y;
-            let (sx, sy) = if img_aspect > box_aspect {
-                (box_aspect / img_aspect, 1.0)
-            } else {
-                (1.0, img_aspect / box_aspect)
-            };
-            Vec4::new(sx, sy, (1.0 - sx) * 0.5, (1.0 - sy) * 0.5)
-        }
-        _ => Vec4::new(1.0, 1.0, 0.0, 0.0),
-    };
-
-    BoxShapeParams {
-        verts: packed,
-        info: Vec4::new(verts.len() as f32, round, stroke_width, if has_image { 1.0 } else { 0.0 }),
-        fill,
-        fill_info,
-        stroke,
-        stroke_info,
-        glow,
-        glow_info,
-        shadow,
-        shadow_info,
-        image_uv,
-        half: Vec4::new(half.x, half.y, shape.opacity.clamp(0.0, 1.0), 0.0),
-    }
-}
-
-/// Shaped boxes that have not been given their paint layer yet.
-type NewShapedBoxes<'w, 's> = Query<
-    'w,
-    's,
-    (Entity, &'static mut BoxShape, &'static Node, Option<&'static mut ImageNode>),
-    (Added<BoxShape>, Without<ShapeLayerOf>),
->;
-
-/// Give every new shaped box its paint layer, and hide whatever the box would
-/// have drawn itself: its colours, frame and picture now belong to the shape.
-fn attach_shape_layers(
+/// Hand a new shaped box's own paint to its shape: the picture an `<image>`
+/// shows fills the outline, and the box's colours, frame and shadow, which
+/// the shape already holds, stop being drawn as a rectangle under it.
+///
+/// That matters where bevy_ui draws the canvas itself (see `draw2d`'s
+/// `classify`), which knows nothing of the shape: the box is then drawn as
+/// nothing rather than as a rectangle in the shape's colours. Drawn as 2D,
+/// the box is painted from its `BoxShape` alone and the cleared components
+/// were never read.
+fn adopt_shaped_boxes(
     mut commands: Commands,
-    mut boxes: NewShapedBoxes,
-    mut materials: ResMut<Assets<BoxShapeMaterial>>,
+    mut boxes: Query<(Entity, &mut BoxShape, Option<&mut ImageNode>), Added<BoxShape>>,
 ) {
-    for (entity, mut shape, node, image) in &mut boxes {
+    for (entity, mut shape, image) in &mut boxes {
         if let Some(mut image) = image {
             // Kept, made invisible: the picture still sizes an `<image>` that
             // has no width of its own.
@@ -476,93 +298,15 @@ fn attach_shape_layers(
             }
             image.color = Color::NONE;
         }
-        // An absolutely placed child is measured from inside its parent's
-        // border, so reach past the border as well as past the box.
-        let reach = shape.reach();
-        let side = |v: Val| match v {
-            Val::Px(p) => p,
-            _ => 0.0,
-        };
-        let handle = materials.add(BoxShapeMaterial {
-            params: BoxShapeParams::default(),
-            image: shape.image.clone(),
-        });
-        let layer = commands
-            .spawn((
-                Node {
-                    position_type: PositionType::Absolute,
-                    left: Val::Px(-(reach + side(node.border.left))),
-                    right: Val::Px(-(reach + side(node.border.right))),
-                    top: Val::Px(-(reach + side(node.border.top))),
-                    bottom: Val::Px(-(reach + side(node.border.bottom))),
-                    ..default()
-                },
-                // Under the box's other children, which keep the default 0.
-                ZIndex(-1),
-                MaterialNode(handle),
-                Pickable::IGNORE,
-                ShapeLayer { owner: entity, reach },
-                renzora_scene_api::HideInHierarchy,
-                Name::new("shape-layer"),
-            ))
-            .id();
-        commands.entity(entity).add_child(layer).insert((
-            ShapeLayerOf(layer),
-            BackgroundColor(Color::NONE),
-            BorderColor::all(Color::NONE),
-        ));
+        commands.entity(entity).insert((BackgroundColor(Color::NONE), BorderColor::all(Color::NONE)));
         commands.entity(entity).remove::<(BackgroundGradient, BorderGradient, BoxShadow)>();
     }
 }
 
-/// Keep each layer's material in step with its box: its size, the scale
-/// factor, the paint (which hover changes) and the picture once it loads.
-///
-/// Compared before writing, since a write marks the material for re-upload
-/// and most frames change nothing.
-fn sync_shape_layers(
-    layers: Query<(&ShapeLayer, &ComputedNode, &MaterialNode<BoxShapeMaterial>)>,
-    boxes: Query<&BoxShape>,
-    images: Res<Assets<Image>>,
-    mut materials: ResMut<Assets<BoxShapeMaterial>>,
-) {
-    for (layer, computed, handle) in &layers {
-        let Ok(shape) = boxes.get(layer.owner) else {
-            continue;
-        };
-        let size = computed.size();
-        if size.x <= 0.0 || size.y <= 0.0 {
-            continue;
-        }
-        let scale = 1.0 / computed.inverse_scale_factor().max(1e-6);
-        let image_size = shape
-            .image
-            .as_ref()
-            .and_then(|h| images.get(h))
-            .map(|img| img.size_f32());
-        let params = shape_params(shape, size, layer.reach, scale, image_size);
-        let unchanged = materials
-            .get(&handle.0)
-            .is_some_and(|m| m.params == params && m.image == shape.image);
-        if unchanged {
-            continue;
-        }
-        if let Some(mut m) = materials.get_mut(&handle.0) {
-            m.params = params;
-            m.image = shape.image.clone();
-        }
-    }
-}
-
 pub fn plugin(app: &mut App) {
-    bevy::asset::embedded_asset!(app, "shape.wesl");
-    app.add_plugins(UiMaterialPlugin::<BoxShapeMaterial>::default());
     app.add_systems(
         PostUpdate,
-        (attach_shape_layers, sync_shape_layers)
-            .chain()
-            .after(bevy::ui::UiSystems::Layout)
-            .run_if(any_with_component::<BoxShape>),
+        adopt_shaped_boxes.after(bevy::ui::UiSystems::Layout).run_if(any_with_component::<BoxShape>),
     );
 }
 

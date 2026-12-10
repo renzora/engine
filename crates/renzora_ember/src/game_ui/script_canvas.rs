@@ -63,21 +63,12 @@ pub(crate) fn register(app: &mut App) {
             },
         ),
     );
-    // Run the reconcile BEFORE the shape material-sync systems so every shape we
-    // mutate this frame repaints the same frame. Without this the syncs run in an
-    // arbitrary order and a fast-moving needle/fill can update on different frames
-    // and visibly separate ("jiggle"); a sync point is inserted between us and the
-    // syncs so they observe our just-written shapes.
+    // Every shape written here is copied to 2D in `PostUpdate`, so all of a
+    // frame's shapes are drawn together: a fast needle and its fill cannot
+    // land on different frames and visibly separate.
     app.add_systems(
         Update,
-        render_script_canvas
-            .run_if(any_with_component::<ScriptCanvas>)
-            .after(publish_canvas_surfaces)
-            .before(super::shapes::sync_arc_materials)
-            .before(super::shapes::sync_line_materials)
-            .before(super::shapes::sync_circle_materials)
-            .before(super::shapes::sync_rectangle_materials)
-            .before(super::shapes::sync_tri3_materials),
+        render_script_canvas.run_if(any_with_component::<ScriptCanvas>).after(publish_canvas_surfaces),
     );
 }
 
@@ -98,7 +89,7 @@ fn col(c: [f32; 4]) -> Color {
 }
 
 /// An absolutely-positioned child node covering `(left, top, w, h)` in the
-/// canvas's local space — the box a shape's SDF material fills.
+/// canvas's local space: the box a shape fills.
 fn abs_node(left: f32, top: f32, w: f32, h: f32) -> Node {
     Node {
         position_type: PositionType::Absolute,

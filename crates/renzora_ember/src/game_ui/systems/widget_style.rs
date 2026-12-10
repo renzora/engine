@@ -126,7 +126,8 @@ pub fn apply_widget_style_system(
 
 /// Ensures every styled entity has the required bevy_ui components
 /// so the sync system can write to them. Runs once on insertion.
-/// Shape widgets (with `UiShapeWidget`) are excluded — they use `MaterialNode` instead.
+/// Shape widgets (with `UiShapeWidget`) are excluded: they are drawn from their
+/// shape component, not from a background colour.
 pub fn ensure_style_components(
     mut commands: Commands,
     query: Query<

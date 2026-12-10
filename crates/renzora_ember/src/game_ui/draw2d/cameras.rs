@@ -29,10 +29,15 @@
 //!   lays it out, whatever the viewport's size;
 //! - its draw camera copies the source camera's view, so the UI sits at world
 //!   (0, 0) to (width, -height), on the game window's outline, and moves with
-//!   the scene;
-//! - a canvas that cannot be drawn as 2D yet is drawn by bevy_ui into an image
-//!   of the game window's size, by a third camera, and that image is shown on
-//!   the same rectangle. It pans and zooms with the rest, just less sharply.
+//!   the scene.
+//!
+//! # World canvases
+//!
+//! A world canvas builds its UI under a root of its own, aimed at a camera
+//! that draws into the image shown on the canvas's quad (see `world_panel`).
+//! That camera is a source like any other: the root is routed through a pair
+//! whose layout camera targets the image and whose draw camera draws into it,
+//! so a sign on a wall has every shape a screen menu has.
 //!
 //! A pair no canvas used this frame is taken down at the end of it.
 
@@ -43,15 +48,15 @@ use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::prelude::*;
 use bevy::render::render_resource::{BlendState, Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::view::Msaa;
-use bevy::sprite::Anchor;
 use bevy::ui::{IsDefaultUiCamera, UiTargetCamera};
 use bevy::window::{PrimaryWindow, WindowRef};
 
 use renzora_scene_api::{HideInHierarchy, IsolatedCamera};
 use renzora_viewport_api::{GAME_UI_DRAW_LAYER_BASE, GAME_UI_DRAW_LAYER_COUNT};
 
-use super::classify::Wants2d;
+use super::classify::{draws_its_tree, UiTreeRoot, Wants2d};
 use super::DrawnAs2d;
+use crate::game_ui::world_panel::WorldUiPanelOwner;
 use crate::game_ui::UiCanvas;
 
 /// Which camera shows game UI inside the game window's rectangle in the 2D
@@ -79,14 +84,7 @@ pub struct InGameWindow;
 
 /// The parts a world pair has beyond a screen pair's.
 struct WorldParts {
-    /// Draws, with bevy_ui, the canvases that cannot be drawn as 2D.
-    image_camera: Entity,
-    image: Handle<Image>,
-    /// Shows that image on the game window's rectangle.
-    sprite: Entity,
     size: UVec2,
-    /// Set by any canvas routed to the image camera this frame.
-    image_used: bool,
     /// What the layout camera targets: the game window's size times
     /// `detail`, at a scale factor of `detail`. It holds no pixels and never
     /// reaches the GPU; only its size and scale are read.
@@ -162,10 +160,7 @@ impl GameUiLayoutCameras {
     /// The source camera a canvas aimed at `camera` is drawn over, if
     /// `camera` is one of the cameras standing in for a source.
     pub fn source_of(&self, camera: Entity) -> Option<Entity> {
-        self.pairs
-            .iter()
-            .find(|p| p.layout == camera || p.world.as_ref().is_some_and(|w| w.image_camera == camera))
-            .map(|p| p.source)
+        self.pairs.iter().find(|p| p.layout == camera).map(|p| p.source)
     }
 
     /// Whether a canvas whose target is `existing` is already drawn over
@@ -183,9 +178,7 @@ impl GameUiLayoutCameras {
     }
 
     fn is_ours(&self, e: Entity) -> bool {
-        self.pairs.iter().any(|p| {
-            p.layout == e || p.draw == e || p.world.as_ref().is_some_and(|w| w.image_camera == e)
-        })
+        self.pairs.iter().any(|p| p.layout == e || p.draw == e)
     }
 }
 
@@ -197,10 +190,6 @@ pub(crate) struct UiLayoutCamera;
 #[derive(Component)]
 pub(crate) struct UiDrawCamera;
 
-/// On the camera drawing a world pair's bevy_ui canvases into an image.
-#[derive(Component)]
-pub(crate) struct UiImageCamera;
-
 /// Whether a canvas drawn as 2D had its camera chosen for it (`Some`, by the
 /// editor or a script setting `UiTargetCamera`) or takes the default UI camera
 /// (`None`). Remembered because once the canvas points at a layout camera, its
@@ -210,12 +199,7 @@ pub(crate) struct DrawSource(Option<Entity>);
 
 /// A camera game UI could be drawn over: a 2D or 3D camera that is not one
 /// of ours.
-type SourceFilter = (
-    Or<(With<Camera2d>, With<Camera3d>)>,
-    Without<UiDrawCamera>,
-    Without<UiLayoutCamera>,
-    Without<UiImageCamera>,
-);
+type SourceFilter = (Or<(With<Camera2d>, With<Camera3d>)>, Without<UiDrawCamera>, Without<UiLayoutCamera>);
 
 type SourceQuery<'w, 's> =
     Query<'w, 's, (Entity, &'static Camera, &'static RenderTarget, Has<Hdr>, Has<IsDefaultUiCamera>), SourceFilter>;
@@ -245,29 +229,34 @@ pub(crate) fn register(app: &mut App) {
 }
 
 /// Point each canvas at the camera it is laid out with: its source's layout
-/// camera when it can be drawn as 2D, a world pair's image camera when it
-/// cannot but is shown in the game window, and its source itself otherwise.
+/// camera when it can be drawn as 2D, and its source itself otherwise, where
+/// bevy_ui draws its plain boxes, pictures and text and none of its shapes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn route_canvases(
     mut commands: Commands,
     mut pairs: ResMut<GameUiLayoutCameras>,
     world: Res<GameUiWorldView>,
     mut images: ResMut<Assets<Image>>,
-    canvases: Query<(
-        Entity,
-        &UiCanvas,
-        Option<&UiTargetCamera>,
-        Option<&DrawSource>,
-        Has<Wants2d>,
-        Option<&DrawnAs2d>,
-        Has<InGameWindow>,
-    )>,
+    canvases: Query<
+        (
+            Entity,
+            Option<&UiCanvas>,
+            Option<&WorldUiPanelOwner>,
+            Option<&UiTargetCamera>,
+            Option<&DrawSource>,
+            Has<Wants2d>,
+            Option<&DrawnAs2d>,
+            Has<InGameWindow>,
+        ),
+        UiTreeRoot,
+    >,
+    owners: Query<&UiCanvas>,
     sources: SourceQuery,
     primary: Query<Entity, With<PrimaryWindow>>,
 ) {
     let default_camera = default_ui_camera(&sources, primary.iter().next());
-    for (canvas, settings, target, remembered, wants, drawn, in_window) in &canvases {
-        if settings.is_world() {
+    for (canvas, settings, owner, target, remembered, wants, drawn, in_window) in &canvases {
+        if !draws_its_tree(settings, owner, &owners) {
             continue;
         }
         let existing = target.map(|t| t.entity());
@@ -281,24 +270,15 @@ pub(crate) fn route_canvases(
         };
         let window = world.shows(source);
 
-        // The camera to aim at, and the layer it is drawn on when drawn as 2D.
-        let routed: Option<(Entity, Option<usize>)> = source
+        // The layout camera to aim at, and the layer it is drawn on.
+        let routed: Option<(Entity, usize)> = source
+            .filter(|_| wants)
             .and_then(|s| sources.get(s).ok())
             .and_then(|(s, camera, render_target, hdr, _)| {
-                if !wants && window.is_none() {
-                    return None;
-                }
                 let index = ensure_pair(&mut pairs, &mut commands, &mut images, s, camera, render_target, hdr, window)?;
                 let pair = &mut pairs.pairs[index];
                 pair.used = true;
-                match (&mut pair.world, wants) {
-                    (_, true) => Some((pair.layout, Some(pair.layer))),
-                    (Some(parts), false) => {
-                        parts.image_used = true;
-                        Some((parts.image_camera, None))
-                    }
-                    (None, false) => None,
-                }
+                Some((pair.layout, pair.layer))
             });
 
         let mut ec = commands.entity(canvas);
@@ -311,19 +291,13 @@ pub(crate) fn route_canvases(
                 if remembered != Some(&source_marker) {
                     ec.insert(source_marker);
                 }
-                match layer {
-                    Some(layer) if drawn.map(|d| d.layer) != Some(layer) => {
-                        ec.insert(DrawnAs2d { layer });
-                    }
-                    None if drawn.is_some() => {
-                        ec.remove::<DrawnAs2d>();
-                    }
-                    _ => {}
+                if drawn.map(|d| d.layer) != Some(layer) {
+                    ec.insert(DrawnAs2d { layer });
                 }
             }
             None => {
-                // Back to bevy_ui: aim at the source itself again, or at no
-                // camera when it was the default.
+                // Left to bevy_ui's own drawing: aim at the source itself
+                // again, or at no camera when it was the default.
                 if existing.is_some_and(|t| pairs.source_of(t).is_some()) {
                     match (chosen, source) {
                         (true, Some(s)) => {
@@ -376,7 +350,7 @@ fn default_ui_camera(sources: &SourceQuery, primary: Option<Entity>) -> Option<E
 
 /// The index of the pair for `source` (a world pair when `window` is given),
 /// made if it has none. `None` once every layer is taken, which leaves the
-/// canvas on bevy_ui.
+/// canvas to bevy_ui's own drawing.
 #[allow(clippy::too_many_arguments)]
 fn ensure_pair(
     pairs: &mut GameUiLayoutCameras,
@@ -461,58 +435,10 @@ fn ensure_pair(
     }
     let draw = draw.id();
 
-    let world = window.zip(layout_image_handle).map(|(size, layout_image)| {
-        let image = images.add(window_image(size));
-        let image_camera = commands
-            .spawn((
-                Camera2d,
-                Camera {
-                    is_active: false,
-                    // Before every camera that could show its image.
-                    order: -100 - layer as isize,
-                    clear_color: ClearColorConfig::Custom(Color::NONE),
-                    ..default()
-                },
-                RenderTarget::Image(image.clone().into()),
-                // bevy_ui only: a 2D camera would otherwise draw the scene's
-                // sprites and shapes into the image too.
-                RenderLayers::none(),
-                Msaa::Off,
-                UiImageCamera,
-                IsolatedCamera,
-                HideInHierarchy,
-            ))
-            .id();
-        let sprite = commands
-            .spawn((
-                Sprite { image: image.clone(), custom_size: Some(size.as_vec2()), ..default() },
-                Anchor::TOP_LEFT,
-                // Behind the canvases drawn as shapes.
-                Transform::from_xyz(0.0, 0.0, -1.0),
-                layers.clone(),
-                HideInHierarchy,
-            ))
-            .id();
-        WorldParts { image_camera, image, sprite, size, image_used: false, layout_image, detail: 1.0 }
-    });
+    let world = window.zip(layout_image_handle).map(|(size, layout_image)| WorldParts { size, layout_image, detail: 1.0 });
 
     pairs.pairs.push(Pair { source, layout, draw, layer, used: false, fresh: true, world });
     Some(pairs.pairs.len() - 1)
-}
-
-/// The image a world pair's bevy_ui canvases are drawn into.
-fn window_image(size: UVec2) -> Image {
-    // No CPU copy: only the GPU draws into or samples a render target, and
-    // wgpu zero-fills one created without data.
-    let mut image = Image::new_uninit(
-        Extent3d { width: size.x.max(1), height: size.y.max(1), depth_or_array_layers: 1 },
-        TextureDimension::D2,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    image.texture_descriptor.usage =
-        TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST | TextureUsages::RENDER_ATTACHMENT;
-    image
 }
 
 /// One world unit per physical pixel of the source's viewport: the units
@@ -555,7 +481,7 @@ type DrawCameras<'w, 's> = Query<
     'w,
     's,
     (&'static mut Camera, &'static mut RenderTarget, &'static mut Projection),
-    (With<UiDrawCamera>, Without<UiLayoutCamera>, Without<UiImageCamera>),
+    (With<UiDrawCamera>, Without<UiLayoutCamera>),
 >;
 
 /// Give each world pair's draw camera its source's view for this frame.
@@ -578,15 +504,8 @@ fn follow_views(
     mut pairs: ResMut<GameUiLayoutCameras>,
     mut images: ResMut<Assets<Image>>,
     sources: Query<(Ref<Transform>, Ref<Projection>, &Camera), SourceFilter>,
-    mut draws: Query<
-        (&mut Projection, &mut Transform, &mut GlobalTransform),
-        (With<UiDrawCamera>, Without<UiLayoutCamera>, Without<UiImageCamera>),
-    >,
-    mut layouts: Query<
-        (&mut RenderTarget, &mut Projection),
-        (With<UiLayoutCamera>, Without<UiDrawCamera>, Without<UiImageCamera>),
-    >,
-    mut sprites: Query<&mut Transform, (With<Sprite>, Without<Camera>, Without<UiDrawCamera>)>,
+    mut draws: Query<(&mut Projection, &mut Transform, &mut GlobalTransform), (With<UiDrawCamera>, Without<UiLayoutCamera>)>,
+    mut layouts: Query<(&mut RenderTarget, &mut Projection), (With<UiLayoutCamera>, Without<UiDrawCamera>)>,
 ) {
     for pair in pairs.pairs.iter_mut() {
         let Some(parts) = pair.world.as_mut() else { continue };
@@ -620,9 +539,6 @@ fn follow_views(
                 // crossed a step.
                 layout_projection.set_changed();
             }
-            if let Ok(mut sprite) = sprites.get_mut(parts.sprite) {
-                sprite.scale = Vec3::new(detail, detail, 1.0);
-            }
         }
 
         if fresh || detail_changed || projection.is_changed() {
@@ -651,10 +567,8 @@ fn mirror_cameras(
     world: Res<GameUiWorldView>,
     mut images: ResMut<Assets<Image>>,
     sources: Query<(&Camera, &RenderTarget), SourceFilter>,
-    mut layouts: Query<(&mut Camera, &mut RenderTarget), (With<UiLayoutCamera>, Without<UiDrawCamera>, Without<UiImageCamera>)>,
+    mut layouts: Query<(&mut Camera, &mut RenderTarget), (With<UiLayoutCamera>, Without<UiDrawCamera>)>,
     mut draws: DrawCameras,
-    mut image_cameras: Query<&mut Camera, (With<UiImageCamera>, Without<UiLayoutCamera>, Without<UiDrawCamera>)>,
-    mut sprites: Query<&mut Sprite>,
     mut copies: Query<(&RenderLayers, &mut Mesh2d), With<super::paint::UiDrawProxyOf>>,
 ) {
     pairs.pairs.retain_mut(|pair| {
@@ -662,12 +576,8 @@ fn mirror_cameras(
         let Some((camera, target)) = source.filter(|_| pair.used) else {
             if let Some(parts) = &pair.world {
                 images.remove(&parts.layout_image);
-                images.remove(&parts.image);
             }
-            for e in [Some(pair.layout), Some(pair.draw), pair.world.as_ref().map(|w| w.image_camera), pair.world.as_ref().map(|w| w.sprite)]
-                .into_iter()
-                .flatten()
-            {
+            for e in [pair.layout, pair.draw] {
                 if let Ok(mut ec) = commands.get_entity(e) {
                     ec.despawn();
                 }
@@ -680,23 +590,10 @@ fn mirror_cameras(
             // The game window resized (a project setting changed).
             if world.size != parts.size && world.size.x > 0 && world.size.y > 0 {
                 parts.size = world.size;
-                if let Some(mut image) = images.get_mut(&parts.image) {
-                    image.resize(Extent3d { width: world.size.x, height: world.size.y, depth_or_array_layers: 1 });
-                }
-                if let Ok(mut sprite) = sprites.get_mut(parts.sprite) {
-                    sprite.custom_size = Some(world.size.as_vec2());
-                }
                 if let Some(mut image) = images.get_mut(&parts.layout_image) {
                     image.resize(layout_extent(world.size, parts.detail));
                 }
             }
-            if let Ok(mut image_camera) = image_cameras.get_mut(parts.image_camera) {
-                let active = parts.image_used && camera.is_active;
-                if image_camera.is_active != active {
-                    image_camera.is_active = active;
-                }
-            }
-            parts.image_used = false;
         } else if let Ok((mut layout, mut layout_target)) = layouts.get_mut(pair.layout) {
             if !same_viewport(&layout.viewport, &camera.viewport) {
                 layout.viewport = camera.viewport.clone();

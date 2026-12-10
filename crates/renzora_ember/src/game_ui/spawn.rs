@@ -1237,11 +1237,9 @@ fn spawn_draggable_window(world: &mut World, r: &Ref) -> Entity {
 
 // ── HUD spawn functions ────────────────────────────────────────────────────
 
-/// A shape widget: the component and its layout only. Its material is
-/// attached by `shapes::rehydrate_shape_material`, the same path a shape
-/// loaded from a scene takes, so a build that left this shape's material out
-/// spawns it harmlessly (it draws nothing) instead of reaching for an asset
-/// store that does not exist.
+/// A shape widget: the component and its layout only, which is all a shape
+/// loaded from a scene has too. The 2D shape renderer draws it from the
+/// component.
 fn spawn_shape(
     world: &mut World,
     name: &'static str,

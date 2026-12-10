@@ -43,11 +43,15 @@
 //!
 //! # When it does not
 //!
-//! A canvas that holds something this cannot draw yet stays on bevy_ui, whole
-//! (`classify`): a node graph, which only editor panels hold. So does
-//! every canvas when no 2D shape renderer is installed (a dedicated server, an
-//! export without 2D), and a world-space canvas, which renders through a
-//! camera of its own.
+//! A canvas that holds something this cannot draw is left to bevy_ui's own
+//! drawing, whole (`classify`): a node graph, which only editor panels hold.
+//! So is every canvas when no 2D shape renderer is installed (a dedicated
+//! server; an export keeps 2D whenever it has game UI), and a world canvas in
+//! mesh mode, which turns its layout into 3D geometry instead. bevy_ui then
+//! draws plain boxes, pictures and text, and none of the shapes.
+//!
+//! A world canvas in texture mode is drawn like a screen one, into the image
+//! on its quad (see `cameras`).
 
 mod cameras;
 mod classify;
