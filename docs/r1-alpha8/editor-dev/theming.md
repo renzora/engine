@@ -1,6 +1,6 @@
 # Theming
 
-How editor and game UI get their colours: the process-wide palette, the per-widget style resource, the theme files that feed both, and the game widget kit's own theme.
+How editor and game UI get their colours: the process-wide palette, the per-widget style resource, and the theme files that feed both.
 
 ## The layers
 
@@ -9,7 +9,6 @@ How editor and game UI get their colours: the process-wide palette, the per-widg
 | `Palette` and `SyntaxPalette` | `renzora_ember::theme`, process-wide statics | No. Read when a widget spawns, so a switch re-spawns the chrome. |
 | `style::Theme` | `renzora_ember::style`, a `Resource` | Yes. `apply_theme` repaints every `Styled` widget when it changes. |
 | Theme files and the active theme | `renzora_theme::ThemeManager`, editor only | Feeds the two above through the shell's `theme_bridge`. |
-| `UiTheme` | `renzora_ember::game_ui::components`, a `Resource` | Yes. `ui_theme_system` repaints `UiThemed` game widgets. |
 
 All colours are Bevy `Color`, or the hex-serialized `Rgba` (ember) and `ThemeColor` (`renzora_theme`) wrappers. Custom themes live in the project's `themes/` folder.
 
@@ -194,30 +193,11 @@ The per-widget `style::Theme` built on a switch is read from `themes/<Name>.toml
 
 A game is drawn in the theme its project's `ui_theme` setting names: `Dark`, `Light`, or a theme in the project's `themes/` folder (flat or folder form). `renzora_ember::game_theme` applies it, **in a game only**:
 
-- it maps the file through `palette_from_theme` and `syntax_from_theme`, inserts the `style::Theme` parsed from the same file, and sets the game widget kit's `UiTheme` from it, so every widget kit a game uses agrees;
+- it maps the file through `palette_from_theme` and `syntax_from_theme`, and inserts the `style::Theme` parsed from the same file;
 - then it rebuilds every markup screen (`markup::template::rebuild_all`), since widgets take their colours when spawned. Widgets a script built itself keep their colours until the script builds them again.
 
 It skips the editor because the palette is one value per process and the editor's chrome is drawn from it; templates shown in the editor use the editor's theme. `GameThemes` (the list of names) is kept in both, so a `<dropdown setting="ui_theme" />` offers the same list in the editor as in the game.
 
 A packed game has no folder to list, so the runtime copies every `themes/**.toml` from the archive into `ProjectThemeSources` (`renzora_project_api`) at startup, and the exporter packs them all (`project_theme_keys` in `renzora_rpak`). Only the TOML ships; a folder theme's shaders and images paint editor chrome.
 
-## The game widget kit: `UiTheme`
-
-The game widget kit (`renzora_ember::game_ui`, installed by `GameUiPlugin`) has its own flat theme of semantic tokens, the `UiTheme` resource. Widgets opt in with the `UiThemed` marker and must also carry a `UiWidget`, because `ui_theme_system` styles each one by its `UiWidget::widget_type`.
-
-```rust
-use bevy::prelude::*;
-use renzora_ember::game_ui::components::UiTheme;
-
-fn use_custom_ui(mut commands: Commands) {
-    commands.insert_resource(UiTheme {
-        accent: Color::srgb(0.0, 0.85, 0.6),
-        health_fill: Color::srgb(0.2, 0.8, 0.2),
-        ..UiTheme::dark()
-    });
-}
-```
-
-`UiTheme::dark()` is the default; `UiTheme::light()` and `UiTheme::high_contrast()` are the other built-ins. The tokens cover surfaces, text, interactive and semantic colours, widget colours (track, thumb, progress and health fills, toggles, tooltip, modal backdrop, title bar), font sizes and geometry; see the struct in `game_ui/components/theme.rs` for the full set.
-
-When `UiTheme` changes, `ui_theme_system` re-derives each themed widget's style components (`UiFill`, `UiStroke`, `UiTextStyle` and the rest) and its per-widget colours. `UiTheme` follows the project's `ui_theme` whenever that is set; a resource inserted from code holds until `ui_theme` next changes. Authoring game UI is covered in [Game UI](/docs/r1-alpha8/gameplay/game-ui).
+Game UI built from markup takes its colours from the same palette and design tokens, so there is one theme for a game, not one per widget kit. Authoring game UI is covered in [Game UI](/docs/r1-alpha8/gameplay/game-ui).

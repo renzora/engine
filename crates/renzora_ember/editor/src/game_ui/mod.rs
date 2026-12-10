@@ -30,7 +30,6 @@ pub mod canvas;
 pub mod canvas_render;
 mod geometry;
 pub(crate) mod html_view;
-mod inspectors;
 mod interaction;
 mod overlay;
 mod palette;
@@ -38,7 +37,6 @@ mod particle_drop;
 mod register;
 pub(crate) mod scene_ui;
 mod scene_view;
-pub mod spawn_ext;
 mod toolbar;
 mod ui_inspector;
 
@@ -158,7 +156,6 @@ impl Plugin for GameUiEditorPlugin {
         interaction::register(app);
         palette::register(app);
         particle_drop::register(app);
-        inspectors::register(app);
         scene_view::register(app);
         html_view::register(app);
         // panel-systems-ungated: reads the scene as it arrives, whatever is on screen

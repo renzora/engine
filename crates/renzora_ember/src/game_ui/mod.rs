@@ -1,21 +1,25 @@
 #![allow(unused_variables, unused_assignments, dead_code)]
 
-//! Renzora Game UI — bevy_ui game interface components.
+//! Renzora Game UI: canvases and the elements markup builds on them.
 //!
 //! **Runtime** (this crate, always lean):
-//! - `UiCanvas`, `UiWidget`, `UiWidgetType` — serializable marker components
-//! - Widget data components (`ProgressBarData`, `SliderData`, etc.)
-//! - Runtime systems that drive widget behavior
-//! - `GameUiPlugin` — registers types for reflection + runtime systems
+//! - `UiCanvas`, `UiWidget`: the canvas, and the marker every element carries
+//! - the canvas healers, the canvas scaler and the 2D drawing (`draw2d`)
+//! - world-space canvases and script drawing
+//! - `GameUiPlugin`: registers types for reflection and the runtime systems
+//!
+//! What an element *is* and does comes from markup (`crate::markup`): a scene
+//! UI node is a `UiMarkup` built by `markup::scene_node`. The older widget
+//! kit (one `*Data` component and one system per widget kind, its own style
+//! components and theme) has been removed; nothing built it any more.
 //!
 //! All editor-only code (inspector registrations, the WYSIWYG canvas, the
-//! render target, presets, view auto-switching, debug logging) lives in the
-//! separate `renzora_game_ui_editor` crate, which depends on this one.
+//! render target, view auto-switching) lives in the separate
+//! `renzora_ember_editor` crate, which depends on this one.
 
 pub mod components;
 pub mod draw2d;
 pub mod element_shape;
-pub mod script_extension;
 pub mod shapes;
 pub mod spawn;
 pub mod systems;
@@ -30,9 +34,7 @@ pub mod world_ui_mesh;
 
 use bevy::prelude::*;
 
-pub use components::{
-    HtmlTemplatePath, HuiBuildOnSelf, UiCanvas, UiTheme, UiThemed, UiWidget, UiWidgetType,
-};
+pub use components::{HtmlTemplatePath, UiCanvas, UiWidget};
 
 #[derive(Default)]
 pub struct GameUiPlugin;
@@ -45,76 +47,22 @@ impl Plugin for GameUiPlugin {
         app.register_type::<components::HtmlTemplatePath>();
         app.register_type::<components::UiMarkup>();
         app.register_type::<components::UiAttr>();
-        app.register_type::<components::HuiBuildOnSelf>();
-        app.register_type::<components::UiWidgetPart>();
         app.register_type::<components::UiButton>();
-        // Single-entity primitive (replaces ProgressBar / HealthBar / LoadingScreen)
-        app.register_type::<components::UiBarFill>();
-        // The textured counterpart — crops its image instead of resizing it.
+        // Markup's `fill=` on an image: crops the picture instead of resizing it.
         app.register_type::<components::UiImageFill>();
         app.register_type::<components::ProgressDirection>();
-        // Form inputs
-        app.register_type::<components::SliderData>();
-        app.register_type::<components::CheckboxData>();
-        app.register_type::<components::ToggleData>();
-        app.register_type::<components::RadioButtonData>();
-        app.register_type::<components::DropdownData>();
-        app.register_type::<components::TextInputData>();
-        app.register_type::<components::NumberInputData>();
-        // Layout / overlay primitives
-        app.register_type::<components::ScrollViewData>();
-        app.register_type::<components::TooltipData>();
-        app.register_type::<components::ModalData>();
-        app.register_type::<components::DraggableWindowData>();
-        app.register_type::<components::SeparatorData>();
-        app.register_type::<components::SeparatorDirection>();
-        app.register_type::<components::ScrollbarData>();
-        app.register_type::<components::ScrollbarOrientation>();
-        app.register_type::<components::UiImagePath>();
-        // Settings UI rows (used by editor settings panel)
-        app.register_type::<components::KeybindRowData>();
-        app.register_type::<components::SettingsRowData>();
-        app.register_type::<components::SettingsControlType>();
-        // Widget style components
-        app.register_type::<components::UiFill>();
-        app.register_type::<components::UiStroke>();
-        app.register_type::<components::UiBorderRadius>();
-        app.register_type::<components::UiBoxShadow>();
-        app.register_type::<components::UiOpacity>();
-        app.register_type::<components::UiClipContent>();
-        app.register_type::<components::UiCursor>();
-        app.register_type::<components::UiTextStyle>();
-        app.register_type::<components::UiPadding>();
-        // Interaction & animation
-        app.register_type::<components::UiInteractionStyle>();
-        app.register_type::<components::UiTransition>();
-        app.register_type::<components::UiTween>();
-        // Theming
-        app.register_type::<components::UiTheme>();
-        app.register_type::<components::UiThemed>();
 
-        // ── Default theme resource ────────────────────────────────────
-        app.init_resource::<components::UiTheme>();
-
-        // ── Script actions (decoupled — observes ScriptAction events) ──
-        app.add_observer(script_extension::handle_ui_script_actions);
-
-        // ── Auto-layout on reparent ────────────────────────────────────
-        // When a UI widget is dragged to a new parent in the hierarchy,
-        // re-apply parent-aware positioning: Container parent → Relative
-        // (flex flow), Canvas parent → Absolute (free placement). The
-        // Changed-filtered system covers runtime drag-reparents; the
-        // Insert observer covers the scene-load case (reflection inserts
-        // bypass change detection).
-        //
         // Every always-on system in this plugin works on game UI canvases and
         // widgets, which most scenes (and the editor itself) have none of, so
         // they share one gate; ungated, each was a dispatch per frame that found
         // nothing. The ones that react to `Changed`/`Added` still see a change
         // made while the gate was shut, since it is newer than their last run.
+        //
+        // There is no layout fix-up on reparent any more. The old widget kit
+        // forced a moved widget to `Absolute` under a canvas and `Relative`
+        // under a container; a markup node's position is its own attributes,
+        // and rewriting its `Node` on a hierarchy drag undid what it said.
         let any_game_ui = any_match_filter::<Or<(With<UiCanvas>, With<UiWidget>)>>;
-        app.add_systems(Update, on_widget_reparented.run_if(any_game_ui));
-        app.add_observer(on_childof_inserted);
 
         // ── UI canvas invariant ────────────────────────────────────────
         // Widgets must stay under a `UiCanvas` (their scoping camera) and a
@@ -199,48 +147,9 @@ impl Plugin for GameUiPlugin {
         app.add_systems(
             Update,
             (
-                rehydrate_ui_images.run_if(any_with_component::<components::UiImagePath>),
                 (sync_ui_zindex, apply_canvas_visibility_mode).run_if(any_game_ui),
+                systems::apply_image_fill.run_if(any_with_component::<components::UiImageFill>),
             ),
-        );
-
-        // ── Runtime widget systems ──────────────────────────────────────
-        //
-        // Split across two calls only because a system tuple maxes out at 20
-        // elements; there is no ordering relationship between the groups.
-        //
-        // Behind the same `any_game_ui` gate as the healers: every one of these
-        // works on game UI widgets. None keeps a `Local` or reads a message
-        // stream, and a theme or tween change made while the gate was shut is
-        // still newer than their last run when it opens.
-        app.add_systems(
-            Update,
-            (systems::apply_bar_fill, systems::apply_image_fill).run_if(any_game_ui),
-        );
-        app.add_systems(
-            Update,
-            (
-                systems::slider_system,
-                systems::checkbox_system,
-                systems::toggle_system,
-                systems::radio_button_system,
-                systems::tooltip_system,
-                systems::dropdown_system,
-                systems::dropdown_option_system,
-                systems::modal_system,
-                systems::draggable_window_system,
-                systems::separator_system,
-                systems::number_input_system,
-                systems::scrollbar_system,
-                systems::keybind_row_system,
-                systems::settings_row_system,
-                systems::interaction_style_system,
-                systems::ui_theme_system,
-                systems::ui_tween_system,
-                systems::ensure_style_components,
-                systems::apply_widget_style_system,
-            )
-                .run_if(any_game_ui),
         );
 
         info!("[runtime] GameUiPlugin");
@@ -257,9 +166,9 @@ impl Plugin for GameUiPlugin {
 // Runs in both editor and runtime — `PlayModeState` is optional, so in
 // runtime builds (no PlayModeState resource) `in_play` defaults to true,
 // making "play_only" canvases visible at runtime, "editor_only" hidden,
-// and "always" always visible. Scripts can still override via
-// `ui_show` / `ui_hide` afterward; the system only fires when the
-// canvas component itself changes (`Changed<UiCanvas>`), not every frame.
+// and "always" always visible. A script that writes the canvas's
+// `Visibility` afterward keeps it: the system only fires when the canvas
+// component itself changes (`Changed<UiCanvas>`), not every frame.
 
 fn apply_canvas_visibility_mode(
     play_mode: Option<Res<renzora_project_api::PlayModeState>>,
@@ -327,49 +236,6 @@ fn on_game_ui_node_inserted(
             .entity(entity)
             .insert(renzora_scripting::ScriptComponent::new());
     }
-}
-
-// ── Reparent system ────────────────────────────────────────────────────────
-//
-// Fires when a `ChildOf` is inserted *or* replaced on a UI widget entity
-// (drag in hierarchy → Replace; spawn → Insert; both surface as
-// `Changed<ChildOf>`). Re-runs the parent-aware layout logic so the moved
-// widget switches between Absolute (canvas root) and Relative (Container)
-// automatically.
-//
-// Originally written as an `On<Insert<ChildOf>>` observer, which missed
-// the drag-in-hierarchy case because that fires `Replace` not `Insert`.
-// `Changed` filter catches both.
-
-fn on_widget_reparented(
-    mut commands: Commands,
-    changed: Query<Entity, (With<UiWidget>, Changed<ChildOf>)>,
-) {
-    for entity in &changed {
-        commands.queue(move |world: &mut World| {
-            crate::game_ui::spawn::reapply_layout_from_parent(world, entity);
-        });
-    }
-}
-
-/// Lifecycle observer covering the scene-load case the `Changed`-filtered
-/// system above misses. `DynamicScene::write_to_world` inserts `ChildOf`
-/// via reflection without propagating change ticks, so widgets loaded
-/// from a saved scene wouldn't have their parent-aware layout applied
-/// (Container parent → Relative, Canvas root → Absolute) until the user
-/// touched them.
-fn on_childof_inserted(
-    trigger: On<Insert<ChildOf>>,
-    mut commands: Commands,
-    widgets: Query<(), With<UiWidget>>,
-) {
-    let entity = trigger.entity;
-    if widgets.get(entity).is_err() {
-        return;
-    }
-    commands.queue(move |world: &mut World| {
-        crate::game_ui::spawn::reapply_layout_from_parent(world, entity);
-    });
 }
 
 // ── UI canvas invariant healers ─────────────────────────────────────────────
@@ -710,29 +576,6 @@ fn update_ui_scale(
     // the whole tree, which on a still window is every frame for nothing.
     if (ui_scale.0 - scale).abs() > f32::EPSILON {
         ui_scale.0 = scale;
-    }
-}
-
-// ── Image rehydration ───────────────────────────────────────────────────────
-
-/// Rehydrates `ImageNode` for UI image widgets after scene deserialization.
-///
-/// `ImageNode` contains a `Handle<Image>` which fails serialization and gets
-/// stripped on save. `UiImagePath` stores the asset-relative path and survives.
-/// This system re-loads the image and inserts `ImageNode` on any entity that
-/// has `UiImagePath` but no `ImageNode`.
-fn rehydrate_ui_images(
-    mut commands: Commands,
-    query: Query<
-        (Entity, &components::UiImagePath),
-        (Without<ImageNode>, Added<components::UiImagePath>),
-    >,
-    asset_server: Res<AssetServer>,
-) {
-    for (entity, img_path) in &query {
-        let path = img_path.path.clone();
-        let handle: Handle<Image> = asset_server.load(path);
-        commands.entity(entity).try_insert(ImageNode::new(handle));
     }
 }
 

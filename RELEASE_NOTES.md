@@ -1,5 +1,10 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 18:08
+- refactor(ui): the old game widget kit is removed (its widget data, style and theme components, their inspector entries and the unused `ui_set_*` script actions); game UI is built from markup
+- fix(ui): dragging a UI node to a new parent in the hierarchy no longer resets its position and size
+- feat(ui): UI nodes in the hierarchy show an icon for what they are (text, image, button, gauge and so on) instead of all showing a container
+
 ## 2026-12-10 16:43
 - feat(ui): world-space UI canvases are drawn by the 2D shape renderer, with every shape a screen canvas has
 - feat(export): a game with game UI always keeps 2D rendering, which draws its UI

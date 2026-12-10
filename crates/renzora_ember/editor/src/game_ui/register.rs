@@ -9,53 +9,42 @@
 //!
 //! Path note: `components::` → `renzora_ember::game_ui::components::`, the moved canvas
 //! modules are now local (`crate::game_ui::canvas` / `crate::game_ui::canvas_render` /
-//! `crate::game_ui::ui_inspector`), and `UiWidgetType::icon()` became the free fn
-//! [`widget_icon`] here (icons are name-based, resolved via the phosphor map).
+//! `crate::game_ui::ui_inspector`).
 
 use bevy::prelude::*;
 
 use renzora_editor_api::AppEditorExt;
 use renzora_ember::game_ui::components::{self};
-use renzora_ember::game_ui::{UiCanvas, UiWidget, UiWidgetType};
+use renzora_ember::game_ui::{UiCanvas, UiWidget};
 
 use crate::game_ui::{canvas, canvas_render, scene_ui, ui_inspector as inspector};
 
-/// Phosphor icon *name* (kebab-case) for a widget type. Replaces the old
-/// `UiWidgetType::icon()` inherent method (which lived in `renzora_game_ui`
-/// behind the deleted `editor` feature). The name is resolved to a glyph
-/// downstream via renzora_ember's phosphor map, so the mapping lives here in
-/// the editor crate.
-pub fn widget_icon(t: &UiWidgetType) -> &'static str {
-    match t {
-        UiWidgetType::Container => "squares-four",
-        UiWidgetType::Panel => "rectangle",
-        UiWidgetType::ScrollView => "scroll",
-        UiWidgetType::Text => "text-aa",
-        UiWidgetType::Image => "image",
-        UiWidgetType::Button => "cursor-click",
-        UiWidgetType::Slider => "sliders-horizontal",
-        UiWidgetType::Checkbox => "check-square",
-        UiWidgetType::Toggle => "toggle-right",
-        UiWidgetType::RadioButton => "radio-button",
-        UiWidgetType::Dropdown => "caret-circle-down",
-        UiWidgetType::TextInput => "text-t",
-        UiWidgetType::BarFill => "battery-medium",
-        UiWidgetType::Tooltip => "chat-circle-text",
-        UiWidgetType::Modal => "browsers",
-        UiWidgetType::DraggableWindow => "app-window",
-        UiWidgetType::KeybindRow => "keyboard",
-        UiWidgetType::SettingsRow => "gear",
-        UiWidgetType::Separator => "minus",
-        UiWidgetType::NumberInput => "calculator",
-        UiWidgetType::Scrollbar => "arrows-down-up",
-        UiWidgetType::Circle => "circle",
-        UiWidgetType::Arc => "circle-dashed",
-        UiWidgetType::RadialProgress => "circle-notch",
-        UiWidgetType::Line => "line-segment",
-        UiWidgetType::Triangle => "triangle",
-        UiWidgetType::Polygon => "hexagon",
-        UiWidgetType::Rectangle => "rectangle",
-        UiWidgetType::Wedge => "chart-pie-slice",
+/// Phosphor icon *name* (kebab-case) for a markup tag, shown on the node's row
+/// in the hierarchy. The name is resolved to a glyph downstream via
+/// renzora_ember's phosphor map.
+///
+/// Keyed on the tag because that is what says what a node is. It used to be
+/// keyed on the old widget kit's `UiWidgetType`, which markup never set, so
+/// every markup node showed the container icon whatever it was.
+pub fn widget_icon(tag: &str) -> &'static str {
+    match tag {
+        "text" | "label" | "heading" => "text-aa",
+        "image" => "image",
+        "button" | "icon_button" => "cursor-click",
+        "input" | "text_input" => "text-t",
+        "slider" | "range" => "sliders-horizontal",
+        "checkbox" => "check-square",
+        "switch" | "toggle" => "toggle-right",
+        "radio" => "radio-button",
+        "dropdown" | "select" => "caret-circle-down",
+        "gauge" | "meter" | "knob" => "gauge",
+        "bar" | "progress" => "battery-medium",
+        "line_chart" | "sparkline" | "waveform" => "chart-line",
+        "canvas" => "paint-brush",
+        "card" | "panel" => "rectangle",
+        "divider" | "separator" => "minus",
+        "slot" => "puzzle-piece",
+        _ => "squares-four",
     }
 }
 
@@ -71,8 +60,6 @@ pub fn register_game_ui_editor(app: &mut App) {
         .add_observer(scene_ui::fit_after_point_editing);
 
     core_inspectors(app);
-    style_inspectors(app);
-    widget_data_inspectors(app);
     hierarchy_icons(app);
     render_target_and_systems(app);
 }
@@ -239,451 +226,6 @@ fn core_inspectors(app: &mut App) {
     // through the reference size of the parent canvas, another entity.
 }
 
-/// Fill, stroke, shadow and the rest — one collapsible each, so a label that
-/// wants no border can drop `UiStroke` outright.
-fn style_inspectors(app: &mut App) {
-    // Per-style components — each is individually addable via the
-    // Add Component overlay and removable via the trash icon. A text
-    // label that doesn't want a border can drop UiStroke; a button
-    // that wants a shadow can add UiBoxShadow. (Phase B.)
-    //
-    // Every `add_fn` and `remove_fn` below writes the `.html` as well as the
-    // entity. A component is only half of what these represent: the other half
-    // is the attribute the loader built it from, and the template is rebuilt
-    // from that file on the next hot-reload. Touching only the entity meant a
-    // removed component came back and an added one vanished, at whatever moment
-    // the next drag or insert happened to trigger a rebuild.
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_fill",
-        display_name: "UI Fill",
-        icon: "drop-half",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::UiFill>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::UiFill::Solid(Color::srgba(0.2, 0.2, 0.2, 1.0)));
-            set_ui_attrs(world, entity, &[("background", "#333333")]);
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::UiFill>();
-            drop_ui_attrs(world, entity, &["background", "gradient"]);
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: Vec::new(),
-    })
-    .inspector_reads::<components::UiFill>("ui_fill");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_stroke",
-        display_name: "UI Border",
-        icon: "bounding-box",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::UiStroke>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world.entity_mut(entity).insert(components::UiStroke::new(
-                Color::srgba(0.4, 0.4, 0.4, 1.0),
-                1.0,
-            ));
-            set_ui_attrs(
-                world,
-                entity,
-                &[("border", "1px"), ("border_color", "#666666")],
-            );
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::UiStroke>();
-            drop_ui_attrs(world, entity, &["border", "border_color"]);
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: Vec::new(),
-    })
-    .inspector_reads::<components::UiStroke>("ui_stroke");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_border_radius",
-        display_name: "UI Border Radius",
-        icon: "frame-corners",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::UiBorderRadius>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::UiBorderRadius::default());
-            set_ui_attrs(world, entity, &[("border_radius", "0")]);
-        }),
-        remove_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .remove::<components::UiBorderRadius>();
-            drop_ui_attrs(world, entity, &["border_radius"]);
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::border_radius_fields(),
-    })
-    .inspector_reads::<components::UiBorderRadius>("ui_border_radius");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_text",
-        display_name: "UI Text",
-        icon: "text-aa",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::UiTextStyle>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::UiTextStyle::default());
-            set_ui_attrs(world, entity, &[("font_size", "14")]);
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::UiTextStyle>();
-            drop_ui_attrs(world, entity, &["font_size", "font_color", "font"]);
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::text_fields(),
-    })
-    // Content reads Bevy's `Text`, the rest `UiTextStyle`.
-    .inspector_reads::<components::UiTextStyle>("ui_text")
-    .inspector_reads::<bevy::ui::widget::Text>("ui_text");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_padding",
-        display_name: "UI Padding",
-        icon: "columns",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::UiPadding>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::UiPadding::default());
-            set_ui_attrs(world, entity, &[("padding", "0")]);
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::UiPadding>();
-            drop_ui_attrs(world, entity, &["padding"]);
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::padding_fields(),
-    })
-    .inspector_reads::<components::UiPadding>("ui_padding");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_opacity",
-        display_name: "UI Opacity",
-        icon: "circle-half",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::UiOpacity>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world.entity_mut(entity).insert(components::UiOpacity(1.0));
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::UiOpacity>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::opacity_fields(),
-    })
-    .inspector_reads::<components::UiOpacity>("ui_opacity");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_shadow",
-        display_name: "UI Shadow",
-        icon: "sun-dim",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::UiBoxShadow>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::UiBoxShadow::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::UiBoxShadow>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::shadow_fields(),
-    })
-    .inspector_reads::<components::UiBoxShadow>("ui_shadow");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_clip",
-        display_name: "UI Clip Content",
-        icon: "crop",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::UiClipContent>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::UiClipContent(true));
-        }),
-        remove_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .remove::<components::UiClipContent>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::clip_content_fields(),
-    })
-    .inspector_reads::<components::UiClipContent>("ui_clip");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_cursor",
-        display_name: "UI Cursor",
-        icon: "cursor",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::UiCursor>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::UiCursor::Pointer);
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::UiCursor>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::cursor_fields(),
-    })
-    .inspector_reads::<components::UiCursor>("ui_cursor");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_interaction",
-        display_name: "UI Interaction States",
-        icon: "cursor-click",
-        category: "ui",
-        has_fn: |world, entity| {
-            world
-                .get::<components::UiInteractionStyle>(entity)
-                .is_some()
-        },
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::UiInteractionStyle::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .remove::<components::UiInteractionStyle>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: Vec::new(),
-    })
-    .inspector_reads::<components::UiInteractionStyle>("ui_interaction");
-}
-
-/// The payload a widget type carries — a slider's range, a tooltip's text.
-fn widget_data_inspectors(app: &mut App) {
-    // Per-widget-type data components — Phase C. Each is its own
-    // entry; users can swap a slider's data, drop a tooltip's data,
-    // etc. via the Add Component overlay.
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_slider_data",
-        display_name: "Slider",
-        icon: "sliders-horizontal",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::SliderData>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::SliderData::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::SliderData>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::slider_fields(),
-    })
-    .inspector_reads::<components::SliderData>("ui_slider_data");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_checkbox_data",
-        display_name: "Checkbox",
-        icon: "check-square",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::CheckboxData>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::CheckboxData::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .remove::<components::CheckboxData>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::checkbox_fields(),
-    })
-    .inspector_reads::<components::CheckboxData>("ui_checkbox_data");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_toggle_data",
-        display_name: "Toggle",
-        icon: "toggle-left",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::ToggleData>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::ToggleData::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::ToggleData>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::toggle_fields(),
-    })
-    .inspector_reads::<components::ToggleData>("ui_toggle_data");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_radio_data",
-        display_name: "Radio Button",
-        icon: "radio-button",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::RadioButtonData>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::RadioButtonData::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .remove::<components::RadioButtonData>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::radio_fields(),
-    })
-    .inspector_reads::<components::RadioButtonData>("ui_radio_data");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_dropdown_data",
-        display_name: "Dropdown",
-        icon: "caret-circle-down",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::DropdownData>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::DropdownData::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .remove::<components::DropdownData>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: Vec::new(),
-    })
-    .inspector_reads::<components::DropdownData>("ui_dropdown_data");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_text_input_data",
-        display_name: "Text Input",
-        icon: "textbox",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::TextInputData>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::TextInputData::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .remove::<components::TextInputData>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::text_input_fields(),
-    })
-    .inspector_reads::<components::TextInputData>("ui_text_input_data");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_scroll_view_data",
-        display_name: "Scroll View",
-        icon: "scroll",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::ScrollViewData>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::ScrollViewData::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .remove::<components::ScrollViewData>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::scroll_view_fields(),
-    })
-    .inspector_reads::<components::ScrollViewData>("ui_scroll_view_data");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_tooltip_data",
-        display_name: "Tooltip",
-        icon: "chat-circle",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::TooltipData>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::TooltipData::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::TooltipData>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::tooltip_fields(),
-    })
-    .inspector_reads::<components::TooltipData>("ui_tooltip_data");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_modal_data",
-        display_name: "Modal",
-        icon: "browser",
-        category: "ui",
-        has_fn: |world, entity| world.get::<components::ModalData>(entity).is_some(),
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::ModalData::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world.entity_mut(entity).remove::<components::ModalData>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::modal_fields(),
-    })
-    .inspector_reads::<components::ModalData>("ui_modal_data");
-    app.register_inspector(renzora_editor_api::InspectorEntry {
-        type_id: "ui_draggable_window_data",
-        display_name: "Draggable Window",
-        icon: "app-window",
-        category: "ui",
-        has_fn: |world, entity| {
-            world
-                .get::<components::DraggableWindowData>(entity)
-                .is_some()
-        },
-        add_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .insert(components::DraggableWindowData::default());
-        }),
-        remove_fn: Some(|world, entity| {
-            world
-                .entity_mut(entity)
-                .remove::<components::DraggableWindowData>();
-        }),
-        is_enabled_fn: None,
-        set_enabled_fn: None,
-        fields: inspector::draggable_window_fields(),
-    })
-    .inspector_reads::<components::DraggableWindowData>("ui_draggable_window_data");
-
-}
-
 /// What a UI entity draws as in the hierarchy.
 fn hierarchy_icons(app: &mut App) {
     app.register_component_icon(renzora_editor_api::ComponentIconEntry {
@@ -705,8 +247,8 @@ fn hierarchy_icons(app: &mut App) {
         priority: 60,
         dynamic_icon_fn: Some(|world, entity| {
             world
-                .get::<components::UiWidget>(entity)
-                .map(|w| (widget_icon(&w.widget_type), [130u8, 200, 255]))
+                .get::<components::UiMarkup>(entity)
+                .map(|m| (widget_icon(&m.tag), [130u8, 200, 255]))
         }),
     });
 
@@ -1193,26 +735,6 @@ fn debug_ui_tree(
 /// Module-level (rather than nested in `register_ui_presets`) because three
 /// things create a canvas now: the Add Entity preset, the "New UI Canvas"
 /// starter, and the UI editor's own empty state.
-/// Write attributes onto the markup a node came from, alongside the component
-/// the inspector just inserted.
-///
-/// A no-op on anything without `MarkupSource`, so a widget spawned outside a
-/// template is unaffected.
-fn set_ui_attrs(world: &mut World, entity: Entity, attrs: &[(&str, &str)]) {
-    for (key, value) in attrs {
-        renzora_ember::markup::writeback::write_attr_to_markup(world, entity, key, value);
-    }
-}
-
-/// Delete attributes from the markup, alongside the component the inspector just
-/// removed. Removing an attribute a node never had is a no-op, so a component
-/// that maps to several can list them all without checking which are present.
-fn drop_ui_attrs(world: &mut World, entity: Entity, attrs: &[&str]) {
-    for key in attrs {
-        renzora_ember::markup::writeback::remove_attr_from_markup(world, entity, key);
-    }
-}
-
 pub(crate) fn spawn_ui_canvas(world: &mut World) -> Entity {
     let canvas = components::UiCanvas::default();
     // Not written out here: `heal_canvas_root_geometry` re-establishes exactly
@@ -1262,25 +784,8 @@ fn register_ui_presets(app: &mut App) {
         },
     });
 
-    // ── The 29 widget presets are gone ───────────────────────────────────────
-    //
-    // Container, Panel, Button, Slider, … each spawned a `UiWidget` entity under
-    // the canvas via `spawn_widget`. Three things were wrong with that, in
-    // increasing order of seriousness:
-    //
-    // 1. Building a UI by clicking Add Entity once per element is slow, and 29
-    //    entries made the UI category the largest thing in that menu.
-    // 2. Those entities carry no `MarkupSource`, so nothing they contain is
-    //    written to the template — the `.html` never learns they exist.
-    // 3. **They are destroyed.** `finalize_pending_templates` despawns every
-    //    `Node`-bearing child of the canvas before rebuilding from the file, so
-    //    a hot-reload, a scene reload or a template change silently deletes
-    //    everything added this way. It looked like an authoring tool and behaved
-    //    like a scratchpad.
-    //
-    // The `.html` is the source of truth for a canvas's contents, so the way to
-    // add a widget is to add a node to the template. `spawn_widget` and the
-    // `UiWidgetType` vocabulary stay in `renzora_ember::game_ui::spawn` — they
-    // are what a markup-inserting palette will need to describe — but nothing
-    // reaches them from Add Entity any more.
+    // There are no per-widget presets. Elements are added from the UI Widgets
+    // palette, which inserts markup nodes; the old widget kit's 29 Add Entity
+    // entries spawned entities nothing else understood, and were removed along
+    // with the kit.
 }

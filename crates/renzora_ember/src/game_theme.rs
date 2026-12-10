@@ -169,61 +169,10 @@ fn apply_game_theme(world: &mut World, mut applied: Local<Option<Option<String>>
         .and_then(|toml| crate::style::Theme::from_toml(&toml).ok())
         .unwrap_or_default();
     world.insert_resource(style);
-    #[cfg(feature = "game_ui")]
-    world.insert_resource(ui_theme_from(&name, &theme));
     info!("[theme] the game's UI theme is `{name}`");
 
     #[cfg(feature = "game_ui")]
     crate::markup::template::rebuild_all(world);
-}
-
-/// The game widget kit's `UiTheme` (health bars, `UiThemed` nodes) from the
-/// same theme file, so both kits a game can draw with agree. Colours a theme
-/// file has no word for (a health bar's, a modal's backdrop) keep the base's.
-#[cfg(feature = "game_ui")]
-fn ui_theme_from(name: &str, t: &Theme) -> crate::game_ui::components::UiTheme {
-    use crate::game_ui::components::UiTheme;
-    use crate::theme::{mix, rgb};
-    let c = |tc: &renzora_theme::ThemeColor| {
-        let [r, g, b, a] = tc.0;
-        Color::srgba_u8(r, g, b, a)
-    };
-    let three = |tc: &renzora_theme::ThemeColor| {
-        let [r, g, b, _] = tc.0;
-        (r, g, b)
-    };
-    // A theme file does not say whether it is light; its panel does.
-    let (r, g, b) = three(&t.surfaces.panel);
-    let light = u32::from(r) + u32::from(g) + u32::from(b) > 3 * 128;
-    let base = if light { UiTheme::light() } else { UiTheme::dark() };
-    let accent = three(&t.semantic.accent);
-    UiTheme {
-        name: name.to_string(),
-        surface: c(&t.surfaces.panel),
-        surface_raised: c(&t.panels.item_bg),
-        surface_overlay: c(&t.surfaces.popup),
-        text_primary: c(&t.text.primary),
-        text_secondary: c(&t.text.secondary),
-        text_muted: c(&t.text.muted),
-        text_on_accent: c(&t.widgets.active_fg),
-        accent: rgb(accent),
-        accent_hovered: mix(accent, three(&t.text.primary), 0.15),
-        accent_pressed: mix(accent, three(&t.surfaces.panel), 0.25),
-        success: c(&t.semantic.success),
-        warning: c(&t.semantic.warning),
-        error: c(&t.semantic.error),
-        info: rgb(accent),
-        border: c(&t.widgets.border_light),
-        track: c(&t.surfaces.faint),
-        thumb: c(&t.text.primary),
-        progress_fill: rgb(accent),
-        toggle_on: rgb(accent),
-        toggle_off: c(&t.widgets.border_light),
-        scrollbar: c(&t.panels.tree_line),
-        tooltip_bg: c(&t.surfaces.popup),
-        title_bar: c(&t.surfaces.extreme),
-        ..base
-    }
 }
 
 pub(crate) fn plugin(app: &mut App) {
