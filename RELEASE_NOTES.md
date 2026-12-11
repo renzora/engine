@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 10:59
+- fix(ui): `on_press="{prop}"` inside a component sends the event its caller names
+
 ## 2026-12-11 10:56
 - fix(ui): an imported component is named after its file in the hierarchy instead of the markup in its slot
 

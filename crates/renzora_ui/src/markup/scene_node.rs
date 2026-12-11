@@ -900,7 +900,7 @@ font_size = "40"
         std::fs::create_dir_all(dir.join("ui")).unwrap();
         std::fs::write(
             dir.join("ui/card.html"),
-            r#"<template><property name="glyph">star</property><node padding="4px"><icon name="{glyph}" size="20" /><slot /></node></template>"#,
+            r#"<template><property name="glyph">star</property><property name="act">none</property><node padding="4px"><icon name="{glyph}" size="20" /><button on_press="{act}" /><slot /></node></template>"#,
         )
         .unwrap();
         let mut app = App::new();
@@ -918,7 +918,7 @@ font_size = "40"
             app.world_mut(),
             canvas,
             None,
-            r#"<node template="ui/card.html" glyph="crown"><text>inside</text></node>"#,
+            r#"<node template="ui/card.html" glyph="crown" act="claim"><text>inside</text></node>"#,
         )
         .unwrap();
         let card = tops[0];
@@ -943,6 +943,9 @@ font_size = "40"
         let mut icons = world.query::<&crate::icons::Icon>();
         let names: Vec<String> = icons.iter(world).map(|i| i.name.clone()).collect();
         assert_eq!(names, ["crown"], "the icon's name is the property's value");
+        let mut presses = world.query::<&crate::markup::parse::OnUiPress>();
+        let sent: Vec<String> = presses.iter(world).flat_map(|p| p.0.clone()).collect();
+        assert_eq!(sent, ["claim"], "the button sends the property's event");
     }
 
     #[test]

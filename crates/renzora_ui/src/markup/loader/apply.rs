@@ -185,6 +185,7 @@ pub(super) fn apply_xnode_to(
     let mut adapter = AssetServerAdaptor { server: ctx.server };
     let mut compiled_styles: Vec<StyleAttr> = Vec::new();
     let mut compiled_name: Option<String> = None;
+    let mut compiled_actions: Vec<Action> = Vec::new();
     for tokens in &node.uncompiled {
         if let Some(attr) = compile_attr(tokens, ctx.props, &mut adapter) {
             match attr {
@@ -210,8 +211,11 @@ pub(super) fn apply_xnode_to(
                 // icon written that way in a component had no name and every
                 // use showed the fallback glyph.
                 Attribute::Name(n) => compiled_name = Some(n),
-                // Other compiled attribute kinds (Action, Tag, Id, Target,
-                // Watch, Uncompiled) aren't applied per-node here.
+                // `on_press="{action}"`: a component's button sends the event
+                // its caller names. Dropped here, the button did nothing.
+                Attribute::Action(a) => compiled_actions.push(a),
+                // Other compiled attribute kinds (Tag, Id, Target, Watch,
+                // Uncompiled) aren't applied per-node here.
                 _ => {}
             }
         }
@@ -753,7 +757,7 @@ pub(super) fn apply_xnode_to(
     // `interactions.rs` then watches `Changed<UiInteraction>` on these entities
     // and forwards the names into `renzora::ScriptUiInbox` so every script's
     // `on_ui(name, args, entity)` Lua hook fires.
-    for action in &node.event_listener {
+    for action in node.event_listener.iter().chain(&compiled_actions) {
         match action {
             Action::OnPress(fns) => {
                 ec.insert(OnUiPress(fns.clone()));
