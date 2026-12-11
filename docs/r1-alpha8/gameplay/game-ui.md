@@ -54,7 +54,7 @@ Give a tag a `name="..."` and the box gets that name, which is how a script find
 
 Text takes the usual HTML character references: `Click &amp; drag`, `&lt;`, `&gt;`, `&quot;`, `&nbsp;`, or a number such as `&#9829;`. A plain `&` works too.
 
-`padding`, `margin`, `border` and `border_radius` take one, two or four values, as in CSS: `padding="4px 12px"` is 4px top and bottom and 12px left and right, and four values go `top right bottom left`.
+`padding`, `margin`, `border` and `border_radius` take one, two or four values, as in CSS: `padding="4px 12px"` is 4px top and bottom and 12px left and right, and four values go `top right bottom left`. For `border_radius` the four are corners, `top-left top-right bottom-right bottom-left`, so `border_radius="12px 12px 0px 0px"` rounds only the top of a card; its children are clipped to the same corners.
 
 ### Hover and press styles
 

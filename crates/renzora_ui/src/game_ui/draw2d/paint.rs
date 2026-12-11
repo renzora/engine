@@ -248,7 +248,9 @@ impl ClipMask {
             return None;
         }
         let rect = world_rect(world, look.computed.padding_box());
-        if let Some((shape, placed)) = paint.filter(|(s, _)| s.kind != Shape2dKind::Rectangle) {
+        // Uneven corners have no one radius to cut with, so they clip by the
+        // paint's outline, as a shaped box does.
+        if let Some((shape, placed)) = paint.filter(|(s, _)| s.kind != Shape2dKind::Rectangle || s.corners.is_some()) {
             let outline = shape.outline().iter().map(|p| placed.transform_point(p.extend(0.0)).truncate()).collect();
             return Some(Self { rect, radius: 0.0, outline: Some(std::sync::Arc::new(outline)) });
         }
@@ -1049,7 +1051,7 @@ fn box_wants(
         let uniform = look.own_shape.is_some()
             || (widths.iter().all(|w| (w - widths[0]).abs() < 0.01) && colours.iter().all(|c| *c == colours[0]));
 
-        let mut paint = Shape2d { kind: Shape2dKind::Rectangle, size, corner_radius: radius, ..default() };
+        let mut paint = box_rect(computed, size);
         paint.color = srgba(look.background.map(|b| b.0).unwrap_or(Color::NONE));
         // Glass is drawn by the paint, so a glass box with no colour of its
         // own still has one.
@@ -1110,7 +1112,7 @@ fn box_wants(
         if let Some(image) = look.image {
             let tint = srgba(image.color);
             if tint[3] > 0.0 {
-                let mut picture = Shape2d { kind: Shape2dKind::Rectangle, size, corner_radius: radius, ..default() };
+                let mut picture = box_rect(computed, size);
                 picture.color = tint;
                 // `None` while a picture that needs its size to place is
                 // still loading: drawn whole for a frame, a sprite sheet would
@@ -1128,7 +1130,7 @@ fn box_wants(
 
         if let Some(view) = camera_view {
             // The whole picture, untinted, in the box's corners.
-            let mut picture = Shape2d { kind: Shape2dKind::Rectangle, size, corner_radius: radius, ..default() };
+            let mut picture = box_rect(computed, size);
             picture.color = [1.0; 4];
             stretch_image(&mut picture, size);
             shaped(&mut picture, size);
@@ -1146,6 +1148,7 @@ fn box_wants(
                 kind: Shape2dKind::Rectangle,
                 size: size + Vec2::splat(grow * 2.0),
                 corner_radius: if radius > 0.0 { radius + grow } else { 0.0 },
+                corners: corners(computed, grow),
                 ..default()
             };
             ring.color = [0.0; 4];
@@ -1337,6 +1340,30 @@ fn place_image(
 fn corner_radius(computed: &ComputedNode) -> f32 {
     let r = computed.border_radius;
     r.top_left.x.max(r.top_right.x).max(r.bottom_right.x).max(r.bottom_left.x).max(0.0)
+}
+
+/// The box's corners, each its own (`border_radius="12px 12px 0 0"`), as
+/// [`Shape2d::corners`] takes them; `None` when all four are the same, which
+/// [`corner_radius`] already says.
+fn corners(computed: &ComputedNode, grow: f32) -> Option<Vec4> {
+    let r = computed.border_radius;
+    let each = Vec4::new(r.top_left.x, r.top_right.x, r.bottom_right.x, r.bottom_left.x).max(Vec4::ZERO);
+    if each.max_element() - each.min_element() < 0.01 {
+        return None;
+    }
+    // A grown ring keeps a square corner square, as CSS draws an outline.
+    Some(Vec4::select(each.cmpgt(Vec4::ZERO), each + Vec4::splat(grow), Vec4::ZERO))
+}
+
+/// A rectangle with the box's corners.
+fn box_rect(computed: &ComputedNode, size: Vec2) -> Shape2d {
+    Shape2d {
+        kind: Shape2dKind::Rectangle,
+        size,
+        corner_radius: corner_radius(computed),
+        corners: corners(computed, 0.0),
+        ..default()
+    }
 }
 
 fn srgba(c: Color) -> [f32; 4] {
@@ -1765,6 +1792,20 @@ mod tests {
         let world = Affine2::from_scale_angle_translation(Vec2::splat(0.5), 0.0, Vec2::new(10.0, 10.0));
         let t = world_transform(world, Vec2::ZERO, 0.0);
         assert!((t.scale.x - 0.5).abs() < 1e-5 && (t.scale.y - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn uneven_corners_are_kept_each_and_an_outline_grows_only_the_round_ones() {
+        let mut computed = ComputedNode::default();
+        computed.border_radius.top_left = Vec2::splat(12.0);
+        computed.border_radius.top_right = Vec2::splat(12.0);
+        assert_eq!(corners(&computed, 0.0), Some(Vec4::new(12.0, 12.0, 0.0, 0.0)));
+        assert_eq!(corners(&computed, 2.0), Some(Vec4::new(14.0, 14.0, 0.0, 0.0)));
+        // All four alike is one radius, and no `corners`.
+        computed.border_radius.bottom_right = Vec2::splat(12.0);
+        computed.border_radius.bottom_left = Vec2::splat(12.0);
+        assert_eq!(corners(&computed, 0.0), None);
+        assert_eq!(box_rect(&computed, Vec2::splat(50.0)).corner_radius, 12.0);
     }
 
     #[test]

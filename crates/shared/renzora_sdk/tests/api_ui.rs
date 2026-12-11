@@ -63,6 +63,11 @@ mod paint {
         slot
     }
 
+    /// A tab: rounded along its top, square where it meets the panel.
+    fn tab() -> Shape2d {
+        Shape2d { corners: Some(Vec4::new(10.0, 10.0, 0.0, 0.0)), ..Shape2d::rect(Vec2::new(120.0, 36.0)) }
+    }
+
     fn glowing_button() -> Shape2d {
         let mut shape = Shape2d::rect(Vec2::new(270.0, 70.0));
         shape.corner_radius = 12.0;

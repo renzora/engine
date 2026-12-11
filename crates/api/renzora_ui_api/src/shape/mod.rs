@@ -119,6 +119,12 @@ pub struct Shape2d {
     /// corner rounds as far as its two edges allow.
     #[reflect(default)]
     pub corner_radius: f32,
+    /// A rectangle's corners rounded each its own way, in world units: top
+    /// left, top right, bottom right, bottom left (`x, y, z, w`), as CSS
+    /// lists them. Set, it takes the place of `corner_radius` on a rectangle,
+    /// for a card rounded only along its top or a tab. Other kinds ignore it.
+    #[reflect(default)]
+    pub corners: Option<Vec4>,
     /// How far in a star's notches go, from 0 (a spike to the middle) to 1
     /// (no notch at all).
     #[reflect(default = "default_star_depth")]
@@ -205,6 +211,7 @@ impl Default for Shape2d {
             points: Vec::new(),
             curves: Vec::new(),
             corner_radius: 0.0,
+            corners: None,
             star_depth: default_star_depth(),
             skew: default_skew(),
             chamfer: default_chamfer(),
@@ -242,7 +249,7 @@ impl Shape2d {
     /// kind.
     pub fn to_polygon(&self) -> Self {
         // The rounded corners are in the outline now, as points.
-        Self { kind: Shape2dKind::Polygon, points: self.outline(), curves: Vec::new(), corner_radius: 0.0, ..self.clone() }
+        Self { kind: Shape2dKind::Polygon, points: self.outline(), curves: Vec::new(), corner_radius: 0.0, corners: None, ..self.clone() }
     }
 
     /// Every shadow that is switched on, the main one first, at most

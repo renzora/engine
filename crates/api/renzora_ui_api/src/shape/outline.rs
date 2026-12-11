@@ -127,10 +127,14 @@ impl Shape2d {
         let mut points = match self.kind {
             Shape2dKind::Rectangle => {
                 let h = self.size * 0.5;
-                round_corners(
-                    vec![Vec2::new(-h.x, -h.y), Vec2::new(h.x, -h.y), Vec2::new(h.x, h.y), Vec2::new(-h.x, h.y)],
-                    self.corner_radius,
-                )
+                // Bottom left, bottom right, top right, top left: y is up.
+                let points =
+                    vec![Vec2::new(-h.x, -h.y), Vec2::new(h.x, -h.y), Vec2::new(h.x, h.y), Vec2::new(-h.x, h.y)];
+                match self.corners {
+                    // `corners` is top left, top right, bottom right, bottom left.
+                    Some(c) => round_each_corner(points, &[c.w, c.z, c.y, c.x]),
+                    None => round_corners(points, self.corner_radius),
+                }
             }
             Shape2dKind::Ellipse => ring(self.size, ellipse_segments(self.size), 0.0),
             Shape2dKind::RegularPolygon => {
@@ -166,18 +170,28 @@ impl Shape2d {
 /// half of the shorter edge allows, so turning the radius up past the shape's
 /// size gives a capsule or a circle rather than loops.
 pub fn round_corners(points: Vec<Vec2>, radius: f32) -> Vec<Vec2> {
+    let radii = vec![radius; points.len()];
+    round_each_corner(points, &radii)
+}
+
+/// [`round_corners`] with a radius of its own at each point, `radii[i]` at
+/// `points[i]`: a card rounded only along its top, a tab, a speech bubble's
+/// square corner. A point with no radius stays sharp.
+pub fn round_each_corner(points: Vec<Vec2>, radii: &[f32]) -> Vec<Vec2> {
     let n = points.len();
-    if radius <= 0.0 || n < 3 {
+    if n < 3 || radii.iter().all(|r| *r <= 0.0) {
         return points;
     }
     let mut out = Vec::with_capacity(n * 8);
     for i in 0..n {
         let (prev, cur, next) = (points[(i + n - 1) % n], points[i], points[(i + 1) % n]);
+        let radius = radii.get(i).copied().unwrap_or(0.0);
         let (to_prev, to_next) = (prev - cur, next - cur);
         let (a, c) = (to_prev.normalize_or_zero(), to_next.normalize_or_zero());
         // Half the angle between the two edges at the corner.
         let half = a.dot(c).clamp(-1.0, 1.0).acos() * 0.5;
-        if a == Vec2::ZERO || c == Vec2::ZERO || half < 1e-3 || half > std::f32::consts::FRAC_PI_2 - 1e-3 {
+        if radius <= 0.0
+            || a == Vec2::ZERO || c == Vec2::ZERO || half < 1e-3 || half > std::f32::consts::FRAC_PI_2 - 1e-3 {
             // A point with no corner to round (straight on, or doubled back).
             out.push(cur);
             continue;
@@ -355,6 +369,23 @@ mod tests {
         // Past the shape's size it becomes a circle, not a tangle.
         let circle = Shape2d { size: Vec2::splat(10.0), corner_radius: 100.0, ..default() }.outline();
         assert!(circle.iter().all(|p| (p.length() - 5.0).abs() < 0.05), "{:?}", circle.iter().map(|p| p.length()).collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn each_corner_rounds_on_its_own_in_css_order() {
+        // Rounded along the top only (top left, top right), y up.
+        let tab = Shape2d { size: Vec2::splat(10.0), corners: Some(Vec4::new(3.0, 3.0, 0.0, 0.0)), ..default() };
+        let outline = tab.outline();
+        assert!(!contains(&outline, Vec2::new(-4.9, 4.9)) && !contains(&outline, Vec2::new(4.9, 4.9)));
+        // The bottom corners are still there, exactly.
+        assert!(outline.contains(&Vec2::new(-5.0, -5.0)) && outline.contains(&Vec2::new(5.0, -5.0)));
+        // Only the top right.
+        let one = Shape2d { size: Vec2::splat(10.0), corners: Some(Vec4::new(0.0, 3.0, 0.0, 0.0)), ..default() };
+        let outline = one.outline();
+        assert!(outline.contains(&Vec2::new(-5.0, 5.0)) && !contains(&outline, Vec2::new(4.9, 4.9)));
+        // `corners` wins over `corner_radius`.
+        let both = Shape2d { corner_radius: 3.0, ..one };
+        assert!(both.outline().contains(&Vec2::new(-5.0, 5.0)));
     }
 
     #[test]

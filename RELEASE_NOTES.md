@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 12:48
+- feat(ui): game UI draws each corner of a four-value `border_radius` on its own, and Shape 2D rectangles take per-corner `corners`
+
 ## 2026-12-11 12:43
 - feat(ui): `shadow="inset ..."` casts a shadow inside a box, and Shape 2D's shadow has an Inset toggle
 

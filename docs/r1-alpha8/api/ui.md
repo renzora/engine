@@ -61,6 +61,7 @@ Every kind but `Polygon` is sized by `size`, in world units. The kind's own sett
 | `arc_inner` | `Arc` | How far it is hollowed out, as a share of the radius: 0 is a pie slice. A band stops just short of a whole turn; a whole ring is an `Ellipse` with only a stroke |
 | `angle` | `RegularPolygon`, `Star` | Turns the outline inside its size: 30 lays a hexagon flat |
 | `corner_radius` | all but `Ellipse`, `Arc` and `Polygon` | Rounds every corner |
+| `corners` | `Rectangle` | `Some(Vec4)` rounds each corner its own way, top left, top right, bottom right, bottom left, in place of `corner_radius`: a card rounded only along its top, a tab |
 | `points`, `curves` | `Polygon` | The outline, and how it bends at each point |
 
 `Shape2d::rect(size)` and `Shape2d::polygon(points)` build the two commonest shapes, and `Shape2d::default()` is a 100 by 100 white square.
