@@ -477,10 +477,10 @@ fn inline_line(
                 .spawn((TextSpan::new(s), ui_font(&fonts.ui, size), TextColor(rgb(base))))
                 .id(),
             Seg::Bold(s) => commands
-                .spawn((TextSpan::new(s), ui_font(&fonts.ui, size), TextColor(rgb(text_primary()))))
+                .spawn((TextSpan::new(s), bold(ui_font(&fonts.ui, size)), TextColor(rgb(text_primary()))))
                 .id(),
             Seg::Italic(s) => commands
-                .spawn((TextSpan::new(s), ui_font(&fonts.ui, size), TextColor(rgb(italic_color(base)))))
+                .spawn((TextSpan::new(s), italic(ui_font(&fonts.ui, size)), TextColor(rgb(italic_color(base)))))
                 .id(),
             Seg::Code(s) => commands
                 .spawn((TextSpan::new(s), ui_font(&fonts.mono, size - 1.0), TextColor(rgb(C_INLINE_CODE))))
@@ -506,20 +506,17 @@ fn flow_entities(
     base: (u8, u8, u8),
 ) -> Vec<Entity> {
     let mut out = Vec::new();
-    let words = |commands: &mut Commands, s: &str, color: (u8, u8, u8), out: &mut Vec<Entity>| {
+    let words = |commands: &mut Commands, s: &str, font: TextFont, color: (u8, u8, u8), out: &mut Vec<Entity>| {
         for w in s.split_whitespace() {
-            out.push(
-                commands
-                    .spawn((Text::new(w), ui_font(&fonts.ui, size), TextColor(rgb(color))))
-                    .id(),
-            );
+            out.push(commands.spawn((Text::new(w), font.clone(), TextColor(rgb(color)))).id());
         }
     };
+    let plain = ui_font(&fonts.ui, size);
     for seg in segs {
         match seg {
-            Seg::Normal(s) => words(commands, &s, base, &mut out),
-            Seg::Bold(s) => words(commands, &s, text_primary(), &mut out),
-            Seg::Italic(s) => words(commands, &s, italic_color(base), &mut out),
+            Seg::Normal(s) => words(commands, &s, plain.clone(), base, &mut out),
+            Seg::Bold(s) => words(commands, &s, bold(plain.clone()), text_primary(), &mut out),
+            Seg::Italic(s) => words(commands, &s, italic(plain.clone()), italic_color(base), &mut out),
             Seg::Code(s) => out.push(
                 commands
                     .spawn((Text::new(s), ui_font(&fonts.mono, size - 1.0), TextColor(rgb(C_INLINE_CODE))))
@@ -539,6 +536,19 @@ fn flow_entities(
         }
     }
     out
+}
+
+/// `**bold**` text: the font's bold face. The spans were once told apart by
+/// colour alone, so bold read as the same weight as the text around it.
+fn bold(mut font: TextFont) -> TextFont {
+    font.weight = bevy::text::FontWeight::BOLD;
+    font
+}
+
+/// `*italic*` text: the font's italic face, tinted as before.
+fn italic(mut font: TextFont) -> TextFont {
+    font.style = bevy::text::FontStyle::Italic;
+    font
 }
 
 /// Italic tint — the base color nudged toward the accent.

@@ -47,7 +47,9 @@ fn update_pivot_label(
 ) {
     let Some(marker) = marker else { return };
     // Where the pivot is on screen, in window logical pixels.
-    let spot = viewport.as_ref().filter(|_| marker.opacity > 0.0).and_then(|vp| {
+    // Not while another tab covers the viewport: its rect is then the last one
+    // it had, and the label stayed there, floating over the Game panel.
+    let spot = viewport.as_ref().filter(|vp| marker.opacity > 0.0 && vp.docked).and_then(|vp| {
         let (cam, at) = camera.single().ok()?;
         let in_target = cam.world_to_viewport(at, marker.position).ok()?;
         let size = vp.current_size.as_vec2();

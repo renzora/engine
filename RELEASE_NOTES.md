@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 10:07
+- fix(ui): markdown `**bold**` text is drawn bold and `*italic*` text italic, not just in another colour
+- fix(editor): the pivot distance label no longer floats over a panel covering the viewport
+
 ## 2026-12-11 10:04
 - fix(ui): a box hidden by its `show` condition no longer flashes its text in the corner for a frame
 
