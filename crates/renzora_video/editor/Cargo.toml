@@ -7,6 +7,9 @@ description = "Editor-only half of renzora_video: the Video Player inspector car
 [dependencies]
 renzora_editor_api = { path = "../../api/renzora_editor_api" }
 renzora_video_api = { path = "../../api/renzora_video_api" }
+# The Bus dropdown lists the project's mixer board.
+renzora_audio_api = { path = "../../api/renzora_audio_api" }
+renzora_project_api = { path = "../../api/renzora_project_api" }
 bevy = { workspace = true }
 
 [lints]

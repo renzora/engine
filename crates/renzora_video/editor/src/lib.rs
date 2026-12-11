@@ -24,6 +24,25 @@ fn status(world: &World, entity: Entity) -> String {
     }
 }
 
+/// The buses the video's sound can play on: the project's mixer board, by
+/// routing key (what `VideoPlayer::bus` holds, not the display name). A bus
+/// the player names that the board no longer has (deleted, or typed by a
+/// script) is listed too, so the dropdown shows what is set instead of
+/// pretending it is Master.
+fn bus_choices(world: &World, entity: Entity) -> Vec<String> {
+    let board = world
+        .get_resource::<renzora_project_api::CurrentProject>()
+        .map(|p| renzora_audio_api::settings::effective(&p.config.audio))
+        .unwrap_or_else(renzora_audio_api::settings::default_config);
+    let mut keys: Vec<String> = board.buses.iter().map(|b| b.key.clone()).collect();
+    if let Some(p) = world.get::<VideoPlayer>(entity) {
+        if !keys.contains(&p.bus) {
+            keys.push(p.bus.clone());
+        }
+    }
+    keys
+}
+
 fn inspector_entry() -> InspectorEntry {
     InspectorEntry {
         type_id: "video_player",
@@ -72,9 +91,26 @@ fn inspector_entry() -> InspectorEntry {
             FieldDef::group(
                 "Sound",
                 vec![
-                    // The bus's key, as the mixer shows it. Empty plays the
-                    // sound nowhere.
-                    string_field!("Bus", VideoPlayer, bus),
+                    FieldDef {
+                        name: "Bus",
+                        field_type: FieldType::DynamicEnum { options: |world, entity| bus_choices(world, entity) },
+                        get_fn: |world, entity| {
+                            let bus = world.get::<VideoPlayer>(entity)?.bus.clone();
+                            let at = bus_choices(world, entity).iter().position(|b| *b == bus).unwrap_or(0);
+                            Some(FieldValue::Float(at as f32))
+                        },
+                        set_fn: |world, entity, value| {
+                            let FieldValue::Float(at) = value else { return };
+                            let Some(bus) = bus_choices(world, entity).get(at.max(0.0) as usize).cloned() else {
+                                return;
+                            };
+                            if let Some(mut p) = world.get_mut::<VideoPlayer>(entity) {
+                                if p.bus != bus {
+                                    p.bus = bus;
+                                }
+                            }
+                        },
+                    },
                     float_field!("Volume", VideoPlayer, volume, 0.01, 0.0, 4.0),
                     bool_field!("Muted", VideoPlayer, muted),
                 ],
@@ -110,5 +146,16 @@ mod tests {
         assert_eq!(status(&world, e), "a.mp4 was not found");
         world.entity_mut(e).insert(VideoFrame { size: UVec2::new(640, 360), time: 1.25, ..default() });
         assert_eq!(status(&world, e), "1.2s, 640x360");
+    }
+
+    #[test]
+    fn the_bus_dropdown_lists_the_board_and_keeps_a_bus_it_does_not_have() {
+        let mut world = World::new();
+        let e = world.spawn(VideoPlayer::default()).id();
+        // No project: the default board, which has Master.
+        let buses = bus_choices(&world, e);
+        assert!(buses.contains(&"Master".to_string()) && buses.contains(&"Music".to_string()), "{buses:?}");
+        world.get_mut::<VideoPlayer>(e).unwrap().bus = "Radio".into();
+        assert_eq!(bus_choices(&world, e).last().map(String::as_str), Some("Radio"));
     }
 }

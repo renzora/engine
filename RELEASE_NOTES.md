@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 19:30
+- feat(editor): the Video Player's Bus is a dropdown of the project's mixer buses
+
 ## 2026-12-11 19:24
 - fix(video): a video on a blockout plane shows once across instead of repeating with the plane's size
 
