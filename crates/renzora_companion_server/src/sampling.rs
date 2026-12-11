@@ -250,7 +250,11 @@ pub(crate) fn summary(capture: &Capture, frames: &[&ProfileFrame], limit: usize)
                 "sampled_ms_per_frame": ms(*total, n),
                 "running_percent": (running as f64 / (*total).max(1) as f64 * 1000.0).round() / 10.0,
                 "functions": function_rows(&own, PER_SYSTEM),
-                "waiting": waits.iter().map(|(k, ns)| json!({"on": k, "ms_per_frame": ms(*ns, n)})).collect::<Vec<_>>(),
+                "waiting": waits
+                    .iter()
+                    .take(PER_SYSTEM)
+                    .map(|(k, ns)| json!({"on": k, "ms_per_frame": ms(*ns, n)}))
+                    .collect::<Vec<_>>(),
             })
         })
         .collect();
@@ -285,7 +289,11 @@ pub(crate) fn summary(capture: &Capture, frames: &[&ProfileFrame], limit: usize)
                 json!({
                     "thread": capture.thread_name(*thread),
                     "waiting_ms_per_frame": ms(total, n),
-                    "on": waiting.iter().map(|(k, ns)| json!({"on": k, "ms_per_frame": ms(*ns, n)})).collect::<Vec<_>>(),
+                    "on": waiting
+                        .iter()
+                        .take(PER_SYSTEM)
+                        .map(|(k, ns)| json!({"on": k, "ms_per_frame": ms(*ns, n)}))
+                        .collect::<Vec<_>>(),
                 }),
             ));
         }
@@ -322,8 +330,12 @@ pub(crate) fn summary(capture: &Capture, frames: &[&ProfileFrame], limit: usize)
         }).collect::<Vec<_>>(),
         "functions_inclusive": function_rows(&inclusive, limit),
         "systems": systems,
-        "outside_systems": outside.into_iter().map(|o| o.1).collect::<Vec<_>>(),
-        "waiting": waits.into_iter().map(|w| w.1).collect::<Vec<_>>(),
+        // Every list here follows `limit`. These two listed every thread the
+        // process had, each with twenty function rows, which made a summary
+        // asked for fifteen rows 160 KB: more than a tool reply can carry, so
+        // the answer arrived as a file instead of an answer.
+        "outside_systems": outside.into_iter().take(limit).map(|o| o.1).collect::<Vec<_>>(),
+        "waiting": waits.into_iter().take(limit).map(|w| w.1).collect::<Vec<_>>(),
         "locks": locks,
         "note": "From call stacks sampled 250 times a second by default, each counting for the time since its thread's previous one. functions is where running threads were, by self time (the innermost frame) with the inclusive time beside it. systems says what ran inside each system and what it waited on. outside_systems is CPU spent in no system: callers lists every function on those stacks, so the executor, the event loop or the render handoff shows by name. waiting is time a thread did not run, by what its stack was blocked in; locks is the lock waits, by the function that took the lock. A build without debug info names only exported functions; the rest read as unnamed with their offset.",
     }))
@@ -476,6 +488,30 @@ mod tests {
 
     fn span(name: u32, start_ns: u64, end_ns: u64, depth: u16) -> Span {
         Span { thread: 0, name, start_ns, end_ns, depth }
+    }
+
+    /// The per-thread lists keep to `limit` like every other list: a process
+    /// has dozens of threads, and listing them all made a summary too large
+    /// to come back as an answer.
+    #[test]
+    fn per_thread_lists_follow_the_limit() {
+        let mut capture = capture();
+        let mut samples = Vec::new();
+        for thread in 0..5 {
+            for i in 0..4u64 {
+                let at_ns = i * 2_000_000;
+                samples.push(Sample { thread, at_ns, stack: 2, pc: 0, running: true });
+                samples.push(Sample { thread, at_ns: at_ns + 1_000_000, stack: 1, pc: 0, running: false });
+            }
+        }
+        capture.receive(
+            GamePacket::Frame(ProfileFrame { index: 0, start_ns: 0, end_ns: 10_000_000, samples, ..Default::default() }),
+            false,
+        );
+        let frames: Vec<&ProfileFrame> = capture.frames.iter().collect();
+        let s = summary(&capture, &frames, 2).unwrap();
+        assert_eq!(s["outside_systems"].as_array().unwrap().len(), 2);
+        assert_eq!(s["waiting"].as_array().unwrap().len(), 2);
     }
 
     #[test]

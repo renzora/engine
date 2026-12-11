@@ -209,6 +209,19 @@ pub(super) fn apply_xnode_to(
         }
     }
 
+    // `<badge>New</badge>`, `<markdown># Title</markdown>`: text written inside
+    // a widget tag is its `text`, the way anyone who has written HTML expects.
+    // Widgets read only the attribute, so the text inside was dropped without
+    // a word and the badge, chip, alert or card came out empty. The attribute
+    // still wins when both are written.
+    if element_kind(node).is_some_and(|k| !k.takes_children()) && !defs.contains_key("text") {
+        let inner = template.content.get(node.content_id).map(|raw| dedent(raw)).unwrap_or_default();
+        let inner = substitute_text(&inner, ctx.props);
+        if !inner.is_empty() {
+            defs.insert("text".to_string(), inner);
+        }
+    }
+
     // Design tokens (see `tokens.rs`): `$name` values, and the attribute sets
     // `class` and `text_style` name. The parser could not read a `$accent` as
     // a colour, so every such attribute is in `defs`; resolved here, each goes
@@ -957,6 +970,47 @@ pub(super) fn apply_xnode_to(
         if let Some(c) = font_color {
             ec.insert(TextColor(c));
         }
+    }
+}
+
+/// The text inside a widget tag, without the indentation the template gave it.
+///
+/// Text written inside `<markdown>` or `<code_block>` is usually indented to
+/// line up with the markup around it. Kept as written, every line would start
+/// with the same run of spaces, which markdown reads as a code block and a
+/// code block shows as a margin, so the indent all lines share is removed and
+/// the blank lines around it dropped.
+pub(crate) fn dedent(raw: &str) -> String {
+    let lines: Vec<&str> = raw.lines().collect();
+    let first = lines.iter().position(|l| !l.trim().is_empty());
+    let last = lines.iter().rposition(|l| !l.trim().is_empty());
+    let (Some(first), Some(last)) = (first, last) else {
+        return String::new();
+    };
+    let body = &lines[first..=last];
+    let indent = body
+        .iter()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| l.len() - l.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    body.iter()
+        // `get`, not slicing: a line indented with a wider space character
+        // than the others would put the cut inside a character.
+        .map(|l| l.get(indent..).map_or(l.trim(), str::trim_end))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[cfg(test)]
+mod dedent_tests {
+    use super::dedent;
+
+    #[test]
+    fn inner_text_loses_its_shared_indent_and_blank_edges() {
+        assert_eq!(dedent("New"), "New");
+        assert_eq!(dedent("\n    # Title\n\n    Body text\n      indented\n  "), "# Title\n\nBody text\n  indented");
+        assert_eq!(dedent("   \n  "), "");
     }
 }
 

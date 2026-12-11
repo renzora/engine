@@ -314,6 +314,10 @@ If the file cannot be loaded (a wrong path, or markup that does not parse), the 
 
 Besides the tags above, every widget in the **UI Widgets** palette can be written as a tag: `<dropdown>`, `<slider>`, `<switch>`, `<checkbox>`, `<toggle>`, `<tabs>`, `<progress>` and so on. A switch, checkbox or toggle starts on with `on="true"`, `checked="true"` or `value="true"`.
 
+Text written inside a widget tag is its text, so `<badge>New</badge>`, `<chip>Fire</chip>` and `<card>Twelve items</card>` work as they read. `<markdown>` and `<code_block>` take several lines this way, and the indent the lines share is removed. A `text="..."` attribute does the same and wins when both are written.
+
+The choice widgets (`<dropdown>`, `<segmented>`, `<radio>`) and the list widgets (`<list_group>`, `<multi_select>`, `<breadcrumb>`, `<hamburger>`) all take their entries as a comma-separated list in `options="..."`. The list widgets also read `items="..."`.
+
 ## Showing live values
 
 Put a value inside double braces and the text re-reads it every frame:

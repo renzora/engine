@@ -223,7 +223,7 @@ pub(super) fn build(
             Built::filling(tags_input(commands, fonts, &refs(&tags)))
         }
         ElementKind::MultiSelect => {
-            let items = a.list("items");
+            let items = a.items();
             let on: Vec<bool> = {
                 let picked = a.list("selected");
                 items.iter().map(|i| picked.contains(i)).collect()
@@ -231,14 +231,14 @@ pub(super) fn build(
             Built::fixed(multi_select(commands, ui, &refs(&items), &on))
         }
         ElementKind::ListGroup => {
-            let items = a.list("items");
+            let items = a.items();
             Built::fixed(list_group(commands, ui, &refs(&items), a.count("active", 0)))
         }
         ElementKind::Pagination => {
             Built::fixed(pagination(commands, ui, a.count("pages", 5), a.count("active", 0)))
         }
         ElementKind::Hamburger => {
-            let items = a.list("items");
+            let items = a.items();
             Built::fixed(hamburger(commands, fonts, &refs(&items)))
         }
         ElementKind::IconButton => Built::fixed(icon_button(commands, fonts, a.text("icon"))),
@@ -277,7 +277,7 @@ pub(super) fn build(
             Built::filling(input_group(commands, ui, a.text("addon"), a.text("placeholder")))
         }
         ElementKind::Breadcrumb => {
-            let items = a.list("items");
+            let items = a.items();
             Built::fixed(breadcrumb(commands, fonts, &refs(&items)))
         }
         ElementKind::Navbar => {

@@ -256,6 +256,15 @@ impl Attrs {
             .map(|v| v.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect())
             .unwrap_or_default()
     }
+    /// The entries of a list widget (`list_group`, `multi_select`, `hamburger`).
+    ///
+    /// These read `items`, but the choice widgets beside them in the palette
+    /// (`dropdown`, `segmented`, `radio`) read `options`, so writing the word
+    /// the other widgets taught you gave an empty list. Either is accepted;
+    /// `items` wins when both are written.
+    fn items(&self) -> Vec<String> {
+        if self.has("items") { self.list("items") } else { self.list("options") }
+    }
     /// A comma-separated list of numbers.
     fn numbers(&self, key: &str) -> Vec<f32> {
         self.list(key).iter().filter_map(|v| v.parse().ok()).collect()

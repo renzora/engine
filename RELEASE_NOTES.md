@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 00:32
+- fix(ui): text written inside a widget tag, such as `<badge>New</badge>`, now shows on the widget
+- fix(ui): list widgets accept their entries as `options`, like the choice widgets
+- fix(ui): text on a mesh-mode world canvas no longer rebuilds its glyphs every frame
+- fix(profiler): a profiler summary keeps its per-thread lists to the requested limit
+
 ## 2026-12-11 00:10
 - fix(ui): UI particle effects on a mesh-mode world canvas sit on their own element instead of floating in front of the panel
 

@@ -137,18 +137,30 @@ fn build_sign_text(
         in_3d.sort_bias.to_bits().hash(&mut hasher);
         in_3d.lit.hash(&mut hasher);
         clip.map(|c| [c.min, c.max].map(|v| v.to_array().map(f32::to_bits))).hash(&mut hasher);
-        built.clear();
-        let mut ready = true;
+        // Hashed in a pass of its own, before any geometry is made. Building
+        // the glyph quads alongside the hash made every text on every sign
+        // rebuild its vertex lists each frame only to throw them away when
+        // the hash matched, which was nearly always: 1,400 allocations a
+        // frame for one sign of widgets.
         glyph_passes(item, own_colour, |e| colours.get(e).ok().map(|c| c.0), |pass, colour_of| {
             pass.shift.to_array().map(f32::to_bits).hash(&mut hasher);
             for glyph in pass.glyphs {
-                let colour = colour_of(glyph);
-                hash_glyph(&mut hasher, glyph, colour);
-                ready &= add_glyph(&mut built, &images, pass.shift, pass.nudge, glyph, colour, clip);
+                hash_glyph(&mut hasher, glyph, colour_of(glyph));
             }
         });
         let hash = hasher.finish();
-        if !ready || last.is_some_and(|l| l.0 == hash) {
+        if last.is_some_and(|l| l.0 == hash) {
+            continue;
+        }
+        built.clear();
+        let mut ready = true;
+        glyph_passes(item, own_colour, |e| colours.get(e).ok().map(|c| c.0), |pass, colour_of| {
+            for glyph in pass.glyphs {
+                let colour = colour_of(glyph);
+                ready &= add_glyph(&mut built, &images, pass.shift, pass.nudge, glyph, colour, clip);
+            }
+        });
+        if !ready {
             // An atlas not loaded yet: tried again next frame.
             continue;
         }
