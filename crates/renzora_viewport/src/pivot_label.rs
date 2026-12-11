@@ -73,6 +73,9 @@ fn update_pivot_label(
                 GlobalZIndex(8500),
                 bevy::picking::Pickable::IGNORE,
                 PivotLabel,
+                // Editor chrome at the root: without this the saver took it for
+                // a scene entity and wrote it into whatever scene was open.
+                renzora_scene_api::HideInHierarchy,
                 Name::new("vp-pivot-label"),
             ));
         }
