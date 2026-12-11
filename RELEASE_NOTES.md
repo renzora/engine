@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 10:56
+- fix(ui): an imported component is named after its file in the hierarchy instead of the markup in its slot
+
 ## 2026-12-11 10:47
 - fix(ui): a scene UI element written as a component is saved with the scene and shows in the game
 - fix(ui): an icon or name written as `{prop}` inside a component takes the property's value

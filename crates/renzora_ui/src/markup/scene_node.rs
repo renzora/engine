@@ -273,6 +273,17 @@ fn import_name(markup: &UiMarkup) -> String {
     if let Some(name) = markup.get("name") {
         return name.to_string();
     }
+    // A component's text is the markup written into its slot, so it is named
+    // for the file it is made from instead: `panel`, not `<node flex_dir`.
+    // The build used to overwrite this name, which hid the problem until
+    // component hosts started keeping theirs.
+    if let Some(template) = markup.get("template") {
+        let file = template.rsplit(['/', '\\']).next().unwrap_or(template);
+        let stem = file.split('.').next().unwrap_or(file);
+        if !stem.is_empty() {
+            return stem.to_string();
+        }
+    }
     let text = markup.text.trim();
     if !text.is_empty() && !text.contains("{{") {
         return text.chars().take(24).collect();
@@ -911,6 +922,11 @@ font_size = "40"
         )
         .unwrap();
         let card = tops[0];
+        assert_eq!(
+            app.world().get::<Name>(card).unwrap().as_str(),
+            "card",
+            "a component is named for its file, not the markup in its slot"
+        );
         app.world_mut().entity_mut(card).insert(Name::new("my card"));
         for _ in 0..200 {
             app.update();
