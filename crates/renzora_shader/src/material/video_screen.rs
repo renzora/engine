@@ -13,12 +13,20 @@
 //! every kind this crate puts on a mesh is taken off before the video's goes
 //! on.
 //!
-//! The screen draws unlit by default: the video's own colours, which no
-//! camera exposure or lighting changes, as a screen gives off its own light.
-//! `lit` shades it like a printed poster instead.
+//! The screen draws unlit by default: the video's own colours, whatever the
+//! scene's lights do, as a screen gives off its own light. Like anything that
+//! glows, it still goes through the camera's tonemapping and auto exposure, so
+//! in a sunlit scene it looks as dim as a real one would. `lit` shades it like
+//! a printed poster instead.
+//!
+//! The video covers the mesh's UVs once, whatever range they span: a blockout
+//! plane's UVs follow its size in metres (a 3 m plane runs 0 to 3, which drew
+//! the video three times across), and a model's screen may sit in one corner
+//! of a texture atlas. UVs that already run 0 to 1 are left as they are.
 
+use bevy::math::Affine2;
 use bevy::pbr::{MeshMaterial3d, StandardMaterial};
-use bevy::platform::collections::HashSet;
+use bevy::platform::collections::{HashMap, HashSet};
 use bevy::prelude::*;
 use renzora_material_api::{MaterialOwned, MaterialRef, MaterialResolved};
 use renzora_video_api::{VideoFrame, VideoPlayer};
@@ -58,26 +66,71 @@ fn slot_is(name: &str, mesh: Option<&Name>, file: Option<&MaterialRef>) -> bool 
         })
 }
 
+/// The transform that takes `mesh`'s UVs, whatever range they span, onto 0 to
+/// 1. `None` until the mesh has loaded.
+fn uv_fit(mesh: &Mesh) -> Option<Affine2> {
+    let Some(bevy::mesh::VertexAttributeValues::Float32x2(uvs)) = mesh.attribute(Mesh::ATTRIBUTE_UV_0) else {
+        // Nothing to fit: the texture is sampled at whatever the shader
+        // makes of no UVs, and fitting would not change that.
+        return Some(Affine2::IDENTITY);
+    };
+    let (mut min, mut max) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+    for uv in uvs {
+        min = min.min(Vec2::from(*uv));
+        max = max.max(Vec2::from(*uv));
+    }
+    let size = max - min;
+    if !(size.x > 1e-6 && size.y > 1e-6) {
+        return Some(Affine2::IDENTITY);
+    }
+    let scale = size.recip();
+    Some(Affine2::from_scale_angle_translation(scale, 0.0, -min * scale))
+}
+
 type MeshSlot<'a> = (
     Option<&'a Name>,
     Option<&'a MaterialRef>,
     Option<&'a MeshMaterial3d<StandardMaterial>>,
     Has<MaterialOwned>,
     Option<&'a VideoScreen>,
+    &'a Mesh3d,
 );
 
 #[allow(clippy::too_many_arguments)]
 fn show_videos_on_meshes(
     mut commands: Commands,
     players: Query<(Entity, &VideoPlayer, &VideoFrame)>,
-    meshes: Query<MeshSlot, With<Mesh3d>>,
+    meshes: Query<MeshSlot>,
     children: Query<&Children>,
     screens: Query<(Entity, &VideoScreen)>,
     materials: Option<ResMut<Assets<StandardMaterial>>>,
+    mesh_assets: Option<Res<Assets<Mesh>>>,
+    mut mesh_events: MessageReader<AssetEvent<Mesh>>,
     mut showing: Local<HashSet<Entity>>,
+    // The mesh each screen's UVs were last fitted to. Fitting reads every
+    // UV, so it is done again only when the mesh is another or was edited
+    // (a blockout shape rewrites its UVs when it is scaled).
+    mut fitted: Local<HashMap<Entity, AssetId<Mesh>>>,
 ) {
     let Some(mut materials) = materials else { return };
     showing.clear();
+    let edited: HashSet<AssetId<Mesh>> = mesh_events
+        .read()
+        .filter_map(|e| match e {
+            AssetEvent::Modified { id } | AssetEvent::LoadedWithDependencies { id } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    // The fit for `target`'s mesh when it needs working out again.
+    let mut refit = |target: Entity, mesh: &Mesh3d, new: bool| -> Option<Affine2> {
+        let id = mesh.0.id();
+        if !new && fitted.get(&target) == Some(&id) && !edited.contains(&id) {
+            return None;
+        }
+        let fit = uv_fit(mesh_assets.as_ref()?.get(id)?)?;
+        fitted.insert(target, id);
+        Some(fit)
+    };
     for (player_entity, player, frame) in &players {
         // The meshes this player plays on.
         let mut targets: Vec<Entity> = Vec::new();
@@ -95,19 +148,25 @@ fn show_videos_on_meshes(
             }
         }
         for target in targets {
-            let Ok((_, _, standard, owned, screen)) = meshes.get(target) else { continue };
+            let Ok((_, _, standard, owned, screen, mesh)) = meshes.get(target) else { continue };
             showing.insert(target);
             match screen {
                 Some(screen) if screen.player == player_entity => {
+                    let fit = refit(target, mesh, false);
                     // Only touched when something changed: a material written
                     // to is prepared again, every frame for a playing video.
-                    let stale = materials
-                        .get(screen.material.id())
-                        .is_none_or(|m| m.base_color_texture.as_ref() != Some(&frame.image) || m.unlit == player.lit);
+                    let stale = materials.get(screen.material.id()).is_none_or(|m| {
+                        m.base_color_texture.as_ref() != Some(&frame.image)
+                            || m.unlit == player.lit
+                            || fit.is_some_and(|f| f != m.uv_transform)
+                    });
                     if stale {
                         if let Some(mut m) = materials.get_mut(screen.material.id()) {
                             m.base_color_texture = Some(frame.image.clone());
                             m.unlit = !player.lit;
+                            if let Some(fit) = fit {
+                                m.uv_transform = fit;
+                            }
                         }
                     }
                 }
@@ -116,10 +175,14 @@ fn show_videos_on_meshes(
                 Some(_) => {}
                 None if owned => {}
                 None => {
+                    // Not loaded yet: fitted on a later frame, as `fitted`
+                    // has no entry for it.
+                    let uv_transform = refit(target, mesh, true).unwrap_or(Affine2::IDENTITY);
                     let material = materials.add(StandardMaterial {
                         base_color: Color::WHITE,
                         base_color_texture: Some(frame.image.clone()),
                         unlit: !player.lit,
+                        uv_transform,
                         ..default()
                     });
                     let before = standard.map(|s| s.0.clone());
@@ -141,6 +204,7 @@ fn show_videos_on_meshes(
         if showing.contains(&entity) {
             continue;
         }
+        fitted.remove(&entity);
         let file = meshes.get(entity).ok().and_then(|(_, file, ..)| file);
         let mut ec = commands.entity(entity);
         ec.remove::<(VideoScreen, MaterialOwned, MeshMaterial3d<StandardMaterial>)>();
@@ -176,8 +240,50 @@ mod tests {
         app.add_plugins((MinimalPlugins, AssetPlugin::default()))
             .init_asset::<Image>()
             .init_asset::<StandardMaterial>()
+            .init_asset::<Mesh>()
             .add_plugins(VideoScreenPlugin);
         app
+    }
+
+    #[test]
+    fn the_video_covers_the_mesh_uvs_once_whatever_their_range() {
+        let quad = |uvs: Vec<[f32; 2]>| {
+            Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
+        };
+        // A 3.2 by 1.8 m blockout plane, UVs in metres.
+        let fit = uv_fit(&quad(vec![[0.0, 0.0], [3.2, 0.0], [3.2, 1.8], [0.0, 1.8]])).unwrap();
+        assert!(fit.transform_point2(Vec2::new(3.2, 1.8)).abs_diff_eq(Vec2::ONE, 1e-5));
+        assert!(fit.transform_point2(Vec2::new(1.6, 0.9)).abs_diff_eq(Vec2::splat(0.5), 1e-5));
+        // A screen in one corner of an atlas.
+        let fit = uv_fit(&quad(vec![[0.5, 0.5], [0.75, 0.5], [0.75, 0.75], [0.5, 0.75]])).unwrap();
+        assert!(fit.transform_point2(Vec2::new(0.5, 0.5)).abs_diff_eq(Vec2::ZERO, 1e-5));
+        assert!(fit.transform_point2(Vec2::new(0.75, 0.75)).abs_diff_eq(Vec2::ONE, 1e-5));
+        // Already 0 to 1: untouched.
+        let fit = uv_fit(&quad(vec![[0.0, 0.0], [1.0, 1.0]])).unwrap();
+        assert!(fit.abs_diff_eq(Affine2::IDENTITY, 1e-6));
+    }
+
+    #[test]
+    fn a_blockout_plane_shows_the_video_once() {
+        let mut app = app();
+        let mesh = app.world_mut().resource_mut::<Assets<Mesh>>().add(
+            Mesh::new(bevy::mesh::PrimitiveTopology::TriangleList, bevy::asset::RenderAssetUsages::default())
+                .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32, 0.0], [3.0, 2.0]]),
+        );
+        let frame = frame(&mut app);
+        let plane = app.world_mut().spawn((Mesh3d(mesh.clone()), VideoPlayer::new("a.mp4"), frame)).id();
+        app.update();
+        let material = app.world().get::<MeshMaterial3d<StandardMaterial>>(plane).unwrap().0.clone();
+        let uv = |app: &App| app.world().resource::<Assets<StandardMaterial>>().get(&material).unwrap().uv_transform;
+        assert!(uv(&app).transform_point2(Vec2::new(3.0, 2.0)).abs_diff_eq(Vec2::ONE, 1e-5));
+        // Scaled, the blockout rewrites its UVs, and the video is fitted again.
+        if let Some(m) = app.world_mut().resource_mut::<Assets<Mesh>>().get_mut(&mesh).as_mut() {
+            m.insert_attribute(Mesh::ATTRIBUTE_UV_0, vec![[0.0f32, 0.0], [6.0, 2.0]]);
+        }
+        app.update();
+        app.update();
+        assert!(uv(&app).transform_point2(Vec2::new(6.0, 2.0)).abs_diff_eq(Vec2::ONE, 1e-5));
     }
 
     fn frame(app: &mut App) -> VideoFrame {

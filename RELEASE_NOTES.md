@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 19:24
+- fix(video): a video on a blockout plane shows once across instead of repeating with the plane's size
+
 ## 2026-12-11 17:33
 - feat(video): a video's sound plays on a mixer bus in step with its picture, with its own volume and mute
 
