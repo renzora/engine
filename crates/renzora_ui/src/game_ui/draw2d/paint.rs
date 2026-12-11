@@ -22,7 +22,7 @@
 //! anything with a transform changes, so a still UI must cost neither.
 
 use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
-use bevy::ecs::entity::EntityHashSet;
+use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::ecs::query::QueryData;
 use bevy::math::Affine2;
 use bevy::prelude::*;
@@ -191,21 +191,40 @@ type ProxyState<'a> = (
     Option<&'a ShapeIn3d>,
 );
 
-/// How much a sign's shapes' sort distance moves per unit of depth in the
-/// stacking order, in world units (see [`Sign`]). The smallest step between
-/// two parts, a twentieth of [`STACK_STEP`], is then a tenth of a millimetre,
-/// well clear of the rounding in two transforms of the same point, and a sign
-/// of a hundred boxes spans 20 centimetres of sort distance.
+/// How much a sign's shapes' sort distance moves per unit of depth, in world
+/// units (see [`Sign`]). The smallest step between two parts, a twentieth of
+/// [`STACK_STEP`], is then a tenth of a millimetre, well clear of the
+/// rounding in two transforms of the same point, and a sign a hundred layers
+/// deep spans 20 centimetres of sort distance.
 const SIGN_SORT_PER_DEPTH: f32 = 0.2;
 
-/// How far apart two neighbouring boxes on a sign are along its normal: a
-/// quarter of one of the sign's pixels per box. A sign's shapes write depth
-/// (see `ShapeMaterial3d`), so each part must stand far enough in front of
-/// the one under it that the depth buffer still tells them apart some tens
-/// of metres away; the closest two, a twentieth of a box apart, are 16
-/// micrometres apart on a default sign. A sign of a hundred boxes stands
-/// about three centimetres deep.
+/// How far apart two neighbouring layers on a sign are along its normal: a
+/// quarter of one of the sign's pixels per layer (see [`sign_layers`]). A
+/// sign's shapes write depth (see `ShapeMaterial3d`), so each part must stand
+/// far enough in front of the one under it that the depth buffer still tells
+/// them apart some tens of metres away; the closest two, a twentieth of a
+/// layer apart, are 16 micrometres apart on a default sign.
 const SIGN_LIFT_PER_DEPTH: f32 = 0.25 / STACK_STEP;
+
+/// Side of a cell of the grid [`sign_layers`] finds overlapping boxes
+/// through, in the layout's pixels. A box is tested only against boxes
+/// sharing a cell with it, so the pass stays close to one look per box.
+const LAYER_CELL: f32 = 64.0;
+
+/// What [`sign_layers`] keeps between frames, so it allocates nothing once
+/// warm.
+#[derive(Default)]
+pub(crate) struct LayerScratch {
+    /// Every drawn box under the sign: its stacking index, itself, and the
+    /// rectangle it draws in.
+    order: Vec<(u32, Entity, Rect)>,
+    /// The boxes given a layer so far: where each draws, and its layer.
+    placed: Vec<(Rect, u32)>,
+    /// For each grid cell, the boxes in `placed` that reach into it.
+    cells: Vec<Vec<u32>>,
+    /// The answer: each box's layer.
+    layers: EntityHashMap<u32>,
+}
 
 /// A world canvas in mesh mode, which its boxes are drawn on in 3D.
 pub(crate) struct Sign {
@@ -216,44 +235,33 @@ pub(crate) struct Sign {
     /// from here, so none sorts behind another merely for being nearer an
     /// edge that leans away from the camera.
     centre: Vec3,
-    /// The stacking index of the sign's lowest box. A box's depth on a sign
-    /// is counted from here, in whole steps, not from zero.
-    ///
-    /// bevy_ui numbers its stacking order across every UI in the app, the
-    /// editor's own included, so a sign's boxes can sit hundreds of steps up,
-    /// and move whenever another UI gains or loses a node. Counted from zero,
-    /// the lift stood the whole UI out in front of its sign, drawn visibly
-    /// larger, and every shift rewrote every shape's place and sort, which
-    /// rebuilt its mesh and made the sign flicker.
-    base: u32,
-    /// Just past the deepest part on the sign, counted from `base`. Parts
-    /// sort by their depth less this, so every sort bias on the sign is below
-    /// zero and in stacking order, its text (`sign_text`) included.
+    /// Just past the deepest part on the sign. Parts sort by their depth less
+    /// this, so every sort bias on the sign is below zero and in drawing
+    /// order wherever two parts overlap, its text (`sign_text`) included.
     top: f32,
     /// [`UiCanvas::lit`](crate::game_ui::UiCanvas::lit), for every part.
     lit: bool,
 }
 
 impl Sign {
-    /// The sign `panel` is, when it can be drawn on. `stack` is its lowest
-    /// and highest box's stacking index (see [`stack_range`]).
-    pub(crate) fn of(panel: (&crate::game_ui::UiCanvas, &GlobalTransform), stack: (u32, u32)) -> Option<Self> {
+    /// The sign `panel` is, when it can be drawn on. `deepest` is its highest
+    /// layer (see [`sign_layers`]).
+    pub(crate) fn of(panel: (&crate::game_ui::UiCanvas, &GlobalTransform), deepest: u32) -> Option<Self> {
         use crate::game_ui::world_panel::{canvas_resolution, canvas_size};
         let (canvas, global) = panel;
-        let (base, highest) = stack;
         let res = canvas_resolution(canvas).as_vec2();
         let per_px = canvas_size(canvas) / res;
         let to_local = Mat4::from_translation(Vec3::new(-res.x * 0.5 * per_px.x, res.y * 0.5 * per_px.y, 0.0))
             * Mat4::from_scale(Vec3::new(per_px.x, per_px.y, per_px.x * SIGN_LIFT_PER_DEPTH));
         let to_world = global.to_matrix() * to_local;
-        let top = (highest.saturating_sub(base) + 1) as f32 * STACK_STEP;
+        let top = (deepest + 1) as f32 * STACK_STEP;
         let centre = Vec3::new(res.x * 0.5, -res.y * 0.5, 0.0);
-        to_world.is_finite().then_some(Self { to_world, centre, base, top, lit: canvas.lit })
+        to_world.is_finite().then_some(Self { to_world, centre, top, lit: canvas.lit })
     }
 
-    /// A box's depth on the sign, from its stacking index.
-    fn depth(&self, stack: u32) -> f32 {
-        stack.saturating_sub(self.base) as f32 * STACK_STEP
+    /// A box's depth on the sign, from its layer.
+    fn depth(&self, layer: u32) -> f32 {
+        layer as f32 * STACK_STEP
     }
 
     /// Where a part placed at `flat` in the layout's pixels sits in the 3D
@@ -280,27 +288,132 @@ impl Sign {
     }
 }
 
-/// The lowest and highest stacking index of any box under `root`, for
-/// [`Sign::of`].
-fn stack_range(
+/// Give every drawn box under `root` its layer on the sign, into
+/// `scratch.layers`, and return the highest.
+///
+/// A box's layer is one above the highest box drawn before it that it
+/// overlaps, and zero when it overlaps none. Its depth on the sign comes from
+/// that, so boxes stand apart along the sign's normal only where the depth
+/// buffer has to tell them apart. Depth used to come from the stacking index
+/// itself, which counts every box drawn earlier, overlapping or not: a grid
+/// lays out top to bottom, so each row stood further out than the one above,
+/// and a sign of 56 widgets leaned out of its own plane toward the camera.
+///
+/// Drawing order is still the stacking index (z-index included), so a box
+/// over another always gets the higher layer.
+fn sign_layers(
     root: Entity,
     children: &Query<&Children>,
     boxes: &Query<BoxLook, Without<UiDrawProxyOf>>,
     stack: &mut Vec<Entity>,
-) -> (u32, u32) {
-    let (mut bottom, mut top) = (u32::MAX, 0u32);
+    scratch: &mut LayerScratch,
+) -> u32 {
+    let LayerScratch { order, placed, cells, layers } = scratch;
+    order.clear();
+    layers.clear();
     stack.clear();
     stack.push(root);
+    let mut bounds: Option<Rect> = None;
     while let Some(node) = stack.pop() {
         if let Ok(kids) = children.get(node) {
             stack.extend(kids.iter());
         }
-        if let Some(i) = boxes.get(node).ok().and_then(|b| b.stack.get()) {
-            bottom = bottom.min(i);
-            top = top.max(i);
+        let Ok(look) = boxes.get(node) else { continue };
+        let Some(index) = look.stack.get() else { continue };
+        if !look.visibility.get() || look.computed.is_empty() {
+            continue;
+        }
+        let particles = look.sign_particles.map(|v| v.size.as_vec2());
+        let rect = drawn_rect(look.computed, look.transform, look.shadow, particles);
+        bounds = Some(bounds.map_or(rect, |b| b.union(rect)));
+        order.push((index, node, rect));
+    }
+    let Some(bounds) = bounds else { return 0 };
+    order.sort_unstable_by_key(|(index, ..)| *index);
+    let mut deepest = 0;
+    let found = assign_layers(bounds, order.iter().map(|(_, _, rect)| *rect), placed, cells);
+    for (&(_, node, _), &(_, layer)) in order.iter().zip(found.iter()) {
+        layers.insert(node, layer);
+        deepest = deepest.max(layer);
+    }
+    deepest
+}
+
+/// The layer of each of `rects`, given in drawing order and all inside
+/// `bounds`, left in `placed` beside its rectangle (see [`sign_layers`]).
+fn assign_layers<'a>(
+    bounds: Rect,
+    rects: impl Iterator<Item = Rect>,
+    placed: &'a mut Vec<(Rect, u32)>,
+    cells: &mut Vec<Vec<u32>>,
+) -> &'a [(Rect, u32)] {
+    placed.clear();
+    // Bounded, so a sign laid out absurdly large costs a coarser grid, not
+    // memory.
+    let cols = ((bounds.width() / LAYER_CELL).ceil() as usize).clamp(1, 256);
+    let rows = ((bounds.height() / LAYER_CELL).ceil() as usize).clamp(1, 256);
+    let cell = (bounds.size() / Vec2::new(cols as f32, rows as f32)).max(Vec2::ONE);
+    cells.resize_with(cols * rows, Vec::new);
+    for c in cells.iter_mut().take(cols * rows) {
+        c.clear();
+    }
+    let span = |rect: Rect| {
+        let lo = ((rect.min - bounds.min) / cell).floor().max(Vec2::ZERO).as_uvec2();
+        let hi = ((rect.max - bounds.min) / cell).floor().as_uvec2();
+        (lo.x as usize, lo.y as usize, (hi.x as usize).min(cols - 1), (hi.y as usize).min(rows - 1))
+    };
+
+    for rect in rects {
+        let (c0, r0, c1, r1) = span(rect);
+        let mut layer = 0;
+        for r in r0..=r1 {
+            for c in c0..=c1 {
+                for &p in &cells[r * cols + c] {
+                    let (under, under_layer) = placed[p as usize];
+                    if overlaps(rect, under) {
+                        layer = layer.max(under_layer + 1);
+                    }
+                }
+            }
+        }
+        let id = placed.len() as u32;
+        placed.push((rect, layer));
+        for r in r0..=r1 {
+            for c in c0..=c1 {
+                cells[r * cols + c].push(id);
+            }
         }
     }
-    (bottom.min(top), top)
+    placed
+}
+
+/// Whether two rectangles share some area. Boxes that only touch along an
+/// edge, as neighbouring cells of a grid do, can share a layer.
+fn overlaps(a: Rect, b: Rect) -> bool {
+    a.min.x < b.max.x && b.min.x < a.max.x && a.min.y < b.max.y && b.min.y < a.max.y
+}
+
+/// Where a box draws on its sign, in the layout's y-up pixels: the box, grown
+/// by what it draws outside itself (its outline, its shadows, the picture
+/// its particle effect is drawn into).
+fn drawn_rect(
+    computed: &ComputedNode,
+    transform: &UiGlobalTransform,
+    shadow: Option<&BoxShadow>,
+    particles: Option<Vec2>,
+) -> Rect {
+    let scale = 1.0 / computed.inverse_scale_factor.max(1e-6);
+    let px = |v: Val| if let Val::Px(p) = v { p * scale } else { 0.0 };
+    let mut reach = (computed.outline_width + computed.outline_offset).max(0.0);
+    for s in shadow.map(|s| s.0.as_slice()).unwrap_or(&[]) {
+        let shift = px(s.x_offset).abs().max(px(s.y_offset).abs());
+        reach = reach.max(shift + px(s.blur_radius).max(0.0) + px(s.spread_radius).max(0.0));
+    }
+    let mut half = computed.size() * 0.5 + Vec2::splat(reach);
+    if let Some(picture) = particles {
+        half = half.max(picture * 0.5);
+    }
+    world_rect(Affine2::from(*transform), Rect::from_center_half_size(Vec2::ZERO, half))
 }
 
 /// Where one part of a box goes: its place in the layout's pixels, and, on a
@@ -331,17 +444,17 @@ fn sync_paint(
     panels: Query<(&crate::game_ui::UiCanvas, &GlobalTransform, Option<&RenderLayers>), Without<UiDrawProxyOf>>,
     mut visited: Local<EntityHashSet>,
     mut stack: Local<Vec<Entity>>,
-    mut scratch: Local<(Vec<Want>, Vec<Role>)>,
+    mut scratch: Local<(Vec<Want>, Vec<Role>, LayerScratch)>,
 ) {
-    let (wants, roles) = &mut *scratch;
+    let (wants, roles, layering) = &mut *scratch;
     visited.clear();
     for (canvas, flat, in_3d) in &canvases {
         let (layers, detail, sign) = match (flat, in_3d) {
             (Some(drawn_as), _) => (drawn_as.render_layers(), pairs.world_detail(drawn_as.layer), None),
             (None, Some(in_3d)) => {
                 let Ok((settings, global, panel_layers)) = panels.get(in_3d.panel) else { continue };
-                let range = stack_range(canvas, &children, &boxes, &mut stack);
-                let Some(sign) = Sign::of((settings, global), range) else { continue };
+                let deepest = sign_layers(canvas, &children, &boxes, &mut stack, layering);
+                let Some(sign) = Sign::of((settings, global), deepest) else { continue };
                 (panel_layers.cloned().unwrap_or_default(), None, Some(sign))
             }
             (None, None) => continue,
@@ -374,7 +487,10 @@ fn sync_paint(
                 look.visibility.get() && !look.computed.is_empty() && look.stack.get().is_some() && clip.is_some();
             let clip = clip.flatten();
             let stack_index = look.stack.get().unwrap_or(0);
-            let depth = sign.as_ref().map_or(stack_index as f32 * STACK_STEP, |s| s.depth(stack_index));
+            let depth = match &sign {
+                Some(s) => s.depth(layering.layers.get(&node).copied().unwrap_or(0)),
+                None => stack_index as f32 * STACK_STEP,
+            };
             let world = Affine2::from(*look.transform);
             // A field's text is cut off at its content box as well.
             let field_clip = look.field.map(|_| {
@@ -1283,30 +1399,46 @@ mod tests {
             render_mode: "mesh".into(),
             ..default()
         };
-        Sign::of((&canvas, &GlobalTransform::from_translation(at)), (0, 99)).expect("a finite sign")
+        Sign::of((&canvas, &GlobalTransform::from_translation(at)), 99).expect("a finite sign")
     }
 
+    fn layers_of(rects: &[Rect]) -> Vec<u32> {
+        let bounds = rects.iter().fold(rects[0], |b, r| b.union(*r));
+        let (mut placed, mut cells) = (Vec::new(), Vec::new());
+        assign_layers(bounds, rects.iter().copied(), &mut placed, &mut cells).iter().map(|(_, l)| *l).collect()
+    }
+
+    /// A grid of cells, each a background with a label on it, stays two
+    /// layers deep however many rows it has: only overlap lifts a box.
     #[test]
-    fn a_sign_is_placed_the_same_wherever_its_boxes_fall_in_the_apps_stacking_order() {
-        let canvas = crate::game_ui::UiCanvas {
-            reference_width: 800.0,
-            reference_height: 400.0,
-            render_space: "world".into(),
-            render_mode: "mesh".into(),
-            ..default()
-        };
-        let global = GlobalTransform::from_translation(Vec3::new(0.0, 1.0, -3.0));
-        // The same two boxes, once low in the order and once after the
-        // editor's own UI gained 700 nodes underneath them.
-        let place = |base: u32| {
-            let sign = Sign::of((&canvas, &global), (base, base + 5)).expect("a finite sign");
-            let flat = world_transform(Affine2::from_translation(Vec2::new(30.0, 20.0)), Vec2::ZERO, sign.depth(base + 3));
-            sign.place(&flat)
-        };
-        assert_eq!(place(10), place(710));
-        // Lying on the sign, not stood out in front of it.
-        let (global_at, _) = place(710);
-        assert!(global_at.translation().z - -3.0 < 0.01);
+    fn a_grid_lies_flat_and_only_overlap_lifts_a_box() {
+        let mut rects = vec![Rect::new(0.0, -2000.0, 1200.0, 0.0)];
+        for row in 0..20 {
+            for col in 0..4 {
+                let at = Vec2::new(col as f32 * 300.0, -(row as f32 + 1.0) * 100.0);
+                let cell = Rect::from_corners(at, at + Vec2::new(300.0, 100.0));
+                rects.push(cell);
+                rects.push(Rect::from_center_size(cell.center(), Vec2::new(200.0, 30.0)));
+            }
+        }
+        let layers = layers_of(&rects);
+        assert_eq!(layers[0], 0, "the backdrop");
+        assert!(layers[1..].chunks(2).all(|p| p == [1, 2]), "every cell and label, top row or bottom: {layers:?}");
+    }
+
+    /// A box drawn later over another, such as an open dropdown, goes above
+    /// everything it covers, however deep.
+    #[test]
+    fn a_box_drawn_over_a_stack_goes_above_all_of_it() {
+        let rects = [
+            Rect::new(0.0, 0.0, 100.0, 100.0),
+            Rect::new(10.0, 10.0, 90.0, 90.0),
+            Rect::new(20.0, 20.0, 80.0, 80.0),
+            Rect::new(200.0, 0.0, 300.0, 100.0),
+            // A popup across both stacks.
+            Rect::new(50.0, 40.0, 250.0, 60.0),
+        ];
+        assert_eq!(layers_of(&rects), [0, 1, 2, 0, 3]);
     }
 
     #[test]
@@ -1354,7 +1486,7 @@ mod tests {
             ..default()
         };
         let flat = world_transform(Affine2::IDENTITY, Vec2::ZERO, 0.0);
-        let lit = Sign::of((&canvas, &GlobalTransform::IDENTITY), (0, 1)).expect("a finite sign");
+        let lit = Sign::of((&canvas, &GlobalTransform::IDENTITY), 1).expect("a finite sign");
         assert!(lit.place(&flat).1.lit);
         assert!(!sign_at(Vec3::ZERO).place(&flat).1.lit, "unlit unless asked");
     }
