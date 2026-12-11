@@ -122,8 +122,9 @@ pub struct ShapeStroke {
     pub gradient: ShapeGradient,
     /// How long each dash is, in world units, with `gap` between them; a
     /// `gap` of 0 is a solid line. The pattern is stretched a little so a
-    /// whole number of dashes goes round, leaving no broken dash where the
-    /// outline starts and ends.
+    /// whole number of dashes fills each straight edge with one centred on
+    /// every sharp corner, as CSS draws them; a rounded or curved outline is
+    /// dashed evenly all the way round.
     #[reflect(default)]
     pub dash: f32,
     #[reflect(default)]

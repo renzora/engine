@@ -176,9 +176,28 @@ fn outline_distance(p: vec2<f32>) -> f32 {
     return select(d, -d, inside);
 }
 
-// How far round the outline its nearest point to `p` lies (`x`), from the
-// first point, and the whole way round (`y`): where a dash falls.
-fn outline_along(p: vec2<f32>) -> vec2<f32> {
+// Whether the outline turns sharply at point `i`: more than a rounded
+// corner's steps (about 10 degrees each) ever do, so a rounded corner is no
+// corner here and its dashes run on round it.
+fn is_corner(i: u32, count: u32) -> bool {
+    let p = outline_point(i);
+    let a = p - outline_point((i + count - 1u) % count);
+    let b = outline_point((i + 1u) % count) - p;
+    let la = length(a);
+    let lb = length(b);
+    if la < 1e-4 || lb < 1e-4 {
+        return false;
+    }
+    // cos(25 degrees).
+    return dot(a, b) / (la * lb) < 0.906;
+}
+
+// Which stretch of the outline a dash at `p` belongs to: how far along it the
+// nearest point lies (`x`) and how long it is (`y`). A stretch runs from one
+// sharp corner to the next, so each gets its own whole number of dashes with
+// one centred on every corner, as CSS draws them; an outline with no sharp
+// corner (a circle, a rounded box) is one stretch from its first point.
+fn dash_stretch(p: vec2<f32>) -> vec2<f32> {
     let count = outline.count;
     var best = 1e20;
     var at = 0.0;
@@ -196,16 +215,47 @@ fn outline_along(p: vec2<f32>) -> vec2<f32> {
         }
         run += len;
     }
-    return vec2<f32>(at, run);
+    let total = run;
+
+    // The corners on either side of `at`, wrapping round past the first point.
+    var first = -1.0;
+    var last = -1.0;
+    var before = -1.0;
+    var after = -1.0;
+    run = 0.0;
+    for (var i = 0u; i < count; i++) {
+        if is_corner(i, count) {
+            if first < 0.0 {
+                first = run;
+            }
+            last = run;
+            if run <= at {
+                before = run;
+            } else if after < 0.0 {
+                after = run;
+            }
+        }
+        run += length(outline_point((i + 1u) % count) - outline_point(i));
+    }
+    if first < 0.0 {
+        return vec2<f32>(at, total);
+    }
+    if before < 0.0 {
+        before = last - total;
+    }
+    if after < 0.0 {
+        after = first + total;
+    }
+    return vec2<f32>(at - before, after - before);
 }
 
 // How much of a dashed stroke covers `p`, `d` from the outline, given how much
 // a solid one would (`band`). The pattern is stretched so a whole number of
-// dashes goes round, and the first is centred on the outline's first point.
+// dashes fills each stretch, with a dash centred on both its ends.
 fn dashed(p: vec2<f32>, d: f32, band: f32, width: f32) -> f32 {
     let dash = params.stroke_dash.x;
     let gap = params.stroke_dash.y;
-    let along = outline_along(p);
+    let along = dash_stretch(p);
     let period = along.y / max(1.0, round(along.y / max(dash + gap, 1e-3)));
     let on = dash * period / max(dash + gap, 1e-3);
     let t = fract((along.x + on * 0.5) / period) * period;
