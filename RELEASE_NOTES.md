@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 11:24
+- fix(ui): a `<camera_view>` shows its camera's picture instead of staying blank when that camera is not the default one
+
 ## 2026-12-11 11:16
 - fix(ui): a rounded box that clips its children cuts them to its rounded corners instead of square ones
 

@@ -20,7 +20,7 @@ use renzora::{PartitionCell, PartitionCellPinned, SceneInstance, StreamedContent
 // Cameras.
 use renzora::{
     CameraEffectsSeeded, CameraExposureState, CameraPreset, CameraPresets, CameraRenderResolution,
-    DefaultCamera, EffectRouting, FollowNode, IsolatedCamera, ReflectionCamera, SceneCamera, SceneCameraOrbit,
+    DefaultCamera, EffectRouting, FollowNode, IsolatedCamera, ReflectionCamera, SceneCamera, SceneCameraOrbit, UiViewCamera,
     IMPORTED_CAMERA_EXTRAS_KEY,
 };
 use renzora::viewport_types::RenderResolution;
@@ -78,7 +78,7 @@ fn prefabs_in_commands(mut commands: Commands) {
     commands.spawn(prefab_bundle("prefabs/coin.bsn", Transform::default()));
 }
 
-fn camera_presets(mut cameras: Query<(&CameraPresets, &mut Transform), With<SceneCamera>>) {
+fn camera_presets(mut cameras: Query<(&CameraPresets, &mut Transform), (With<SceneCamera>, Without<UiViewCamera>)>) {
     for (presets, mut transform) in &mut cameras {
         if let Some(p) = presets.get("overview") {
             *transform = p.to_transform();

@@ -205,7 +205,7 @@ After the name, in any order:
 
 `<camera_view camera="lobby_cam" width="420px" height="640px" />` shows what a scene camera sees, live, inside the UI: a character standing beside the lobby menu, or a weapon turning on a stand. The camera is found by its name and draws into the box instead of the screen, at the box's own resolution.
 
-The background is clear, so the model stands over whatever the UI draws behind it. Write `transparent="false"` to keep the camera's own background. The camera still draws everything it can see, so put the model on a small stage away from the rest of the level, or give the camera and the model their own render layer.
+The background is clear, so the model stands over whatever the UI draws behind it. Write `transparent="false"` to keep the camera's own background. The camera keeps drawing beside the game's own camera, in the editor as well as the game, and is never used as the game's view; it does not need to be the default camera. Inside a box with rounded corners and `overflow="clip clip"`, the view is cut to those corners. The camera still draws everything it can see, so put the model on a small stage away from the rest of the level, or give the camera and the model their own render layer.
 
 The Inspector shows these attributes under **Typography** (on text) and **Effects** (on every element).
 

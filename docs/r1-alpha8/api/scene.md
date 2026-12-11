@@ -96,6 +96,7 @@ See [Large Worlds](/docs/r1-alpha8/world/large-worlds) for partitions and stream
 |---|---|---|
 | `renzora::SceneCamera` | component | Marks a scene camera so it is recreated on load |
 | `renzora::DefaultCamera` | component | The camera the game uses in preview and play mode |
+| `renzora::UiViewCamera` | component | A scene camera drawing into the UI (a `<camera_view>`). It stays on beside the game's camera and is never taken for the game's view. The UI adds it to the camera it shows; not saved |
 | `renzora::SceneCameraOrbit` | component | The editor's orbit view (`focus`, `distance`, `yaw`, `pitch`, `orthographic`), saved on the scene camera so a scene reopens on the same view |
 | `renzora::CameraPresets` | component | A list of named camera poses (`presets: Vec<CameraPreset>`). `get(name)` finds the first match. Scripts jump to one with `goto_camera_preset("name")` |
 | `renzora::CameraPreset` | struct | One pose: `name`, `translation`, `rotation`. `CameraPreset::from_transform(name, &transform)` and `to_transform()` |

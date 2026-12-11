@@ -93,7 +93,11 @@ pub(crate) fn drive_camera_views(
         };
         let aimed_here = matches!(target, Some(RenderTarget::Image(t)) if t.handle == handle);
         if !aimed_here {
-            commands.entity(cam_entity).insert(RenderTarget::Image(handle.clone().into()));
+            // Marked so the engine's one-active-camera rule leaves it running
+            // and never takes it for the game's view.
+            commands
+                .entity(cam_entity)
+                .insert((RenderTarget::Image(handle.clone().into()), renzora_scene_api::UiViewCamera));
         }
         if !camera.is_active {
             camera.is_active = true;

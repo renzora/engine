@@ -15,7 +15,7 @@ use bevy::light::AtmosphereEnvironmentMapLight;
 #[cfg(feature = "render_3d")]
 use bevy::pbr::AtmosphereSettings;
 use bevy::prelude::*;
-use renzora_scene_api::{DefaultCamera, EditorCamera, SceneCamera};
+use renzora_scene_api::{DefaultCamera, EditorCamera, SceneCamera, UiViewCamera};
 use renzora_project_api::{PlayModeCamera, PlayModeState, ViewportRenderTarget};
 use std::collections::BTreeSet;
 
@@ -224,7 +224,8 @@ pub fn sync_play_mode_camera(
 /// Runs every frame (cheap — early-exits if no changes). Handles cameras that
 /// were deserialized with `Camera3d` already present (so [`rehydrate_cameras`] skipped them).
 pub fn enforce_single_active_camera(
-    mut cameras: Query<(Entity, &mut Camera, Option<&DefaultCamera>), With<SceneCamera>>,
+    // A camera drawing into the UI is the UI's to run (see `UiViewCamera`).
+    mut cameras: Query<(Entity, &mut Camera, Option<&DefaultCamera>), (With<SceneCamera>, Without<UiViewCamera>)>,
     editor_camera: Query<(), With<EditorCamera>>,
     play_mode: Option<Res<PlayModeState>>,
 ) {
@@ -314,7 +315,7 @@ pub fn sync_scene_camera_to_editor_camera(world: &mut World) {
     // Find the scene camera — prefer DefaultCamera, fall back to first SceneCamera.
     let mut default_cam = None;
     let mut first_cam = None;
-    let mut q = world.query_filtered::<(Entity, Option<&DefaultCamera>), With<SceneCamera>>();
+    let mut q = world.query_filtered::<(Entity, Option<&DefaultCamera>), (With<SceneCamera>, Without<UiViewCamera>)>();
     for (e, dc) in q.iter(world) {
         if dc.is_some() {
             default_cam = Some(e);
@@ -455,5 +456,24 @@ pub fn sync_scene_camera_to_editor_camera(world: &mut World) {
 
     for (reflect_component, _) in &to_remove {
         reflect_component.remove(&mut world.entity_mut(dst));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_camera_drawing_into_the_ui_stays_on_beside_the_game_camera() {
+        let mut app = App::new();
+        app.add_systems(Update, enforce_single_active_camera);
+        let game = app.world_mut().spawn((Camera::default(), SceneCamera, DefaultCamera)).id();
+        let portrait = app.world_mut().spawn((Camera::default(), SceneCamera, UiViewCamera)).id();
+        let spare = app.world_mut().spawn((Camera::default(), SceneCamera)).id();
+        app.update();
+        let active = |e| app.world().get::<Camera>(e).unwrap().is_active;
+        assert!(active(game));
+        assert!(active(portrait), "the UI's camera was switched off");
+        assert!(!active(spare));
     }
 }

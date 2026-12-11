@@ -1137,7 +1137,8 @@ type RuntimeEffectSources = (
 /// the call site by `EditorSession` (added only when `!is_editor`).
 fn update_runtime_effect_routing(
     mut routing: ResMut<renzora_scene_api::EffectRouting>,
-    cameras: Query<(Entity, Option<&DefaultCamera>, &Camera), With<SceneCamera>>,
+    // A camera drawing into the UI is never the game's view.
+    cameras: Query<(Entity, Option<&DefaultCamera>, &Camera), (With<SceneCamera>, Without<renzora_scene_api::UiViewCamera>)>,
     all_entities: Query<Entity, RuntimeEffectSources>,
 ) {
     // Find the active camera (DefaultCamera > first active SceneCamera)

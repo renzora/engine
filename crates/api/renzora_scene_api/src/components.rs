@@ -1013,6 +1013,17 @@ pub struct SceneCamera;
 #[type_path = "renzora::core::components"]
 pub struct DefaultCamera;
 
+/// A scene camera that draws into the UI (a `<camera_view>`) rather than
+/// being the game's view: a character turning beside a menu.
+///
+/// The engine keeps one scene camera active and switches the rest off every
+/// frame, and in the editor switches them all off. A camera feeding the UI is
+/// not competing for the screen, so it is left out of both, and it is never
+/// picked as the game camera. The UI puts this on the camera it binds; it is
+/// not saved, since the binding is made again when the UI is built.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct UiViewCamera;
+
 /// The editor viewport's orbit (what it looks at, from where), saved on the
 /// scene camera so a scene reopens on the view it was saved with.
 ///
