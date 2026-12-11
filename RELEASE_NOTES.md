@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 00:50
+- fix(ui): widget elements in a loaded scene no longer show their widget twice
+
 ## 2026-12-11 00:36
 - feat(ui): the script actions `hui_spawn`, `hui_despawn`, `hui_hide` and `hui_show` are renamed `ui_spawn`, `ui_despawn`, `ui_hide` and `ui_show`
 - feat(ui): a `ui_toggle` script action hides a named box when it shows and shows it when hidden

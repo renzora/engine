@@ -271,14 +271,30 @@ impl Attrs {
     }
 }
 
-/// The widget has been built into this element.
+/// The widget has been built into this element, as this entity.
 #[derive(Component)]
-struct ElementBuilt;
+struct ElementBuilt(Entity);
 
-/// Undo the element stamp on `entity`, so a scene UI node whose markup changed
-/// builds its widget again. The widget child itself is despawned by the caller.
+/// Undo the element stamp on `entity` and despawn the widget it built, so a
+/// scene UI node whose markup changed builds its widget again.
+///
+/// The widget is found when the command applies, not when it was queued. The
+/// caller lists the generated children it can see, but `build_elements` is
+/// exclusive and may build from the old stamp in the same frame, after that
+/// list was taken and before this command lands. That widget was missing from
+/// the list and stayed, so every list and chip in a loaded scene showed twice:
+/// a load changes the markup once, the project's token pass once more.
 pub(crate) fn forget(entity: &mut EntityCommands) {
-    entity.remove::<(MarkupElement, ElementBuilt)>();
+    entity.queue(|mut e: EntityWorldMut| {
+        if let Some(ElementBuilt(widget)) = e.take::<ElementBuilt>() {
+            e.world_scope(|world| {
+                if let Ok(widget) = world.get_entity_mut(widget) {
+                    widget.despawn();
+                }
+            });
+        }
+        e.remove::<MarkupElement>();
+    });
 }
 
 pub(crate) fn plugin(app: &mut App) {
@@ -323,7 +339,7 @@ fn build_elements(world: &mut World) {
             moved.extend(content.iter().copied());
             let built = build::build(&mut commands, &fonts, &themes, &el, content, depth);
             sizing.push((element, built.widget, built.fill_width, built.fill_height));
-            commands.entity(element).add_child(built.widget).insert(ElementBuilt);
+            commands.entity(element).add_child(built.widget).insert(ElementBuilt(built.widget));
         }
     }
     queue.apply(world);
@@ -410,6 +426,23 @@ mod tests {
             }
         }
         assert_eq!(ElementKind::from_tag("node"), None);
+    }
+
+    /// Forgetting takes the widget built most recently, even one built after
+    /// the forget was queued.
+    #[test]
+    fn forgetting_despawns_a_widget_built_after_it_was_queued() {
+        let mut world = World::new();
+        let element = world.spawn(Node::default()).id();
+        let mut queue = CommandQueue::default();
+        forget(&mut Commands::new(&mut queue, &world).entity(element));
+        // The build that races the forget lands first.
+        let widget = world.spawn((Node::default(), ChildOf(element))).id();
+        world.entity_mut(element).insert(ElementBuilt(widget));
+        queue.apply(&mut world);
+        assert!(world.get_entity(widget).is_err(), "the late widget is gone");
+        assert!(world.get::<ElementBuilt>(element).is_none());
+        assert!(world.get_entity(element).is_ok(), "the element itself stays");
     }
 
     #[test]
