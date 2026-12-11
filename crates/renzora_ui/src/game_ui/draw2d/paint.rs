@@ -70,8 +70,8 @@ pub(crate) enum Role {
     Underline(u8),
     /// An editable field's caret.
     Caret,
-    /// On a sign's root: the picture its particle effects are drawn into
-    /// (see `particles`), over everything on the sign.
+    /// On an element on a sign: the picture its particle effect is drawn
+    /// into (see `particles`), where its emitter sits on a screen canvas.
     Particles,
 }
 
@@ -91,7 +91,7 @@ impl Role {
                 Role::Text => 0.5,
                 Role::Underline(_) => 0.55,
                 Role::Caret => 0.6,
-                // Placed at the sign's top instead (see `sync_paint`).
+                // The emitter's own depth on a screen canvas (`particles`).
                 Role::Particles => 0.7,
             }
     }
@@ -400,10 +400,10 @@ fn sync_paint(
                 }
             }
 
-            // A sign's particle effects, drawn into a picture of the whole
-            // layout, which is its root's size.
+            // An element's particle effect on a sign, drawn into a picture
+            // centred on the element (see `particles`).
             if let (Some(_), Some(view)) = (&sign, look.sign_particles) {
-                let size = look.computed.size();
+                let size = view.size.as_vec2();
                 let mut picture = Shape2d { kind: Shape2dKind::Rectangle, size, ..default() };
                 picture.color = [1.0; 4];
                 stretch_image(&mut picture, size);
@@ -413,11 +413,7 @@ fn sync_paint(
             roles.clear();
             roles.extend(wants.iter().map(|w| w.role));
             for want in wants.drain(..) {
-                let at = match (&sign, want.role) {
-                    // Over every part on the sign.
-                    (Some(sign), Role::Particles) => sign.top,
-                    _ => depth + want.role.depth(),
-                };
+                let at = depth + want.role.depth();
                 let transform = world_transform(world, want.offset, at);
                 let mut clip = if want.in_field { field_clip.or(clip) } else { clip };
                 let placed = match &sign {

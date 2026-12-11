@@ -385,13 +385,14 @@ pub const VIEWPORT_STRETCH_BLIT_LAYER: usize = 31;
 pub const GAME_UI_DRAW_LAYER_BASE: usize = 40;
 /// How many cameras game UI can be drawn over at once as 2D.
 pub const GAME_UI_DRAW_LAYER_COUNT: usize = 8;
-/// The first of the layers the particle effects on a world canvas in mesh
-/// mode play on, one per canvas, each drawn by a camera of its own into a
-/// picture that lies on the canvas. Up to [`SIGN_PARTICLE_LAYER_COUNT`]
-/// canvases show their effects at once.
+/// The first of the layers the particle effects on world canvases in mesh
+/// mode play on, one per element with an effect, each drawn by a camera of
+/// its own into a picture that lies on the canvas just above the element. Up
+/// to [`SIGN_PARTICLE_LAYER_COUNT`] such elements show their effects at once.
 pub const SIGN_PARTICLE_LAYER_BASE: usize = GAME_UI_DRAW_LAYER_BASE + GAME_UI_DRAW_LAYER_COUNT;
-/// How many world canvases in mesh mode can show particle effects at once.
-pub const SIGN_PARTICLE_LAYER_COUNT: usize = 8;
+/// How many elements on world canvases in mesh mode can show particle effects
+/// at once, across every such canvas.
+pub const SIGN_PARTICLE_LAYER_COUNT: usize = 16;
 
 // Layer 0 is the scene and layer 1 the shared world-space overlays; 20..23 are
 // the per-slot 2D grids and 24..27 the per-slot 3D gizmos (the two `_BASE`

@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 00:10
+- fix(ui): UI particle effects on a mesh-mode world canvas sit on their own element instead of floating in front of the panel
+
 ## 2026-12-10 23:22
 - feat(ui): UI particle effects play on a world canvas in mesh mode
 - feat(ui): `renzora::ui::shape::ShapeTexturePremultiplied` draws a premultiplied texture without dark edges
