@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 17:01
+- fix(engine): a scene with a playing video, or any image rewritten every frame, finishes loading instead of staying black
+
 ## 2026-12-11 15:59
 - feat(video): a Video Player component plays video files with the platform's own decoders (Windows for now), shown on a sprite, a Shape 2D or a game UI `<video>`
 

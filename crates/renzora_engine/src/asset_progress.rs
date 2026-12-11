@@ -126,6 +126,8 @@ pub struct SceneSettling<'w, 's> {
     images: Option<Res<'w, Messages<AssetEvent<Image>>>>,
     shaders: Option<Res<'w, Messages<AssetEvent<bevy::shader::Shader>>>>,
     image_cursor: Local<'s, bevy::ecs::message::MessageCursor<AssetEvent<Image>>>,
+    /// To tell a file arriving from an image a system writes at runtime.
+    server: Option<Res<'w, AssetServer>>,
     shader_cursor: Local<'s, bevy::ecs::message::MessageCursor<AssetEvent<bevy::shader::Shader>>>,
 }
 
@@ -148,10 +150,19 @@ impl SceneSettling<'_, '_> {
         }
         let mut activity = 0;
         if let Some(images) = self.images.as_deref() {
+            // Only images from files. One a system writes at runtime (a
+            // playing video's frame, a procedural texture) is modified every
+            // frame it changes, and counted it kept the scene loading, and its
+            // cover black, for as long as a video played.
+            let server = self.server.as_deref();
             activity += self
                 .image_cursor
                 .read(images)
-                .filter(|e| matches!(e, AssetEvent::LoadedWithDependencies { .. } | AssetEvent::Modified { .. }))
+                .filter(|e| match e {
+                    AssetEvent::LoadedWithDependencies { .. } => true,
+                    AssetEvent::Modified { id } => server.is_none_or(|s| s.get_path(*id).is_some()),
+                    _ => false,
+                })
                 .count();
         }
         if let Some(shaders) = self.shaders.as_deref() {
@@ -408,6 +419,22 @@ mod tests {
 
     fn state(app: &App) -> LoadProgressState {
         app.world().resource::<AssetLoadProgress>().state
+    }
+
+    /// An image written every frame at runtime (a playing video) is not a
+    /// file loading: the scene still settles and its cover comes down.
+    #[test]
+    fn an_image_rewritten_every_frame_does_not_keep_the_scene_loading() {
+        let mut app = app();
+        app.add_plugins(AssetPlugin::default()).init_asset::<Image>();
+        let frame = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+        load_scene(&mut app);
+        for _ in 0..20 {
+            // A new frame, as a video writes one.
+            let _ = app.world_mut().resource_mut::<Assets<Image>>().get_mut(frame.id());
+            app.update();
+        }
+        assert_eq!(state(&app), LoadProgressState::Done);
     }
 
     /// A scene loads with its terrain still building: loading holds until the
