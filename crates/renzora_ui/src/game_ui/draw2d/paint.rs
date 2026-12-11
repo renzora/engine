@@ -1125,16 +1125,29 @@ fn box_wants(
         if let Some(image) = look.image {
             let tint = srgba(image.color);
             if tint[3] > 0.0 {
-                let mut picture = box_rect(computed, size);
+                // An element with an outline of its own is filled whole, in
+                // that outline: it has no box edges to stand in from.
+                let (mut picture, at, offset) = if look.own_shape.is_some() {
+                    (box_rect(computed, size), size, Vec2::ZERO)
+                } else {
+                    let (frame, radii) = image_frame(computed, image, image_source(image, images, layouts));
+                    (rect_with_corners(frame.size(), radii), frame.size(), frame.center())
+                };
                 picture.color = tint;
                 // `None` while a picture that needs its size to place is
                 // still loading: drawn whole for a frame, a sprite sheet would
                 // flash every frame at once.
-                if let Some(region) = place_image(&mut picture, image, images, layouts, size, scale) {
-                    shaped(&mut picture, size);
+                let region = if at.cmpgt(Vec2::ZERO).all() {
+                    place_image(&mut picture, image, images, layouts, at, scale)
+                } else {
+                    None
+                };
+                if let Some(region) = region {
+                    shaped(&mut picture, at);
                     out.push(Want {
                         texture: Some(image.image.clone()),
                         region,
+                        offset,
                         ..Want::new(Role::Image, Some(picture))
                     });
                 }
@@ -1375,6 +1388,70 @@ fn box_rect(computed: &ComputedNode, size: Vec2) -> Shape2d {
         size,
         corner_radius: corner_radius(computed),
         corners: corners(computed, 0.0),
+        ..default()
+    }
+}
+
+/// Where an `<image>`'s picture goes inside its box, as bevy_ui places it:
+/// the rectangle (centred on the box, y down) and its corner radii (TL, TR,
+/// BR, BL).
+///
+/// It fills the image's visual box: inside the border and padding by default
+/// for markup, so a border stays visible around the picture and padding is a
+/// mat. `Auto` fits the picture inside it without stretching, centred, as an
+/// HTML `<img>` or `<video>` is. The corners are the box's, less the inset,
+/// so a picture in a rounded box with a thick border has the border's inner
+/// curve. Drawn over the whole box, a picture had covered its own border.
+/// `source` is the picture's size in texels, `None` while it is loading.
+fn image_frame(computed: &ComputedNode, image: &ImageNode, source: Option<Vec2>) -> (Rect, Vec4) {
+    let (visual, mut inset) = match image.visual_box {
+        bevy::ui::VisualBox::ContentBox => (computed.content_box(), computed.content_inset()),
+        bevy::ui::VisualBox::PaddingBox => (computed.padding_box(), computed.border),
+        bevy::ui::VisualBox::BorderBox => (computed.border_box(), BorderRect::ZERO),
+    };
+    let size = match (&image.image_mode, source) {
+        (NodeImageMode::Auto, Some(src)) if src.cmpgt(Vec2::ZERO).all() => {
+            src * (visual.size() / src).min_element()
+        }
+        _ => visual.size(),
+    };
+    let gap = 0.5 * (visual.size() - size);
+    inset.min_inset += gap;
+    inset.max_inset += gap;
+    let frame = Rect::from_center_size(visual.center(), size);
+    let r = computed.border_radius;
+    let max = 0.5 * size;
+    let shrink = |radius: Vec2, by: Vec2| (radius - by).clamp(Vec2::ZERO, max).x;
+    let radii = Vec4::new(
+        shrink(r.top_left, inset.min_inset),
+        shrink(r.top_right, Vec2::new(inset.max_inset.x, inset.min_inset.y)),
+        shrink(r.bottom_right, inset.max_inset),
+        shrink(r.bottom_left, Vec2::new(inset.min_inset.x, inset.max_inset.y)),
+    );
+    (frame, radii)
+}
+
+/// The picture's own size in texels, as bevy_ui measures it: the atlas frame
+/// or `rect` when there is one. `None` while the image is loading.
+fn image_source(image: &ImageNode, images: &Assets<Image>, layouts: &Assets<TextureAtlasLayout>) -> Option<Vec2> {
+    if let Some(r) = image.rect {
+        return Some(r.size());
+    }
+    if let Some(frame) = image.texture_atlas.as_ref().and_then(|a| a.texture_rect(layouts)) {
+        return Some(frame.as_rect().size());
+    }
+    images.get(image.image.id()).map(|i| i.size_f32())
+}
+
+/// A rectangle with corners each its own (TL, TR, BR, BL); one radius when
+/// they are alike.
+fn rect_with_corners(size: Vec2, radii: Vec4) -> Shape2d {
+    let alike = radii.max_element() - radii.min_element() < 0.01;
+    Shape2d {
+        kind: Shape2dKind::Rectangle,
+        size,
+        corner_radius: radii.max_element(),
+        corners: (!alike).then_some(radii),
         ..default()
     }
 }
@@ -1959,6 +2036,40 @@ mod tests {
         assert_eq!(selection_radius(&[row, below], 0, 0.25), 0.0);
         // A radius past half the height is held at half.
         assert_eq!(selection_radius(&[row], 0, 2.0), 10.0);
+    }
+
+    /// A picture stands inside its box's border and padding, keeps its
+    /// proportions in `Auto`, and takes the border's inner curve.
+    #[test]
+    fn a_picture_fits_inside_the_border_and_keeps_its_shape() {
+        let computed = ComputedNode {
+            size: Vec2::new(200.0, 120.0),
+            border: BorderRect::all(4.0),
+            padding: BorderRect { min_inset: Vec2::new(6.0, 0.0), max_inset: Vec2::ZERO },
+            border_radius: ResolvedBorderRadius {
+                top_left: Vec2::splat(20.0),
+                top_right: Vec2::splat(20.0),
+                bottom_right: Vec2::splat(20.0),
+                bottom_left: Vec2::splat(20.0),
+            },
+            ..default()
+        };
+        let image = ImageNode { visual_box: bevy::ui::VisualBox::ContentBox, ..default() };
+        // A 16:9 picture in a content box 186 by 112: as wide as it can be.
+        let (frame, radii) = image_frame(&computed, &image, Some(Vec2::new(1600.0, 900.0)));
+        assert!((frame.width() - 186.0).abs() < 1e-3 && (frame.height() - 186.0 * 9.0 / 16.0).abs() < 1e-3);
+        // Shifted right by the left padding, centred top to bottom.
+        assert!((frame.center() - Vec2::new(3.0, 0.0)).length() < 1e-3);
+        // 20 less the 10 the left edge stands in at the left corners; the
+        // right ones stand in 4 across and more down, by the letterbox gap.
+        assert!((radii.x - 10.0).abs() < 1e-3 && radii.y < 16.0 + 1e-3);
+        // Stretched, it fills the content box.
+        let stretch = ImageNode { image_mode: NodeImageMode::Stretch, ..image.clone() };
+        let (frame, _) = image_frame(&computed, &stretch, Some(Vec2::new(1600.0, 900.0)));
+        assert_eq!(frame.size(), Vec2::new(186.0, 112.0));
+        // The border box ignores both.
+        let whole = ImageNode { visual_box: bevy::ui::VisualBox::BorderBox, ..stretch };
+        assert_eq!(image_frame(&computed, &whole, None).0.size(), Vec2::new(200.0, 120.0));
     }
 
     /// A field 200 by 40 with nothing inset: its content box's top-left is

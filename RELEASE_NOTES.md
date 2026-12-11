@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 17:07
+- fix(ui): a game UI picture or video sits inside its box's border and padding and keeps its proportions, as bevy_ui draws it
+
 ## 2026-12-11 17:01
 - fix(engine): a scene with a playing video, or any image rewritten every frame, finishes loading instead of staying black
 

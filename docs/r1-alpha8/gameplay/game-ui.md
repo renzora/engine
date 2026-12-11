@@ -43,7 +43,7 @@ The tags you will use most:
 |---|---|
 | `<node>` | A box. Your main building block for layout and backgrounds. |
 | `<text>` | Words on screen. |
-| `<image src="...">` | A picture from your project. |
+| `<image src="...">` | A picture from your project. It sits inside the box's border and padding, fitted without stretching and centred; `image_mode="stretch"` fills the space instead. |
 | `<button>` | Something the player can click. |
 | `<input>` | A text field the player can type into. |
 | `<icon name="...">` | A small icon. |
@@ -215,7 +215,7 @@ The background is clear, so the model stands over whatever the UI draws behind i
 
 ### Video
 
-`<video src="videos/menu_loop.mp4" width="640px" height="360px" />` plays a video file in a box. It fits the box like an `<image>`: rounded corners, `overflow="clip clip"` on a parent and blend modes all apply. The path is relative to the project.
+`<video src="videos/menu_loop.mp4" width="640px" height="360px" />` plays a video file in a box. It fits the box like an `<image>`, letterboxed inside its border and padding: rounded corners, `overflow="clip clip"` on a parent and blend modes all apply. The path is relative to the project.
 
 | Attribute | Default | What it does |
 |---|---|---|
