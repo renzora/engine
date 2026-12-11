@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 12:43
+- feat(ui): `shadow="inset ..."` casts a shadow inside a box, and Shape 2D's shadow has an Inset toggle
+
 ## 2026-12-11 12:13
 - feat(ui): `backdrop_filter="blur(16px)"` turns a box into frosted glass over the game behind it
 

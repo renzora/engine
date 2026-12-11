@@ -164,11 +164,17 @@ pub struct ShapeShadow {
     pub blur: f32,
     /// sRGB, alpha straight.
     pub color: [f32; 4],
+    /// Cast inside the shape instead of behind it (CSS `inset`): what makes
+    /// a well, a pressed button or a recessed slot. It darkens the fill where
+    /// the shape moved by `offset` no longer covers it, fading inward over
+    /// `blur`, and stays inside the outline.
+    #[reflect(default)]
+    pub inset: bool,
 }
 
 impl Default for ShapeShadow {
     fn default() -> Self {
-        Self { enabled: false, offset: Vec2::new(6.0, -6.0), blur: 6.0, color: [0.0, 0.0, 0.0, 0.45] }
+        Self { enabled: false, offset: Vec2::new(6.0, -6.0), blur: 6.0, color: [0.0, 0.0, 0.0, 0.45], inset: false }
     }
 }
 

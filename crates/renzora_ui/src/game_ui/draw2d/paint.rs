@@ -136,6 +136,8 @@ pub(crate) struct BoxLook {
     filter: Option<&'static crate::markup::colour_filter::UiFilter>,
     /// Its `backdrop_filter`: frosted glass behind its paint.
     backdrop: Option<&'static crate::markup::colour_filter::UiBackdropFilter>,
+    /// The `inset` entries of its `shadow`, cast inside its paint.
+    inset: Option<&'static crate::markup::decor::UiInsetShadows>,
     transform: &'static UiGlobalTransform,
     stack: &'static ComputedStackIndex,
     visibility: &'static InheritedVisibility,
@@ -574,6 +576,13 @@ fn sync_paint(
                 .and_then(|c| targets.get(c).ok())
                 .and_then(|t| t.as_image());
             box_wants(&look, &images, &layouts, &materials, camera_view, focused, wants);
+            if let Some(inset) = look.inset {
+                let scale = 1.0 / look.computed.inverse_scale_factor.max(1e-6);
+                let paint = wants.iter_mut().find(|w| w.role == Role::Paint).and_then(|w| w.shape.as_mut());
+                if let Some(paint) = paint {
+                    add_inset_shadows(paint, &inset.0, look.computed.size(), scale);
+                }
+            }
             if let (Some(image), Some(glass)) = (&glass_image, look.backdrop) {
                 // The blur in the camera's pixels, which the box's are.
                 let scale = 1.0 / look.computed.inverse_scale_factor.max(1e-6);
@@ -1044,7 +1053,7 @@ fn box_wants(
         paint.color = srgba(look.background.map(|b| b.0).unwrap_or(Color::NONE));
         // Glass is drawn by the paint, so a glass box with no colour of its
         // own still has one.
-        let mut draws = paint.color[3] > 0.0 || look.backdrop.is_some();
+        let mut draws = paint.color[3] > 0.0 || look.backdrop.is_some() || look.inset.is_some();
         if let Some(gradient) = look.gradient.and_then(|g| g.0.first()) {
             paint.gradient = bevy_gradient(gradient, size, scale);
             draws = true;
@@ -1379,11 +1388,31 @@ fn set_shadows(shape: &mut Shape2d, shadows: &BoxShadow, size: Vec2, scale: f32)
         offset: Vec2::new(px(s.x_offset, size.x, scale), -px(s.y_offset, size.y, scale)),
         blur: px(s.blur_radius, size.x, scale).max(0.0),
         color: srgba(s.color),
+        inset: false,
     });
     if let Some(first) = list.next() {
         shape.shadow = first;
     }
     shape.more_shadows = list.take(MAX_SHADOWS - 1).collect();
+}
+
+/// Add a box's inset shadows to its paint, after the shadows behind it, in as
+/// many of the shape's [`MAX_SHADOWS`] as are left.
+fn add_inset_shadows(shape: &mut Shape2d, insets: &[bevy::ui::ShadowStyle], size: Vec2, scale: f32) {
+    for s in insets.iter().filter(|s| s.color.alpha() > 0.0) {
+        let inset = ShapeShadow {
+            enabled: true,
+            offset: Vec2::new(px(s.x_offset, size.x, scale), -px(s.y_offset, size.y, scale)),
+            blur: px(s.blur_radius, size.x, scale).max(0.0),
+            color: srgba(s.color),
+            inset: true,
+        };
+        if !shape.shadow.enabled {
+            shape.shadow = inset;
+        } else if shape.more_shadows.len() + 1 < MAX_SHADOWS {
+            shape.more_shadows.push(inset);
+        }
+    }
 }
 
 /// A bevy_ui gradient as the shape's. Angles go from CSS's (0 up, clockwise)
@@ -1556,6 +1585,7 @@ fn markup_shape(shape: &BoxShape, size: Vec2, scale: f32) -> Shape2d {
             offset: Vec2::new(offset.x, -offset.y) * scale,
             blur: blur * scale,
             color: srgba(colour),
+            inset: false,
         };
     }
     out
@@ -1735,6 +1765,27 @@ mod tests {
         let world = Affine2::from_scale_angle_translation(Vec2::splat(0.5), 0.0, Vec2::new(10.0, 10.0));
         let t = world_transform(world, Vec2::ZERO, 0.0);
         assert!((t.scale.x - 0.5).abs() < 1e-5 && (t.scale.y - 0.5).abs() < 1e-5);
+    }
+
+    #[test]
+    fn inset_shadows_follow_the_ones_behind_in_the_room_left() {
+        let style = |y: f32| bevy::ui::ShadowStyle {
+            color: Color::BLACK,
+            x_offset: Val::Px(0.0),
+            y_offset: Val::Px(y),
+            spread_radius: Val::ZERO,
+            blur_radius: Val::Px(8.0),
+        };
+        let mut shape = Shape2d::default();
+        add_inset_shadows(&mut shape, &[style(2.0)], Vec2::splat(100.0), 2.0);
+        // Alone, it is the shape's own shadow, in physical pixels, y up.
+        assert!(shape.shadow.inset && shape.shadow.enabled);
+        assert_eq!((shape.shadow.offset, shape.shadow.blur), (Vec2::new(0.0, -4.0), 16.0));
+        // Behind a full list there is no room, and it is left out.
+        shape.shadow.inset = false;
+        shape.more_shadows = vec![ShapeShadow { enabled: true, ..default() }; MAX_SHADOWS - 1];
+        add_inset_shadows(&mut shape, &[style(2.0)], Vec2::splat(100.0), 2.0);
+        assert!(shape.shadows().all(|s| !s.inset));
     }
 
     #[test]

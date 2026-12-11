@@ -178,6 +178,11 @@ pub(crate) fn shape_mesh(shape: &Shape2d, outline: &[Vec2]) -> Mesh {
     // Drawn last first, so the first shadow ends up on top, as CSS stacks them.
     let shadows: Vec<_> = shape.shadows().collect();
     for (i, shadow) in shadows.iter().enumerate().rev() {
+        // An inset shadow is shaded inside the fill per pixel, which only the
+        // whole-shape quad does; an outline this long goes without it.
+        if shadow.inset {
+            continue;
+        }
         let reach = Vec2::splat(shadow.blur.max(0.0) + 1.0);
         b.rect(lo + shadow.offset - reach, hi + shadow.offset + reach, SHADOW, i as f32);
     }

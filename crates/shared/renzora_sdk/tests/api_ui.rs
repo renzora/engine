@@ -54,7 +54,14 @@ mod the_shape {
 mod paint {
     use super::{bevy, renzora};
     use bevy::prelude::*;
-    use renzora::ui::shape::{GradientKind, GradientStop, Shape2d};
+    use renzora::ui::shape::{GradientKind, GradientStop, Shape2d, ShapeShadow};
+
+    /// A slot pressed into a panel: its shadow falls inside it.
+    fn recessed_slot() -> Shape2d {
+        let mut slot = Shape2d::rect(Vec2::new(64.0, 64.0));
+        slot.shadow = ShapeShadow { enabled: true, offset: Vec2::new(0.0, -3.0), blur: 10.0, inset: true, ..default() };
+        slot
+    }
 
     fn glowing_button() -> Shape2d {
         let mut shape = Shape2d::rect(Vec2::new(270.0, 70.0));

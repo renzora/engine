@@ -249,6 +249,8 @@ fn effect_rows() -> Vec<FieldDef> {
             "Shadow",
             vec![
                 toggle!("Enabled", |s: &Shape2d| s.shadow.enabled, |s, v| s.shadow.enabled = v),
+                // Cast inside the shape, for a well or a pressed button.
+                toggle!("Inset", |s: &Shape2d| s.shadow.inset, |s, v| s.shadow.inset = v),
                 float!("Offset X", 0.5, |s| s.shadow.enabled, s.shadow.offset.x, |s, v| s.shadow.offset.x = v),
                 float!("Offset Y", 0.5, |s| s.shadow.enabled, s.shadow.offset.y, |s, v| s.shadow.offset.y = v),
                 float!("Blur", 0.5, |s| s.shadow.enabled, s.shadow.blur, |s, v| s.shadow.blur = v.max(0.0)),

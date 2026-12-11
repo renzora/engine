@@ -291,6 +291,16 @@ fn shadow_strength(d: f32, blur: f32, width: f32) -> f32 {
     return select(falloff(d / blur), 1.0, d <= 0.0);
 }
 
+// An inset shadow's strength at signed distance `d` from its moved outline:
+// solid where the moved shape has left (outside it), fading over its blur
+// into the moved shape. The caller keeps it inside the real outline.
+fn inset_strength(d: f32, blur: f32, width: f32) -> f32 {
+    if blur <= 0.0 {
+        return 1.0 - coverage(d, width);
+    }
+    return select(falloff(-d / blur), 1.0, d >= 0.0);
+}
+
 // `top` over `under`, both premultiplied.
 fn over(under: vec4<f32>, top: vec4<f32>) -> vec4<f32> {
     return top + under * (1.0 - top.a);
@@ -313,6 +323,9 @@ fn whole_shape(p: vec2<f32>, d: f32, width: f32, fill: vec4<f32>) -> vec4<f32> {
     for (var k = 0u; k < shadows; k++) {
         let i = shadows - 1u - k;
         let geo = params.shadow_geometry[i];
+        if geo.w > 0.5 {
+            continue;
+        }
         let ds = outline_distance(p - geo.xy);
         out = over(out, premultiplied(params.shadow_colors[i], shadow_strength(ds, geo.z, width)));
     }
@@ -326,6 +339,17 @@ fn whole_shape(p: vec2<f32>, d: f32, width: f32, fill: vec4<f32>) -> vec4<f32> {
     }
 
     out = over(out, fill * fill_cover);
+
+    // Inset shadows, on the fill and under the frame, the first on top.
+    for (var k = 0u; k < shadows; k++) {
+        let i = shadows - 1u - k;
+        let geo = params.shadow_geometry[i];
+        if geo.w < 0.5 {
+            continue;
+        }
+        let ds = outline_distance(p - geo.xy);
+        out = over(out, premultiplied(params.shadow_colors[i], inset_strength(ds, geo.z, width) * fill_cover));
+    }
 
     if params.stroke_band.z > 0.5 {
         let band = coverage(d - params.stroke_band.y, width) * (1.0 - coverage(d - params.stroke_band.x, width));
@@ -440,6 +464,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         let d = outline_distance(data.xy - geo.xy);
         color = params.shadow_colors[i];
         color.a *= select(select(0.0, falloff(d / geo.z), geo.z > 0.0), 1.0, d <= 0.0);
+        // The layered mesh gives an inset shadow no rectangle; never drawn
+        // as an outer one.
+        color.a *= select(1.0, 0.0, geo.w > 0.5);
     }
     var fade = params.settings.x;
     if params.clip.z > params.clip.x {

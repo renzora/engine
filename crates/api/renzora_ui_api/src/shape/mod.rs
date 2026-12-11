@@ -267,7 +267,8 @@ impl Shape2d {
             };
             reach = reach.max(Vec2::splat(out));
         }
-        for s in self.shadows() {
+        // An inset shadow stays inside the outline.
+        for s in self.shadows().filter(|s| !s.inset) {
             reach = reach.max(s.offset.abs() + Vec2::splat(s.blur.max(0.0)));
         }
         reach

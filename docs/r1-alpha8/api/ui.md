@@ -87,7 +87,7 @@ fn spawn_banner(ctx: &mut ScriptCtx, position: Vec3) {
 | `renzora::ui::shape::ShapeStroke` | struct | An outline of `width`, `Inside`, `Center` or `Outside` the edge, in a colour or its own `gradient` |
 | `renzora::ui::shape::StrokeAlign` | enum | Which side of the edge a stroke sits on |
 | `renzora::ui::shape::ShapeGlow` | struct | A soft light round the shape: `size`, `color` |
-| `renzora::ui::shape::ShapeShadow` | struct | A drop shadow: `offset`, `blur`, `color`. `Shape2d::shadow` is the first; `more_shadows` adds more, up to `MAX_SHADOWS` in all |
+| `renzora::ui::shape::ShapeShadow` | struct | A drop shadow: `offset`, `blur`, `color`, and `inset` to cast it inside the shape instead (a well, a pressed button). `Shape2d::shadow` is the first; `more_shadows` adds more, up to `MAX_SHADOWS` in all |
 | `renzora::ui::shape::MAX_GRADIENT_STOPS` | constant | The most stops a gradient draws, 8 |
 | `renzora::ui::shape::MAX_SHADOWS` | constant | The most shadows a shape draws, 4 |
 

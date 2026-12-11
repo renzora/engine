@@ -674,6 +674,10 @@ pub(super) fn apply_xnode_to(
         None => None,
     };
     let is_shape = box_shape.is_some();
+    // `shadow="inset 0 2px 10px #000000AA"`: inside the box, plain or shaped.
+    if let Some(inset) = defs.get("shadow").and_then(|v| decor::parse_inset_shadows(v)) {
+        ec.insert(inset);
+    }
     // `shadow` may list several, separated by commas.
     let own_shadows: Vec<bevy::ui::ShadowStyle> = defs
         .get("shadow")

@@ -68,7 +68,7 @@ pub struct ShapeParams {
     pub glow_color: Vec4,
     /// Linear RGBA, alpha straight, the first shadow drawn on top.
     pub shadow_colors: [Vec4; MAX_SHADOWS],
-    /// Each shadow's offset (`xy`) and blur (`z`).
+    /// Each shadow's offset (`xy`) and blur (`z`); `w` 1 for an inset one.
     pub shadow_geometry: [Vec4; MAX_SHADOWS],
     /// `x`: opacity. `y`: how many shadows. `z`: the glow's size (0 for
     /// none). `w`: 1 when the texture's colours are premultiplied
@@ -121,7 +121,7 @@ impl ShapeParams {
         let mut count = 0;
         for (i, s) in shape.shadows().enumerate() {
             out.shadow_colors[i] = linear(s.color);
-            out.shadow_geometry[i] = Vec4::new(s.offset.x, s.offset.y, s.blur.max(0.0), 0.0);
+            out.shadow_geometry[i] = Vec4::new(s.offset.x, s.offset.y, s.blur.max(0.0), if s.inset { 1.0 } else { 0.0 });
             count = i + 1;
         }
         let glow = if shape.glow.enabled { shape.glow.size.max(0.0) } else { 0.0 };
@@ -441,6 +441,18 @@ mod tests {
         let p = ShapeParams::of(&s);
         assert_eq!(p.settings.y as usize, MAX_SHADOWS);
         assert_eq!(p.shadow_geometry[1].z, 30.0);
+    }
+
+    #[test]
+    fn an_inset_shadow_is_marked_for_the_shader_and_reaches_nothing_outside() {
+        let mut s = Shape2d::default();
+        s.shadow = crate::ShapeShadow { enabled: true, offset: Vec2::new(0.0, -4.0), blur: 10.0, inset: true, ..default() };
+        let p = ShapeParams::of(&s);
+        assert_eq!(p.shadow_geometry[0], Vec4::new(0.0, -4.0, 10.0, 1.0));
+        assert_eq!(s.reach(), Vec2::ZERO, "an inset shadow stays inside the outline");
+        s.shadow.inset = false;
+        assert_eq!(ShapeParams::of(&s).shadow_geometry[0].w, 0.0);
+        assert_eq!(s.reach(), Vec2::new(10.0, 14.0));
     }
 
     #[test]

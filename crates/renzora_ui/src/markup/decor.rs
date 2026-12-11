@@ -194,8 +194,30 @@ pub fn glow_shadow(reach: f32, color: Color) -> ShadowStyle {
 /// separated by commas (`"0px 2px 4px #0008, 0px 12px 32px #0006"`), which is
 /// how a soft, realistic shadow is made: a tight dark one and a wide faint one.
 pub fn parse_shadow(value: &str) -> Option<BoxShadow> {
-    let all: Vec<ShadowStyle> = value.split(',').filter_map(parse_one_shadow).flat_map(|s| s.0).collect();
+    let all: Vec<ShadowStyle> =
+        value.split(',').filter(|s| !is_inset(s)).filter_map(parse_one_shadow).flat_map(|s| s.0).collect();
     (!all.is_empty()).then_some(BoxShadow(all))
+}
+
+/// The `inset` shadows among a `shadow` value (`"inset 0 2px 10px #000A"`):
+/// cast inside the box rather than behind it, as CSS's are. bevy_ui's
+/// `BoxShadow` has no inset kind, so they ride on their own component and
+/// only the 2D drawing draws them (`game_ui::draw2d::paint`).
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct UiInsetShadows(pub Vec<ShadowStyle>);
+
+pub fn parse_inset_shadows(value: &str) -> Option<UiInsetShadows> {
+    let all: Vec<ShadowStyle> = value
+        .split(',')
+        .filter(|s| is_inset(s))
+        .filter_map(|s| parse_one_shadow(&s.replace("inset", " ")))
+        .flat_map(|s| s.0)
+        .collect();
+    (!all.is_empty()).then_some(UiInsetShadows(all))
+}
+
+fn is_inset(one: &str) -> bool {
+    one.split_whitespace().any(|t| t.eq_ignore_ascii_case("inset"))
 }
 
 fn parse_one_shadow(value: &str) -> Option<BoxShadow> {
@@ -218,4 +240,22 @@ fn parse_one_shadow(value: &str) -> Option<BoxShadow> {
     };
 
     Some(BoxShadow::new(color, x, y, spread, blur))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn inset_shadows_are_parted_from_the_ones_behind() {
+        let value = "inset 0px 2px 10px #000000AA, 0px 6px 16px #00000088";
+        let behind = parse_shadow(value).unwrap();
+        assert_eq!(behind.0.len(), 1);
+        assert_eq!(behind.0[0].y_offset, Val::Px(6.0));
+        let inside = parse_inset_shadows(value).unwrap();
+        assert_eq!(inside.0.len(), 1);
+        assert_eq!((inside.0[0].y_offset, inside.0[0].blur_radius), (Val::Px(2.0), Val::Px(10.0)));
+        assert!(parse_inset_shadows("0px 6px 16px #000").is_none());
+        assert!(parse_shadow("inset 0px 2px 4px #000").is_none());
+    }
 }
