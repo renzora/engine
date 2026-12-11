@@ -32,7 +32,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
     match hook {
         ScriptHook::Ready => {
             ctx.insert(Menu::default());
-            ScriptAction::new("hui_spawn", me).arg("template", TEMPLATE).send(ctx.world());
+            ScriptAction::new("ui_spawn", me).arg("template", TEMPLATE).send(ctx.world());
             set_status(ctx, "Ready".to_string());
         }
         ScriptHook::Ui { name, source, .. } => {
@@ -53,7 +53,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
                     set_status(ctx, format!("Options toggled ({clicks} clicks)"));
                 }
                 "quit" => {
-                    ScriptAction::new("hui_despawn", me).arg("template", TEMPLATE).send(ctx.world());
+                    ScriptAction::new("ui_despawn", me).arg("template", TEMPLATE).send(ctx.world());
                     ScriptAction::new("quit", me).send(ctx.world());
                 }
                 // An unknown callback is echoed so template authors can debug

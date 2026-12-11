@@ -65,7 +65,7 @@ fn update(ctx: &mut ScriptCtx) {
 
     if back {
         if on_settings {
-            ui(ctx, "hui_despawn", "name", "settings_root");
+            ui(ctx, "ui_despawn", "name", "settings_root");
         }
         if hidden {
             // Coming back from the hidden "in game" state brings the music too.
@@ -75,7 +75,7 @@ fn update(ctx: &mut ScriptCtx) {
             menu.on_settings = false;
             menu.hidden = false;
         }
-        ui(ctx, "hui_show", "name", "main_menu_root");
+        ui(ctx, "ui_show", "name", "main_menu_root");
         repaint(ctx);
         play_sound(ctx, SFX_MOVE, VOL_MOVE);
         return;
@@ -111,7 +111,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
     match hook {
         ScriptHook::Ready => {
             ctx.insert(Menu { cursor: 0, on_settings: false, hidden: false, axis_armed: true });
-            ui(ctx, "hui_spawn", "template", TEMPLATE_MENU);
+            ui(ctx, "ui_spawn", "template", TEMPLATE_MENU);
             play_music(ctx, 0.6);
         }
         ScriptHook::Ui { name, .. } => {
@@ -134,8 +134,8 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
                     }
                 }
             } else if *name == "settings_back" {
-                ui(ctx, "hui_despawn", "name", "settings_root");
-                ui(ctx, "hui_show", "name", "main_menu_root");
+                ui(ctx, "ui_despawn", "name", "settings_root");
+                ui(ctx, "ui_show", "name", "main_menu_root");
                 if let Some(mut menu) = ctx.get_mut::<Menu>() {
                     menu.on_settings = false;
                 }
@@ -168,15 +168,15 @@ fn confirm(ctx: &mut ScriptCtx) {
     let me = ctx.entity();
     match choice {
         "btn_play" => {
-            ui(ctx, "hui_hide", "name", "main_menu_root");
+            ui(ctx, "ui_hide", "name", "main_menu_root");
             if let Some(mut menu) = ctx.get_mut::<Menu>() {
                 menu.hidden = true;
             }
             ScriptAction::new("stop_music", me).arg("fade_out", 0.5).send(ctx.world());
         }
         "btn_settings" => {
-            ui(ctx, "hui_hide", "name", "main_menu_root");
-            ui(ctx, "hui_spawn", "template", TEMPLATE_SETTINGS);
+            ui(ctx, "ui_hide", "name", "main_menu_root");
+            ui(ctx, "ui_spawn", "template", TEMPLATE_SETTINGS);
             if let Some(mut menu) = ctx.get_mut::<Menu>() {
                 menu.on_settings = true;
             }

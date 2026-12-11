@@ -96,10 +96,12 @@ impl Plugin for MarkupPlugin {
         app.add_plugins(parse::LoaderPlugin);
 
         app.init_resource::<renzora_scripting_api::ScriptUiInbox>()
-            .add_observer(lua_bridge::handle_hui_spawn)
-            .add_observer(lua_bridge::handle_hui_despawn)
-            .add_observer(lua_bridge::handle_hui_hide)
-            .add_observer(lua_bridge::handle_hui_show)
+            .add_observer(lua_bridge::handle_ui_spawn)
+            .add_observer(lua_bridge::handle_ui_despawn)
+            .add_observer(lua_bridge::handle_ui_hide)
+            .add_observer(lua_bridge::handle_ui_show)
+            .add_observer(lua_bridge::handle_ui_toggle)
+            .add_observer(lua_bridge::warn_retired_names)
             .add_observer(lua_bridge::handle_quit);
 
         template::plugin(app);

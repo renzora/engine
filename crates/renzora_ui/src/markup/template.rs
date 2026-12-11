@@ -57,7 +57,7 @@ fn on_template_path_inserted(
 /// that UI and the file is not read again.
 ///
 /// Every way a canvas gets a template ends here: a saved scene that still
-/// names one, `hui_spawn` of a `.html`, a file dropped on the viewport, the
+/// names one, `ui_spawn` of a `.html`, a file dropped on the viewport, the
 /// inspector's import. Doing it in the runtime rather than the editor is what
 /// makes a game load the same UI the editor showed.
 ///

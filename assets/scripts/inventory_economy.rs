@@ -72,7 +72,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
     match hook {
         ScriptHook::Ready => {
             ctx.insert(Inventory { gold: START_GOLD, bag: BTreeMap::new(), autosave: AUTOSAVE, shown_slots: 0 });
-            ScriptAction::new("hui_spawn", me).arg("template", "inventory").send(ctx.world());
+            ScriptAction::new("ui_spawn", me).arg("template", "inventory").send(ctx.world());
             let url = bag_url(ctx);
             ScriptAction::new("http_get", me).arg("url", url).arg("callback", "inv_load").send(ctx.world());
         }

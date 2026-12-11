@@ -420,22 +420,25 @@ A script opens and closes whole screens with a few actions. A screen built in th
 
 | Action | Arguments | What it does |
 |---|---|---|
-| `hui_spawn` | `template` | Opens a prefab (`.bsn`) or a template (`.html`). |
-| `hui_despawn` | `template` or `name` | Closes everything opened from that prefab or template, or the box with that name. |
-| `hui_hide` | `name` | Hides the named box (and everything inside it). |
-| `hui_show` | `name` | Shows it again. |
+| `ui_spawn` | `template` | Opens a prefab (`.bsn`) or a template (`.html`). |
+| `ui_despawn` | `template` or `name` | Closes everything opened from that prefab or template, or the box with that name. |
+| `ui_hide` | `name` | Hides the named box (and everything inside it). |
+| `ui_show` | `name` | Shows it again. |
+| `ui_toggle` | `name` | Hides the named box if it is showing, shows it if it is hidden. |
 | `quit` | | Closes the game. |
+
+These were called `hui_spawn`, `hui_despawn`, `hui_hide` and `hui_show` before `r1-alpha8`. The old names no longer do anything; the Console warns once with the new name when a script sends one.
 
 ```rust
 let me = ctx.entity();
 
 // Open the pause menu.
-ScriptAction::new("hui_spawn", me)
+ScriptAction::new("ui_spawn", me)
     .arg("template", "prefabs/pause_menu.bsn")
     .send(ctx.world());
 
 // Hide the HUD while it is open.
-ScriptAction::new("hui_hide", me)
+ScriptAction::new("ui_hide", me)
     .arg("name", "hud_root")
     .send(ctx.world());
 ```
@@ -497,7 +500,7 @@ There are four ways to get UI into the scene:
 - **Add from the palette.** With nothing selected, or a scene element selected, clicking or dragging a widget from **UI Widgets** adds it to the scene. With a template's element selected it still goes into that template's file.
 - **Import a template.** Pick a `.html` in a canvas's **Import HTML** slot, or drop one on the viewport. Its elements are added to the canvas, with its `<property>` defaults filled in.
 - **Open an older scene.** A canvas saved with a template becomes elements in the scene when the scene opens, in the editor and in a game alike. The file itself is left alone, and the scene file only changes when you save it.
-- **Open one from a script.** `hui_spawn` with a `.html` opens a new canvas and imports the template into it.
+- **Open one from a script.** `ui_spawn` with a `.html` opens a new canvas and imports the template into it.
 
 A template that uses something scene UI cannot do yet (see below) is not imported: the canvas shows it as a live template, read from the file, and the Console says why. A live template is edited in its `.html` file (double-click it in the Assets panel to open it in the Code Editor), and saving the file updates the canvas. The Inspector, the viewport and the Hierarchy leave its nodes alone: a move, a delete or a new element aimed at one says in the Console that it belongs to the file, and changes nothing.
 

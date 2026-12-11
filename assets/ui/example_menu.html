@@ -3,7 +3,7 @@
      Spawn it from Rust as a canvas:
          cmd.spawn((UiCanvas::default(), HtmlTemplatePath("ui/example_menu.html".into())));
      or from a script (see scripts/ui_menu.rs):
-         ScriptAction::new("hui_spawn", me).arg("template", "ui/example_menu.html").send(world)
+         ScriptAction::new("ui_spawn", me).arg("template", "ui/example_menu.html").send(world)
 
      Each <node template="ui/components/menu_button.html">'s `action` is the
      markup callback name, forwarded to every script's `Ui` hook (broadcast,

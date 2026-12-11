@@ -18,7 +18,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
     match hook {
         ScriptHook::Ready => {
             let me = ctx.entity();
-            ScriptAction::new("hui_spawn", me).arg("template", TEMPLATE).send(ctx.world());
+            ScriptAction::new("ui_spawn", me).arg("template", TEMPLATE).send(ctx.world());
         }
         ScriptHook::Ui { name, args, .. } => match *name {
             "start_game" => {

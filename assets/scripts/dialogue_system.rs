@@ -37,7 +37,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
     match hook {
         ScriptHook::Ready => {
             ctx.insert(Dialogue::default());
-            ScriptAction::new("hui_spawn", me).arg("template", TEMPLATE).send(ctx.world());
+            ScriptAction::new("ui_spawn", me).arg("template", TEMPLATE).send(ctx.world());
             ScriptAction::new("http_get", me).arg("url", URL).arg("callback", CALLBACK).send(ctx.world());
         }
         ScriptHook::Http { callback: CALLBACK, status, body } => {
@@ -57,7 +57,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
         ScriptHook::Ui { name: "choice", args, .. } => {
             let Some(next) = args.str("next").map(str::to_string) else { return };
             if next == "end" {
-                ScriptAction::new("hui_despawn", me).arg("template", TEMPLATE).send(ctx.world());
+                ScriptAction::new("ui_despawn", me).arg("template", TEMPLATE).send(ctx.world());
                 if let Some(mut d) = ctx.get_mut::<Dialogue>() {
                     d.node = None;
                 }

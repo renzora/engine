@@ -118,7 +118,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
                 axis_armed: true,
             });
             let me = ctx.entity();
-            ScriptAction::new("hui_spawn", me).arg("template", TEMPLATE).send(ctx.world());
+            ScriptAction::new("ui_spawn", me).arg("template", TEMPLATE).send(ctx.world());
         }
         ScriptHook::Ui { name, .. } => {
             let Some(tab) = name
