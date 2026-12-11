@@ -66,21 +66,30 @@ const BLEND_LIGHTEN: u32 = 5u;
 const BLEND_OVERLAY: u32 = 6u;
 const BLEND_DIFFERENCE: u32 = 7u;
 
-// `own` mixed with `behind` by `mode`, both straight colour, before coverage.
-fn blend_with(behind: vec3<f32>, own: vec3<f32>, mode: u32) -> vec3<f32> {
+// `own` mixed with `behind` by `mode`, both straight linear colour, before
+// coverage. Worked out on the colours as they look (gamma 2.2), as CSS and
+// drawing programs blend: in linear light a white `difference` over a light
+// sky came out a pale cream rather than its dark opposite. Multiply, darken
+// and lighten give the same either way.
+fn blend_with(behind_linear: vec3<f32>, own_linear: vec3<f32>, mode: u32) -> vec3<f32> {
+    let g = vec3<f32>(1.0 / 2.2);
+    let behind = pow(max(behind_linear, vec3<f32>(0.0)), g);
+    let own = pow(max(own_linear, vec3<f32>(0.0)), g);
     let b = clamp(behind, vec3<f32>(0.0), vec3<f32>(1.0));
+    var out = own;
     switch mode {
-        case BLEND_ADD: { return behind + own; }
-        case BLEND_MULTIPLY: { return behind * own; }
-        case BLEND_SCREEN: { return b + own - b * own; }
-        case BLEND_DARKEN: { return min(behind, own); }
-        case BLEND_LIGHTEN: { return max(behind, own); }
+        case BLEND_ADD: { out = behind + own; }
+        case BLEND_MULTIPLY: { out = behind * own; }
+        case BLEND_SCREEN: { out = b + own - b * own; }
+        case BLEND_DARKEN: { out = min(behind, own); }
+        case BLEND_LIGHTEN: { out = max(behind, own); }
         case BLEND_OVERLAY: {
-            return select(1.0 - 2.0 * (1.0 - b) * (1.0 - own), 2.0 * b * own, b < vec3<f32>(0.5));
+            out = select(1.0 - 2.0 * (1.0 - b) * (1.0 - own), 2.0 * b * own, b < vec3<f32>(0.5));
         }
-        case BLEND_DIFFERENCE: { return abs(behind - own); }
-        default: { return own; }
+        case BLEND_DIFFERENCE: { out = abs(behind - own); }
+        default: { return own_linear; }
     }
+    return pow(max(out, vec3<f32>(0.0)), vec3<f32>(2.2));
 }
 const TAU: f32 = 6.283185307179586;
 
