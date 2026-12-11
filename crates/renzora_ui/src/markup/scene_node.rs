@@ -132,6 +132,9 @@ fn forget_built(commands: &mut Commands, entity: Entity, generated: &[Entity]) {
         crate::markup::camera_view::CameraView,
         crate::game_ui::draw2d::UiParticles,
     )>();
+    // A `<video>` that is still one gets its player back from the build, and
+    // the same file and looping carry on without restarting.
+    ec.remove::<renzora_video_api::VideoPlayer>();
 }
 
 /// Build every scene node whose markup is new or changed since last frame, and

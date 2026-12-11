@@ -11,6 +11,8 @@ renzora_ui_api = { path = "../api/renzora_ui_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 # Node2d (what makes a shape a 2D node) and the pick outline the 2D picker reads.
 renzora_scene_api = { path = "../api/renzora_scene_api" }
+# A video player on a shape's entity fills it (`video.rs`); the contract only.
+renzora_video_api = { path = "../api/renzora_video_api" }
 bevy = { workspace = true }
 
 [features]

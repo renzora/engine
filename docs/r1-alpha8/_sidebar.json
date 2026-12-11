@@ -96,6 +96,7 @@
             { "slug": "api/network", "title": "Multiplayer API" },
             { "slug": "api/net", "title": "HTTP API" },
             { "slug": "api/bus", "title": "Plugin Bus API" },
+            { "slug": "api/video", "title": "Video API" },
             { "slug": "api/lang", "title": "Localization API" },
             { "slug": "api/log", "title": "Console Log API" },
             { "slug": "api/diagnostics", "title": "Diagnostics API" },

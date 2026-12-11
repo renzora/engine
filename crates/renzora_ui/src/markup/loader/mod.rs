@@ -253,6 +253,10 @@ fn is_camera_view_node(node: &XNode) -> bool {
     matches!(&node.node_type, NodeType::Custom(n) if n == "camera_view")
 }
 
+fn is_video_node(node: &XNode) -> bool {
+    matches!(&node.node_type, NodeType::Custom(n) if n == "video")
+}
+
 /// Navigate `template` from its root down `path` (chain of child indices).
 fn node_at<'a>(template: &'a HtmlTemplate, path: &[u32]) -> Option<&'a XNode> {
     let mut node = template.root.first()?;

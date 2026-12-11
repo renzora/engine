@@ -1,0 +1,18 @@
+[package]
+name = "renzora_video_api"
+version = "0.1.0"
+edition = "2021"
+description = "What a video player is and what it hands out: the saved VideoPlayer component and the decoded VideoFrame image; plugins and scripts see it as `renzora::video`"
+
+# A contract subject layer with nothing below it but Bevy. The player itself is
+# `renzora_video`, which decodes; anything that shows a video (a UI box, a
+# Shape 2D, a sprite) reads `VideoFrame` from here and links no decoder.
+[dependencies]
+bevy = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1"
+
+[lints]
+workspace = true

@@ -8118,6 +8118,7 @@ dependencies = [
  "renzora_tilemap",
  "renzora_tonemapping",
  "renzora_ui",
+ "renzora_video",
  "renzora_viewport_api",
  "renzora_virtual_geometry",
  "renzora_volumetric_fog",
@@ -8277,6 +8278,7 @@ dependencies = [
  "renzora_text_mesh",
  "renzora_ui",
  "renzora_ui_api",
+ "renzora_video_api",
  "renzora_world_api",
 ]
 
@@ -8357,6 +8359,7 @@ dependencies = [
  "renzora_shader",
  "renzora_test_harness",
  "renzora_ui_api",
+ "renzora_video_api",
 ]
 
 [[package]]
@@ -8814,6 +8817,7 @@ dependencies = [
  "renzora_shell_api",
  "renzora_theme",
  "renzora_ui_api",
+ "renzora_video_api",
  "renzora_viewport_api",
  "ron",
  "serde",
@@ -8884,6 +8888,25 @@ dependencies = [
  "serde_json",
  "sha2",
  "zip",
+]
+
+[[package]]
+name = "renzora_video"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "renzora_project_api",
+ "renzora_video_api",
+ "windows",
+]
+
+[[package]]
+name = "renzora_video_api"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

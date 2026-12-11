@@ -83,7 +83,7 @@ fn edit_distance(a: &str, b: &str) -> usize {
 pub(crate) fn known_tags() -> impl Iterator<Item = &'static str> {
     const OWN: &[&str] = &[
         "node", "text", "image", "button", "slot", "template", "property", "for", "input", "icon",
-        "canvas", "camera_view",
+        "canvas", "camera_view", "video",
     ];
     OWN.iter().copied().chain(crate::markup::elements::tag_names())
 }

@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 15:59
+- feat(video): a Video Player component plays video files with the platform's own decoders (Windows for now), shown on a sprite, a Shape 2D or a game UI `<video>`
+
 ## 2026-12-11 14:40
 - feat(ui): `mix_blend_mode` in game UI blends a box with the UI under it, or with the game picture under it when it ends in `game`
 - feat(shapes): Shape 2D has a Blend mode (add, multiply, screen, darken, lighten, overlay, difference)

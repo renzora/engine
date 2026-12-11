@@ -44,6 +44,9 @@ pub use renzora_save_api as save;
 // `renzora::bus`: named events and services between plugins.
 pub use renzora_bus_api as bus;
 
+// `renzora::video`: the video player component and the frame it decodes into.
+pub use renzora_video_api as video;
+
 // `renzora::assets`: load groups, their progress, and scene loads.
 pub use renzora_asset_api as assets;
 

@@ -13,7 +13,7 @@ description = "Shared engine library for the Renzora binary — the runtime foun
 # `renzora_export::build` / `capabilities`). Core foundation crates
 # (engine/scripting/input/physics/globals/ember/lighting/postprocess/…) are not
 # optional: they're referenced directly and must always be present.
-default = ["crash_dialog", "shader_graph", "tonemapping_luts", "scripting", "ui", "gltf", "navmesh", "terrain", "audio", "particles", "animation", "morph_targets", "game_ui", "bloom", "auto_exposure", "ssao", "ssr", "ssil", "dof", "motion_blur", "distance_fog", "volumetric_fog", "oit", "antialiasing", "atmosphere", "environment_map", "skybox", "clouds", "solari", "virtual_geometry", "localization", "script_http", "physics_3d", "physics_2d", "render_3d", "render_2d", "tilemap", "sprite_anim", "forward_decal", "planar_reflection", "gizmos", "networking", "editor_tools", "svg", "remote_profiler", "system_names", "ui_node_graph", "ui_color_picker", "ui_curve_editor", "ui_gradient_editor", "ui_gauge", "ui_chart", "ui_waveform", "ui_code_editor", "ui_timeline", "ui_canvas"]
+default = ["crash_dialog", "shader_graph", "tonemapping_luts", "scripting", "ui", "gltf", "navmesh", "terrain", "audio", "particles", "animation", "morph_targets", "game_ui", "bloom", "auto_exposure", "ssao", "ssr", "ssil", "dof", "motion_blur", "distance_fog", "volumetric_fog", "oit", "antialiasing", "atmosphere", "environment_map", "skybox", "clouds", "video", "solari", "virtual_geometry", "localization", "script_http", "physics_3d", "physics_2d", "render_3d", "render_2d", "tilemap", "sprite_anim", "forward_decal", "planar_reflection", "gizmos", "networking", "editor_tools", "svg", "remote_profiler", "system_names", "ui_node_graph", "ui_color_picker", "ui_curve_editor", "ui_gradient_editor", "ui_gauge", "ui_chart", "ui_waveform", "ui_code_editor", "ui_timeline", "ui_canvas"]
 # The native crash message box. Forwarded rather than inherited: this crate deps
 # `renzora_engine` with `default-features = false`, so without an explicit switch
 # the dialog would vanish from the editor too — and the whole point is to drop it
@@ -302,6 +302,9 @@ atmosphere = ["dep:renzora_atmosphere"]
 environment_map = ["dep:renzora_environment_map"]
 skybox = ["dep:renzora_skybox"]
 clouds = ["dep:renzora_clouds"]
+# Video playback with the OS decoders. Not a render_3d dependent: it decodes
+# into an image any 2D or UI drawing can show.
+video = ["dep:renzora_video"]
 
 [dependencies]
 renzora_shell_api = { path = "../api/renzora_shell_api" }
@@ -456,6 +459,9 @@ renzora_atmosphere = { path = "../renzora_atmosphere", optional = true }
 renzora_environment_map = { path = "../renzora_environment_map", optional = true }
 renzora_skybox = { path = "../renzora_skybox", optional = true }
 renzora_clouds = { path = "../renzora_clouds", optional = true }
+
+# Media
+renzora_video = { path = "../renzora_video", optional = true }
 
 # The plugin loader. NOT a generated entry: it is added by hand at the end of
 # each binary's assembly, so an installed plugin's systems land where a

@@ -91,6 +91,9 @@ renzora_ui_api = { path = "../api/renzora_ui_api" }
 # is a `ParticleSystem` on the canvas's 2D layer. The contract only: the
 # runtime is `renzora_particles`, and without it the effect is simply not drawn.
 renzora_particles_api = { path = "../api/renzora_particles_api" }
+# `<video src="...">` puts a `VideoPlayer` on its box. The contract only: the
+# decoder is `renzora_video`, and without it the box stays empty.
+renzora_video_api = { path = "../api/renzora_video_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_lang_api = { path = "../api/renzora_lang_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }

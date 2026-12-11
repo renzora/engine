@@ -105,6 +105,8 @@ pub(crate) fn add_runtime_plugins(app: &mut App) {
     #[cfg(feature = "ui")]
     #[cfg(feature = "game_ui")]
     app.add_plugins(renzora_ui::markup::MarkupPlugin::default());
+    #[cfg(feature = "video")]
+    app.add_plugins(renzora_video::VideoPlugin::default());
     #[cfg(feature = "virtual_geometry")]
     app.add_plugins(renzora_virtual_geometry::VirtualGeometryPlugin::default());
     #[cfg(feature = "volumetric_fog")]

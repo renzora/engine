@@ -141,6 +141,21 @@ pub(super) fn apply_xnode_to(
             crate::markup::camera_view::CameraView::new(camera, transparent),
             ImageNode::default(),
         ));
+    } else if is_video_node(node) {
+        // `<video src="videos/intro.mp4">`: the video plugin decodes it and
+        // points this box's image at the frame, so it fits, tints and rounds
+        // like an `<image>`. The box is styled like any node.
+        let defs = &node.defs;
+        let flag = |key: &str, default: bool| {
+            defs.get(key).map_or(default, |v| crate::markup::image_attrs::attr_is_true(v))
+        };
+        let player = renzora_video_api::VideoPlayer {
+            path: node.src.clone().or_else(|| defs.get("src").cloned()).unwrap_or_default(),
+            playing: flag("autoplay", true) && !flag("paused", false),
+            looping: flag("loop", true),
+            speed: defs.get("speed").and_then(|s| s.trim().parse().ok()).unwrap_or(1.0),
+        };
+        commands.entity(entity).insert((player, ImageNode::default()));
     } else if element_kind(node).is_some() {
         // A widget element: styled like a node here, and stamped once its
         // attributes are compiled (below), so a `{prop}` in `setting=` or

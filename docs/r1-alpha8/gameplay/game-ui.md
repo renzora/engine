@@ -213,6 +213,20 @@ After the name, in any order:
 
 The background is clear, so the model stands over whatever the UI draws behind it. Write `transparent="false"` to keep the camera's own background. The camera keeps drawing beside the game's own camera, in the editor as well as the game, and is never used as the game's view; it does not need to be the default camera. Inside a box with rounded corners and `overflow="clip clip"`, the view is cut to those corners. The camera still draws everything it can see, so put the model on a small stage away from the rest of the level, or give the camera and the model their own render layer.
 
+### Video
+
+`<video src="videos/menu_loop.mp4" width="640px" height="360px" />` plays a video file in a box. It fits the box like an `<image>`: rounded corners, `overflow="clip clip"` on a parent and blend modes all apply. The path is relative to the project.
+
+| Attribute | Default | What it does |
+|---|---|---|
+| `src` | | The video file |
+| `loop` | `true` | Start again at the end. `loop="false"` stops on the last frame |
+| `autoplay` | `true` | `autoplay="false"` shows the first frame and waits |
+| `paused` | `false` | The same as `autoplay="false"` |
+| `speed` | `1` | Playback speed |
+
+Video plays on Windows for now, MP4 (H.264) always and other formats where Windows has their decoders. On other platforms the box stays empty, and the Console says why. The picture only: the sound is not played. A script or plugin controls a playing video through its `VideoPlayer` component; see the [Video API](/docs/r1-alpha8/api/video).
+
 The Inspector shows these attributes under **Typography** (on text) and **Effects** (on every element).
 
 ### Particle effects

@@ -38,6 +38,7 @@ pub mod backdrop;
 pub mod material;
 mod mesh;
 mod systems;
+mod video;
 
 use bevy::prelude::*;
 
@@ -71,5 +72,6 @@ impl Plugin for Shape2dPlugin {
         app.init_resource::<renzora_ui_api::shape::ShapeRenderer>();
         systems::register(app);
         backdrop::register(app);
+        video::register(app);
     }
 }

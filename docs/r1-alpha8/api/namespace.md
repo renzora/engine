@@ -20,6 +20,7 @@ Each part of the engine has its own reference page, listing every name it offers
 | [Particles](/docs/r1-alpha8/api/particles) | `renzora::particles` | Placing and driving particle effects |
 | [UI](/docs/r1-alpha8/api/ui) | `renzora::ui` | Canvases, UI elements as markup, and filled 2D shapes (`renzora::ui::shape`): outline, gradient, stroke, glow, shadows |
 | [Audio](/docs/r1-alpha8/api/audio) | `renzora::audio` | Sounds, voices, buses, audio backends |
+| [Video](/docs/r1-alpha8/api/video) | `renzora::video` | Playing video files onto an image |
 | [World](/docs/r1-alpha8/api/world) | root | Sky, sun, wind, splines, terrain tools |
 | [Render](/docs/r1-alpha8/api/render) | root | Post effects, render passes, global illumination settings, the ground grid |
 | [Material](/docs/r1-alpha8/api/material) | root | Material references, node graphs, the material node catalogue |

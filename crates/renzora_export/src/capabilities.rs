@@ -289,6 +289,17 @@ pub const CAPABILITIES: &[Capability] = &[
         group: None,
     },
     Capability {
+        id: "video",
+        section: "systems",
+        label: "Video playback",
+        help: "Plays video files with the platform's own decoders: a Video Player component, \
+               or a `<video>` in markup UI.",
+        bevy_features: &[],
+        runtime_features: &["video"],
+        default_on: true,
+        group: None,
+    },
+    Capability {
         id: "networking",
         section: "systems",
         label: "Multiplayer (networking)",
@@ -890,6 +901,8 @@ fn detection_extensions(id: &str) -> &'static [&'static str] {
         "audio" => &["mp3", "ogg", "wav", "flac"],
         // A game draws an SVG only from a file it ships.
         "svg" => &["svg", "svgz"],
+        // A video a script may start without any scene naming a player.
+        "video" => &["mp4", "m4v", "mov", "webm", "mkv", "avi", "wmv"],
         // Mirrors `image_extra`'s `bevy_features` — an extension listed here that has
         // no decoder behind it would flip the capability on for nothing.
         "image_extra" => &[
@@ -1000,6 +1013,8 @@ fn detection_types(id: &str) -> &'static [&'static str] {
         // Scenes saved before the type moved into its crate store it under the
         // contract crate's path, which the scene loader still maps onto it.
         "clouds" => &["renzora_clouds::", "renzora::clouds::CloudsData"],
+        // A player saved in a scene, or a `<video>` in markup.
+        "video" => &["renzora_video_api::", "<video"],
 
         // ── Post-processing ──────────────────────────────────────────────────
         //
@@ -2161,6 +2176,16 @@ mod tests {
         let s = p.state();
         assert!(s["ui_canvas"]);
         assert!(s["render_2d"], "the canvas's shapes are drawn by the 2D shape renderer");
+    }
+
+    /// Video playback ships with a video file or a `<video>`, and not otherwise.
+    #[test]
+    fn video_follows_videos_and_video_elements() {
+        let scene = ("scenes/main.bsn", "entity 1 {\n bevy_ecs::name::Name: \"root\",\n}\n");
+        assert!(!TempProject::new("no_video", &[scene]).state()["video"]);
+        assert!(TempProject::new("video_file", &[scene, ("videos/intro.mp4", "")]).state()["video"]);
+        let markup = ("ui/menu.html", "<video src=\"videos/intro.mp4\"/>\n");
+        assert!(TempProject::new("video_tag", &[scene, markup]).state()["video"]);
     }
 
     /// SVG support ships only with an SVG file.

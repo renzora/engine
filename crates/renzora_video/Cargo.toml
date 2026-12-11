@@ -1,0 +1,29 @@
+[package]
+name = "renzora_video"
+version = "0.1.0"
+edition = "2021"
+description = "Video playback with the platform's own decoders: a VideoPlayer's file decoded onto its VideoFrame image."
+
+# Lean runtime crate: no editor half yet. The decoders are the operating
+# system's (Media Foundation on Windows), so the binary carries no codec of its
+# own and gets the GPU's video hardware where the platform offers it.
+[dependencies]
+bevy = { workspace = true }
+renzora_video_api = { path = "../api/renzora_video_api" }
+renzora_project_api = { path = "../api/renzora_project_api" }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_Media_MediaFoundation",
+] }
+
+[lints]
+workspace = true
+
+# The plugins this crate declares. Read by `cargo renzora sync`, which
+# links the crate into the engine and installs each one from the generated
+# plugin lists; nothing in the crate's own code is involved.
+[[package.metadata.renzora.plugin]]
+type = "VideoPlugin"
