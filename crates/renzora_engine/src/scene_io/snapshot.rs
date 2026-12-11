@@ -67,7 +67,6 @@ pub fn snapshot_entity_subtrees(world: &mut World, roots: &[Entity]) -> Option<S
         // Children are rebuilt from the ChildOf links we DO keep.
         .deny_component::<Children>()
         .deny_component::<GlobalTransform>()
-        .deny_component::<bevy::transform::components::TransformTreeChanged>()
         .deny_component::<bevy::camera::primitives::Aabb>()
         // Runtime mirror of the camera's projection, rebuilt every frame.
         .deny_component::<crate::camera_script::CameraReadState>()

@@ -2,7 +2,8 @@
 //!
 //! Components a user adds to bones (or to the character) in the Inspector,
 //! solved every frame **after** the animation player has written the pose
-//! (Bevy's `AnimationSystems`) and **before** transform propagation, so the
+//! (in Bevy's `AnimationApply` schedule, which runs before `PostUpdate`) and
+//! **before** transform propagation, so the
 //! rendered skin, attached props and next frame's physics all see the
 //! constrained pose:
 //!
@@ -59,9 +60,7 @@ impl Plugin for IkPlugin {
             .init_resource::<apply::foot::FootRays>()
             .configure_sets(
                 PostUpdate,
-                IkSystems
-                    .after(bevy::app::AnimationSystems)
-                    .before(bevy::transform::TransformSystems::Propagate),
+                IkSystems.before(bevy::transform::TransformSystems::Propagate),
             )
             .add_systems(
                 PostUpdate,

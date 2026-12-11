@@ -41,11 +41,13 @@ pub(crate) struct IkLimbs(pub(crate) HashSet<String>);
 
 pub(super) fn register(app: &mut App) {
     app.init_resource::<PoseClipboard>().init_resource::<IkLimbs>();
+    // In `AnimationApply` beside `capture_pose`: after the capture, before the
+    // clip writes its pose.
     app.add_systems(
-        PostUpdate,
+        bevy::animation::AnimationApply,
         solve_ik
             .after(crate::timeline::pose::capture_pose)
-            .before(bevy::app::AnimationSystems)
+            .before(bevy::animation::AnimationApplySystems::Apply)
             .run_if(in_state(renzora_editor_framework::SplashState::Editor))
             .run_if(renzora_project_api::not_in_play_mode)
             // Returns at once with no limb's IK on, which is the default.

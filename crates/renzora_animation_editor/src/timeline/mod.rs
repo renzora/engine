@@ -114,14 +114,21 @@ impl Plugin for TimelinePanel {
         // pose is made in the viewport, so the only time there is nothing to do
         // is when nothing is selected and nothing is posed.
         // panel-systems-ungated: posing happens in the VIEWPORT, not this panel
+        // Bevy applies clips in its own `AnimationApply` schedule, between
+        // Update and PostUpdate: the capture goes in it ahead of the clip, and
+        // the put-back in PostUpdate, which already runs after every clip.
+        app.add_systems(
+            bevy::animation::AnimationApply,
+            pose::capture_pose
+                .before(bevy::animation::AnimationApplySystems::Apply)
+                .run_if(in_state(SplashState::Editor))
+                .run_if(renzora_project_api::not_in_play_mode)
+                .run_if(pose::pose_layer_live),
+        );
         app.add_systems(
             PostUpdate,
-            (
-                pose::capture_pose.before(bevy::app::AnimationSystems),
-                pose::apply_pose
-                    .after(bevy::app::AnimationSystems)
-                    .before(bevy::transform::TransformSystems::Propagate),
-            )
+            pose::apply_pose
+                .before(bevy::transform::TransformSystems::Propagate)
                 .run_if(in_state(SplashState::Editor))
                 .run_if(renzora_project_api::not_in_play_mode)
                 .run_if(pose::pose_layer_live),
@@ -132,7 +139,6 @@ impl Plugin for TimelinePanel {
         app.add_systems(
             PostUpdate,
             morph::apply_morph_pose
-                .after(bevy::app::AnimationSystems)
                 .before(bevy::transform::TransformSystems::Propagate)
                 .run_if(in_state(SplashState::Editor))
                 .run_if(renzora_project_api::not_in_play_mode)

@@ -481,7 +481,6 @@ pub fn save_prefab_source(
         // for anyone opening car.ron standalone. Bevy recomputes it each
         // frame from Transform anyway.
         .deny_component::<GlobalTransform>()
-        .deny_component::<bevy::transform::components::TransformTreeChanged>()
         .deny_component::<bevy::camera::primitives::Aabb>()
         // Runtime mirror of the camera's projection, rebuilt every frame.
         .deny_component::<crate::camera_script::CameraReadState>()

@@ -104,7 +104,7 @@ fn make_outline(commands: &mut Commands, entity: Entity) {
     commands
         .entity(entity)
         .try_insert(ShapeOutlineOnly)
-        .try_remove::<(Transform, GlobalTransform, bevy::transform::components::TransformTreeChanged)>();
+        .try_remove::<(Transform, GlobalTransform)>();
 }
 
 /// Give a scene element the outline its `shape="..."` names, when it has none

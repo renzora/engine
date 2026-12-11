@@ -304,7 +304,6 @@ pub fn hover_bg() -> (u8, u8, u8) {
 /// whenever a menu was open, and it forced every icon on the row to white, so
 /// colour-coded icons lost their colour exactly on the row you were reading.
 pub fn menu_hover_bg() -> Color {
-    use bevy::color::Alpha;
     rgb(palette().accent).with_alpha(0.24)
 }
 pub fn card_bg() -> (u8, u8, u8) {

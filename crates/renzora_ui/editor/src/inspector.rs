@@ -194,6 +194,10 @@ fn val_to_string(v: Val) -> String {
         Val::FitContent => "fit-content".to_string(),
         Val::Stretch => "stretch".to_string(),
         Val::Content => "content".to_string(),
+        // A length computed by a function registered in code: there is no text
+        // for it, so the field names the kind. `string_to_val` does not parse
+        // it back, so the value only changes when something else is typed.
+        Val::Calc { .. } => "calc".to_string(),
     }
 }
 

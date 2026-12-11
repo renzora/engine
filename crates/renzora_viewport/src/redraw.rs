@@ -75,7 +75,6 @@ use bevy::light::cluster::Clusters;
 use bevy::light::Cascades;
 use bevy::pbr::PreviousGlobalTransform;
 use bevy::prelude::*;
-use bevy::transform::components::TransformTreeChanged;
 use renzora_viewport_api::{ViewportSettings, Viewports};
 use renzora_scene_api::{IsolatedCamera, ViewportCamera, ViewportCamera2d, ViewportRedrawIdle};
 use renzora_editor_framework::EditorSelection;
@@ -247,7 +246,7 @@ type PrimaryFilter = With<renzora_scene_api::PrimaryViewportCamera>;
 /// Components Bevy (or the editor) writes every frame whether or not anything
 /// changed. A missing entry here does no harm beyond the viewport never
 /// idling, and [`NEVER_IDLE_FRAMES`] says which entity is doing it.
-fn ignored_components() -> [TypeId; 16] {
+fn ignored_components() -> [TypeId; 15] {
     [
         // Ticked mutably every frame by Bevy whether or not anything plays, so
         // a model with an animator kept the viewport awake while idle. A clip
@@ -270,7 +269,6 @@ fn ignored_components() -> [TypeId; 16] {
         TypeId::of::<Clusters>(),
         TypeId::of::<Aabb>(),
         TypeId::of::<PreviousGlobalTransform>(),
-        TypeId::of::<TransformTreeChanged>(),
     ]
 }
 

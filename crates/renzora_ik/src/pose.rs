@@ -1,6 +1,6 @@
 //! Reading and writing a skeleton's pose between animation and propagation.
 //!
-//! The constraints run after Bevy's `AnimationSystems` and before
+//! The constraints run in `PostUpdate`, after Bevy's `AnimationApply`, and before
 //! `TransformSystems::Propagate`, so every `GlobalTransform` is last frame's.
 //! World poses are therefore composed here from the local `Transform`s up the
 //! hierarchy, and every write updates the local `Transform` so a later

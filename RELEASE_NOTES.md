@@ -1,5 +1,12 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 21:07
+- chore(engine): updated to the latest Bevy
+- perf(engine): moving entities in large scenes costs less, from Bevy's faster transform propagation
+- feat(solari): reflections and bounced light sample textures at the right mip level, so distant detail shimmers less
+- feat(solari): the reference path tracer tints sunlight through the sky's atmosphere
+- fix(animation): an animation started from a script shows its first pose instead of skipping it
+
 ## 2026-12-11 20:09
 - perf(video): video frames are uploaded in the decoder's compact format and turned into colour on the GPU
 

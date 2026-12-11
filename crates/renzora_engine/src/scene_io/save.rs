@@ -86,7 +86,6 @@ pub fn extract_authored(
         .deny_ui_camera_targets()
         .deny_component::<ViewVisibility>()
         .deny_component::<Children>()
-        .deny_component::<bevy::transform::components::TransformTreeChanged>()
         .deny_component::<bevy::camera::primitives::Aabb>()
         // Runtime mirror of the camera's projection, rebuilt every frame.
         .deny_component::<crate::camera_script::CameraReadState>()

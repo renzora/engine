@@ -55,7 +55,7 @@ Every saved entity also gets a `SceneEntityId` (a fresh one if it has none or sh
 **Which components.** `extract_authored` runs the reflected components of those entities through a deny list. Denied:
 
 - all resources;
-- derived render state: meshes and 3D materials (rebuilt from `MeshInstanceData` and material references), cameras' runtime parts, `Aabb`, `ViewVisibility`, `InheritedVisibility`, shadow cascades, `RenderEntity`, `SyncToRenderWorld`, `TransformTreeChanged`;
+- derived render state: meshes and 3D materials (rebuilt from `MeshInstanceData` and material references), cameras' runtime parts, `Aabb`, `ViewVisibility`, `InheritedVisibility`, shadow cascades, `RenderEntity`, `SyncToRenderWorld`;
 - `Children` (rebuilt from `ChildOf`);
 - runtime state owned by a subsystem: animation playback, networking components, the physics engine's own bodies, engine-managed rendering settings (Solari lighting, DLSS, temporal jitter, mip bias);
 - anything whose value fails to serialize.

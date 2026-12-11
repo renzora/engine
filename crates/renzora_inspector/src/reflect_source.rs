@@ -296,7 +296,6 @@ fn enum_field(
 const DERIVED_COMPONENTS: &[&str] = &[
     // Transform propagation outputs.
     "GlobalTransform",
-    "TransformTreeChanged",
     // Visibility propagation outputs (`Visibility` is the authored input).
     "InheritedVisibility",
     "ViewVisibility",

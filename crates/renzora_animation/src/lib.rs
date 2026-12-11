@@ -165,7 +165,6 @@ impl Plugin for AnimationPlugin {
         app.add_systems(
             PostUpdate,
             root_motion::post_animation
-                .after(bevy::app::AnimationSystems)
                 .before(bevy::transform::TransformSystems::Propagate)
                 .run_if(renzora_project_api::game_running),
         );
@@ -182,7 +181,6 @@ impl Plugin for AnimationPlugin {
         app.register_type::<renzora_scene_api::FollowNode>().add_systems(
             PostUpdate,
             follow::follow_nodes
-                .after(bevy::app::AnimationSystems)
                 .before(bevy::transform::TransformSystems::Propagate),
         );
 

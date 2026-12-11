@@ -80,8 +80,8 @@ fn close(a: &Transform, b: &Transform) -> bool {
         && a.scale.abs_diff_eq(b.scale, 1e-5)
 }
 
-/// Notice selected bones that changed since last frame (in PostUpdate, before
-/// the player writes the clip's pose over them), and drop the pose when the
+/// Notice selected bones that changed since last frame (in Bevy's
+/// `AnimationApply`, before the player writes the clip's pose over them), and drop the pose when the
 /// playhead or clip moves or playback runs.
 pub(crate) fn capture_pose(
     state: Option<Res<AnimationEditorState>>,
