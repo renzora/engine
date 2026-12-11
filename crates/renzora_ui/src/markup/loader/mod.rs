@@ -62,7 +62,7 @@ pub fn build_template_onto(
     templates: &Assets<HtmlTemplate>,
     overrides: &HashMap<String, String>,
 ) {
-    expand_template(commands, server, host, entity, template, template_handle, templates, overrides, None);
+    expand_template(commands, server, host, entity, template, template_handle, templates, overrides, None, None);
 }
 
 /// [`build_template_onto`], with the caller's children to put at the
@@ -78,6 +78,7 @@ fn expand_template(
     templates: &Assets<HtmlTemplate>,
     overrides: &HashMap<String, String>,
     slot: Option<SlotFill>,
+    scene_host: Option<Entity>,
 ) {
     let mut props = TemplateProperties::default();
     // Defaults first, then overrides win.
@@ -96,6 +97,7 @@ fn expand_template(
         template_handle: &template_handle,
         host,
         scene_node: false,
+        scene_host,
     };
 
     let Some(root) = template.root.first() else {
@@ -149,6 +151,21 @@ struct BuildCtx<'a> {
     /// scene content, so it is not hidden from the hierarchy, and its `Name` is
     /// the user's (renamed in the hierarchy) so the build leaves it alone.
     scene_node: bool,
+    /// A scene node that a component (`template="..."`) is being built onto:
+    /// the component's root lands on that very entity. The root is built as
+    /// template content in every other respect, but the entity is still the
+    /// scene's, so it keeps its name and is not hidden. Hidden, the saver
+    /// dropped it with everything under it, and every card written as a
+    /// component vanished from the saved scene and from the game.
+    scene_host: Option<Entity>,
+}
+
+impl BuildCtx<'_> {
+    /// Whether `entity` is scene content: a scene node, or one a component
+    /// was built onto.
+    fn is_scene_entity(&self, entity: Entity) -> bool {
+        self.scene_node || self.scene_host == Some(entity)
+    }
 }
 
 fn spawn_subtree(
@@ -276,6 +293,7 @@ pub fn build_for_children(
         template_handle,
         host,
         scene_node: false,
+        scene_host: None,
     };
     for (i, child) in for_node.children.iter().enumerate() {
         spawn_subtree(commands, &ctx, parent, child, template, vec![i as u32]);
@@ -325,6 +343,7 @@ pub(crate) fn build_scene_node(
         template_handle: &handle,
         host,
         scene_node: true,
+        scene_host: None,
     };
     apply_xnode_to(commands, &ctx, entity, node, template, &[]);
 }

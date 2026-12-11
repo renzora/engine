@@ -78,6 +78,9 @@ pub(super) fn apply_xnode_to(
             ctx.templates,
             &overrides,
             Some(fill),
+            // The component's root is built onto this entity, which stays the
+            // scene's when it is one.
+            ctx.is_scene_entity(entity).then_some(entity),
         );
         return;
     }
@@ -181,6 +184,7 @@ pub(super) fn apply_xnode_to(
     // Attributes with `{prop}` refs — compile them now with the current scope.
     let mut adapter = AssetServerAdaptor { server: ctx.server };
     let mut compiled_styles: Vec<StyleAttr> = Vec::new();
+    let mut compiled_name: Option<String> = None;
     for tokens in &node.uncompiled {
         if let Some(attr) = compile_attr(tokens, ctx.props, &mut adapter) {
             match attr {
@@ -202,7 +206,11 @@ pub(super) fn apply_xnode_to(
                 Attribute::PropertyDefinition(k, v) => {
                     defs.insert(k, v);
                 }
-                // Other compiled attribute kinds (Action, Tag, Name, Id, Target,
+                // `name="{glyph}"`: the name, filled in. Dropped here, an
+                // icon written that way in a component had no name and every
+                // use showed the fallback glyph.
+                Attribute::Name(n) => compiled_name = Some(n),
+                // Other compiled attribute kinds (Action, Tag, Id, Target,
                 // Watch, Uncompiled) aren't applied per-node here.
                 _ => {}
             }
@@ -409,9 +417,9 @@ pub(super) fn apply_xnode_to(
         };
         // `name="check"` parses to the entity `Name` (node.name), not defs —
         // that's the icon name. Fall back to defs["icon"] if someone used that.
-        let icon_name = node
-            .name
+        let icon_name = compiled_name
             .clone()
+            .or_else(|| node.name.clone())
             .or_else(|| defs.get("icon").cloned())
             .unwrap_or_default();
         ec.insert(crate::icons::Icon::new(icon_name, size, font_color));
@@ -420,7 +428,7 @@ pub(super) fn apply_xnode_to(
     // hit-tests `UiWidget` entities, so clicking a `<text>` inside a `<panel>`
     // lands on the text (deepest match wins). Combined with `MarkupSource`
     // below, that makes per-element edits round-trip to the `.html` file.
-    ec.insert(crate::game_ui::UiWidget::default());
+    ec.insert((crate::game_ui::UiWidget::default(), crate::markup::provenance::MarkupBuilt));
     // …and no markup node belongs in the scene hierarchy.
     //
     // The `.html` is the source of truth for this tree: it is rebuilt from the
@@ -436,8 +444,9 @@ pub(super) fn apply_xnode_to(
     // dropped-model wrapper nodes are skipped without hiding the meshes under
     // them); the scene *saver* does cascade, via `has_hidden_ancestor`.
     //
-    // A scene node is the exception: it is saved and edited like any entity.
-    if !ctx.scene_node {
+    // A scene node is the exception: it is saved and edited like any entity,
+    // and so is one a component's root was built onto.
+    if !ctx.is_scene_entity(entity) {
         ec.insert(renzora_scene_api::HideInHierarchy);
     }
 
@@ -784,8 +793,8 @@ pub(super) fn apply_xnode_to(
     // Always set a `Name` so the entity is visible in the hierarchy panel and
     // identifiable. A scene node already has the one it was imported with or
     // renamed to, and keeps it.
-    if !ctx.scene_node {
-        ec.insert(Name::new(display_name(node)));
+    if !ctx.is_scene_entity(entity) {
+        ec.insert(Name::new(compiled_name.clone().unwrap_or_else(|| display_name(node))));
     }
 
     match &node.node_type {

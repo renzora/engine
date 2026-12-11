@@ -1,5 +1,10 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 10:47
+- fix(ui): a scene UI element written as a component is saved with the scene and shows in the game
+- fix(ui): an icon or name written as `{prop}` inside a component takes the property's value
+- fix(ui): content written inside a component's slot draws in document order, so a label is no longer covered by a shape written before it
+
 ## 2026-12-11 10:17
 - fix(ui): clicks reach UI on a 3D sign in a game with viewport stretch on
 - fix(ui): a box hidden by its `show` condition on a 3D sign no longer flashes its text in the corner for a frame

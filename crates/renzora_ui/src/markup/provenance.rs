@@ -20,6 +20,16 @@ pub struct MarkupSource {
     pub template_handle: Handle<HtmlTemplate>,
 }
 
+/// On every box the loader builds from markup, with or without a file behind
+/// it. Markup paints in document order, like the HTML it is written as, and
+/// this is how `sync_ui_zindex` tells it apart from a widget added by hand.
+/// `MarkupSource` alone could not: slot content written inside a scene
+/// element is built from that element's text, has no file and so no
+/// `MarkupSource`, and was stacked back to front, a shape written before a
+/// label covering the label.
+#[derive(Component, Default, Debug, Clone, Copy)]
+pub struct MarkupBuilt;
+
 /// Marker for entities the loader spawned from an `<image>` markup node,
 /// regardless of whether they currently carry an `ImageNode` (which is only
 /// inserted once `src` resolves to a non-empty path). The editor inspector

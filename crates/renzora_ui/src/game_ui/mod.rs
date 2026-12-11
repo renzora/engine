@@ -607,6 +607,7 @@ fn sync_ui_zindex(
         (
             With<UiWidget>,
             Without<crate::markup::provenance::MarkupSource>,
+            Without<crate::markup::provenance::MarkupBuilt>,
             Without<components::UiMarkup>,
         ),
     >,
@@ -785,6 +786,24 @@ mod invariant_tests {
 
         assert_eq!(world.get::<ZIndex>(backdrop).map(|z| z.0), None);
         assert_eq!(world.get::<ZIndex>(content).map(|z| z.0), None);
+    }
+
+    /// Markup built with no file behind it (slot content written inside a
+    /// scene element) has neither `UiMarkup` nor `MarkupSource`, and still
+    /// paints in document order.
+    #[test]
+    fn markup_built_from_text_is_left_in_document_order() {
+        use crate::markup::provenance::MarkupBuilt;
+
+        let mut world = World::new();
+        let parent = world.spawn(Node::default()).id();
+        let shape = world.spawn((UiWidget::default(), Node::default(), MarkupBuilt, ChildOf(parent))).id();
+        let label = world.spawn((UiWidget::default(), Node::default(), MarkupBuilt, ChildOf(parent))).id();
+
+        run_zindex(&mut world);
+
+        assert_eq!(world.get::<ZIndex>(shape).map(|z| z.0), None);
+        assert_eq!(world.get::<ZIndex>(label).map(|z| z.0), None);
     }
 
     /// A canvas that arrives without a `Node` — which is how every scene load

@@ -878,6 +878,57 @@ font_size = "40"
         assert!(app.world().get::<Children>(tops[0]).is_none_or(|k| k.is_empty()), "slot content is not scene nodes");
     }
 
+    /// A scene node written as a component (`template="..."`) has the
+    /// component's root built onto it. It must stay scene content: hidden, the
+    /// saver dropped it and everything inside, so a card made from a
+    /// component was missing from the saved scene and from the game. A
+    /// `{prop}` in an icon's name is filled in like any other attribute.
+    #[test]
+    fn a_component_scene_node_stays_in_the_scene_with_its_props_filled() {
+        let dir = std::env::temp_dir().join(format!("renzora_ui_component_{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("ui")).unwrap();
+        std::fs::write(
+            dir.join("ui/card.html"),
+            r#"<template><property name="glyph">star</property><node padding="4px"><icon name="{glyph}" size="20" /><slot /></node></template>"#,
+        )
+        .unwrap();
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            AssetPlugin { file_path: dir.to_string_lossy().into_owned(), ..Default::default() },
+        ))
+        .add_plugins(crate::markup::parse::LoaderPlugin)
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .init_resource::<TemplateHandles>()
+        .add_plugins(plugin);
+        let canvas = app.world_mut().spawn(Node::default()).id();
+        let tops = import_markup(
+            app.world_mut(),
+            canvas,
+            None,
+            r#"<node template="ui/card.html" glyph="crown"><text>inside</text></node>"#,
+        )
+        .unwrap();
+        let card = tops[0];
+        app.world_mut().entity_mut(card).insert(Name::new("my card"));
+        for _ in 0..200 {
+            app.update();
+            if app.world().get::<Children>(card).is_some_and(|k| !k.is_empty()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        let world = app.world_mut();
+        assert!(world.get::<Children>(card).is_some_and(|k| !k.is_empty()), "the component was built");
+        assert!(world.get::<renzora_scene_api::HideInHierarchy>(card).is_none(), "the host stays in the scene");
+        assert_eq!(world.get::<Name>(card).unwrap().as_str(), "my card", "and keeps its own name");
+        let mut icons = world.query::<&crate::icons::Icon>();
+        let names: Vec<String> = icons.iter(world).map(|i| i.name.clone()).collect();
+        assert_eq!(names, ["crown"], "the icon's name is the property's value");
+    }
+
     #[test]
     fn import_places_nodes_at_the_index_asked() {
         let mut app = app();
