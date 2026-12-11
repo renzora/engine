@@ -236,6 +236,7 @@ renzora_project_watch = { path = "../renzora_project_watch" }
 renzora_shape_2d_editor = { path = "../renzora_shape_2d/editor" }
 renzora_terrain_graph_editor = { path = "../renzora_terrain_graph/editor" }
 renzora_update = { path = "../renzora_update" }
+renzora_video_editor = { path = "../renzora_video/editor" }
 renzora_virtual_geometry_editor = { path = "../renzora_virtual_geometry/editor" }
 # ── end generated ──
 

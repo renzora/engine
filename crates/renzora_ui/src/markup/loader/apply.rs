@@ -154,6 +154,7 @@ pub(super) fn apply_xnode_to(
             playing: flag("autoplay", true) && !flag("paused", false),
             looping: flag("loop", true),
             speed: defs.get("speed").and_then(|s| s.trim().parse().ok()).unwrap_or(1.0),
+            ..Default::default()
         };
         commands.entity(entity).insert((player, ImageNode::default()));
     } else if element_kind(node).is_some() {

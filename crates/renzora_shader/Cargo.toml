@@ -17,6 +17,9 @@ naga = { version = "30", features = ["wgsl-in", "wgsl-out", "glsl-in"] }
 uuid = { version = "1", features = ["v4"] }
 renzora_render_api = { path = "../api/renzora_render_api", features = ["render_3d"] }
 renzora_material_api = { path = "../api/renzora_material_api" }
+# A video playing on a mesh wears a material this crate puts on it
+# (`material/video_screen.rs`). The contract only; the decoder is renzora_video.
+renzora_video_api = { path = "../api/renzora_video_api" }
 renzora_shader_api = { path = "../api/renzora_shader_api" }
 # `diagnostics` for the material perf tables, which live in the contract so the
 # debug panels reading them can be a native plugin. This crate populates them;

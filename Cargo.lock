@@ -7052,6 +7052,7 @@ dependencies = [
  "renzora_ui_editor",
  "renzora_undo",
  "renzora_update",
+ "renzora_video_editor",
  "renzora_viewport",
  "renzora_virtual_geometry_editor",
  "renzora_volumetric_fog",
@@ -8318,6 +8319,7 @@ dependencies = [
  "renzora_shader",
  "renzora_shader_api",
  "renzora_test_harness",
+ "renzora_video_api",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -8907,6 +8909,15 @@ dependencies = [
  "bevy",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "renzora_video_editor"
+version = "0.1.0"
+dependencies = [
+ "bevy",
+ "renzora_editor_api",
+ "renzora_video_api",
 ]
 
 [[package]]

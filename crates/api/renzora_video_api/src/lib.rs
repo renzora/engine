@@ -4,8 +4,9 @@
 //! the file with the platform's own decoders, which use the GPU's video
 //! hardware where there is any, and keeps a [`VideoFrame`] on the same entity
 //! whose image is the current frame. Whatever shows the video reads that
-//! image: a Shape 2D or a sprite on the same entity shows it on its own, and a
-//! game UI box with a `video` attribute is filled with it.
+//! image: a Shape 2D or a sprite on the same entity shows it on its own, a
+//! game UI `<video>` is filled with it, and a 3D mesh (the entity's own, or
+//! the [`VideoPlayer::screen`] slot of a model) wears it as its material.
 //!
 //! The image is written in place each time a new frame is due, so a material
 //! or a UI box holding its handle keeps showing the video without being told
@@ -34,11 +35,26 @@ pub struct VideoPlayer {
     pub looping: bool,
     /// How fast it plays: 1 is normal, 0.5 half speed.
     pub speed: f32,
+    /// On a 3D model: the material slot the video plays on, by name (a TV's
+    /// `"Screen"`), searched for among this entity and everything under it,
+    /// so the rest of the model keeps its materials. Empty plays on this
+    /// entity's own mesh, which is what a plane wants.
+    pub screen: String,
+    /// On a 3D mesh: lit by the scene like a poster. Off, the screen glows
+    /// with the video's own colours whatever the lighting, like a TV.
+    pub lit: bool,
 }
 
 impl Default for VideoPlayer {
     fn default() -> Self {
-        Self { path: String::new(), playing: true, looping: true, speed: 1.0 }
+        Self {
+            path: String::new(),
+            playing: true,
+            looping: true,
+            speed: 1.0,
+            screen: String::new(),
+            lit: false,
+        }
     }
 }
 

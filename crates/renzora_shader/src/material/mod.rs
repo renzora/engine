@@ -27,6 +27,7 @@ pub mod traced_stand_in;
 // panel, so it never pays for this.
 #[cfg(feature = "editor")]
 pub mod validate;
+pub mod video_screen;
 
 // Re-export the public asset type at module root so downstream code can write
 // `material::GraphMaterial` the same way it did before this rewrite.
@@ -45,6 +46,7 @@ impl Plugin for MaterialPlugin {
         app.add_plugins(sprite_material::SpriteGraphMaterialPlugin);
         app.add_plugins(traced_stand_in::TracedStandInPlugin);
         app.add_plugins(linear_textures::LinearTexturesPlugin);
+        app.add_plugins(video_screen::VideoScreenPlugin);
         // Authoring-only, so it follows `validate.rs` behind the same feature:
         // nothing in a shipped game asks what nodes exist, and the catalogue is
         // 159 entries of strings built at startup to answer that question.
@@ -108,6 +110,14 @@ fn publish_node_catalogue(app: &mut App) {
 /// [`renzora_scene_api::PbrMaterialExtracted`] event. Format must match what
 /// `resolver::resolve_graph_material` parses (`serde_json::from_str::<MaterialGraph>`).
 /// Failures are logged; the observer never panics.
+/// A material name as its `.material` file is named: anything but letters,
+/// digits, `_` and `-` becomes `_`. The video screen finds a slot by it.
+pub(crate) fn sanitize(name: &str) -> String {
+    name.chars()
+        .map(|c| if c.is_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
+        .collect()
+}
+
 fn on_pbr_material_extracted(trigger: On<renzora_scene_api::PbrMaterialExtracted>) {
     let ev = trigger.event();
     if let Err(e) = std::fs::create_dir_all(&ev.output_dir) {
@@ -119,17 +129,7 @@ fn on_pbr_material_extracted(trigger: On<renzora_scene_api::PbrMaterialExtracted
         return;
     }
 
-    let safe_name: String = ev
-        .name
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let safe_name = sanitize(&ev.name);
     let file_name = if safe_name.is_empty() {
         "material".to_string()
     } else {

@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 17:20
+- feat(video): a video plays on a 3D mesh, or on one named material slot of a model such as a TV's screen
+- feat(editor): a Video Player inspector card, with a status line saying what is playing or why nothing is
+
 ## 2026-12-11 17:07
 - fix(ui): a game UI picture or video sits inside its box's border and padding and keeps its proportions, as bevy_ui draws it
 
