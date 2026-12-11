@@ -86,15 +86,20 @@ fn play_sound(
 /// The frame's format: what Windows decodes to, BGRA, and sRGB as video is.
 const FORMAT: TextureFormat = TextureFormat::Bgra8UnormSrgb;
 
-/// An image of `size` holding `bgra`. Kept in the main world as well as on
-/// the GPU: a frame is written into it again on the CPU each time one is due.
+/// An image of `size` holding `bgra`, for the render world only.
+///
+/// Render world only, so each frame's pixels are *moved* to the GPU upload
+/// and the main world keeps just the size and format. Kept in both worlds, a
+/// 4K frame (33 MB) was cloned at every extract and the one it replaced freed
+/// on the main thread: 11 ms a frame for one 4K video. Setting `data` again
+/// is what sends the next frame; nothing in the main world reads the pixels.
 fn frame_image(size: UVec2, bgra: Vec<u8>) -> Image {
     Image::new(
         Extent3d { width: size.x.max(1), height: size.y.max(1), depth_or_array_layers: 1 },
         TextureDimension::D2,
         bgra,
         FORMAT,
-        RenderAssetUsages::MAIN_WORLD | RenderAssetUsages::RENDER_WORLD,
+        RenderAssetUsages::RENDER_WORLD,
     )
 }
 

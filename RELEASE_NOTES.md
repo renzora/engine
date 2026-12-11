@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 19:36
+- perf(video): a video's frames are moved to the GPU instead of copied, much faster for 4K video
+
 ## 2026-12-11 19:30
 - feat(editor): the Video Player's Bus is a dropdown of the project's mixer buses
 
