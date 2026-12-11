@@ -179,7 +179,7 @@ Depth of field, motion blur and sharpening start off and are added per camera.
 | Field | Default |
 |---|---|
 | `speed_brighten`, `speed_darken` | 3.0, 1.0 stops a second |
-| `range_min`, `range_max` | -10, 16 EV (wider than Bevy's -8 to 8: a 120,000 lux sun meters above 8) |
+| `range_min`, `range_max` | -10, 16 EV |
 | `filter_low`, `filter_high` | 0.10, 0.90 |
 | `exponential_transition_distance` | 1.5 |
 | `keep_dark_strength` | 0.55 |
@@ -188,7 +188,7 @@ Depth of field, motion blur and sharpening start off and are added per camera.
 
 Bevy's auto exposure always aims for middle grey, which lifts a night scene until it looks like day. The two keep-dark fields build Bevy's exposure compensation curve: flat at and above `keep_dark_pivot_ev`, so daytime is untouched, and ramping negative below it by `keep_dark_strength`.
 
-Bevy meters the frame after the manual `Exposure` has scaled it, so the same settings would mean different things at different EV100 values. They are authored against `REFERENCE_EV100` (13.5), and both the range and the curve are shifted by how far the camera's EV100 is from it. That cancels exactly: with auto exposure on, the picture does not depend on the manual value.
+Every EV in these settings is the log2 of the rendered luminance as a camera at `REFERENCE_EV100` (13.5) sees it, the units Bevy metered in before it moved to absolute scene EV100. Bevy now divides the camera's manual `Exposure` out before metering, and the two scales differ by a constant, `METERING_OFFSET` (13.5 + 3 + log2 1.2, about 16.76), which `renzora_auto_exposure` adds to the range and the curve. Add it to a setting to get the absolute EV100 it stands for: the default range is about 6.8 to 32.8 EV100, and the keep-dark pivot about 18.8. With auto exposure on, the picture does not depend on the manual value.
 
 ### The sky and the clear colour
 

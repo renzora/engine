@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 21:38
+- fix(render): auto exposure looks as it did before the Bevy update, instead of about two stops brighter and lifting night scenes
+
 ## 2026-12-11 21:07
 - chore(engine): updated to the latest Bevy
 - perf(engine): moving entities in large scenes costs less, from Bevy's faster transform propagation

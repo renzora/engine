@@ -20,9 +20,12 @@ pub struct AutoExposureSettings {
     /// How fast the camera adapts to darker scenes, in F-stops/second.
     /// Bevy's default is 1.0 (eye adapts to dark slowly).
     pub speed_darken: f32,
-    /// Minimum EV the metering can drive towards. Bevy default: -8.
+    /// Minimum EV the metering can drive towards. Like every EV here it is the
+    /// log2 of the rendered luminance at a camera EV100 of 13.5, the units
+    /// Bevy metered in before it moved to absolute EV100; the auto exposure
+    /// crate converts, so saved scenes keep their numbers.
     pub range_min: f32,
-    /// Maximum EV the metering can drive towards. Bevy default: +8.
+    /// Maximum EV the metering can drive towards.
     pub range_max: f32,
     /// Lower percentile cutoff (0..1). Pixels darker than this fraction
     /// of the histogram are excluded from metering. 0.10 = ignore the

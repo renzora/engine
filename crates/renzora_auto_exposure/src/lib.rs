@@ -33,16 +33,17 @@
 //!
 //! # Independent of the manual EV100
 //!
-//! Bevy meters the frame *after* the camera's manual `Exposure` has scaled it,
-//! and adds its correction on top. The histogram range and the keep-dark curve
-//! are therefore in exposure-scaled units, so the same settings meant different
-//! things at different manual EV100s: a scene saved at EV100 9.7 metered 3.8
-//! stops brighter than at 13.5, landed above the keep-dark pivot, got no
-//! correction and rendered washed out, while 13.5 looked right. The settings are
-//! authored against [`REFERENCE_EV100`], and both the range and the curve are
-//! shifted by how far the camera's manual EV100 is from it. That cancels
-//! exactly, so with auto exposure on the picture does not depend on the manual
-//! value, which only takes effect when auto exposure is off.
+//! The settings are in the units Bevy metered in until bevyengine/bevy#26210:
+//! log2 of the rendered (exposure-scaled) luminance, authored against a camera
+//! at [`REFERENCE_EV100`]. Saved scenes carry those numbers, so they stay.
+//!
+//! Bevy now meters the scene's own luminance in absolute EV100, dividing the
+//! camera's manual `Exposure` out of every pixel first. The two scales differ
+//! by a constant, [`METERING_OFFSET`], so the range and the curve are moved by
+//! it and a saved scene looks as it did. The manual EV100 no longer enters into
+//! it at all: Bevy cancels it, which is what this crate used to do by hand (a
+//! scene saved at 9.7 had metered 3.8 stops brighter than at 13.5 and rendered
+//! washed out). It still takes effect when auto exposure is off.
 
 use bevy::camera::Exposure;
 use bevy::curve::cubic_splines::LinearSpline;
@@ -62,33 +63,39 @@ pub use renzora_render_api::AutoExposureSettings;
 /// new camera's default. See the module doc.
 pub const REFERENCE_EV100: f32 = 13.5;
 
+/// What to add to a setting to get Bevy's absolute EV100. A camera at `ev100`
+/// renders luminance `L` as `L * 2^-ev100 / 1.2`, and Bevy's EV100 of `L` is
+/// `log2(L) + 3`, so the old metered value plus `ev100 + log2(1.2) + 3` is the
+/// new one, taken at the reference camera.
+pub const METERING_OFFSET: f32 = REFERENCE_EV100 + 3.0 + LOG2_1_2;
+
+/// `log2(1.2)`: Bevy's `Exposure` divides by 1.2 (its lens and sensor term).
+/// Written out because `f32::log2` is not usable in a `const`.
+const LOG2_1_2: f32 = 0.263_034_4;
+
 /// Cached compensation-curve asset, rebuilt only when the curve-shaping
 /// settings change, so an asset is not churned every frame.
 #[derive(Resource, Default)]
 struct AeCompensation {
     handle: Handle<AutoExposureCompensationCurve>,
-    key: Option<(u32, u32, u32, u32, u32)>,
-    /// Stops the camera's manual EV100 sits above [`REFERENCE_EV100`]. The
-    /// metered values are this many stops darker than at the reference, so the
-    /// curve and the histogram range move down by the same amount.
-    offset: f32,
+    key: Option<(u32, u32, u32, u32)>,
 }
 
-/// Where the curve's two points go, at the reference EV100 shifted by
-/// `offset`: `(range_min, compensation at the dark end)` and `(pivot, 0)`.
+/// Where the curve's two points go, in Bevy's absolute EV100:
+/// `(range_min, compensation at the dark end)` and `(pivot, 0)`, each moved by
+/// [`METERING_OFFSET`].
 ///
 /// Split out of [`build_compensation_curve`] so the shape can be tested without
 /// an `App`.
-fn curve_points(s: &AutoExposureSettings, offset: f32) -> [Vec2; 2] {
+fn curve_points(s: &AutoExposureSettings) -> [Vec2; 2] {
     let lo = s.range_min;
     let top = s.range_max.max(lo + 0.002);
     let pivot = s.keep_dark_pivot_ev.clamp(lo + 0.001, top);
     let strength = s.keep_dark_strength.max(0.0);
     let comp_lo = -strength * (pivot - lo);
-    // Built at the reference, then moved along the metering axis only: the
-    // compensation for a given scene is the same, it is just read at a
-    // different metered value.
-    [vec2(lo - offset, comp_lo), vec2(pivot - offset, 0.0)]
+    // Moved along the metering axis only: the compensation for a given scene
+    // is the same, it is just read at a different metered value.
+    [vec2(lo + METERING_OFFSET, comp_lo), vec2(pivot + METERING_OFFSET, 0.0)]
 }
 
 /// (Re)build the exposure-compensation curve when its shaping inputs change.
@@ -100,33 +107,20 @@ fn curve_points(s: &AutoExposureSettings, offset: f32) -> [Vec2; 2] {
 /// `keep_dark_strength` darkens night harder; a higher `keep_dark_pivot_ev`
 /// pulls more of the dim range down.
 fn build_compensation_curve(
-    sources: Query<(&AutoExposureSettings, Option<&Exposure>)>,
-    scene_cameras: Query<&Exposure, With<renzora_scene_api::SceneCamera>>,
+    sources: Query<&AutoExposureSettings>,
     mut curves: ResMut<Assets<AutoExposureCompensationCurve>>,
     mut comp: ResMut<AeCompensation>,
 ) {
     // One source drives the look (normally the scene camera); prefer an enabled
     // one, else just the first present.
-    let Some((s, own_exposure)) = sources
-        .iter()
-        .find(|(s, _)| s.enabled)
-        .or_else(|| sources.iter().next())
-    else {
+    let Some(s) = sources.iter().find(|s| s.enabled).or_else(|| sources.iter().next()) else {
         return;
     };
-    // The manual EV100 the metering happens under: the source's own when it is
-    // the camera, else the scene camera's (older scenes keep the settings on
-    // the World Environment).
-    let manual = own_exposure
-        .or_else(|| scene_cameras.iter().next())
-        .map_or(REFERENCE_EV100, |e| e.ev100);
-    let offset = manual - REFERENCE_EV100;
     let key = (
         s.keep_dark_strength.to_bits(),
         s.keep_dark_pivot_ev.to_bits(),
         s.range_min.to_bits(),
         s.range_max.to_bits(),
-        offset.to_bits(),
     );
     if comp.key == Some(key) {
         return;
@@ -138,12 +132,11 @@ fn build_compensation_curve(
     // discontinuity check compares consecutive segment joins with exact float
     // equality, which a multi-segment curve with off-round values trips with
     // `DiscontinuityFound`.
-    let points = curve_points(s, offset).to_vec();
+    let points = curve_points(s).to_vec();
     match AutoExposureCompensationCurve::from_curve(LinearSpline::new(points)) {
         Ok(curve) => {
             comp.handle = curves.add(curve);
             comp.key = Some(key);
-            comp.offset = offset;
         }
         Err(e) => warn!("[auto_exposure] compensation curve build failed: {e:?}"),
     }
@@ -172,8 +165,8 @@ fn sync_auto_exposure(
                 }
                 if settings.enabled {
                     commands.entity(*target).insert(AutoExposure {
-                        range: (settings.range_min - comp.offset)
-                            ..=(settings.range_max - comp.offset),
+                        range: (settings.range_min + METERING_OFFSET)
+                            ..=(settings.range_max + METERING_OFFSET),
                         filter: settings.filter_low..=settings.filter_high,
                         speed_brighten: settings.speed_brighten,
                         speed_darken: settings.speed_darken,
@@ -319,28 +312,26 @@ impl Plugin for AutoExposurePlugin {
 mod tests {
     use super::*;
 
-    /// At the reference EV100 the ramp runs from the range's dark end up to the
-    /// pivot, reaching zero there, so daytime metering is left alone.
+    /// The ramp runs from the range's dark end up to the pivot, reaching zero
+    /// there, so daytime metering is left alone.
     #[test]
     fn the_curve_is_flat_above_the_pivot_and_ramps_below() {
         let s = AutoExposureSettings::default();
-        let [dark, pivot] = curve_points(&s, 0.0);
-        assert_eq!(dark.x, s.range_min);
-        assert_eq!(pivot, vec2(s.keep_dark_pivot_ev, 0.0));
+        let [dark, pivot] = curve_points(&s);
+        assert_eq!(dark.x, s.range_min + METERING_OFFSET);
+        assert_eq!(pivot, vec2(s.keep_dark_pivot_ev + METERING_OFFSET, 0.0));
         assert!(dark.y < 0.0, "the dark end is pulled down");
     }
 
-    /// A camera whose manual EV100 sits above the reference meters darker, so
-    /// the curve moves down the metering axis by the same number of stops and
-    /// the compensation itself is unchanged.
+    /// The offset is exactly the change of units: a luminance `L` seen by a
+    /// camera at the reference EV100 meters at `log2(L * 2^-ev100 / 1.2)` in
+    /// the settings' units and at `log2(L) + 3` in Bevy's.
     #[test]
-    fn a_different_manual_ev100_moves_the_curve_not_its_shape() {
-        let s = AutoExposureSettings::default();
-        let at_reference = curve_points(&s, 0.0);
-        let shifted = curve_points(&s, -3.8);
-        for (a, b) in at_reference.iter().zip(shifted.iter()) {
-            assert_eq!(b.x, a.x + 3.8);
-            assert_eq!(b.y, a.y);
+    fn the_offset_converts_the_old_meter_to_absolute_ev100() {
+        for l in [0.01f32, 1.0, 250.0, 40_000.0] {
+            let old = (l * (-REFERENCE_EV100).exp2() / 1.2).log2();
+            let new = l.log2() + 3.0;
+            assert!((old + METERING_OFFSET - new).abs() < 1e-4, "L = {l}");
         }
     }
 }
