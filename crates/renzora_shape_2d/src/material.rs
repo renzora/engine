@@ -84,6 +84,9 @@ pub struct ShapeParams {
     /// `x`: the clip rectangle's corner radius ([`crate::ShapeClipRadius`]),
     /// in world units; 0 for square corners.
     pub clip_round: Vec4,
+    /// A [`crate::ShapeFilter`]: `x` saturation, `y` brightness, `z` 1 when
+    /// there is one (all zero, the default, is none).
+    pub colour_filter: Vec4,
     /// A [`crate::ShapeTextureRegion`]: where a repeat starts in the texture
     /// (`xy`) and ends (`zw`). The whole texture, `(0, 0, 1, 1)`, without one.
     pub texture_region: Vec4,

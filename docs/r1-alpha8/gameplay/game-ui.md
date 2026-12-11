@@ -119,6 +119,7 @@ A few attributes work on any box, shaped or not:
 | `text_gradient` | `"linear 180deg #FFF1C2 #E9B949 55% #8A5A12"` | Fills the letters with a gradient laid across the whole block of text, in place of `font_color`: written like `gradient`, so `180deg` runs top to bottom. On a world sign in mesh mode each letter takes the colour at its centre. |
 | `font` | `"Rajdhani"` / `"fonts/Rajdhani-Bold.ttf"` | A `<text>` in its own typeface: a family name, picked by `font_weight` from the fonts your project has, or one `.ttf` / `.otf` file. Without it, text uses the project's Game UI Font. |
 | `opacity` | `"0.6"` / `"60%"` | Fades the box and everything inside it. |
+| `filter` | `"grayscale(1) brightness(0.6)"` | A colour filter over the box and everything inside it (pictures, frames, glows and text): `grayscale`, `saturate` and `brightness`, each a number or a percentage, in any order. A filter inside a filtered box adds to its parent's. The way to show a locked card or a spent ability. |
 | `outline` | `"2px 3px #FFFFFF"` | A line drawn outside the box: width, gap, colour. |
 | `overflow` | `"clip clip"` | Cut off children that spill out (x, then y). Clipped both ways, a box with rounded corners cuts its children to those corners too, and a box with a `shape` masks them to that shape: a portrait and its overlays inside a `shape="hexagon"` frame show only inside the hexagon. |
 | `zindex` | `"5"` | Draw above siblings with a lower number. |

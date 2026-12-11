@@ -89,7 +89,7 @@ mod drawing {
     use super::{bevy, renzora};
     use bevy::prelude::*;
     use renzora::ui::shape::{
-        Shape2d, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFrame, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
+        Shape2d, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeFrame, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
         ShapePointsEditing, ShapeRenderer, ShapeSlice, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion,
     };
 
@@ -122,6 +122,11 @@ mod drawing {
         // The same picture cut to a diamond.
         let diamond = vec![Vec2::new(0.0, 64.0), Vec2::new(64.0, 0.0), Vec2::new(0.0, -64.0), Vec2::new(-64.0, 0.0)];
         commands.spawn((Shape2d::rect(Vec2::splat(128.0)), ShapeClip(window), ShapeClipOutline(diamond)));
+        // Greyed and dimmed, as a locked card is.
+        let locked = ShapeFilter { saturation: 0.0, brightness: 0.6 }.then(ShapeFilter::default());
+        assert!(!locked.is_identity());
+        let _grey: Vec3 = locked.apply(Vec3::new(1.0, 0.5, 0.0));
+        commands.spawn((Shape2d::rect(Vec2::splat(128.0)), locked));
     }
 
     fn panel(commands: &mut Commands, sheet: Handle<Image>) {

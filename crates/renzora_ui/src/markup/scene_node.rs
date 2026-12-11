@@ -60,6 +60,7 @@ fn forget_built(commands: &mut Commands, entity: Entity, generated: &[Entity]) {
     crate::markup::vector::forget(&mut ec);
     crate::markup::elements::forget(&mut ec);
     crate::markup::text_fx::forget(&mut ec);
+    crate::markup::colour_filter::forget(&mut ec);
     // Removed in groups because a bundle tuple has a size limit. `ContentSize`
     // and the image size go too: a text or image measures its node through
     // them, and a node that stopped being one would keep the old size.

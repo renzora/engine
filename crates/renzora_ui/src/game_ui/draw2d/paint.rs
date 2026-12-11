@@ -37,7 +37,7 @@ use bevy::ui::{
 
 use renzora_scene_api::HideInHierarchy;
 use renzora_ui_api::shape::{
-    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFrame, ShapeGlow, ShapeGradient, ShapeIn3d,
+    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeFrame, ShapeGlow, ShapeGradient, ShapeIn3d,
     ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion, StrokeAlign,
     MAX_SHADOWS,
 };
@@ -132,6 +132,8 @@ pub(crate) struct BoxLook {
     computed: &'static ComputedNode,
     /// Read for its `overflow`, to round what a rounded box clips.
     node: &'static Node,
+    /// Its own `filter`, added to its ancestors' (see `Inherited`).
+    filter: Option<&'static crate::markup::colour_filter::UiFilter>,
     transform: &'static UiGlobalTransform,
     stack: &'static ComputedStackIndex,
     visibility: &'static InheritedVisibility,
@@ -193,6 +195,7 @@ type ProxyState<'a> = (
     Option<&'a ShapeIn3d>,
     Option<&'a ShapeClipRadius>,
     Option<&'a ShapeClipOutline>,
+    Option<&'a ShapeFilter>,
 );
 
 /// A clip that is more than a rectangle: the rectangle a box cuts its
@@ -211,6 +214,14 @@ struct ClipMask {
     /// The clipping box's shape, in the 2D world; shared by every part under
     /// it, so a large group is not handed a copy per part.
     outline: Option<std::sync::Arc<Vec<Vec2>>>,
+}
+
+/// What a box hands down to everything inside it: the nearest clip that is
+/// more than a rectangle, and the `filter` of it and its ancestors together.
+#[derive(Clone, Default)]
+struct Inherited {
+    mask: Option<ClipMask>,
+    filter: ShapeFilter,
 }
 
 /// How a part under a [`ClipMask`] is cut.
@@ -508,13 +519,13 @@ fn sync_paint(
     panels: Query<(&crate::game_ui::UiCanvas, &GlobalTransform, Option<&RenderLayers>), Without<UiDrawProxyOf>>,
     mut visited: Local<EntityHashSet>,
     mut stack: Local<Vec<Entity>>,
-    // The last is each box's nearest clipping ancestor that is more than a
-    // rectangle (see `ClipMask`), handed down the tree as it is walked.
-    mut scratch: Local<(Vec<Want>, Vec<Role>, LayerScratch, EntityHashMap<ClipMask>)>,
+    // The last is what each box's ancestors hand it (see `Inherited`),
+    // filled in as the tree is walked.
+    mut scratch: Local<(Vec<Want>, Vec<Role>, LayerScratch, EntityHashMap<Inherited>)>,
 ) {
-    let (wants, roles, layering, masks) = &mut *scratch;
+    let (wants, roles, layering, handed) = &mut *scratch;
     visited.clear();
-    masks.clear();
+    handed.clear();
     for (canvas, flat, in_3d) in &canvases {
         let (layers, detail, sign) = match (flat, in_3d) {
             (Some(drawn_as), _) => (drawn_as.render_layers(), pairs.world_detail(drawn_as.layer), None),
@@ -533,13 +544,15 @@ fn sync_paint(
             if let Some(kids) = kids {
                 stack.extend(kids.iter());
             }
-            let inherited = masks.get(&node).cloned();
+            let inherited = handed.get(&node).cloned().unwrap_or_default();
             let Ok(look) = boxes.get(node) else {
-                if let (Some(kids), Some(mask)) = (kids, &inherited) {
-                    masks.extend(kids.iter().map(|k| (k, mask.clone())));
+                if let Some(kids) = kids {
+                    handed.extend(kids.iter().map(|k| (k, inherited.clone())));
                 }
                 continue;
             };
+            // This box's own filter on top of its ancestors'.
+            let filter = look.filter.map_or(inherited.filter, |f| inherited.filter.then(f.0));
             visited.insert(node);
 
             wants.clear();
@@ -564,17 +577,21 @@ fn sync_paint(
                 None => stack_index as f32 * STACK_STEP,
             };
             let world = Affine2::from(*look.transform);
-            // Not on a sign: its clips are in each part's own frame there,
-            // where a world-space radius or outline means nothing.
-            if let (Some(kids), None) = (kids, &sign) {
-                let paint = wants.iter().find(|w| w.role == Role::Paint).and_then(|w| {
-                    let shape = w.shape.as_ref()?;
-                    Some((shape, world_transform(world, w.offset, depth)))
-                });
-                let own = ClipMask::of(&look, world, paint.as_ref().map(|(s, t)| (*s, t)));
-                if let Some(mask) = own.or_else(|| inherited.clone()) {
-                    masks.extend(kids.iter().map(|k| (k, mask.clone())));
-                }
+            if let Some(kids) = kids {
+                // Not on a sign: its clips are in each part's own frame
+                // there, where a world-space radius or outline means nothing.
+                let own = match &sign {
+                    None => {
+                        let paint = wants.iter().find(|w| w.role == Role::Paint).and_then(|w| {
+                            let shape = w.shape.as_ref()?;
+                            Some((shape, world_transform(world, w.offset, depth)))
+                        });
+                        ClipMask::of(&look, world, paint.as_ref().map(|(s, t)| (*s, t)))
+                    }
+                    Some(_) => None,
+                };
+                let down = Inherited { mask: own.or_else(|| inherited.mask.clone()), filter };
+                handed.extend(kids.iter().map(|k| (k, down.clone())));
             }
             // A field's text is cut off at its content box as well.
             let field_clip = look.field.map(|_| {
@@ -624,7 +641,7 @@ fn sync_paint(
                     }
                     None => Placed { transform, global: GlobalTransform::from(transform), in_3d: None },
                 };
-                let cut = match (clip, &inherited, &sign) {
+                let cut = match (clip, &inherited.mask, &sign) {
                     (Some(c), Some(mask), None) => mask.cut_for(c),
                     _ => ClipCut::default(),
                 };
@@ -632,9 +649,9 @@ fn sync_paint(
                 let found = existing.iter().copied().find(|e| proxies.get(*e).is_ok_and(|p| *p.0 == want.role));
                 match found {
                     Some(proxy) => {
-                        update_proxy(&mut commands, &mut proxies, proxy, want, placed, shown, &layers, clip);
+                        update_proxy(&mut commands, &mut proxies, proxy, want, placed, shown, &layers, clip, filter);
                     }
-                    None => spawn_proxy(&mut commands, node, want, placed, shown, &layers, clip),
+                    None => spawn_proxy(&mut commands, node, want, placed, shown, &layers, clip, filter),
                 }
             }
             // Parts the box no longer draws.
@@ -668,9 +685,23 @@ fn update_proxy(
     shown: bool,
     layers: &RenderLayers,
     clip: Option<(Rect, ClipCut)>,
+    filter: ShapeFilter,
 ) {
-    let Ok((_, shape, mut current, mut global, mut visibility, mut current_layers, texture, current_clip, region, in_3d, rounded, mask)) =
-        proxies.get_mut(proxy)
+    let Ok((
+        _,
+        shape,
+        mut current,
+        mut global,
+        mut visibility,
+        mut current_layers,
+        texture,
+        current_clip,
+        region,
+        in_3d,
+        rounded,
+        mask,
+        current_filter,
+    )) = proxies.get_mut(proxy)
     else {
         return;
     };
@@ -732,6 +763,16 @@ fn update_proxy(
         }
         (None, None) => {}
     }
+    match (current_filter.copied(), !filter.is_identity()) {
+        (Some(have), true) if have == filter => {}
+        (_, true) => {
+            ec.insert(filter);
+        }
+        (Some(_), false) => {
+            ec.remove::<ShapeFilter>();
+        }
+        (None, false) => {}
+    }
     match (region, want.region) {
         (Some(have), Some(wanted)) if *have == wanted => {}
         (_, Some(wanted)) => {
@@ -754,6 +795,7 @@ fn update_proxy(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn spawn_proxy(
     commands: &mut Commands,
     node: Entity,
@@ -762,6 +804,7 @@ fn spawn_proxy(
     shown: bool,
     layers: &RenderLayers,
     clip: Option<(Rect, ClipCut)>,
+    filter: ShapeFilter,
 ) {
     let mut ec = commands.spawn((
         want.role,
@@ -799,6 +842,9 @@ fn spawn_proxy(
         if let Some(outline) = cut.outline {
             ec.insert(ShapeClipOutline(outline.as_ref().clone()));
         }
+    }
+    if !filter.is_identity() {
+        ec.insert(filter);
     }
     if let Some(region) = want.region {
         ec.insert(region);

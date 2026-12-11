@@ -75,6 +75,7 @@ struct ShapeParams {
     stroke_band: vec4<f32>,
     clip: vec4<f32>,
     clip_round: vec4<f32>,
+    colour_filter: vec4<f32>,
     texture_region: vec4<f32>,
     slice_border: vec4<f32>,
     slice_border_uv: vec4<f32>,
@@ -428,6 +429,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     if layer != 4u && layer != 0u {
         light = color.rgb * color.a;
+    }
+    if params.colour_filter.z > 0.5 {
+        // Saturation then brightness: both scale the colour, so they hold
+        // for the premultiplied `light` as well as the straight `color`.
+        let luma = vec3<f32>(0.2126, 0.7152, 0.0722);
+        let saturation = params.colour_filter.x;
+        let brightness = params.colour_filter.y;
+        color = vec4<f32>(max(mix(vec3<f32>(dot(color.rgb, luma)), color.rgb, saturation) * brightness, vec3<f32>(0.0)), color.a);
+        light = max(mix(vec3<f32>(dot(light, luma)), light, saturation) * brightness, vec3<f32>(0.0));
     }
     color.a *= fade;
     light *= fade;

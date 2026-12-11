@@ -39,7 +39,7 @@ use bevy::text::{
 use bevy::ui::widget::TextShadow;
 use bevy::ui::ComputedNode;
 
-use renzora_ui_api::shape::{ShapeClip, ShapeIn3d};
+use renzora_ui_api::shape::{ShapeClip, ShapeFilter, ShapeIn3d};
 
 use crate::markup::text_fx::{TextGradient, TextOutline};
 
@@ -67,7 +67,14 @@ pub(crate) fn register(app: &mut App) {
 type TextProxies<'w, 's> = Query<
     'w,
     's,
-    (Entity, &'static UiDrawProxyOf, &'static GlobalTransform, &'static ViewVisibility, Option<&'static ShapeClip>),
+    (
+        Entity,
+        &'static UiDrawProxyOf,
+        &'static GlobalTransform,
+        &'static ViewVisibility,
+        Option<&'static ShapeClip>,
+        Option<&'static ShapeFilter>,
+    ),
     (With<UiTextProxy>, Without<ShapeIn3d>),
 >;
 
@@ -181,7 +188,7 @@ fn extract_ui_text(
     boxes: Extract<TextBoxes>,
     colours: Extract<Query<&TextColor>>,
 ) {
-    for (proxy, of, global, view_visibility, clip) in proxies.iter() {
+    for (proxy, of, global, view_visibility, clip, filter) in proxies.iter() {
         if !view_visibility.get() {
             continue;
         }
@@ -201,8 +208,11 @@ fn extract_ui_text(
         let base = *global * GlobalTransform::from_scale(Vec3::new(1.0, -1.0, 1.0));
         let clip = clip.map(|c| c.0);
         let own_colour = colours.get(of.0).map(|c| c.0).unwrap_or(Color::WHITE);
+        // The box's `filter` and its ancestors' (see `paint`), as the shader
+        // applies it to the shapes.
+        let filter = filter.copied().filter(|f| !f.is_identity());
         glyph_passes(item, own_colour, |e| colours.get(e).ok().map(|c| c.0), |pass, colour_of| {
-            let at = Placed { proxy, base, shift: pass.shift, nudge: pass.nudge, clip, gradient: pass.gradient };
+            let at = Placed { proxy, base, shift: pass.shift, nudge: pass.nudge, clip, gradient: pass.gradient, filter };
             push_glyphs(&mut commands, &mut sprites, &mut slices, &at, pass.glyphs, colour_of);
         });
     }
@@ -216,6 +226,7 @@ struct Placed<'a> {
     nudge: f32,
     clip: Option<Rect>,
     gradient: Option<(&'a TextGradient, Vec2)>,
+    filter: Option<ShapeFilter>,
 }
 
 /// How tall each row a gradient-filled glyph is cut into, in atlas texels.
@@ -281,6 +292,13 @@ fn push_glyphs(
     };
     for glyph in glyphs {
         glyph_pieces(glyph, colour_of(glyph), at.gradient, |rect, offset, size, colour| {
+            let colour = match at.filter {
+                Some(f) => {
+                    let rgb = f.apply(Vec3::new(colour.red, colour.green, colour.blue));
+                    LinearRgba::new(rgb.x, rgb.y, rgb.z, colour.alpha)
+                }
+                None => colour,
+            };
             let key = (colour, glyph.atlas_info.texture);
             if run.is_some_and(|r| r != key) {
                 let end = slices.slices.len();

@@ -15,7 +15,7 @@ use crate::material::ShapeMaterial3d;
 use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
 use crate::mesh::shape_mesh;
 use crate::{
-    Shape2d, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture,
+    Shape2d, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture,
     ShapeTexturePremultiplied, ShapeTextureRegion,
 };
 
@@ -54,8 +54,9 @@ enum MaterialHandle {
 }
 
 /// The shape's, its texture's, its clip's, its texture region's, its
-/// [`ShapeIn3d`]'s, its clip's rounding's and its mask's.
-type BuiltFrom = (Tick, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>);
+/// [`ShapeIn3d`]'s, its clip's rounding's, its mask's and its filter's.
+type BuiltFrom =
+    (Tick, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>);
 
 /// Everything a shape's mesh and material can be put on the entity as.
 #[cfg(feature = "render_3d")]
@@ -82,6 +83,7 @@ type Unbuilt = (
         Changed<ShapeClip>,
         Changed<ShapeClipRadius>,
         Changed<ShapeClipOutline>,
+        Changed<ShapeFilter>,
         Changed<ShapeTextureRegion>,
         Changed<ShapeIn3d>,
     )>,
@@ -104,6 +106,7 @@ fn build_shapes(
             Has<ShapeTexturePremultiplied>,
             Option<Ref<ShapeClipRadius>>,
             Option<Ref<ShapeClipOutline>>,
+            Option<Ref<ShapeFilter>>,
         ),
         Unbuilt,
     >,
@@ -117,7 +120,9 @@ fn build_shapes(
         return;
     }
     let filter = project.map(|p| p.config.rendering_2d.image_filter).unwrap_or_default();
-    for (entity, shape, handles, bounds, texture, clip, region, in_3d, premultiplied, rounding, mask) in &mut shapes {
+    for (entity, shape, handles, bounds, texture, clip, region, in_3d, premultiplied, rounding, mask, colour_filter) in
+        &mut shapes
+    {
         let built: BuiltFrom = (
             shape.last_changed(),
             texture.as_ref().map(|t| t.last_changed()),
@@ -126,6 +131,7 @@ fn build_shapes(
             in_3d.as_ref().map(|s| s.last_changed()),
             rounding.as_ref().map(|r| r.last_changed()),
             mask.as_ref().map(|m| m.last_changed()),
+            colour_filter.as_ref().map(|f| f.last_changed()),
         );
         if handles.as_ref().is_some_and(|h| h.built == built) {
             continue;
@@ -154,6 +160,9 @@ fn build_shapes(
         }
         if let Some(region) = region {
             params.set_region(&region, shape.texture_size);
+        }
+        if let Some(f) = colour_filter.filter(|f| !f.is_identity()) {
+            params.colour_filter = Vec4::new(f.saturation.max(0.0), f.brightness.max(0.0), 1.0, 0.0);
         }
         // `w` is free: 1 when the texture's colours are premultiplied.
         params.settings.w = if premultiplied && texture.is_some() { 1.0 } else { 0.0 };

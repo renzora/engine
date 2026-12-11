@@ -9,6 +9,7 @@ use bevy::prelude::*;
 pub mod animate;
 pub mod binding;
 pub mod camera_view;
+pub mod colour_filter;
 /// The ember widget library as markup elements: `<dropdown>`, `<card>`, `<tabs>`.
 pub mod elements;
 pub mod cursor;

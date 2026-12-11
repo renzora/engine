@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 11:46
+- feat(ui): `filter="grayscale(1) brightness(0.6)"` greys or dims a box and everything inside it
+
 ## 2026-12-11 11:41
 - feat(ui): `text_outline` strokes every letter and `text_gradient` fills text with a gradient
 

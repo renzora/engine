@@ -323,6 +323,43 @@ pub struct ShapeClipRadius(pub f32);
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct ShapeClipOutline(pub Vec<Vec2>);
 
+/// A colour filter over everything the shape draws (fill, picture, frame,
+/// glow and shadows): how game UI greys out a locked card or dims a cooldown.
+/// `saturation` 0 is greyscale and 1 leaves the colours alone (above 1
+/// strengthens them); `brightness` multiplies the colours, 1 leaving them
+/// alone. Not reflected and never saved, like [`ShapeClip`]: game UI puts it
+/// on the shapes of a box with a `filter`, and of everything inside it.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct ShapeFilter {
+    pub saturation: f32,
+    pub brightness: f32,
+}
+
+impl Default for ShapeFilter {
+    fn default() -> Self {
+        Self { saturation: 1.0, brightness: 1.0 }
+    }
+}
+
+impl ShapeFilter {
+    /// This filter after `inner`, as a box's filter applies on top of its
+    /// parent's: both are scales, so they multiply.
+    pub fn then(self, inner: Self) -> Self {
+        Self { saturation: self.saturation * inner.saturation, brightness: self.brightness * inner.brightness }
+    }
+
+    /// `colour` (linear RGB) through the filter. The shader does the same;
+    /// this is for what is drawn without it, such as text.
+    pub fn apply(self, rgb: Vec3) -> Vec3 {
+        let luma = rgb.dot(Vec3::new(0.2126, 0.7152, 0.0722));
+        (Vec3::splat(luma).lerp(rgb, self.saturation) * self.brightness).max(Vec3::ZERO)
+    }
+
+    pub fn is_identity(self) -> bool {
+        self == Self::default()
+    }
+}
+
 /// On a shape drawn in the 3D scene rather than the 2D one, with the same
 /// material and shader. Game UI on a world canvas in mesh mode is drawn this
 /// way: every box is a shape lying on the sign's plane, so a sign has the
