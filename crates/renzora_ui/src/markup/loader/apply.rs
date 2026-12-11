@@ -678,6 +678,12 @@ pub(super) fn apply_xnode_to(
     if let Some(inset) = defs.get("shadow").and_then(|v| decor::parse_inset_shadows(v)) {
         ec.insert(inset);
     }
+    // `border_style="dashed"` / `"dotted"`, with `border_dash="12px 6px"`.
+    if let Some(style) =
+        defs.get("border_style").and_then(|v| decor::UiBorderStyle::parse(v, defs.get("border_dash").map(|d| d.as_str())))
+    {
+        ec.insert(style);
+    }
     // `shadow` may list several, separated by commas.
     let own_shadows: Vec<bevy::ui::ShadowStyle> = defs
         .get("shadow")

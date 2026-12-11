@@ -218,6 +218,11 @@ fn effect_rows() -> Vec<FieldDef> {
                 toggle!("Enabled", |s: &Shape2d| s.stroke.enabled, |s, v| s.stroke.enabled = v),
                 float!("Width", 0.25, |s| s.stroke.enabled, s.stroke.width, |s, v| s.stroke.width = v.max(0.0)),
                 color!("Color", |s| s.stroke.enabled, s.stroke.color, |s, c| s.stroke.color = c),
+                // A gap above 0 breaks the line into dashes; round ends with no
+                // dash make dots.
+                float!("Dash", 0.5, |s| s.stroke.enabled, s.stroke.dash, |s, v| s.stroke.dash = v.max(0.0)),
+                float!("Gap", 0.5, |s| s.stroke.enabled, s.stroke.gap, |s, v| s.stroke.gap = v.max(0.0)),
+                toggle!("Round Ends", |s: &Shape2d| s.stroke.round_dashes, |s, v| s.stroke.round_dashes = v),
                 FieldDef {
                     name: "Align",
                     field_type: FieldType::Enum { options: ALIGNS },

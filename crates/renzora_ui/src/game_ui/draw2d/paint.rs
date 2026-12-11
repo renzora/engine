@@ -138,6 +138,8 @@ pub(crate) struct BoxLook {
     backdrop: Option<&'static crate::markup::colour_filter::UiBackdropFilter>,
     /// The `inset` entries of its `shadow`, cast inside its paint.
     inset: Option<&'static crate::markup::decor::UiInsetShadows>,
+    /// Its `border_style`, dashed or dotted.
+    border_style: Option<&'static crate::markup::decor::UiBorderStyle>,
     transform: &'static UiGlobalTransform,
     stack: &'static ComputedStackIndex,
     visibility: &'static InheritedVisibility,
@@ -578,11 +580,16 @@ fn sync_paint(
                 .and_then(|c| targets.get(c).ok())
                 .and_then(|t| t.as_image());
             box_wants(&look, &images, &layouts, &materials, camera_view, focused, wants);
-            if let Some(inset) = look.inset {
-                let scale = 1.0 / look.computed.inverse_scale_factor.max(1e-6);
-                let paint = wants.iter_mut().find(|w| w.role == Role::Paint).and_then(|w| w.shape.as_mut());
-                if let Some(paint) = paint {
+            let scale = 1.0 / look.computed.inverse_scale_factor.max(1e-6);
+            let paint = wants.iter_mut().find(|w| w.role == Role::Paint).and_then(|w| w.shape.as_mut());
+            if let Some(paint) = paint {
+                if let Some(inset) = look.inset {
                     add_inset_shadows(paint, &inset.0, look.computed.size(), scale);
+                }
+                // The border is the paint's stroke, plain box or shaped.
+                if let (Some(style), true) = (look.border_style, paint.stroke.enabled) {
+                    (paint.stroke.dash, paint.stroke.gap, paint.stroke.round_dashes) =
+                        style.stroke_pattern(paint.stroke.width, scale);
                 }
             }
             if let (Some(image), Some(glass)) = (&glass_image, look.backdrop) {
@@ -1070,6 +1077,7 @@ fn box_wants(
                     color: colour,
                     align: StrokeAlign::Inside,
                     gradient: border_gradient.map(|g| bevy_gradient(g, size, scale)).unwrap_or_default(),
+                    ..default()
                 };
                 draws = true;
             }
@@ -1601,6 +1609,7 @@ fn markup_shape(shape: &BoxShape, size: Vec2, scale: f32) -> Shape2d {
             color: srgba(shape.stroke.unwrap_or(Color::WHITE)),
             align: StrokeAlign::Inside,
             gradient: shape.stroke_gradient.as_ref().map(markup_gradient).unwrap_or_default(),
+            ..default()
         };
     }
     if let Some((reach, colour)) = shape.glow {

@@ -77,6 +77,9 @@ pub struct ShapeParams {
     /// Where the stroke's band runs, as distances from the outline (negative
     /// inside): from `x` to `y`. `z`: 1 when there is a stroke.
     pub stroke_band: Vec4,
+    /// A dashed stroke: `x` the dash, `y` the gap (0 for a solid stroke),
+    /// `z` 1 for round ends.
+    pub stroke_dash: Vec4,
     /// A [`crate::ShapeClip`] rectangle in world units: `xy` its lower corner,
     /// `zw` its upper one. All zero (the default) is no clip, which the shader
     /// tells by `z` not being past `x`.
@@ -135,6 +138,9 @@ impl ShapeParams {
                 StrokeAlign::Outside => (0.0, w),
             };
             out.stroke_band = Vec4::new(inner, outer, 1.0, 0.0);
+            if stroke.is_dashed() {
+                out.stroke_dash = Vec4::new(stroke.dash, stroke.gap, if stroke.round_dashes { 1.0 } else { 0.0 }, 0.0);
+            }
         }
         out
     }
@@ -441,6 +447,19 @@ mod tests {
         let p = ShapeParams::of(&s);
         assert_eq!(p.settings.y as usize, MAX_SHADOWS);
         assert_eq!(p.shadow_geometry[1].z, 30.0);
+    }
+
+    #[test]
+    fn a_dashed_stroke_tells_the_shader_its_pattern_and_a_solid_one_none() {
+        let mut s = Shape2d::default();
+        s.stroke = crate::ShapeStroke { enabled: true, width: 4.0, dash: 12.0, gap: 6.0, ..default() };
+        assert_eq!(ShapeParams::of(&s).stroke_dash, Vec4::new(12.0, 6.0, 0.0, 0.0));
+        // Dots: no dash, round ends.
+        s.stroke.dash = 0.0;
+        s.stroke.round_dashes = true;
+        assert_eq!(ShapeParams::of(&s).stroke_dash, Vec4::new(0.0, 6.0, 1.0, 0.0));
+        s.stroke.gap = 0.0;
+        assert_eq!(ShapeParams::of(&s).stroke_dash, Vec4::ZERO, "no gap is a solid line");
     }
 
     #[test]

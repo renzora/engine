@@ -63,6 +63,17 @@ mod paint {
         slot
     }
 
+    /// A drop zone: a dashed frame, then the same as dots.
+    fn drop_zone(dotted: bool) -> Shape2d {
+        let mut zone = Shape2d::rect(Vec2::new(200.0, 120.0));
+        zone.stroke.enabled = true;
+        zone.stroke.width = 3.0;
+        (zone.stroke.dash, zone.stroke.gap) = if dotted { (0.0, 6.0) } else { (10.0, 6.0) };
+        zone.stroke.round_dashes = dotted;
+        assert!(zone.stroke.is_dashed());
+        zone
+    }
+
     /// A tab: rounded along its top, square where it meets the panel.
     fn tab() -> Shape2d {
         Shape2d { corners: Some(Vec4::new(10.0, 10.0, 0.0, 0.0)), ..Shape2d::rect(Vec2::new(120.0, 36.0)) }

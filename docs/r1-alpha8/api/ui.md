@@ -85,7 +85,7 @@ fn spawn_banner(ctx: &mut ScriptCtx, position: Vec3) {
 | `renzora::ui::shape::ShapeGradient` | struct | The fill's gradient: `kind`, `angle` (degrees, counter-clockwise from pointing right), and either `end_color` (from the fill colour to it) or `stops` |
 | `renzora::ui::shape::GradientKind` | enum | `None`, `Linear`, `Radial`, `Conic` |
 | `renzora::ui::shape::GradientStop` | struct | One colour of a gradient and its `position`, 0 to 1 |
-| `renzora::ui::shape::ShapeStroke` | struct | An outline of `width`, `Inside`, `Center` or `Outside` the edge, in a colour or its own `gradient` |
+| `renzora::ui::shape::ShapeStroke` | struct | An outline of `width`, `Inside`, `Center` or `Outside` the edge, in a colour or its own `gradient`. A `gap` above 0 breaks it into dashes `dash` long; `round_dashes` rounds their ends, and with a `dash` of 0 makes dots |
 | `renzora::ui::shape::StrokeAlign` | enum | Which side of the edge a stroke sits on |
 | `renzora::ui::shape::ShapeGlow` | struct | A soft light round the shape: `size`, `color` |
 | `renzora::ui::shape::ShapeShadow` | struct | A drop shadow: `offset`, `blur`, `color`, and `inset` to cast it inside the shape instead (a well, a pressed button). `Shape2d::shadow` is the first; `more_shadows` adds more, up to `MAX_SHADOWS` in all |

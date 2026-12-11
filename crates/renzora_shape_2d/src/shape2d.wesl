@@ -73,6 +73,7 @@ struct ShapeParams {
     shadow_geometry: array<vec4<f32>, 4>,
     settings: vec4<f32>,
     stroke_band: vec4<f32>,
+    stroke_dash: vec4<f32>,
     clip: vec4<f32>,
     clip_round: vec4<f32>,
     colour_filter: vec4<f32>,
@@ -173,6 +174,50 @@ fn outline_distance(p: vec2<f32>) -> f32 {
     }
     let d = sqrt(best);
     return select(d, -d, inside);
+}
+
+// How far round the outline its nearest point to `p` lies (`x`), from the
+// first point, and the whole way round (`y`): where a dash falls.
+fn outline_along(p: vec2<f32>) -> vec2<f32> {
+    let count = outline.count;
+    var best = 1e20;
+    var at = 0.0;
+    var run = 0.0;
+    for (var i = 0u; i < count; i++) {
+        let a = outline_point(i);
+        let ab = outline_point((i + 1u) % count) - a;
+        let len = length(ab);
+        let h = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+        let off = p - a - ab * h;
+        let dd = dot(off, off);
+        if dd < best {
+            best = dd;
+            at = run + h * len;
+        }
+        run += len;
+    }
+    return vec2<f32>(at, run);
+}
+
+// How much of a dashed stroke covers `p`, `d` from the outline, given how much
+// a solid one would (`band`). The pattern is stretched so a whole number of
+// dashes goes round, and the first is centred on the outline's first point.
+fn dashed(p: vec2<f32>, d: f32, band: f32, width: f32) -> f32 {
+    let dash = params.stroke_dash.x;
+    let gap = params.stroke_dash.y;
+    let along = outline_along(p);
+    let period = along.y / max(1.0, round(along.y / max(dash + gap, 1e-3)));
+    let on = dash * period / max(dash + gap, 1e-3);
+    let t = fract((along.x + on * 0.5) / period) * period;
+    // Signed distance along the outline to the nearest dash: negative in one.
+    let ends = select(-min(t, on - t), min(t - on, period - t), t > on);
+    if params.stroke_dash.z > 0.5 {
+        // Round ends: a capsule round the dash, as wide as the stroke.
+        let mid = (params.stroke_band.x + params.stroke_band.y) * 0.5;
+        let radius = (params.stroke_band.y - params.stroke_band.x) * 0.5;
+        return coverage(length(vec2<f32>(max(ends, 0.0), d - mid)) - radius, width);
+    }
+    return band * coverage(ends, width);
 }
 
 // A nine-slice's borders along one axis, `a` before and `b` after, shrunk
@@ -352,7 +397,17 @@ fn whole_shape(p: vec2<f32>, d: f32, width: f32, fill: vec4<f32>) -> vec4<f32> {
     }
 
     if params.stroke_band.z > 0.5 {
-        let band = coverage(d - params.stroke_band.y, width) * (1.0 - coverage(d - params.stroke_band.x, width));
+        var band = coverage(d - params.stroke_band.y, width) * (1.0 - coverage(d - params.stroke_band.x, width));
+        // Only pixels near the band measure where round the outline they
+        // are: it is a second pass over every point.
+        let near = d > params.stroke_band.x - width && d < params.stroke_band.y + width;
+        if params.stroke_dash.y > 0.0 {
+            if near {
+                band = dashed(p, d, band, width);
+            } else {
+                band = 0.0;
+            }
+        }
         out = over(out, premultiplied(gradient_color(params.stroke, p), band));
     }
     return out;

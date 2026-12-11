@@ -216,6 +216,55 @@ pub fn parse_inset_shadows(value: &str) -> Option<UiInsetShadows> {
     (!all.is_empty()).then_some(UiInsetShadows(all))
 }
 
+/// A box's `border_style`, `dashed` or `dotted`, with an optional
+/// `border_dash="12px 6px"` (dash, then gap, in logical pixels). Without one
+/// the pattern follows the border's width, as CSS's does. bevy_ui draws only
+/// solid borders, so only the 2D drawing reads this.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct UiBorderStyle {
+    pub dotted: bool,
+    /// Dash and gap, when given.
+    pub pattern: Option<Vec2>,
+}
+
+impl UiBorderStyle {
+    pub fn parse(style: &str, dash: Option<&str>) -> Option<Self> {
+        let dotted = match style.trim().to_ascii_lowercase().as_str() {
+            "dashed" => false,
+            "dotted" => true,
+            _ => return None,
+        };
+        let pattern = dash.and_then(|d| {
+            let v: Vec<f32> = d
+                .split_whitespace()
+                .filter_map(|t| match parse_val(t) {
+                    Some(Val::Px(p)) => Some(p),
+                    _ => None,
+                })
+                .collect();
+            match v.as_slice() {
+                [dash, gap] => Some(Vec2::new(*dash, *gap)),
+                [both] => Some(Vec2::splat(*both)),
+                _ => None,
+            }
+        });
+        Some(Self { dotted, pattern })
+    }
+
+    /// Dash, gap and round ends for a stroke `width` wide, in the same units.
+    /// `scale` turns a given pattern's logical pixels into them.
+    pub fn stroke_pattern(&self, width: f32, scale: f32) -> (f32, f32, bool) {
+        let w = width.max(1.0);
+        match (self.dotted, self.pattern) {
+            // A dot as wide as the border, then a dot's worth of space.
+            (true, None) => (0.0, w * 2.0, true),
+            (true, Some(p)) => (0.0, (p.x + p.y) * scale, true),
+            (false, None) => (w * 3.0, w * 2.0, false),
+            (false, Some(p)) => (p.x * scale, p.y * scale, false),
+        }
+    }
+}
+
 fn is_inset(one: &str) -> bool {
     one.split_whitespace().any(|t| t.eq_ignore_ascii_case("inset"))
 }
@@ -245,6 +294,17 @@ fn parse_one_shadow(value: &str) -> Option<BoxShadow> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_border_style_follows_the_width_unless_given_a_pattern() {
+        assert!(UiBorderStyle::parse("solid", None).is_none());
+        let dashed = UiBorderStyle::parse("dashed", None).unwrap();
+        assert_eq!(dashed.stroke_pattern(2.0, 1.0), (6.0, 4.0, false));
+        let dotted = UiBorderStyle::parse("Dotted", None).unwrap();
+        assert_eq!(dotted.stroke_pattern(3.0, 1.0), (0.0, 6.0, true));
+        let given = UiBorderStyle::parse("dashed", Some("12px 6px")).unwrap();
+        assert_eq!(given.stroke_pattern(2.0, 2.0), (24.0, 12.0, false));
+    }
 
     #[test]
     fn inset_shadows_are_parted_from_the_ones_behind() {

@@ -110,6 +110,7 @@ A few attributes work on any box, shaped or not:
 |---|---|---|
 | `gradient` | `"linear 135deg #7C3AED #EC4899"` / `"radial #FFF #000"` | A gradient fill. Angles follow CSS: 0deg points up, 90deg right. |
 | `border_gradient` | `"linear 90deg #F5D27A #8B5A1C"` | A gradient frame, as wide as `border`. |
+| `border_style` | `"dashed"` | `dashed` or `dotted` breaks the border into dashes or round dots, sized from its width, on plain and shaped boxes alike. `border_dash="12px 6px"` gives the dash and the gap yourself. A whole number of dashes always fits round, so no broken dash is left where they meet. Needs one width and colour on every side. |
 | `glow` | `"18px #8B5CF6"` | A soft coloured light around the box. |
 | `shadow` | `"0px 6px 16px #00000088"` | A drop shadow: x, y, blur, then colour. Several are separated by commas, and one starting `inset` (`"inset 0px 3px 10px #000000AA"`) is cast inside the box instead, for a well, a slot or a pressed button. Four shadows at most in all. |
 | `rotate` | `"45deg"` | Turns the box and everything in it. |

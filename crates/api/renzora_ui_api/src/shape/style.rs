@@ -120,6 +120,25 @@ pub struct ShapeStroke {
     /// fill's is: a gold frame that is light on top and dark below.
     #[reflect(default)]
     pub gradient: ShapeGradient,
+    /// How long each dash is, in world units, with `gap` between them; a
+    /// `gap` of 0 is a solid line. The pattern is stretched a little so a
+    /// whole number of dashes goes round, leaving no broken dash where the
+    /// outline starts and ends.
+    #[reflect(default)]
+    pub dash: f32,
+    #[reflect(default)]
+    pub gap: f32,
+    /// Round ends on each dash, half the stroke's width past it: a `dash` of
+    /// 0 is then a row of dots, CSS's `dotted`.
+    #[reflect(default)]
+    pub round_dashes: bool,
+}
+
+impl ShapeStroke {
+    /// Whether the stroke is broken into dashes or dots.
+    pub fn is_dashed(&self) -> bool {
+        self.gap > 0.0 && self.dash >= 0.0
+    }
 }
 
 impl Default for ShapeStroke {
@@ -130,6 +149,9 @@ impl Default for ShapeStroke {
             color: [0.05, 0.05, 0.08, 1.0],
             align: StrokeAlign::Center,
             gradient: ShapeGradient::default(),
+            dash: 0.0,
+            gap: 0.0,
+            round_dashes: false,
         }
     }
 }

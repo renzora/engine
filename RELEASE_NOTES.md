@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 13:08
+- feat(ui): `border_style="dashed"` and `"dotted"` in game UI, and dashed or dotted strokes on Shape 2D
+
 ## 2026-12-11 12:48
 - feat(ui): game UI draws each corner of a four-value `border_radius` on its own, and Shape 2D rectangles take per-corner `corners`
 
