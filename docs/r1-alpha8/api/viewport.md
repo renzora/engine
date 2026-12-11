@@ -155,6 +155,7 @@ Small resources several editor tools share. Most are rewritten every frame by th
 | `renzora::viewport_types::Camera2dControlSystems` | system set | The systems that pan and zoom the 2D editor cameras. Run 2D overlays after it |
 | `renzora::viewport_types::Zoom2dRequest` | resource | A one-shot zoom for the focused 2D view: `Option<Zoom2dAction>` |
 | `renzora::viewport_types::Zoom2dAction` | enum | `Percent(f32)` (100 is one world unit per render pixel) or `Frame(Rect)` |
+| `renzora::viewport_types::StretchedView` | resource | While viewport stretch is on: the game image's `size` and the `rect` it is shown in, in window pixels. `window_to_view(cursor)` turns a window cursor into the game cameras' pixels (`None` over the letterbox bars); use it before casting a ray from the cursor |
 
 ## Render layers
 

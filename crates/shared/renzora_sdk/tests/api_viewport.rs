@@ -36,7 +36,7 @@ use renzora::viewport_types::{ViewportHold, ViewportOverlayChanged, ViewportWork
 // Cursor, 2D tools and requests.
 use renzora::viewport_types::{
     AssetDropClaimedByUi, Camera2dControlSystems, DropCursorRequest, GuideHover2d, Guides2d, ModalToolActive,
-    OverlayHover2d, ViewportBoxSelect2d, ViewportCursorRequest, Zoom2dAction, Zoom2dRequest,
+    OverlayHover2d, StretchedView, ViewportBoxSelect2d, ViewportCursorRequest, Zoom2dAction, Zoom2dRequest,
 };
 
 // Render layers.

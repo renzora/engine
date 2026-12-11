@@ -129,6 +129,23 @@ fn build_sign_text(
 ) {
     for (proxy, of, in_3d, clip, last, mesh, material, children, layers) in &texts {
         let Ok(item) = boxes.get(of.0) else { continue };
+        // A box with no size draws no text, as on a screen canvas (`text`). A
+        // box hidden by `display: none` is laid out at zero size in its
+        // parent's corner but keeps its glyphs, and the proxy's visibility
+        // only catches up a frame later, so its text flashed in that corner
+        // on the frame it hid. The record goes too, so it is built afresh
+        // when the box shows again.
+        if item.0.is_empty() {
+            if last.is_some() {
+                commands.entity(proxy).remove::<(Mesh3d, SignTextBuilt)>();
+                for child in children.into_iter().flatten() {
+                    if pages.contains(*child) {
+                        commands.entity(*child).despawn();
+                    }
+                }
+            }
+            continue;
+        }
         let own_colour = colours.get(of.0).map_or(Color::WHITE, |c| c.0);
         let clip = clip.map(|c| c.0);
 

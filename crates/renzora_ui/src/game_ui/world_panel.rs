@@ -161,7 +161,11 @@ fn mark_canvas_changed_on_path_insert(
 fn publish_game_mouse_ray(
     session: Option<Res<renzora_project_api::EditorSession>>,
     windows: Query<&bevy::window::Window, With<bevy::window::PrimaryWindow>>,
-    cameras: Query<(&Camera, &GlobalTransform), (With<Camera3d>, Without<renzora_scene_api::IsolatedCamera>)>,
+    cameras: Query<
+        (&Camera, &GlobalTransform, &bevy::camera::RenderTarget),
+        (With<Camera3d>, Without<renzora_scene_api::IsolatedCamera>),
+    >,
+    stretched: Option<Res<renzora_viewport_api::StretchedView>>,
     mouse: Res<ButtonInput<MouseButton>>,
     pointers: Option<ResMut<renzora_scene_api::WorldUiPointers>>,
 ) {
@@ -171,12 +175,18 @@ fn publish_game_mouse_ray(
     }
     pointers.0.retain(|r| r.id != 2);
     let Ok(window) = windows.single() else { return };
-    let Some(cursor) = window.cursor_position() else {
+    let Some(mut cursor) = window.cursor_position() else {
         return;
     };
-    let Some((camera, camera_tf)) = cameras.iter().find(|(c, _)| c.is_active) else {
+    let Some((camera, camera_tf, target)) = cameras.iter().find(|(c, _, _)| c.is_active) else {
         return;
     };
+    // A stretched game draws its camera into an image shown scaled in the
+    // window, so the window cursor is first moved into that image's pixels.
+    if let (Some(view), bevy::camera::RenderTarget::Image(_)) = (stretched.as_deref(), target) {
+        let Some(in_view) = view.window_to_view(cursor) else { return };
+        cursor = in_view;
+    }
     let Ok(ray) = camera.viewport_to_world(camera_tf, cursor) else {
         return;
     };

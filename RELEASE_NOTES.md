@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 10:17
+- fix(ui): clicks reach UI on a 3D sign in a game with viewport stretch on
+- fix(ui): a box hidden by its `show` condition on a 3D sign no longer flashes its text in the corner for a frame
+
 ## 2026-12-11 10:09
 - fix(ui): a `<range>` element reads `low` and `high` in its `min` and `max`, like the other number widgets
 

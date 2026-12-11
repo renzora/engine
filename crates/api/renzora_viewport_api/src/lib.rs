@@ -378,6 +378,37 @@ pub const RENDER_SCALE_BLIT_LAYER: usize = 30;
 /// [`RENDER_SCALE_BLIT_LAYER`] so the two present passes never collide.
 pub const VIEWPORT_STRETCH_BLIT_LAYER: usize = 31;
 
+/// Where viewport stretch shows the game in the window, while it is on.
+///
+/// Stretching renders the game cameras into an image of the project's
+/// `[viewport]` size and draws that image scaled into the window, letterboxed
+/// as the aspect mode says. A window cursor is then not a position in those
+/// cameras' pixels, and a ray cast from it lands somewhere else: a click on a
+/// sign in the 3D scene missed it whenever the window and the viewport sizes
+/// differed, as they always do in the editor's Game panel. Anything that
+/// turns the window cursor into a game camera's view goes through
+/// [`StretchedView::window_to_view`]. Written by the runtime; absent when
+/// stretching is off.
+#[derive(Resource, Clone, Copy, Debug, PartialEq)]
+pub struct StretchedView {
+    /// The image the game cameras draw into, in its own pixels.
+    pub size: UVec2,
+    /// Where that image is drawn, in window (logical) pixels.
+    pub rect: Rect,
+}
+
+impl StretchedView {
+    /// A window cursor as a position in the game cameras' pixels, or `None`
+    /// over the letterbox bars.
+    pub fn window_to_view(&self, cursor: Vec2) -> Option<Vec2> {
+        let shown = self.rect.size();
+        if shown.x <= 0.0 || shown.y <= 0.0 || !self.rect.contains(cursor) {
+            return None;
+        }
+        Some((cursor - self.rect.min) / shown * self.size.as_vec2())
+    }
+}
+
 /// The first of the layers game UI is drawn on when it draws as 2D (shapes,
 /// text, images, and the particles inside it): one per camera the UI is laid
 /// over, up to [`GAME_UI_DRAW_LAYER_COUNT`], so UI laid over one camera never
@@ -1873,6 +1904,19 @@ pub struct EditorPrefs {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 1280x720 game shown letterboxed in a 1600x1000 window: the window
+    /// cursor maps into the game's pixels, and the bars map to nothing.
+    #[test]
+    fn a_window_cursor_maps_into_the_stretched_view() {
+        let view = StretchedView {
+            size: UVec2::new(1280, 720),
+            rect: Rect::from_center_size(Vec2::new(800.0, 500.0), Vec2::new(1600.0, 900.0)),
+        };
+        assert_eq!(view.window_to_view(Vec2::new(800.0, 500.0)), Some(Vec2::new(640.0, 360.0)));
+        assert_eq!(view.window_to_view(Vec2::new(0.0, 50.0)), Some(Vec2::ZERO));
+        assert_eq!(view.window_to_view(Vec2::new(800.0, 20.0)), None);
+    }
 
     fn nondefault_viewport() -> ViewportSettings {
         // Touch every field so the round-trip really exercises the

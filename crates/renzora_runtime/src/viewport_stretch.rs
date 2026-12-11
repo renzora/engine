@@ -30,6 +30,7 @@ use bevy::window::{PrimaryWindow, WindowResized};
 
 use renzora_project_api::{AspectMode, StretchMode};
 use renzora_scene_api::HideInHierarchy;
+use renzora_viewport_api::StretchedView;
 
 /// Render layer that holds the blit sprite + blit camera. Separated
 /// from the default game world (layer 0) so the game camera doesn't
@@ -227,6 +228,7 @@ fn sync_stretch(
                 e.remove::<StretchedMsaa>();
             }
             commands.remove_resource::<ViewportStretchImage>();
+            commands.remove_resource::<StretchedView>();
             info!("[viewport_stretch] stretch disabled, rendering to the window");
         }
     }
@@ -405,6 +407,7 @@ fn on_camera_added_redirect<C: Component>(
 /// the visible region with letterbox/pillarbox gaps filled by the
 /// blit camera's clear colour.
 fn update_blit_layout(
+    mut commands: Commands,
     stretch: Option<Res<ViewportStretchImage>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
     windows: Query<&Window, With<PrimaryWindow>>,
@@ -467,6 +470,10 @@ fn update_blit_layout(
         }
     };
     sprite.custom_size = Some(Vec2::new(out_w, out_h));
+    commands.insert_resource(StretchedView {
+        size: stretch.size,
+        rect: Rect::from_center_size(Vec2::new(win_w, win_h) * 0.5, Vec2::new(out_w, out_h)),
+    });
 
     // Centre the sprite in the visible region. With viewport_origin
     // (0, 1) on the blit camera (per the engine-wide convention), the
