@@ -204,6 +204,10 @@ pub struct ShapeMaterial {
     pub params: ShapeParams,
     #[uniform(3)]
     pub outline: ShapeOutline,
+    /// A [`crate::ShapeClipOutline`] mask, in the clip's units; no points for
+    /// none.
+    #[uniform(4)]
+    pub clip_outline: ShapeOutline,
     /// `None` binds Bevy's white fallback, so an untextured shape is its colour.
     #[texture(1)]
     #[sampler(2)]
@@ -250,6 +254,8 @@ mod three {
         pub params: ShapeParams,
         #[uniform(3)]
         pub outline: ShapeOutline,
+        #[uniform(4)]
+        pub clip_outline: ShapeOutline,
         #[texture(1)]
         #[sampler(2)]
         pub texture: Option<Handle<Image>>,
@@ -273,8 +279,8 @@ mod three {
 
     impl ShapeMaterial3d {
         pub fn new(flat: ShapeMaterial, sort_bias: f32, lit: bool) -> Self {
-            let ShapeMaterial { params, outline, texture } = flat;
-            Self { params, outline, texture, sort_bias, lit }
+            let ShapeMaterial { params, outline, clip_outline, texture } = flat;
+            Self { params, outline, clip_outline, texture, sort_bias, lit }
         }
     }
 

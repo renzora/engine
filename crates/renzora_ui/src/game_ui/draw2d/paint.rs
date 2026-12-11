@@ -37,7 +37,7 @@ use bevy::ui::{
 
 use renzora_scene_api::HideInHierarchy;
 use renzora_ui_api::shape::{
-    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeClipRadius, ShapeFrame, ShapeGlow, ShapeGradient, ShapeIn3d,
+    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFrame, ShapeGlow, ShapeGradient, ShapeIn3d,
     ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion, StrokeAlign,
     MAX_SHADOWS,
 };
@@ -192,43 +192,66 @@ type ProxyState<'a> = (
     Option<&'a ShapeTextureRegion>,
     Option<&'a ShapeIn3d>,
     Option<&'a ShapeClipRadius>,
+    Option<&'a ShapeClipOutline>,
 );
 
-/// A clip with rounded corners: the rectangle a rounded box cuts its contents
-/// to, in the 2D world, and its corner radius.
+/// A clip that is more than a rectangle: the rectangle a box cuts its
+/// contents to, in the 2D world, with its rounded corners or, for a box with
+/// a shape of its own, that shape's outline.
 ///
 /// bevy_ui clips to rectangles only, so a picture filling a rounded card was
-/// cut square and its corners showed past the card's. Each box remembers the
-/// nearest rounded ancestor that clips both ways, and a part whose clip is
-/// that ancestor's rectangle (and not something tighter inside it) is cut
-/// with the same corners.
-#[derive(Clone, Copy)]
-struct RoundClip {
+/// cut square and its corners showed past the card's, and nothing could be
+/// shown inside a hexagonal frame. Each box remembers the nearest such
+/// ancestor that clips both ways, and a part whose clip is that ancestor's
+/// rectangle (and not something tighter inside it) is cut the same way.
+#[derive(Clone)]
+struct ClipMask {
     rect: Rect,
     radius: f32,
+    /// The clipping box's shape, in the 2D world; shared by every part under
+    /// it, so a large group is not handed a copy per part.
+    outline: Option<std::sync::Arc<Vec<Vec2>>>,
 }
 
-impl RoundClip {
-    /// What `look` clips its children to, when it rounds them.
-    fn of(look: &BoxLookItem, world: Affine2) -> Option<Self> {
+/// How a part under a [`ClipMask`] is cut.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct ClipCut {
+    radius: f32,
+    outline: Option<std::sync::Arc<Vec<Vec2>>>,
+}
+
+impl ClipMask {
+    /// What `look` cuts its children to, when it is more than a rectangle.
+    /// `paint` is the shape the box draws itself with and `placed` where
+    /// that shape sits.
+    fn of(look: &BoxLookItem, world: Affine2, paint: Option<(&Shape2d, &Transform)>) -> Option<Self> {
         let overflow = look.node.overflow;
         if overflow.x.is_visible() || overflow.y.is_visible() {
             return None;
+        }
+        let rect = world_rect(world, look.computed.padding_box());
+        if let Some((shape, placed)) = paint.filter(|(s, _)| s.kind != Shape2dKind::Rectangle) {
+            let outline = shape.outline().iter().map(|p| placed.transform_point(p.extend(0.0)).truncate()).collect();
+            return Some(Self { rect, radius: 0.0, outline: Some(std::sync::Arc::new(outline)) });
         }
         // The children are clipped to the padding box, inside the border,
         // whose corners are the outer ones less the border's width.
         let border = look.computed.border;
         let inset = border.min_inset.max_element().max(border.max_inset.max_element());
         let radius = corner_radius(look.computed) - inset;
-        (radius > 0.0).then(|| Self { rect: world_rect(world, look.computed.padding_box()), radius })
+        (radius > 0.0).then_some(Self { rect, radius, outline: None })
     }
 
-    /// The radius to cut `clip` with: this one's, when `clip` is this
+    /// How to cut a part clipped to `clip`: this way, when `clip` is this
     /// rectangle. A tighter clip inside it (a scrolled list in the card) is
     /// square, as bevy_ui made it.
-    fn radius_for(self, clip: Rect) -> f32 {
+    fn cut_for(&self, clip: Rect) -> ClipCut {
         let near = |a: Vec2, b: Vec2| (a - b).abs().max_element() <= 1.0;
-        if near(clip.min, self.rect.min) && near(clip.max, self.rect.max) { self.radius } else { 0.0 }
+        if near(clip.min, self.rect.min) && near(clip.max, self.rect.max) {
+            ClipCut { radius: self.radius, outline: self.outline.clone() }
+        } else {
+            ClipCut::default()
+        }
     }
 }
 
@@ -485,13 +508,13 @@ fn sync_paint(
     panels: Query<(&crate::game_ui::UiCanvas, &GlobalTransform, Option<&RenderLayers>), Without<UiDrawProxyOf>>,
     mut visited: Local<EntityHashSet>,
     mut stack: Local<Vec<Entity>>,
-    // The last is each box's nearest rounded clipping ancestor (see
-    // `RoundClip`), handed down the tree as it is walked.
-    mut scratch: Local<(Vec<Want>, Vec<Role>, LayerScratch, EntityHashMap<RoundClip>)>,
+    // The last is each box's nearest clipping ancestor that is more than a
+    // rectangle (see `ClipMask`), handed down the tree as it is walked.
+    mut scratch: Local<(Vec<Want>, Vec<Role>, LayerScratch, EntityHashMap<ClipMask>)>,
 ) {
-    let (wants, roles, layering, rounding) = &mut *scratch;
+    let (wants, roles, layering, masks) = &mut *scratch;
     visited.clear();
-    rounding.clear();
+    masks.clear();
     for (canvas, flat, in_3d) in &canvases {
         let (layers, detail, sign) = match (flat, in_3d) {
             (Some(drawn_as), _) => (drawn_as.render_layers(), pairs.world_detail(drawn_as.layer), None),
@@ -510,21 +533,14 @@ fn sync_paint(
             if let Some(kids) = kids {
                 stack.extend(kids.iter());
             }
-            let inherited = rounding.get(&node).copied();
+            let inherited = masks.get(&node).cloned();
             let Ok(look) = boxes.get(node) else {
-                if let (Some(kids), Some(round)) = (kids, inherited) {
-                    rounding.extend(kids.iter().map(|k| (k, round)));
+                if let (Some(kids), Some(mask)) = (kids, &inherited) {
+                    masks.extend(kids.iter().map(|k| (k, mask.clone())));
                 }
                 continue;
             };
             visited.insert(node);
-            // Not on a sign: its clips are in each part's own frame there,
-            // where a world-space radius means nothing.
-            if let (Some(kids), None) = (kids, &sign) {
-                if let Some(round) = RoundClip::of(&look, Affine2::from(*look.transform)).or(inherited) {
-                    rounding.extend(kids.iter().map(|k| (k, round)));
-                }
-            }
 
             wants.clear();
             let focused = focus.as_ref().is_some_and(|f| f.get() == Some(node));
@@ -548,6 +564,18 @@ fn sync_paint(
                 None => stack_index as f32 * STACK_STEP,
             };
             let world = Affine2::from(*look.transform);
+            // Not on a sign: its clips are in each part's own frame there,
+            // where a world-space radius or outline means nothing.
+            if let (Some(kids), None) = (kids, &sign) {
+                let paint = wants.iter().find(|w| w.role == Role::Paint).and_then(|w| {
+                    let shape = w.shape.as_ref()?;
+                    Some((shape, world_transform(world, w.offset, depth)))
+                });
+                let own = ClipMask::of(&look, world, paint.as_ref().map(|(s, t)| (*s, t)));
+                if let Some(mask) = own.or_else(|| inherited.clone()) {
+                    masks.extend(kids.iter().map(|k| (k, mask.clone())));
+                }
+            }
             // A field's text is cut off at its content box as well.
             let field_clip = look.field.map(|_| {
                 let content = world_rect(world, look.computed.content_box());
@@ -596,11 +624,11 @@ fn sync_paint(
                     }
                     None => Placed { transform, global: GlobalTransform::from(transform), in_3d: None },
                 };
-                let radius = match (clip, inherited, &sign) {
-                    (Some(c), Some(round), None) => round.radius_for(c),
-                    _ => 0.0,
+                let cut = match (clip, &inherited, &sign) {
+                    (Some(c), Some(mask), None) => mask.cut_for(c),
+                    _ => ClipCut::default(),
                 };
-                let clip = clip.map(|c| (c, radius));
+                let clip = clip.map(|c| (c, cut));
                 let found = existing.iter().copied().find(|e| proxies.get(*e).is_ok_and(|p| *p.0 == want.role));
                 match found {
                     Some(proxy) => {
@@ -639,14 +667,15 @@ fn update_proxy(
     placed: Placed,
     shown: bool,
     layers: &RenderLayers,
-    clip: Option<(Rect, f32)>,
+    clip: Option<(Rect, ClipCut)>,
 ) {
-    let Ok((_, shape, mut current, mut global, mut visibility, mut current_layers, texture, current_clip, region, in_3d, rounded)) =
+    let Ok((_, shape, mut current, mut global, mut visibility, mut current_layers, texture, current_clip, region, in_3d, rounded, mask)) =
         proxies.get_mut(proxy)
     else {
         return;
     };
-    let radius = clip.map_or(0.0, |c| c.1);
+    let cut = clip.as_ref().map(|c| c.1.clone()).unwrap_or_default();
+    let radius = cut.radius;
     let clip = clip.map(|c| c.0);
     if *global != placed.global {
         *current = placed.transform;
@@ -693,6 +722,16 @@ fn update_proxy(
         }
         (None, false) => {}
     }
+    match (mask.map(|m| m.0.as_slice()), cut.outline.as_deref()) {
+        (Some(have), Some(wanted)) if have == wanted.as_slice() => {}
+        (_, Some(wanted)) => {
+            ec.insert(ShapeClipOutline(wanted.clone()));
+        }
+        (Some(_), None) => {
+            ec.remove::<ShapeClipOutline>();
+        }
+        (None, None) => {}
+    }
     match (region, want.region) {
         (Some(have), Some(wanted)) if *have == wanted => {}
         (_, Some(wanted)) => {
@@ -722,7 +761,7 @@ fn spawn_proxy(
     placed: Placed,
     shown: bool,
     layers: &RenderLayers,
-    clip: Option<(Rect, f32)>,
+    clip: Option<(Rect, ClipCut)>,
 ) {
     let mut ec = commands.spawn((
         want.role,
@@ -752,10 +791,13 @@ fn spawn_proxy(
         // found among the sign's many unnamed parts.
         ec.insert((ShapeTexturePremultiplied, Name::new("Sign Particle Picture")));
     }
-    if let Some((clip, radius)) = clip {
+    if let Some((clip, cut)) = clip {
         ec.insert(ShapeClip(clip));
-        if radius > 0.0 {
-            ec.insert(ShapeClipRadius(radius));
+        if cut.radius > 0.0 {
+            ec.insert(ShapeClipRadius(cut.radius));
+        }
+        if let Some(outline) = cut.outline {
+            ec.insert(ShapeClipOutline(outline.as_ref().clone()));
         }
     }
     if let Some(region) = want.region {
@@ -1577,11 +1619,36 @@ mod tests {
 
     #[test]
     fn only_the_rounded_boxs_own_clip_is_rounded() {
-        let card = RoundClip { rect: Rect::new(0.0, 0.0, 400.0, 300.0), radius: 18.0 };
+        let card = ClipMask { rect: Rect::new(0.0, 0.0, 400.0, 300.0), radius: 18.0, outline: None };
         // The card's own rectangle, give or take bevy_ui's pixel rounding.
-        assert_eq!(card.radius_for(Rect::new(0.4, -0.3, 400.0, 300.6)), 18.0);
+        assert_eq!(card.cut_for(Rect::new(0.4, -0.3, 400.0, 300.6)).radius, 18.0);
         // A scrolled list inside the card clips tighter, and stays square.
-        assert_eq!(card.radius_for(Rect::new(20.0, 20.0, 380.0, 200.0)), 0.0);
+        assert_eq!(card.cut_for(Rect::new(20.0, 20.0, 380.0, 200.0)), ClipCut::default());
+    }
+
+    #[test]
+    fn a_shaped_box_masks_its_contents_to_its_outline_in_the_world() {
+        let hexagon = Shape2d {
+            kind: Shape2dKind::RegularPolygon,
+            sides: 6,
+            size: Vec2::new(100.0, 100.0),
+            ..default()
+        };
+        // A box centred at (300, 200) in the layout, y down.
+        let world = Affine2::from_translation(Vec2::new(300.0, 200.0));
+        let placed = world_transform(world, Vec2::ZERO, 0.0);
+        let outline: Vec<Vec2> =
+            hexagon.outline().iter().map(|p| placed.transform_point(p.extend(0.0)).truncate()).collect();
+        // Round the box's centre in the 2D world, y up.
+        let centre = outline.iter().copied().sum::<Vec2>() / outline.len() as f32;
+        assert!((centre - Vec2::new(300.0, -200.0)).length() < 1.0, "centred on the box, got {centre}");
+        let mask = ClipMask {
+            rect: Rect::new(250.0, -250.0, 350.0, -150.0),
+            radius: 0.0,
+            outline: Some(std::sync::Arc::new(outline.clone())),
+        };
+        let cut = mask.cut_for(Rect::new(250.0, -250.0, 350.0, -150.0));
+        assert_eq!(cut.outline.as_deref(), Some(&outline));
     }
 
     #[test]

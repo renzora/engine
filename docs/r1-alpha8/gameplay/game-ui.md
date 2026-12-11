@@ -118,7 +118,7 @@ A few attributes work on any box, shaped or not:
 | `font` | `"Rajdhani"` / `"fonts/Rajdhani-Bold.ttf"` | A `<text>` in its own typeface: a family name, picked by `font_weight` from the fonts your project has, or one `.ttf` / `.otf` file. Without it, text uses the project's Game UI Font. |
 | `opacity` | `"0.6"` / `"60%"` | Fades the box and everything inside it. |
 | `outline` | `"2px 3px #FFFFFF"` | A line drawn outside the box: width, gap, colour. |
-| `overflow` | `"clip clip"` | Cut off children that spill out (x, then y). Clipped both ways, a box with rounded corners cuts its children to those corners too, so a picture filling a card follows the card's shape. |
+| `overflow` | `"clip clip"` | Cut off children that spill out (x, then y). Clipped both ways, a box with rounded corners cuts its children to those corners too, and a box with a `shape` masks them to that shape: a portrait and its overlays inside a `shape="hexagon"` frame show only inside the hexagon. |
 | `zindex` | `"5"` | Draw above siblings with a lower number. |
 
 An `<image>` with a `shape` is cropped to it, which is how you make a hexagon avatar:

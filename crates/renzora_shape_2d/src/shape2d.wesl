@@ -93,6 +93,36 @@ struct ShapeOutline {
 };
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var<uniform> outline: ShapeOutline;
+// A mask: the outline of the box that clips this shape, in the clip's units.
+// No points for none.
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> clip_outline: ShapeOutline;
+
+fn clip_outline_point(i: u32) -> vec2<f32> {
+    let v = clip_outline.points[i / 2u];
+    return select(v.zw, v.xy, i % 2u == 0u);
+}
+
+// How far `p` is from the mask's outline: positive outside, negative inside.
+// The same measure as `outline_distance`, over the other outline: WGSL cannot
+// hand a function one uniform array or the other.
+fn clip_outline_distance(p: vec2<f32>) -> f32 {
+    let count = clip_outline.count;
+    var best = 1e20;
+    var inside = false;
+    for (var i = 0u; i < count; i++) {
+        let a = clip_outline_point(i);
+        let b = clip_outline_point((i + 1u) % count);
+        let ab = b - a;
+        let h = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-12), 0.0, 1.0);
+        let off = p - a - ab * h;
+        best = min(best, dot(off, off));
+        if (a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+    }
+    let d = sqrt(best);
+    return select(d, -d, inside);
+}
 
 fn outline_point(i: u32) -> vec2<f32> {
     let v = outline.points[i / 2u];
@@ -388,6 +418,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
             // How far outside the rectangle, per axis, in pixels.
             let outside = max(params.clip.xy - world, world - params.clip.zw) / world_pixel;
             fade *= clamp(0.5 - outside.x, 0.0, 1.0) * clamp(0.5 - outside.y, 0.0, 1.0);
+        }
+        if clip_outline.count >= 3u {
+            // Masked to the clipping box's own shape, its edge smoothed by a
+            // pixel like the rectangle's.
+            let distance = clip_outline_distance(world);
+            fade *= clamp(0.5 - distance / max(world_pixel.x, world_pixel.y), 0.0, 1.0);
         }
     }
     if layer != 4u && layer != 0u {

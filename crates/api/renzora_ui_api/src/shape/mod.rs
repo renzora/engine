@@ -312,6 +312,17 @@ pub struct ShapeClip(pub Rect);
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct ShapeClipRadius(pub f32);
 
+/// Cuts the shape to the inside of this outline as well as to its
+/// [`ShapeClip`] rectangle: a mask. The points are in the same units and
+/// frame as the rectangle, in order round the outline. Game UI sets it when
+/// the box doing the clipping has a shape of its own (a hexagon, a star, any
+/// polygon), so a picture or a group of elements inside a hexagonal frame
+/// shows only inside the hexagon. Up to 256 points are used; a longer outline
+/// is thinned evenly. Without a `ShapeClip` it does nothing. Not reflected and
+/// never saved, like [`ShapeClip`].
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct ShapeClipOutline(pub Vec<Vec2>);
+
 /// On a shape drawn in the 3D scene rather than the 2D one, with the same
 /// material and shader. Game UI on a world canvas in mesh mode is drawn this
 /// way: every box is a shape lying on the sign's plane, so a sign has the

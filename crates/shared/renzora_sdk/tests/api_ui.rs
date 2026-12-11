@@ -89,7 +89,7 @@ mod drawing {
     use super::{bevy, renzora};
     use bevy::prelude::*;
     use renzora::ui::shape::{
-        Shape2d, ShapeBuildSet, ShapeClip, ShapeClipRadius, ShapeFrame, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
+        Shape2d, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFrame, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
         ShapePointsEditing, ShapeRenderer, ShapeSlice, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion,
     };
 
@@ -119,6 +119,9 @@ mod drawing {
         // The right half of the picture, mirrored.
         let half = ShapeTextureRegion { uv_start: Vec2::new(1.0, 0.0), uv_end: Vec2::new(0.5, 1.0), slice: None };
         commands.spawn((frame, ShapeTexture(picture), ShapeClip(window), ShapeClipRadius(12.0), half));
+        // The same picture cut to a diamond.
+        let diamond = vec![Vec2::new(0.0, 64.0), Vec2::new(64.0, 0.0), Vec2::new(0.0, -64.0), Vec2::new(-64.0, 0.0)];
+        commands.spawn((Shape2d::rect(Vec2::splat(128.0)), ShapeClip(window), ShapeClipOutline(diamond)));
     }
 
     fn panel(commands: &mut Commands, sheet: Handle<Image>) {
