@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 01:04
+- fix(runtime): a 3D game with viewport stretch on renders its scene instead of a black screen
+
 ## 2026-12-11 00:50
 - fix(ui): widget elements in a loaded scene no longer show their widget twice
 

@@ -39,7 +39,7 @@ use renzora_viewport_api::VIEWPORT_STRETCH_BLIT_LAYER as BLIT_RENDER_LAYER;
 
 /// Resource: the offscreen image the game camera renders to. Only
 /// inserted when stretch mode is `Viewport`. Other systems read this
-/// to redirect the game `Camera2d`'s `RenderTarget`.
+/// to redirect the game cameras' `RenderTarget`, 2D and 3D alike.
 #[derive(Resource, Clone)]
 pub struct ViewportStretchImage {
     pub image: Handle<Image>,
@@ -84,7 +84,8 @@ impl Plugin for ViewportStretchPlugin {
                 )
                     .chain(),
             )
-            .add_observer(on_camera_2d_added_redirect);
+            .add_observer(on_camera_added_redirect::<Camera2d>)
+            .add_observer(on_camera_added_redirect::<Camera3d>);
     }
 }
 
@@ -300,9 +301,14 @@ fn spawn_blit_pass(commands: &mut Commands, image: &Handle<Image>, size: UVec2) 
     ));
 }
 
-/// Run each frame: any `Camera2d` that's still pointed at the primary
+/// A game camera: 2D or 3D. Only 2D cameras were once redirected, so a 3D
+/// game in stretch mode drew to the window and the blit camera, clearing it
+/// to black, painted over the whole scene; only 2D UI on top survived.
+type GameCamera = Or<(With<Camera2d>, With<Camera3d>)>;
+
+/// Run each frame: any game camera that's still pointed at the primary
 /// window when stretch mode is on gets redirected to the offscreen
-/// image. The user-authored `Camera 2D` is loaded from the scene with
+/// image. The user-authored camera is loaded from the scene with
 /// `RenderTarget::Window(Primary)`, so we can't catch it at scene-
 /// deserialization time without racing the load. A polling system is
 /// the simplest correct fix; it's a no-op once everyone is pointed at
@@ -312,7 +318,7 @@ fn spawn_blit_pass(commands: &mut Commands, image: &Handle<Image>, size: UVec2) 
 fn redirect_game_cameras_to_offscreen(
     stretch: Option<Res<ViewportStretchImage>>,
     mut commands: Commands,
-    cameras: Query<RedirectCamera, (With<Camera2d>, Without<BlitCamera>)>,
+    cameras: Query<RedirectCamera, (GameCamera, Without<BlitCamera>)>,
 ) {
     let Some(stretch) = stretch else {
         return;
@@ -346,16 +352,20 @@ fn redirect_game_cameras_to_offscreen(
     }
 }
 
-/// Observer: catches Camera2d entities the moment they're inserted
+/// Observer: catches 2D and 3D camera entities the moment they're inserted
 /// (preset spawn, scene load) so they start pointing at the offscreen
 /// image *before* the first frame renders. The polling system above
 /// covers the case where this observer can't redirect (e.g. the
 /// stretch resource doesn't exist yet at insert time, then the user
 /// hot-reloads project config).
-fn on_camera_2d_added_redirect(
-    trigger: On<Insert<Camera2d>>,
+///
+/// A camera that already draws into an image is a render-to-texture
+/// camera (a mirror, a minimap, a world canvas) and keeps its target,
+/// as the polling system has always left it.
+fn on_camera_added_redirect<C: Component>(
+    trigger: On<Insert<C>>,
     stretch: Option<Res<ViewportStretchImage>>,
-    cameras: Query<CameraMsaa, With<Camera2d>>,
+    cameras: Query<(CameraMsaa, Option<&RenderTarget>), GameCamera>,
     blit_cameras: Query<(), With<BlitCamera>>,
     mut commands: Commands,
 ) {
@@ -366,11 +376,11 @@ fn on_camera_2d_added_redirect(
     if blit_cameras.get(entity).is_ok() {
         return;
     }
-    let Ok((layers, msaa, saved)) = cameras.get(entity) else {
+    let Ok(((layers, msaa, saved), target)) = cameras.get(entity) else {
         return;
     };
     let on_game_layer = layers.is_none_or(|l| l.intersects(&RenderLayers::default()));
-    if !on_game_layer {
+    if !on_game_layer || matches!(target, Some(RenderTarget::Image(_))) {
         return;
     }
     crate::camera_target::retarget(
@@ -530,5 +540,34 @@ mod tests {
         assert_eq!(app.world().get::<Msaa>(camera), Some(&Msaa::Sample4));
         assert!(matches!(app.world().get::<RenderTarget>(camera), Some(RenderTarget::Window(_))));
         assert!(app.world().get::<StretchedMsaa>(camera).is_none());
+    }
+
+    /// A 3D game camera draws into the stretch image like a 2D one; a camera
+    /// already drawing into an image of its own keeps it.
+    #[test]
+    fn stretching_takes_3d_cameras_and_leaves_render_to_texture_ones() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .add_message::<WindowResized>()
+            .insert_resource(renzora_project_api::CurrentProject {
+                path: "game".into(),
+                config: renzora_project_api::ProjectConfig {
+                    viewport: viewport(StretchMode::Viewport, 320, 180),
+                    ..Default::default()
+                },
+            })
+            .add_plugins(ViewportStretchPlugin);
+        app.update();
+        let own = app.world_mut().resource_mut::<Assets<Image>>().add(Image::default());
+        let game = app.world_mut().spawn(Camera3d::default()).id();
+        let mirror = app
+            .world_mut()
+            .spawn((Camera3d::default(), RenderTarget::Image(own.clone().into())))
+            .id();
+        app.update();
+        let stretch = app.world().resource::<ViewportStretchImage>().image.clone();
+        assert!(matches!(app.world().get::<RenderTarget>(game), Some(RenderTarget::Image(t)) if t.handle == stretch));
+        assert!(matches!(app.world().get::<RenderTarget>(mirror), Some(RenderTarget::Image(t)) if t.handle == own));
     }
 }
