@@ -18,10 +18,10 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
-/// Plays a video file onto [`VideoFrame`]. Saved with the scene.
+/// Plays a video file onto [`VideoFrame`], and its sound onto a mixer bus.
+/// Saved with the scene.
 ///
-/// The path is relative to the project, like a texture's. The picture only,
-/// for now: a video's sound is not played.
+/// The path is relative to the project, like a texture's.
 #[derive(Component, Reflect, Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[reflect(Component, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -43,6 +43,13 @@ pub struct VideoPlayer {
     /// On a 3D mesh: lit by the scene like a poster. Off, the screen glows
     /// with the video's own colours whatever the lighting, like a TV.
     pub lit: bool,
+    /// The mixer bus the video's sound plays on, by key (`"Master"`,
+    /// `"Music"`, a bus of your own). Empty plays it nowhere.
+    pub bus: String,
+    /// How loud its sound is: 1 as recorded.
+    pub volume: f32,
+    /// Silence its sound without touching the bus.
+    pub muted: bool,
 }
 
 impl Default for VideoPlayer {
@@ -54,6 +61,9 @@ impl Default for VideoPlayer {
             speed: 1.0,
             screen: String::new(),
             lit: false,
+            bus: "Master".into(),
+            volume: 1.0,
+            muted: false,
         }
     }
 }
@@ -118,6 +128,8 @@ mod tests {
         // A scene saved with only the path loads the same way.
         let loaded: VideoPlayer = serde_json::from_str(r#"{"path":"a.mp4"}"#).unwrap();
         assert!(loaded.playing && loaded.looping);
+        // A scene saved before videos had sound plays it on Master, audibly.
+        assert!(loaded.bus == "Master" && loaded.volume == 1.0 && !loaded.muted);
     }
 
     #[test]

@@ -154,6 +154,9 @@ pub(super) fn apply_xnode_to(
             playing: flag("autoplay", true) && !flag("paused", false),
             looping: flag("loop", true),
             speed: defs.get("speed").and_then(|s| s.trim().parse().ok()).unwrap_or(1.0),
+            muted: flag("muted", false),
+            volume: defs.get("volume").and_then(|s| s.trim().parse().ok()).unwrap_or(1.0),
+            bus: defs.get("bus").map_or_else(|| "Master".into(), |b| b.trim().to_string()),
             ..Default::default()
         };
         commands.entity(entity).insert((player, ImageNode::default()));

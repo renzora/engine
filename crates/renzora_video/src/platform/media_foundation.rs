@@ -9,6 +9,11 @@
 //!
 //! COM and Media Foundation are started and shut down by this thread for
 //! itself, so a decoder never depends on what any other thread has set up.
+//!
+//! The sound comes from the same reader, decoded to 32-bit float stereo, and
+//! the two are read in whatever order the file stores them. A second reader
+//! for the sound would open the file twice and could fall out of step with
+//! the first.
 
 use std::path::Path;
 use std::sync::mpsc::SyncSender;
@@ -19,10 +24,13 @@ use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
 use crate::decode::{hand_over, picture, Decoded, Frame};
+use crate::sound::{stereo, Sound};
 
 const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
+const AUDIO: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
+const ANY: u32 = MF_SOURCE_READER_ANY_STREAM.0 as u32;
 
-pub(crate) fn decode(file: &Path, looping: bool, queue: &SyncSender<Decoded>) {
+pub(crate) fn decode(file: &Path, looping: bool, queue: &SyncSender<Decoded>, sound: &SyncSender<Sound>) {
     // SAFETY: COM and Media Foundation are started and stopped in pairs on
     // this thread, and every interface is dropped before `MFShutdown`, when
     // `play` returns.
@@ -30,7 +38,7 @@ pub(crate) fn decode(file: &Path, looping: bool, queue: &SyncSender<Decoded>) {
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let outcome = match MFStartup(MF_VERSION, MFSTARTUP_FULL) {
             Ok(()) => {
-                let outcome = play(file, looping, queue);
+                let outcome = play(file, looping, queue, sound);
                 let _ = MFShutdown();
                 outcome
             }
@@ -47,40 +55,59 @@ pub(crate) fn decode(file: &Path, looping: bool, queue: &SyncSender<Decoded>) {
 
 /// Decode `file` into `queue`, again from the start each time it ends when it
 /// loops, until the player stops listening.
-unsafe fn play(file: &Path, looping: bool, queue: &SyncSender<Decoded>) -> Result<(), String> {
+unsafe fn play(file: &Path, looping: bool, queue: &SyncSender<Decoded>, sound: &SyncSender<Sound>) -> Result<(), String> {
     let url = HSTRING::from(file);
     // Where the current pass starts, in the video's time across loops.
     let mut offset = 0.0;
     loop {
         let reader = unsafe { open(&url) }.map_err(|e| format!("cannot open {}: {e}", file.display()))?;
         let mut format = unsafe { Format::of(&reader) }?;
+        let video = unsafe { video_stream(&reader) };
+        // A file with no sound, or one Windows cannot decode, plays silent.
+        let mut hearing = unsafe { Hearing::open(&reader) };
+        let (mut picture_done, mut sound_done) = (false, hearing.is_none());
         let (mut last, mut step, mut frames) = (0.0f64, 1.0 / 30.0, 0u32);
-        loop {
-            let (mut flags, mut stamp, mut sample) = (0u32, 0i64, None);
-            unsafe { reader.ReadSample(STREAM, 0, None, Some(&mut flags), Some(&mut stamp), Some(&mut sample)) }
+        while !(picture_done && sound_done) {
+            let (mut index, mut flags, mut stamp, mut sample) = (0u32, 0u32, 0i64, None);
+            unsafe { reader.ReadSample(ANY, 0, Some(&mut index), Some(&mut flags), Some(&mut stamp), Some(&mut sample)) }
                 .map_err(|e| format!("decoding failed: {e}"))?;
-            if flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0 {
-                format = unsafe { Format::of(&reader) }?;
-            }
-            if let Some(sample) = sample {
-                // In 100-nanosecond units.
-                let time = stamp as f64 / 1e7;
-                if frames > 0 && time > last {
-                    step = time - last;
-                }
-                (last, frames) = (time, frames + 1);
-                if let Some(bgra) = unsafe { format.copy(&sample) } {
-                    let frame = Frame { time: offset + time, size: format.size, bgra };
-                    if !hand_over(queue, Decoded::Frame(frame)) {
-                        return Ok(());
-                    }
-                }
-            }
-            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
-                break;
-            }
             if flags & MF_SOURCE_READERF_ERROR.0 as u32 != 0 {
                 return Err("the decoder reported an error".into());
+            }
+            let changed = flags & MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED.0 as u32 != 0;
+            let ended = flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0;
+            // In 100-nanosecond units.
+            let time = stamp as f64 / 1e7;
+            if index == video {
+                if changed {
+                    format = unsafe { Format::of(&reader) }?;
+                }
+                if let Some(sample) = sample {
+                    if frames > 0 && time > last {
+                        step = time - last;
+                    }
+                    (last, frames) = (time, frames + 1);
+                    if let Some(bgra) = unsafe { format.copy(&sample) } {
+                        let frame = Frame { time: offset + time, size: format.size, bgra };
+                        if !hand_over(queue, Decoded::Frame(frame)) {
+                            return Ok(());
+                        }
+                    }
+                }
+                picture_done |= ended;
+            } else {
+                if changed {
+                    hearing = unsafe { Hearing::of(&reader) };
+                }
+                if let (Some(sample), Some(h)) = (sample, hearing.as_ref()) {
+                    if let Some(samples) = unsafe { h.copy(&sample) } {
+                        let heard = Sound { time: offset + time, rate: h.rate, samples };
+                        if sound.send(heard).is_err() {
+                            return Ok(());
+                        }
+                    }
+                }
+                sound_done |= ended || hearing.is_none();
             }
         }
         if frames == 0 {
@@ -106,8 +133,9 @@ unsafe fn open(url: &HSTRING) -> windows::core::Result<IMFSourceReader> {
         attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
         attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
         let reader = MFCreateSourceReaderFromURL(url, &attributes)?;
-        // The picture only: an audio stream left selected would fill up
-        // unread and stall the reader.
+        // The picture here, the sound in `Hearing::open`. Anything else (a
+        // second audio track, subtitles) stays off: a stream left selected
+        // and never read would fill up and stall the reader.
         reader.SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS.0 as u32, false)?;
         reader.SetStreamSelection(STREAM, true)?;
         let wanted = MFCreateMediaType()?;
@@ -192,6 +220,80 @@ impl Format {
     }
 }
 
+/// The index the picture's samples arrive under. Reading any stream answers
+/// with the real index of the one read, never the "first video stream"
+/// shorthand it was selected by.
+unsafe fn video_stream(reader: &IMFSourceReader) -> u32 {
+    unsafe {
+        let mut index = 0;
+        while let Ok(selected) = reader.GetStreamSelection(index) {
+            let major = reader.GetCurrentMediaType(index).and_then(|t| t.GetMajorType());
+            if selected.as_bool() && major.is_ok_and(|m| m == MFMediaType_Video) {
+                return index;
+            }
+            index += 1;
+        }
+        0
+    }
+}
+
+/// How the reader lays out the sound.
+struct Hearing {
+    rate: u32,
+    channels: usize,
+}
+
+impl Hearing {
+    /// Select the file's first sound and ask for it as float stereo, or `None`
+    /// when it has none Windows can decode.
+    unsafe fn open(reader: &IMFSourceReader) -> Option<Self> {
+        unsafe {
+            reader.SetStreamSelection(AUDIO, true).ok()?;
+            let wanted = MFCreateMediaType().ok()?;
+            wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio).ok()?;
+            wanted.SetGUID(&MF_MT_SUBTYPE, &MFAudioFormat_Float).ok()?;
+            wanted.SetUINT32(&MF_MT_AUDIO_NUM_CHANNELS, 2).ok()?;
+            // A decoder that will not mix down keeps its own channels, and
+            // `stereo` folds them.
+            let set = reader.SetCurrentMediaType(AUDIO, None, &wanted).is_ok()
+                || (wanted.DeleteItem(&MF_MT_AUDIO_NUM_CHANNELS).is_ok()
+                    && reader.SetCurrentMediaType(AUDIO, None, &wanted).is_ok());
+            match set.then(|| Self::of(reader)).flatten() {
+                Some(hearing) => Some(hearing),
+                None => {
+                    // Selected and never read, it would stall the picture.
+                    let _ = reader.SetStreamSelection(AUDIO, false);
+                    None
+                }
+            }
+        }
+    }
+
+    unsafe fn of(reader: &IMFSourceReader) -> Option<Self> {
+        unsafe {
+            let kind = reader.GetCurrentMediaType(AUDIO).ok()?;
+            let rate = kind.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND).ok()?;
+            let channels = kind.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS).ok()? as usize;
+            (rate > 0 && channels > 0).then_some(Self { rate, channels })
+        }
+    }
+
+    /// The sample's sound as stereo. Read as bytes, not cast to floats: the
+    /// buffer's alignment is the decoder's business.
+    unsafe fn copy(&self, sample: &IMFSample) -> Option<Vec<f32>> {
+        unsafe {
+            let buffer = sample.ConvertToContiguousBuffer().ok()?;
+            let mut data = std::ptr::null_mut();
+            let mut length = 0u32;
+            buffer.Lock(&mut data, None, Some(&mut length)).ok()?;
+            let bytes = std::slice::from_raw_parts(data, length as usize);
+            let floats: Vec<f32> = bytes.as_chunks::<4>().0.iter().map(|b| f32::from_ne_bytes(*b)).collect();
+            let _ = buffer.Unlock();
+            Some(stereo(&floats, self.channels))
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,7 +306,17 @@ mod tests {
     fn a_sample_video_decodes_through_media_foundation() {
         let Some(file) = std::env::var_os("RENZORA_VIDEO_SAMPLE") else { return };
         let (send, queue) = std::sync::mpsc::sync_channel(512);
-        decode(Path::new(&file), false, &send);
+        let (heard, sound) = std::sync::mpsc::sync_channel(4096);
+        decode(Path::new(&file), false, &send, &heard);
+        // Its sound, when it has some: stereo, in time order, and not silence.
+        let sound: Vec<Sound> = sound.try_iter().collect();
+        if let Some(first) = sound.first() {
+            let seconds: f64 = sound.iter().map(|s| s.samples.len() as f64 / 2.0 / s.rate as f64).sum();
+            eprintln!("sound: {} Hz, {seconds:.3}s", first.rate);
+            assert!(sound.iter().all(|s| s.samples.len() % 2 == 0));
+            assert!(sound.windows(2).all(|w| w[1].time >= w[0].time), "sound comes in time order");
+            assert!(sound.iter().any(|s| s.samples.iter().any(|v| v.abs() > 0.01)), "the sound is not silence");
+        }
         let mut frames = Vec::new();
         let mut ended = false;
         while let Ok(item) = queue.try_recv() {

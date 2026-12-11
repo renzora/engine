@@ -11,6 +11,9 @@ description = "Video playback with the platform's own decoders: a VideoPlayer's 
 bevy = { workspace = true }
 renzora_video_api = { path = "../api/renzora_video_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
+# The sound goes onto a mixer bus through the audio contract's feed. A build
+# without the audio backend has no `AudioLink`, and plays its videos silent.
+renzora_audio_api = { path = "../api/renzora_audio_api" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

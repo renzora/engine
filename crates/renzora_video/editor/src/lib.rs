@@ -69,6 +69,16 @@ fn inspector_entry() -> InspectorEntry {
             // Only meaningful on a 3D mesh; harmless anywhere else.
             string_field!("Screen Slot", VideoPlayer, screen),
             bool_field!("Lit", VideoPlayer, lit),
+            FieldDef::group(
+                "Sound",
+                vec![
+                    // The bus's key, as the mixer shows it. Empty plays the
+                    // sound nowhere.
+                    string_field!("Bus", VideoPlayer, bus),
+                    float_field!("Volume", VideoPlayer, volume, 0.01, 0.0, 4.0),
+                    bool_field!("Muted", VideoPlayer, muted),
+                ],
+            ),
         ],
     }
 }

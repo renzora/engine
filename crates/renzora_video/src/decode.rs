@@ -9,15 +9,29 @@
 //!
 //! A looping video is decoded again from the start, and the decoder keeps
 //! counting time across the loop, so the clock here only ever moves forward.
+//!
+//! The sound comes over a queue of its own, taken in up to a little past the
+//! clock and kept until the clock has passed it (`sound`).
 
 use std::path::PathBuf;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError};
 
 use bevy::prelude::*;
 
+use crate::sound::{Sound, Soundtrack};
+
 /// How many decoded frames may wait. Three covers a frame's hitch in either
 /// direction without holding much: a 1080p frame is 8 MB.
 const QUEUE: usize = 3;
+
+/// How many stretches of sound may wait. A stretch is a few tens of
+/// milliseconds, so this is a few seconds: room for a file whose sound is
+/// stored well ahead of its picture, without the decoder stopping on it.
+const SOUND_QUEUE: usize = 128;
+
+/// How far past the clock sound is taken in. More than a frame, so the sound
+/// a frame plays is always there.
+const SOUND_AHEAD: f64 = 0.5;
 
 /// One decoded frame: sRGB BGRA, rows top first, alpha opaque.
 pub(crate) struct Frame {
@@ -50,24 +64,42 @@ pub(crate) struct Decoder {
     /// Where playback is, in the video's seconds. It starts at the first
     /// frame, so the time a file takes to open is not skipped over.
     clock: Option<f64>,
+    sound: Option<Receiver<Sound>>,
+    track: Soundtrack,
+    /// Where the clock went in the last [`Self::advance`]: the stretch of
+    /// sound this frame plays.
+    span: (f64, f64),
 }
 
 impl Decoder {
-    /// Start decoding `file`.
+    /// Start decoding `file`, its picture and its sound.
     pub fn start(file: PathBuf, looping: bool) -> Self {
         let (send, queue) = sync_channel(QUEUE);
+        let (heard, sound) = sync_channel(SOUND_QUEUE);
         let spawned = std::thread::Builder::new()
             .name("video decode".into())
-            .spawn(move || crate::platform::decode(&file, looping, &send));
-        let decoder = Self::from_queue(queue);
+            .spawn(move || crate::platform::decode(&file, looping, &send, &heard));
+        let decoder = Self::from_queues(queue, Some(sound));
         if let Err(e) = spawned {
             error!("[video] could not start a decoding thread: {e}");
         }
         decoder
     }
 
-    pub fn from_queue(queue: Receiver<Decoded>) -> Self {
-        Self { queue, waiting: None, clock: None }
+    pub fn from_queues(queue: Receiver<Decoded>, sound: Option<Receiver<Sound>>) -> Self {
+        Self { queue, waiting: None, clock: None, sound, track: Soundtrack::default(), span: (0.0, 0.0) }
+    }
+
+    /// Whether the last advance has sound to play: the clock moved, and
+    /// there is sound held.
+    pub fn hearing(&self) -> bool {
+        self.span.1 > self.span.0 && !self.track.is_empty()
+    }
+
+    /// Add the sound of the last advance into `out` (stereo), spread over all
+    /// of it, at `gain`.
+    pub fn sound(&self, out: &mut [f32], gain: f32) {
+        self.track.render(self.span.0, self.span.1, out, gain);
     }
 
     /// Move playback on by `seconds` (0 while paused) and take every frame
@@ -75,6 +107,7 @@ impl Decoder {
     /// not slowed down for: the video keeps to its own time.
     pub fn advance(&mut self, seconds: f64) -> Advance {
         let mut out = Advance::default();
+        let before = self.clock;
         if let Some(clock) = self.clock.as_mut() {
             *clock += seconds.max(0.0);
         }
@@ -100,6 +133,20 @@ impl Decoder {
             } else {
                 self.waiting = Some(frame);
                 break;
+            }
+        }
+        if let Some(now) = self.clock {
+            self.span = (before.unwrap_or(now), now);
+            self.track.forget_before(self.span.0);
+            if let Some(sound) = &self.sound {
+                // Always taken in, heard or not: the decoder waits on a full
+                // queue, and would stop the picture with it.
+                while self.track.end().is_none_or(|end| end <= now + SOUND_AHEAD) {
+                    match sound.try_recv() {
+                        Ok(s) => self.track.add(s),
+                        Err(_) => break,
+                    }
+                }
             }
         }
         out
@@ -150,7 +197,7 @@ mod tests {
     #[test]
     fn the_newest_due_frame_is_shown_and_a_later_one_waits() {
         let (send, queue) = sync_channel(8);
-        let mut d = Decoder::from_queue(queue);
+        let mut d = Decoder::from_queues(queue, None);
         for t in [0.0, 0.04, 0.08] {
             send.send(frame(t)).unwrap();
         }
@@ -164,7 +211,7 @@ mod tests {
     #[test]
     fn a_paused_video_holds_its_frame() {
         let (send, queue) = sync_channel(8);
-        let mut d = Decoder::from_queue(queue);
+        let mut d = Decoder::from_queues(queue, None);
         send.send(frame(0.0)).unwrap();
         send.send(frame(0.04)).unwrap();
         d.advance(0.0);
@@ -174,9 +221,30 @@ mod tests {
     }
 
     #[test]
+    fn the_sound_played_is_where_the_clock_went_and_pausing_silences_it() {
+        let (send, queue) = sync_channel(8);
+        let (heard, sound) = sync_channel(8);
+        let mut d = Decoder::from_queues(queue, Some(sound));
+        send.send(frame(0.0)).unwrap();
+        // One second of a 10 Hz ramp, left channel 0..10.
+        heard.send(Sound { time: 0.0, rate: 10, samples: (0..10).flat_map(|i| [i as f32, 0.0]).collect() }).unwrap();
+        d.advance(0.0);
+        assert!(!d.hearing(), "the clock has not moved yet");
+        d.advance(0.5);
+        assert!(d.hearing());
+        // Half a second over five samples: the ramp from 0 to 4.
+        let mut out = vec![0.0; 10];
+        d.sound(&mut out, 1.0);
+        let left: Vec<f32> = out.iter().step_by(2).copied().collect();
+        assert!(left.iter().zip([0.0, 1.0, 2.0, 3.0, 4.0]).all(|(a, b)| (a - b).abs() < 1e-4), "{left:?}");
+        d.advance(0.0);
+        assert!(!d.hearing(), "a paused video is silent");
+    }
+
+    #[test]
     fn the_end_and_a_failure_are_reported() {
         let (send, queue) = sync_channel(8);
-        let mut d = Decoder::from_queue(queue);
+        let mut d = Decoder::from_queues(queue, None);
         send.send(Decoded::Ended).unwrap();
         assert!(d.advance(0.0).ended);
         send.send(Decoded::Failed("no decoder".into())).unwrap();

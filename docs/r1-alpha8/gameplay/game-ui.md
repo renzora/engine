@@ -224,8 +224,11 @@ The background is clear, so the model stands over whatever the UI draws behind i
 | `autoplay` | `true` | `autoplay="false"` shows the first frame and waits |
 | `paused` | `false` | The same as `autoplay="false"` |
 | `speed` | `1` | Playback speed |
+| `bus` | `Master` | The mixer bus its sound plays on. `bus=""` plays no sound |
+| `volume` | `1` | How loud its sound is |
+| `muted` | `false` | Silence its sound |
 
-Video plays on Windows for now, MP4 (H.264) always and other formats where Windows has their decoders. On other platforms the box stays empty, and the Console says why. The picture only: the sound is not played. A script or plugin controls a playing video through its `VideoPlayer` component; see the [Video API](/docs/r1-alpha8/api/video).
+Video plays on Windows for now, MP4 (H.264) always and other formats where Windows has their decoders. On other platforms the box stays empty, and the Console says why. Its sound plays on a mixer bus in step with the picture. A script or plugin controls a playing video through its `VideoPlayer` component; see the [Video API](/docs/r1-alpha8/api/video).
 
 The Inspector shows these attributes under **Typography** (on text) and **Effects** (on every element).
 

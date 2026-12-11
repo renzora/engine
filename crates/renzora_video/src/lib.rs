@@ -6,11 +6,12 @@
 //! Shape 2D, a sprite or a UI box reads `VideoFrame` through the contract,
 //! `renzora_video_api`.
 //!
-//! The picture only. A video's sound needs its own clock to be kept in step
-//! with, and comes later.
+//! The sound is decoded with the picture and played onto the player's mixer
+//! bus, read from wherever the picture's clock is (`sound`).
 
 mod decode;
 mod platform;
+mod sound;
 mod systems;
 
 use bevy::prelude::*;

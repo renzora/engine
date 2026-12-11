@@ -15,6 +15,8 @@ use renzora_project_api::CurrentProject;
 use renzora_video_api::{VideoFrame, VideoPlayer};
 
 use crate::decode::{Decoder, Frame};
+use crate::sound::Feeds;
+use renzora_audio_api::audio::AudioLink;
 
 /// A player's decoder, and what it was started with.
 #[derive(Component)]
@@ -29,8 +31,56 @@ struct Playing {
 pub(crate) fn register(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        (drop_stopped, start_players, advance_players, (show_on_sprites, show_on_ui_images)).chain(),
+        (drop_stopped, start_players, advance_players, (show_on_sprites, show_on_ui_images, play_sound)).chain(),
     );
+    app.init_resource::<Feeds>();
+}
+
+/// Each player's sound for this frame, mixed per bus and pushed onto the bus.
+///
+/// Sized by real time, not the game's: the speaker plays at its own rate
+/// whatever the game's clock does. The game's clock decides only which part
+/// of the video that is (see `sound`), so a slowed or paused game slows or
+/// silences the sound with the picture.
+fn play_sound(
+    time: Res<Time<Real>>,
+    link: Option<ResMut<AudioLink>>,
+    mut feeds: ResMut<Feeds>,
+    players: Query<(&VideoPlayer, &VideoFrame, &Playing)>,
+) {
+    let Some(mut link) = link else { return };
+    let Some(rate) = link.info().map(|i| i.sample_rate as f64) else { return };
+    // A long hitch past what a feed holds is lost either way.
+    let samples = feeds.advance(time.delta_secs_f64().min(0.25), rate);
+    if samples == 0 {
+        return;
+    }
+    let mut mixes: Vec<(&str, Vec<f32>)> = Vec::new();
+    for (player, frame, playing) in &players {
+        let bus = player.bus.trim();
+        if player.muted || bus.is_empty() || frame.ended {
+            continue;
+        }
+        let Ok(decoder) = playing.decoder.lock() else { continue };
+        if !decoder.hearing() {
+            continue;
+        }
+        let at = match mixes.iter().position(|(b, _)| *b == bus) {
+            Some(at) => at,
+            None => {
+                mixes.push((bus, vec![0.0; samples * 2]));
+                mixes.len() - 1
+            }
+        };
+        decoder.sound(&mut mixes[at].1, player.volume.max(0.0));
+    }
+    for (bus, mix) in mixes {
+        let silence = feeds.top_up(bus, samples, rate);
+        if silence > 0 {
+            link.push_frames(bus, &vec![0.0; silence * 2]);
+        }
+        link.push_frames(bus, &mix);
+    }
 }
 
 /// The frame's format: what Windows decodes to, BGRA, and sRGB as video is.
@@ -232,7 +282,7 @@ mod tests {
                 bgra: vec![value; (size * size * 4) as usize],
             })
         };
-        let playing = Playing { decoder: Mutex::new(Decoder::from_queue(queue)), path: "a.mp4".into(), looping: true };
+        let playing = Playing { decoder: Mutex::new(Decoder::from_queues(queue, None)), path: "a.mp4".into(), looping: true };
         let placeholder = app.world_mut().resource_mut::<Assets<Image>>().add(frame_image(UVec2::ONE, vec![0; 4]));
         let e = app
             .world_mut()
@@ -250,6 +300,79 @@ mod tests {
         assert_eq!(first, second, "the same size keeps its handle");
         let data = app.world().resource::<Assets<Image>>().get(second.id()).unwrap().data.clone().unwrap();
         assert_eq!(data[0], 20, "written in place");
+    }
+
+    /// Records what each bus is fed.
+    struct Speaker(std::sync::Arc<Mutex<Vec<(String, Vec<f32>)>>>);
+
+    impl renzora_audio_api::audio_backend::Backend for Speaker {
+        fn name(&self) -> &str {
+            "test speaker"
+        }
+        fn init(&mut self) -> Result<renzora_audio_api::audio_backend::BackendInfo, String> {
+            Ok(renzora_audio_api::audio_backend::BackendInfo {
+                sample_rate: 1000,
+                caps: renzora_audio_api::audio_backend::Caps::FEEDS,
+                device: "test".into(),
+            })
+        }
+        fn load_clip(&mut self, _: u64, _: &str, _: &[u8]) -> Result<renzora_audio_api::audio_backend::ClipInfo, String> {
+            Err("no clips".into())
+        }
+        fn play(&mut self, _: &renzora_audio_api::audio_backend::PlayRequest) -> Result<(), String> {
+            Ok(())
+        }
+        fn update(&mut self, _: &renzora_audio_api::audio_backend::UpdateRequest) -> renzora_audio_api::audio_backend::UpdateReply {
+            Default::default()
+        }
+        fn push_frames(&mut self, bus: &str, samples: &[f32]) {
+            self.0.lock().unwrap().push((bus.to_string(), samples.to_vec()));
+        }
+    }
+
+    #[test]
+    fn two_videos_on_one_bus_are_mixed_after_a_cushion_of_silence_and_muting_stops_them() {
+        let fed = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let mut link = AudioLink::default();
+        link.adopt(Mutex::new(Box::new(Speaker(fed.clone()))));
+        link.init().unwrap();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .add_plugins(crate::VideoPlugin)
+            .insert_resource(link)
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(std::time::Duration::from_millis(100)));
+        let mut senders = Vec::new();
+        let mut players = Vec::new();
+        for _ in 0..2 {
+            let (send, queue) = std::sync::mpsc::sync_channel(8);
+            let (heard, sound) = std::sync::mpsc::sync_channel(8);
+            send.send(crate::decode::Decoded::Frame(Frame { time: 0.0, size: UVec2::ONE, bgra: vec![0; 4] })).unwrap();
+            // Ten seconds of a steady 0.5 on both sides.
+            heard.send(crate::sound::Sound { time: 0.0, rate: 1000, samples: vec![0.5; 20_000] }).unwrap();
+            let decoder = Decoder::from_queues(queue, Some(sound));
+            let playing = Playing { decoder: Mutex::new(decoder), path: "a.mp4".into(), looping: true };
+            let player = VideoPlayer { bus: "Music".into(), volume: 0.5, ..VideoPlayer::new("a.mp4") };
+            players.push(app.world_mut().spawn((player, VideoFrame::default(), playing)).id());
+            senders.push((send, heard));
+        }
+        for _ in 0..3 {
+            app.update();
+        }
+        let pushes = std::mem::take(&mut *fed.lock().unwrap());
+        assert!(!pushes.is_empty() && pushes.iter().all(|(bus, _)| bus == "Music"), "{pushes:?}");
+        // The bus starts with 50 ms of silence, then the two videos at half
+        // volume, added together into one push a frame.
+        let (_, first) = &pushes[0];
+        assert!(first.len() == 100 && first.iter().all(|&s| s == 0.0), "the first push is the cushion");
+        let (_, sound) = &pushes[1];
+        assert_eq!(sound.len(), 200, "a tenth of a second at 1000 Hz, stereo");
+        assert!(sound.iter().all(|&s| (s - 0.5).abs() < 1e-4), "0.5 x 0.5 from each of two videos: {sound:?}");
+        for e in players {
+            app.world_mut().get_mut::<VideoPlayer>(e).unwrap().muted = true;
+        }
+        app.update();
+        assert!(fed.lock().unwrap().is_empty(), "muted videos feed nothing");
     }
 
     #[test]

@@ -8897,6 +8897,7 @@ name = "renzora_video"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "renzora_audio_api",
  "renzora_project_api",
  "renzora_video_api",
  "windows",

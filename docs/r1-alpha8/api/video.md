@@ -23,13 +23,13 @@ What shows the video:
 | Windows | Media Foundation | MP4 (H.264) always; HEVC, VP9 and AV1 where Windows has their extensions installed |
 | macOS, iOS, Android, Linux, web | not yet | `VideoFrame::error` says so, and nothing is shown |
 
-The picture only: a video's sound is not played yet. In an exported game a video in the game's archive is copied to a temporary file the first time it plays, because the system decoder reads from a file.
+In an exported game a video in the game's archive is copied to a temporary file the first time it plays, because the system decoder reads from a file.
 
 ## Types
 
 | Name | Kind | What it is |
 |---|---|---|
-| `renzora::video::VideoPlayer` | component, saved | `path` (relative to the project), `playing`, `looping`, `speed`, `screen` (a 3D model's material slot; empty for the entity's own mesh), `lit` (shaded by the scene on a 3D mesh). Defaults: playing, looping, speed 1, unlit. In the editor, add **Video Player** from the inspector's Add button; its Status line says what is playing or why nothing is |
+| `renzora::video::VideoPlayer` | component, saved | `path` (relative to the project), `playing`, `looping`, `speed`, `screen` (a 3D model's material slot; empty for the entity's own mesh), `lit` (shaded by the scene on a 3D mesh), `bus` (the mixer bus its sound plays on, by key; empty for none), `volume`, `muted`. Defaults: playing, looping, speed 1, unlit, sound on `"Master"` at volume 1. In the editor, add **Video Player** from the inspector's Add button; its Status line says what is playing or why nothing is |
 | `renzora::video::VideoFrame` | component, not saved | Added by the engine: `image` (the current frame, sRGB, clear until the first frame), `size` (pixels, zero until the first frame), `time` (seconds into the video, counting on across loops), `ended` (a video that does not loop has finished), `error` (why it cannot play) |
 | `VideoPlayer::new(path)` | fn | A player for `path`, playing and looping |
 | `VideoFrame::ready()` | fn | Whether the first frame has been decoded |
@@ -42,6 +42,16 @@ How the fields behave:
 - Changing `path` or `looping` starts the file again from the beginning. Changing `playing` or `speed` does not.
 - Time is the game's clock, so pausing the game pauses its videos. A frame that is due late is skipped, not slowed down for.
 - Removing the `VideoPlayer` stops decoding and removes the `VideoFrame`.
+
+## Sound
+
+A video's sound plays on its player's `bus`, so the mixer's volume, mute, solo and effects for that bus apply to it, and a settings menu's Music or Sfx slider can control it. Several videos on one bus are mixed together.
+
+- The sound follows the picture's clock: pausing, a paused game, a hitch and a loop keep it in step. At another `speed` it plays faster or slower and higher or lower, like tape.
+- It is heard about 50 ms after its picture, the cushion that keeps a late frame from cutting it out.
+- It is not positional: a TV across the room sounds the same as one in front of you.
+- A file with no sound, or with sound Windows cannot decode, plays silent. So does a build without the audio backend.
+- Surround sound is folded down to stereo.
 
 ## Examples
 
@@ -64,6 +74,16 @@ fn intro(mut commands: Commands, intro: Query<(Entity, &VideoFrame)>) {
             commands.entity(entity).despawn();
         }
     }
+}
+
+/// A TV whose screen slot plays a show, its sound quiet on the Sfx bus.
+fn spawn_tv(mut commands: Commands, tv: Single<Entity, With<Name>>) {
+    commands.entity(*tv).insert(VideoPlayer {
+        screen: "Screen".into(),
+        bus: "Sfx".into(),
+        volume: 0.4,
+        ..VideoPlayer::new("videos/show.mp4")
+    });
 }
 
 /// Pause every video, at half speed when it resumes.

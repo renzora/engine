@@ -26,6 +26,16 @@ mod examples {
         }
     }
 
+    /// A TV whose screen slot plays a show, its sound quiet on the Sfx bus.
+    fn spawn_tv(mut commands: Commands, tv: Single<Entity, With<Name>>) {
+        commands.entity(*tv).insert(VideoPlayer {
+            screen: "Screen".into(),
+            bus: "Sfx".into(),
+            volume: 0.4,
+            ..VideoPlayer::new("videos/show.mp4")
+        });
+    }
+
     /// Pause every video, at half speed when it resumes.
     fn pause_all(mut players: Query<&mut VideoPlayer>) {
         for mut player in &mut players {
