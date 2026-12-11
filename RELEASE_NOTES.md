@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 10:09
+- fix(ui): a `<range>` element reads `low` and `high` in its `min` and `max`, like the other number widgets
+
 ## 2026-12-11 10:07
 - fix(ui): markdown `**bold**` text is drawn bold and `*italic*` text italic, not just in another colour
 - fix(editor): the pivot distance label no longer floats over a panel covering the viewport

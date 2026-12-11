@@ -42,6 +42,17 @@ fn tone(attrs: &Attrs) -> Tone {
     }
 }
 
+/// A `<range>`'s two thumbs as fractions of its track. Like `<knob>` and
+/// `<fader>`, the widget works in 0..1 and `min`/`max` say what `low` and
+/// `high` are measured in. Without them `low="20" high="70"` clamped both
+/// thumbs to the far end, where they drew as one.
+pub(super) fn range_thumbs(a: &Attrs) -> (f32, f32) {
+    let (min, max) = (a.number("min", 0.0), a.number("max", 1.0));
+    let span = max - min;
+    let unit = |v: f32| if span.abs() > f32::EPSILON { (v - min) / span } else { 0.0 };
+    (unit(a.number("low", min + 0.25 * span)), unit(a.number("high", min + 0.75 * span)))
+}
+
 /// A plain column holding `children`, for a container's content.
 fn column(commands: &mut Commands, children: &[Entity]) -> Entity {
     let content = commands
@@ -183,7 +194,10 @@ pub(super) fn build(
         ElementKind::Stepper => {
             Built::fixed(number_stepper(commands, ui, a.number("value", 0.0), a.number("step", 1.0)))
         }
-        ElementKind::Range => Built::filling(range(commands, a.number("low", 0.25), a.number("high", 0.75))),
+        ElementKind::Range => {
+            let (low, high) = range_thumbs(a);
+            Built::filling(range(commands, low, high))
+        }
         ElementKind::XyPad => Built::fixed(xy_pad(commands, a.number("x", 0.5), a.number("y", 0.5))),
         ElementKind::Vector => {
             // Tag names cannot hold digits, so one `<vector>` sized by its values.

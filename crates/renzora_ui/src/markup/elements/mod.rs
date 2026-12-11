@@ -474,4 +474,18 @@ mod tests {
         let prose = Attrs([("t".to_string(), "# A\\nb\\tc".to_string())].into_iter().collect());
         assert_eq!(prose.prose("t"), "# A\nb\tc");
     }
+
+    #[test]
+    fn a_range_reads_low_and_high_in_its_min_and_max() {
+        let attrs = |pairs: &[(&str, &str)]| {
+            Attrs(pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect())
+        };
+        let (lo, hi) = build::range_thumbs(&attrs(&[("min", "0"), ("max", "100"), ("low", "20"), ("high", "70")]));
+        assert!((lo - 0.2).abs() < 1e-6 && (hi - 0.7).abs() < 1e-6);
+        // Without min and max the values are already fractions.
+        assert_eq!(build::range_thumbs(&attrs(&[("low", "0.1"), ("high", "0.9")])), (0.1, 0.9));
+        // The defaults sit a quarter in from each end, whatever the scale.
+        let (lo, hi) = build::range_thumbs(&attrs(&[("min", "10"), ("max", "50")]));
+        assert!((lo - 0.25).abs() < 1e-6 && (hi - 0.75).abs() < 1e-6);
+    }
 }

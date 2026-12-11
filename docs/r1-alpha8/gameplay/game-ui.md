@@ -318,6 +318,8 @@ Text written inside a widget tag is its text, so `<badge>New</badge>`, `<chip>Fi
 
 The choice widgets (`<dropdown>`, `<segmented>`, `<radio>`) and the list widgets (`<list_group>`, `<multi_select>`, `<breadcrumb>`, `<hamburger>`) all take their entries as a comma-separated list in `options="..."`. The list widgets also read `items="..."`.
 
+The number widgets (`<slider>`, `<knob>`, `<fader>`, `<range>`) read their value in `min` and `max`, which default to 0 and 1. `<range>` has two thumbs, `low` and `high`, so `<range min="0" max="100" low="20" high="70" />` selects 20 to 70.
+
 ## Showing live values
 
 Put a value inside double braces and the text re-reads it every frame:
