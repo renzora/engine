@@ -52,15 +52,24 @@ const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 
 pub(crate) fn register(app: &mut App) {
     bevy::asset::embedded_asset!(app, "backdrop.wesl");
-    app.add_systems(
-        PostUpdate,
-        size_backdrops.after(bevy::camera::CameraUpdateSystems).before(crate::ShapeBuildSet),
-    );
+    schedule_main(app);
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
         .add_systems(RenderStartup, init_pipeline)
         .add_systems(ExtractSchedule, extract_captures)
         .add_systems(Core2d, capture.in_set(Core2dSystems::Prepass));
+}
+
+/// The main-world half. In `Last`, ordered against nothing: it reads cameras'
+/// sizes, which the camera update has worked out by then, and a glass shape
+/// it marks changed is rebuilt by the next frame's shape pass, a frame's wait
+/// that only a resize pays. Ordering it in `PostUpdate` after the camera
+/// update and before the shape build was a cycle in the full engine, where
+/// transform propagation runs ahead of the camera update and the shape build
+/// ahead of propagation: the schedule could not be built, and the app showed
+/// a grey window.
+fn schedule_main(app: &mut App) {
+    app.add_systems(Last, size_backdrops);
 }
 
 /// How big the chain is for a camera `viewport` physical pixels across, and
@@ -236,6 +245,29 @@ fn capture(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With the order the full engine has (the shape build before transform
+    /// propagation, propagation before the camera update), the schedules
+    /// still build. They once did not, and the app opened to a grey window.
+    #[test]
+    fn the_backdrop_systems_make_no_cycle_with_the_engines_order() {
+        use bevy::ecs::schedule::{ScheduleLabel, Schedules};
+        use bevy::transform::TransformSystems;
+        let mut app = App::new();
+        app.configure_sets(PostUpdate, crate::ShapeBuildSet.before(TransformSystems::Propagate))
+            .configure_sets(PostUpdate, TransformSystems::Propagate.before(bevy::camera::CameraUpdateSystems))
+            .add_systems(PostUpdate, (|| {}).in_set(TransformSystems::Propagate))
+            .add_systems(PostUpdate, (|| {}).in_set(bevy::camera::CameraUpdateSystems));
+        crate::systems::register(&mut app);
+        schedule_main(&mut app);
+        let world = app.world_mut();
+        world.resource_scope(|world, mut schedules: Mut<Schedules>| {
+            for label in [PostUpdate.intern(), Last.intern()] {
+                let schedule = schedules.get_mut(label).expect("the schedule exists");
+                schedule.initialize(world).unwrap_or_else(|e| panic!("{label:?} does not build: {e:?}"));
+            }
+        });
+    }
 
     #[test]
     fn the_chain_is_half_the_camera_and_stops_before_a_mip_would_vanish() {
