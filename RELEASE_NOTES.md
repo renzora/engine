@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 10:04
+- fix(ui): a box hidden by its `show` condition no longer flashes its text in the corner for a frame
+
 ## 2026-12-11 09:44
 - fix(ui): a mesh-mode world canvas lies flat on its panel instead of leaning further out toward the bottom
 - fix(editor): the viewport's pivot distance label is no longer saved into the open scene

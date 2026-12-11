@@ -164,6 +164,15 @@ fn extract_ui_text(
         let Ok(item) = boxes.get(of.0) else {
             continue;
         };
+        // A box with no size is not drawn, as `paint` decides for its shapes.
+        // The proxy's visibility cannot say so in time: it was worked out
+        // earlier in the frame, before `paint` hid it, and on the frame a
+        // `show` condition hides a box its text is laid out again at zero
+        // width at the corner, so that frame drew it one word to a line over
+        // whatever was there.
+        if item.0.is_empty() {
+            continue;
+        }
         // y turned over, then the box's place.
         let base = *global * GlobalTransform::from_scale(Vec3::new(1.0, -1.0, 1.0));
         let clip = clip.map(|c| c.0);
