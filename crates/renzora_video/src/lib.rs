@@ -9,6 +9,7 @@
 //! The sound is decoded with the picture and played onto the player's mixer
 //! bus, read from wherever the picture's clock is (`sound`).
 
+mod convert;
 mod decode;
 mod platform;
 mod sound;

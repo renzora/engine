@@ -33,12 +33,57 @@ const SOUND_QUEUE: usize = 128;
 /// a frame plays is always there.
 const SOUND_AHEAD: f64 = 0.5;
 
-/// One decoded frame: sRGB BGRA, rows top first, alpha opaque.
+/// One decoded frame.
 pub(crate) struct Frame {
     /// Seconds from the start, counting on across loops.
     pub time: f64,
     pub size: UVec2,
-    pub bgra: Vec<u8>,
+    pub picture: Picture,
+}
+
+/// A frame's pixels, rows top first.
+pub(crate) enum Picture {
+    /// sRGB BGRA, alpha opaque: written into the frame's image as it is.
+    Bgra(Vec<u8>),
+    /// The decoder's own format: a byte of brightness per pixel, then a pair
+    /// of colour bytes per 2 by 2 block. 1.5 bytes a pixel against BGRA's 4,
+    /// and no conversion before the decoder hands the frame over; the GPU
+    /// turns it into colour (`convert`).
+    Nv12 { bytes: Vec<u8>, colour: Yuv },
+}
+
+/// How an NV12 picture's numbers mean colours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Yuv {
+    /// HD's colour matrix (BT.709); otherwise SD's (BT.601).
+    pub hd: bool,
+    /// Brightness runs 0 to 255; otherwise 16 to 235, as video usually does.
+    pub full_range: bool,
+}
+
+/// The picture inside a decoded NV12 buffer, cropped and packed: `width` by
+/// `height` brightness bytes, then `width` by `height / 2` colour bytes.
+///
+/// `pitch` is the bytes from one row to the next in both planes, and `rows`
+/// the rows the brightness plane has in the buffer, which may be more than
+/// the picture's (1080 is coded as 1088): the colour plane starts after them.
+/// The crop is rounded in to even numbers, as colour comes in 2 by 2 blocks.
+pub(crate) fn nv12(buffer: &[u8], pitch: usize, rows: usize, crop: (u32, u32, u32, u32)) -> Option<Vec<u8>> {
+    let even = |v: u32| (v & !1) as usize;
+    let (x, y, width, height) = (even(crop.0), even(crop.1), even(crop.2), even(crop.3));
+    if width == 0 || height == 0 || x + width > pitch || y + height > rows {
+        return None;
+    }
+    let mut out = Vec::with_capacity(width * height * 3 / 2);
+    for row in y..y + height {
+        out.extend_from_slice(buffer.get(row * pitch + x..row * pitch + x + width)?);
+    }
+    let colour = pitch * rows;
+    for row in y / 2..(y + height) / 2 {
+        let start = colour + row * pitch + x;
+        out.extend_from_slice(buffer.get(start..start + width)?);
+    }
+    Some(out)
 }
 
 pub(crate) enum Decoded {
@@ -203,7 +248,33 @@ mod tests {
     use super::*;
 
     fn frame(time: f64) -> Decoded {
-        Decoded::Frame(Frame { time, size: UVec2::ONE, bgra: vec![0; 4] })
+        Decoded::Frame(Frame { time, size: UVec2::ONE, picture: Picture::Bgra(vec![0; 4]) })
+    }
+
+    #[test]
+    fn an_nv12_picture_is_cropped_from_both_planes() {
+        // 4 wide (pitch 6), 4 rows coded as 6: brightness bytes are 10 x row
+        // plus column, colour bytes 100 + 10 x row plus column.
+        let (pitch, rows) = (6usize, 6usize);
+        let mut buffer = vec![0u8; pitch * rows * 3 / 2];
+        for r in 0..rows {
+            for c in 0..pitch {
+                buffer[r * pitch + c] = (10 * r + c) as u8;
+            }
+        }
+        for r in 0..rows / 2 {
+            for c in 0..pitch {
+                buffer[pitch * rows + r * pitch + c] = (100 + 10 * r + c) as u8;
+            }
+        }
+        // The middle 2 by 2 block at (2, 2): its brightness, then the colour
+        // pair of its one block (colour row 1, columns 2 and 3).
+        let out = nv12(&buffer, pitch, rows, (2, 2, 2, 2)).unwrap();
+        assert_eq!(out, vec![22, 23, 32, 33, 112, 113]);
+        // An odd crop is rounded in to whole blocks.
+        assert_eq!(nv12(&buffer, pitch, rows, (2, 2, 3, 3)).unwrap().len(), 6);
+        // Past the buffer is refused.
+        assert!(nv12(&buffer, pitch, rows, (4, 4, 4, 4)).is_none());
     }
 
     #[test]

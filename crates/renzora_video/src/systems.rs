@@ -15,7 +15,8 @@ use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 use renzora_project_api::CurrentProject;
 use renzora_video_api::{VideoFrame, VideoPlayer};
 
-use crate::decode::{Decoder, Frame};
+use crate::convert::{converted_image, is_converted, Upload, Uploads};
+use crate::decode::{Decoder, Frame, Picture};
 use crate::sound::Feeds;
 use renzora_audio_api::audio::AudioLink;
 
@@ -36,6 +37,7 @@ pub(crate) fn register(app: &mut App) {
         (drop_stopped, start_players, advance_players, (show_on_sprites, show_on_ui_images, play_sound)).chain(),
     );
     app.init_resource::<Feeds>();
+    crate::convert::register(app);
 }
 
 /// Each player's sound for this frame, mixed per bus and pushed onto the bus.
@@ -152,24 +154,38 @@ fn advance_players(
     time: Res<Time>,
     mut players: Query<(&VideoPlayer, &mut VideoFrame, &Playing)>,
     mut images: ResMut<Assets<Image>>,
+    mut uploads: ResMut<Uploads>,
 ) {
     for (player, mut frame, playing) in &mut players {
         let seconds = if player.playing { time.delta_secs_f64() * player.speed.max(0.0) as f64 } else { 0.0 };
         let Ok(mut decoder) = playing.decoder.lock() else { continue };
         let step = decoder.advance(seconds);
-        if let Some(Frame { time, size, bgra }) = step.frame {
-            // The same size is written in place, into the same GPU texture.
+        if let Some(Frame { time, size, picture }) = step.frame {
+            // The same size (and kind) reuses the image and its GPU texture.
             // A new size (the first frame, another file) is a new image with
             // a new handle: a material binds the texture it found when it was
             // made, so an image replaced under the same handle kept drawing
             // the clear placeholder. A new handle is a change it rebuilds for.
-            let in_place = frame.size == size && images.contains(frame.image.id());
-            if in_place {
-                if let Some(mut image) = images.get_mut(frame.image.id()) {
-                    image.data = Some(bgra);
+            let converted = matches!(picture, Picture::Nv12 { .. });
+            let reuse = frame.size == size && images.get(frame.image.id()).is_some_and(|i| is_converted(i) == converted);
+            match picture {
+                Picture::Bgra(bgra) => {
+                    if reuse {
+                        if let Some(mut image) = images.get_mut(frame.image.id()) {
+                            image.data = Some(bgra);
+                        }
+                    } else {
+                        frame.image = images.add(frame_image(size, bgra));
+                    }
                 }
-            } else {
-                frame.image = images.add(frame_image(size, bgra));
+                Picture::Nv12 { bytes, colour } => {
+                    // The image is made once and never touched again here:
+                    // each frame goes to the GPU beside it (`convert`).
+                    if !reuse {
+                        frame.image = images.add(converted_image(size));
+                    }
+                    uploads.push(Upload { image: frame.image.id(), size, bytes, colour });
+                }
             }
             frame.size = size;
             frame.time = time;
@@ -291,7 +307,7 @@ mod tests {
             crate::decode::Decoded::Frame(Frame {
                 time,
                 size: UVec2::splat(size),
-                bgra: vec![value; (size * size * 4) as usize],
+                picture: Picture::Bgra(vec![value; (size * size * 4) as usize]),
             })
         };
         let playing = Playing {
@@ -317,6 +333,37 @@ mod tests {
         assert_eq!(first, second, "the same size keeps its handle");
         let data = app.world().resource::<Assets<Image>>().get(second.id()).unwrap().data.clone().unwrap();
         assert_eq!(data[0], 20, "written in place");
+    }
+
+    #[test]
+    fn an_nv12_frame_is_queued_for_the_gpu_and_its_image_is_never_written() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .add_plugins(crate::VideoPlugin);
+        let (send, queue) = std::sync::mpsc::sync_channel(8);
+        let colour = crate::decode::Yuv { hd: true, full_range: false };
+        let frame = |value: u8| {
+            let picture = Picture::Nv12 { bytes: vec![value; 6], colour };
+            crate::decode::Decoded::Frame(Frame { time: 0.0, size: UVec2::splat(2), picture })
+        };
+        let playing =
+            Playing { decoder: Mutex::new(Decoder::from_queues(queue, None)), path: "a.mp4".into(), looping: true, max_height: 1080 };
+        let e = app.world_mut().spawn((VideoPlayer::new("a.mp4"), VideoFrame::default(), playing)).id();
+        send.send(frame(10)).unwrap();
+        app.update();
+        let first = app.world().get::<VideoFrame>(e).unwrap().image.clone();
+        let image = app.world().resource::<Assets<Image>>().get(first.id()).unwrap();
+        assert!(is_converted(image) && image.data.is_none());
+        app.world_mut().get_mut::<VideoPlayer>(e).unwrap().playing = false;
+        send.send(frame(20)).unwrap();
+        app.update();
+        assert_eq!(app.world().get::<VideoFrame>(e).unwrap().image, first, "the same size keeps its image");
+        // No render world here, so nothing takes the uploads: the newest
+        // replaced the one before it.
+        let uploads = &app.world().resource::<Uploads>().0;
+        assert_eq!(uploads.len(), 1);
+        assert_eq!((uploads[0].image, uploads[0].bytes[0]), (first.id(), 20));
     }
 
     /// Records what each bus is fed.
@@ -364,7 +411,8 @@ mod tests {
         for _ in 0..2 {
             let (send, queue) = std::sync::mpsc::sync_channel(8);
             let (heard, sound) = std::sync::mpsc::sync_channel(8);
-            send.send(crate::decode::Decoded::Frame(Frame { time: 0.0, size: UVec2::ONE, bgra: vec![0; 4] })).unwrap();
+            let picture = Picture::Bgra(vec![0; 4]);
+            send.send(crate::decode::Decoded::Frame(Frame { time: 0.0, size: UVec2::ONE, picture })).unwrap();
             // Ten seconds of a steady 0.5 on both sides.
             heard.send(crate::sound::Sound { time: 0.0, rate: 1000, samples: vec![0.5; 20_000] }).unwrap();
             let decoder = Decoder::from_queues(queue, Some(sound));

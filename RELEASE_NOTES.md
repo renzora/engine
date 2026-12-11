@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 20:09
+- perf(video): video frames are uploaded in the decoder's compact format and turned into colour on the GPU
+
 ## 2026-12-11 19:50
 - perf(video): videos taller than 1080 rows are scaled down while they decode, with a Max Height setting to change it
 

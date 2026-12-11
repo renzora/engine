@@ -39,7 +39,8 @@ In an exported game a video in the game's archive is copied to a temporary file 
 
 How the fields behave:
 
-- Every frame is sent to the GPU whole, so a 4K video costs four times what the same video at 1080 rows does. `max_height` keeps that down by default; raise it, or set 0, only for a screen that fills most of the view.
+- Frames go to the GPU in the decoder's own compact format (NV12, 1.5 bytes a pixel) and are turned into colour there, so a frame costs well under half what a full-colour copy would. The `VideoFrame` image is an ordinary colour image all the same, and anything that reads it sees no difference. A decoder that cannot give NV12 sends full colour instead.
+- Every frame is still sent to the GPU whole, so a 4K video costs four times what the same video at 1080 rows does. `max_height` keeps that down by default; raise it, or set 0, only for a screen that fills most of the view.
 - Changing `path`, `looping` or `max_height` starts the file again from the beginning. Changing `playing` or `speed` does not.
 - Time is the game's clock, so pausing the game pauses its videos. A frame that is due late is skipped, not slowed down for.
 - Removing the `VideoPlayer` stops decoding and removes the `VideoFrame`.

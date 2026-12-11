@@ -23,7 +23,7 @@ use windows::core::{Interface, HSTRING};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
-use crate::decode::{hand_over, picture, scaled, Decoded, Frame};
+use crate::decode::{hand_over, nv12, picture, scaled, Decoded, Frame, Picture, Yuv};
 use crate::sound::{stereo, Sound};
 
 const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
@@ -100,8 +100,8 @@ unsafe fn play(
                         step = time - last;
                     }
                     (last, frames) = (time, frames + 1);
-                    if let Some(bgra) = unsafe { format.copy(&sample) } {
-                        let frame = Frame { time: offset + time, size: format.size, bgra };
+                    if let Some(picture) = unsafe { format.picture(&sample) } {
+                        let frame = Frame { time: offset + time, size: format.size, picture };
                         if !hand_over(queue, Decoded::Frame(frame)) {
                             return Ok(());
                         }
@@ -135,15 +135,15 @@ unsafe fn play(
     }
 }
 
-/// A reader for the file's first video stream, converting to RGB32, scaled
-/// down to `max_height` rows when it is taller.
+/// A reader for the file's first video stream, in NV12 where it can be (RGB32
+/// where not), scaled down to `max_height` rows when it is taller.
 unsafe fn open(url: &HSTRING, max_height: u32) -> windows::core::Result<IMFSourceReader> {
     unsafe {
         let mut attributes = None;
         MFCreateAttributes(&mut attributes, 2)?;
         let attributes = attributes.ok_or_else(windows::core::Error::empty)?;
-        // The advanced processor does the colour conversion, on the GPU with
-        // hardware decoding allowed.
+        // The advanced processor scales, and converts where RGB is asked
+        // for, on the GPU with hardware decoding allowed.
         attributes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)?;
         attributes.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, 1)?;
         let reader = MFCreateSourceReaderFromURL(url, &attributes)?;
@@ -154,25 +154,41 @@ unsafe fn open(url: &HSTRING, max_height: u32) -> windows::core::Result<IMFSourc
         reader.SetStreamSelection(STREAM, true)?;
         let wanted = MFCreateMediaType()?;
         wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
-        wanted.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
-        // The advanced processor scales to the size asked for, on the GPU
-        // with the colour conversion, so a smaller picture is cheaper all the
-        // way: the read back, the copy, and the upload every frame.
-        let native = reader.GetNativeMediaType(STREAM, 0).and_then(|t| t.GetUINT64(&MF_MT_FRAME_SIZE));
-        if let Ok(packed) = native {
-            let (width, height) = ((packed >> 32) as u32, packed as u32);
-            let (w, h) = scaled(width, height, max_height);
-            if (w, h) != (width, height) {
-                wanted.SetUINT64(&MF_MT_FRAME_SIZE, (w as u64) << 32 | h as u64)?;
-                if reader.SetCurrentMediaType(STREAM, None, &wanted).is_ok() {
-                    return Ok(reader);
+        // The size to scale to, when the video is taller than the cap. A
+        // smaller picture is cheaper all the way: the read back, the copy,
+        // and the upload every frame.
+        let smaller = reader
+            .GetNativeMediaType(STREAM, 0)
+            .and_then(|t| t.GetUINT64(&MF_MT_FRAME_SIZE))
+            .ok()
+            .and_then(|packed| {
+                let (width, height) = ((packed >> 32) as u32, packed as u32);
+                let (w, h) = scaled(width, height, max_height);
+                ((w, h) != (width, height)).then_some((w as u64) << 32 | h as u64)
+            });
+        // Best first: NV12 is what the decoder makes, 1.5 bytes a pixel and
+        // nothing converted; RGB32 is 4, converted before it is handed over.
+        // Scaled before full size, as a 4K picture even in NV12 is more than
+        // a scaled one in RGB.
+        let sizes = match smaller {
+            Some(packed) => vec![Some(packed), None],
+            None => vec![None],
+        };
+        let mut last = windows::core::Error::empty();
+        for (size, subtype) in sizes.into_iter().flat_map(|s| [(s, MFVideoFormat_NV12), (s, MFVideoFormat_RGB32)]) {
+            wanted.SetGUID(&MF_MT_SUBTYPE, &subtype)?;
+            match size {
+                Some(packed) => wanted.SetUINT64(&MF_MT_FRAME_SIZE, packed)?,
+                None => {
+                    let _ = wanted.DeleteItem(&MF_MT_FRAME_SIZE);
                 }
-                // A processor that will not scale it plays it at full size.
-                wanted.DeleteItem(&MF_MT_FRAME_SIZE)?;
+            }
+            match reader.SetCurrentMediaType(STREAM, None, &wanted) {
+                Ok(()) => return Ok(reader),
+                Err(e) => last = e,
             }
         }
-        reader.SetCurrentMediaType(STREAM, None, &wanted)?;
-        Ok(reader)
+        Err(last)
     }
 }
 
@@ -184,6 +200,8 @@ struct Format {
     /// The picture inside the buffer: `x, y, width, height`.
     crop: (u32, u32, u32, u32),
     size: UVec2,
+    /// NV12 (and what its numbers mean), or RGB32.
+    nv12: Option<Yuv>,
 }
 
 impl Format {
@@ -192,8 +210,11 @@ impl Format {
             let kind = reader.GetCurrentMediaType(STREAM).map_err(|e| format!("no video format: {e}"))?;
             let packed = kind.GetUINT64(&MF_MT_FRAME_SIZE).map_err(|e| format!("no frame size: {e}"))?;
             let (width, height) = ((packed >> 32) as u32, packed as u32);
-            // Absent, RGB is laid out bottom-up with no padding.
-            let stride = kind.GetUINT32(&MF_MT_DEFAULT_STRIDE).map(|s| s as i32).unwrap_or(-(width as i32 * 4));
+            let is_nv12 = kind.GetGUID(&MF_MT_SUBTYPE).is_ok_and(|s| s == MFVideoFormat_NV12);
+            // Absent, RGB is laid out bottom-up with no padding, and NV12
+            // top-down a byte a pixel.
+            let unsaid = if is_nv12 { width as i32 } else { -(width as i32 * 4) };
+            let stride = kind.GetUINT32(&MF_MT_DEFAULT_STRIDE).map(|s| s as i32).unwrap_or(unsaid);
             // An `MFVideoArea`: two offsets of (fraction u16, whole i16),
             // then a width and height (i32 each).
             let mut area = [0u8; 16];
@@ -211,7 +232,64 @@ impl Format {
                 }
                 Err(_) => (0, 0, width, height),
             };
-            Ok(Self { rows: height, stride, crop, size: UVec2::new(crop.2, crop.3) })
+            let nv12 = is_nv12.then(|| Yuv {
+                // Unsaid, HD video uses HD's matrix, as players assume.
+                hd: kind
+                    .GetUINT32(&MF_MT_YUV_MATRIX)
+                    .map(|m| m == MFVideoTransferMatrix_BT709.0 as u32)
+                    .unwrap_or(crop.3 >= 720),
+                full_range: kind.GetUINT32(&MF_MT_VIDEO_NOMINAL_RANGE).is_ok_and(|r| r == MFNominalRange_0_255.0 as u32),
+            });
+            let size = match nv12 {
+                // Colour comes in 2 by 2 blocks: the crop is rounded in.
+                Some(_) => UVec2::new(crop.2 & !1, crop.3 & !1),
+                None => UVec2::new(crop.2, crop.3),
+            };
+            Ok(Self { rows: height, stride, crop, size, nv12 })
+        }
+    }
+
+    /// The sample's picture, in whichever format the reader gives.
+    unsafe fn picture(&self, sample: &IMFSample) -> Option<Picture> {
+        unsafe {
+            match self.nv12 {
+                Some(colour) => self.copy_nv12(sample).map(|bytes| Picture::Nv12 { bytes, colour }),
+                None => self.copy(sample).map(Picture::Bgra),
+            }
+        }
+    }
+
+    /// An NV12 sample's two planes, cropped and packed (`decode::nv12`).
+    ///
+    /// The colour plane starts after the brightness plane's rows, which are
+    /// the format's height (a decoder's padded 1088 for a 1080 picture, the
+    /// crop taking the picture out of it). A 2D buffer is asked its length
+    /// so the slice never runs past what Windows handed over; a buffer too
+    /// short for its format is refused by `nv12`, not read past.
+    unsafe fn copy_nv12(&self, sample: &IMFSample) -> Option<Vec<u8>> {
+        unsafe {
+            let rows = self.rows as usize;
+            let buffer = sample.ConvertToContiguousBuffer().ok()?;
+            if let Ok(plane) = buffer.cast::<IMF2DBuffer2>() {
+                let (mut top, mut pitch, mut start, mut length) =
+                    (std::ptr::null_mut(), 0i32, std::ptr::null_mut(), 0u32);
+                if plane.Lock2DSize(MF2DBuffer_LockFlags_Read, &mut top, &mut pitch, &mut start, &mut length).is_ok() {
+                    let out = (pitch > 0).then(|| {
+                        // From the top row to the end of the buffer.
+                        let span = (length as usize).saturating_sub(top as usize - start as usize);
+                        nv12(std::slice::from_raw_parts(top, span), pitch as usize, rows, self.crop)
+                    });
+                    let _ = plane.Unlock2D();
+                    return out.flatten();
+                }
+            }
+            let mut data = std::ptr::null_mut();
+            let mut length = 0u32;
+            buffer.Lock(&mut data, None, Some(&mut length)).ok()?;
+            let bytes = std::slice::from_raw_parts(data, length as usize);
+            let out = nv12(bytes, self.stride.unsigned_abs() as usize, rows, self.crop);
+            let _ = buffer.Unlock();
+            out
         }
     }
 
@@ -389,15 +467,25 @@ mod tests {
             assert!(sounds.windows(2).all(|w| w[1].0 >= w[0].0), "sound comes in time order");
             assert!(loud, "the sound is not silence");
         }
-        assert_eq!(first.bgra.len(), (first.size.x * first.size.y * 4) as usize);
         assert!(times.windows(2).all(|w| w[1] > w[0]), "frames come in time order");
+        let pixels = (first.size.x * first.size.y) as usize;
         // Not a blank picture: a decoder that produced nothing would.
-        let distinct: std::collections::HashSet<&[u8]> = first.bgra.as_chunks::<4>().0.iter().map(|p| &p[..]).collect();
-        assert!(distinct.len() > 16, "only {} colours", distinct.len());
-        // The first frame's raw BGRA, to look at: the right way up, the right
-        // colours.
+        let (bytes, distinct) = match &first.picture {
+            Picture::Bgra(bgra) => {
+                assert_eq!(bgra.len(), pixels * 4);
+                (bgra, bgra.as_chunks::<4>().0.iter().map(|p| &p[..]).collect::<std::collections::HashSet<_>>().len())
+            }
+            Picture::Nv12 { bytes, colour } => {
+                eprintln!("NV12, {colour:?}");
+                assert_eq!(bytes.len(), pixels * 3 / 2);
+                (bytes, bytes[..pixels].iter().collect::<std::collections::HashSet<_>>().len())
+            }
+        };
+        assert!(distinct > 16, "only {distinct} levels");
+        // The first frame's raw bytes, to look at: the right way up, the
+        // right colours.
         if let Some(dump) = std::env::var_os("RENZORA_VIDEO_SAMPLE_DUMP") {
-            std::fs::write(dump, &first.bgra).unwrap();
+            std::fs::write(dump, bytes).unwrap();
         }
         if let Some(expect) = std::env::var_os("RENZORA_VIDEO_SAMPLE_SIZE") {
             assert_eq!(format!("{}x{}", first.size.x, first.size.y), expect.to_string_lossy());
