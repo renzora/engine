@@ -586,6 +586,8 @@ pub(super) fn apply_xnode_to(
         ec.insert(p);
     }
 
+    // `text_outline` and `text_gradient` (see `text_fx.rs`).
+    crate::markup::text_fx::apply(&defs, &mut ec);
 
     // `shape="hexagon"` etc.: the box's paint goes into its `BoxShape` (see
     // `shape.rs`), which the 2D shape renderer draws (`game_ui::draw2d`). It

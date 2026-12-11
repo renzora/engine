@@ -30,6 +30,7 @@ pub mod report;
 pub mod scene_node;
 pub mod shape;
 pub mod template;
+pub mod text_fx;
 pub mod tokens;
 pub mod transitions;
 pub mod typography;

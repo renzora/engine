@@ -41,6 +41,8 @@ use bevy::ui::ComputedNode;
 
 use renzora_ui_api::shape::{ShapeClip, ShapeIn3d};
 
+use crate::markup::text_fx::{TextGradient, TextOutline};
+
 use super::paint::UiDrawProxyOf;
 
 /// On a box's hidden text entity. Puts it in the sprites' visibility class,
@@ -80,6 +82,8 @@ pub(super) type TextBox = (
     Option<&'static EditableText>,
     Option<&'static TextCursorStyle>,
     Option<&'static PlaceholderColor>,
+    Option<&'static TextOutline>,
+    Option<&'static TextGradient>,
 );
 
 /// One set of a box's glyphs, drawn in one go: the shadow, the text, a
@@ -93,6 +97,11 @@ pub(super) struct GlyphPass<'a> {
     /// behind.
     pub nudge: f32,
     pub glyphs: &'a [PositionedGlyph],
+    /// A `text_gradient` across the block of text, and the block's size in
+    /// the glyphs' frame. The colour handed with the pass is already the
+    /// gradient's at each glyph's centre; a drawer that can colour part of a
+    /// glyph (the 2D sprites) reads this to colour it row by row instead.
+    pub gradient: Option<(&'a TextGradient, Vec2)>,
 }
 
 /// Hand each set of a box's glyphs to `draw`, bottom first, with the colour
@@ -104,21 +113,35 @@ pub(super) fn glyph_passes(
     colour_of: impl Fn(Entity) -> Option<Color>,
     mut draw: impl FnMut(GlyphPass, &dyn Fn(&PositionedGlyph) -> LinearRgba),
 ) {
-    let (computed, block, layout, shadow, field, cursor_style, placeholder_colour) = item;
+    let (computed, block, layout, shadow, field, cursor_style, placeholder_colour, outline, gradient) = item;
     let scroll = field.map_or(Vec2::ZERO, |f| f.viewport.offset);
     let shift = computed.content_box().min - scroll;
     let scale = 1.0 / computed.inverse_scale_factor.max(1e-6);
 
     if let Some(shadow) = shadow.filter(|s| s.color.alpha() > 0.0) {
         let colour = LinearRgba::from(shadow.color);
-        let pass = GlyphPass { shift: shift + shadow.offset * scale, nudge: -1e-4, glyphs: &layout.glyphs };
+        let pass =
+            GlyphPass { shift: shift + shadow.offset * scale, nudge: -1e-4, glyphs: &layout.glyphs, gradient: None };
         draw(pass, &|_| colour);
+    }
+
+    // The outline: the glyphs again in a ring round their place, between
+    // the shadow and the text.
+    if let Some(outline) = outline.filter(|o| o.color.alpha() > 0.0) {
+        let colour = LinearRgba::from(outline.color);
+        for offset in outline.offsets() {
+            let pass = GlyphPass { shift: shift + offset * scale, nudge: -5e-5, glyphs: &layout.glyphs, gradient: None };
+            draw(pass, &|_| colour);
+        }
     }
 
     let selected = cursor_style.and_then(|s| s.selected_text_color).map(LinearRgba::from);
     let text_colour = |glyph: &PositionedGlyph| {
         if !glyph.atlas_info.is_alpha_mask {
             return LinearRgba::WHITE;
+        }
+        if let Some(g) = gradient {
+            return g.color_at(glyph.position, layout.size);
         }
         if let Some(selected) = selected {
             // As bevy_ui decides it: the glyph lies wholly in a selection.
@@ -137,13 +160,14 @@ pub(super) fn glyph_passes(
             None => LinearRgba::from(own_colour),
         }
     };
-    draw(GlyphPass { shift, nudge: 0.0, glyphs: &layout.glyphs }, &text_colour);
+    let main = GlyphPass { shift, nudge: 0.0, glyphs: &layout.glyphs, gradient: gradient.map(|g| (g, layout.size)) };
+    draw(main, &text_colour);
 
     if field.is_some() && !layout.placeholder_glyphs.is_empty() {
         let colour = LinearRgba::from(PlaceholderColor::resolve(placeholder_colour, own_colour));
         // A colour glyph keeps its colours but shares the hint's fade.
         let colour_glyph = LinearRgba::WHITE.with_alpha(colour.alpha);
-        draw(GlyphPass { shift, nudge: 0.0, glyphs: &layout.placeholder_glyphs }, &|glyph| {
+        draw(GlyphPass { shift, nudge: 0.0, glyphs: &layout.placeholder_glyphs, gradient: None }, &|glyph| {
             if glyph.atlas_info.is_alpha_mask { colour } else { colour_glyph }
         });
     }
@@ -178,19 +202,52 @@ fn extract_ui_text(
         let clip = clip.map(|c| c.0);
         let own_colour = colours.get(of.0).map(|c| c.0).unwrap_or(Color::WHITE);
         glyph_passes(item, own_colour, |e| colours.get(e).ok().map(|c| c.0), |pass, colour_of| {
-            let at = Placed { proxy, base, shift: pass.shift, nudge: pass.nudge, clip };
+            let at = Placed { proxy, base, shift: pass.shift, nudge: pass.nudge, clip, gradient: pass.gradient };
             push_glyphs(&mut commands, &mut sprites, &mut slices, &at, pass.glyphs, colour_of);
         });
     }
 }
 
 /// Where one set of a box's glyphs goes in the world.
-struct Placed {
+struct Placed<'a> {
     proxy: Entity,
     base: GlobalTransform,
     shift: Vec2,
     nudge: f32,
     clip: Option<Rect>,
+    gradient: Option<(&'a TextGradient, Vec2)>,
+}
+
+/// How tall each row a gradient-filled glyph is cut into, in atlas texels.
+/// Whole texels, so no row samples across another's edge and leaves a seam;
+/// two, so a large title is a few hundred small sprites rather than a
+/// thousand, with no step between rows a gradient's colours can show.
+const GRADIENT_ROW: f32 = 2.0;
+
+/// One glyph as the pieces it is drawn in: the whole glyph, or with a
+/// gradient its rows, each with the part of the atlas it shows, where its
+/// centre goes, its size and its colour.
+fn glyph_pieces(
+    glyph: &PositionedGlyph,
+    colour: LinearRgba,
+    gradient: Option<(&TextGradient, Vec2)>,
+    mut piece: impl FnMut(Rect, Vec2, Vec2, LinearRgba),
+) {
+    let rect = glyph.atlas_info.rect;
+    let size = rect.size();
+    let Some((gradient, block)) = gradient.filter(|_| glyph.atlas_info.is_alpha_mask && size.y > GRADIENT_ROW) else {
+        piece(rect, glyph.position, size, colour);
+        return;
+    };
+    let top = glyph.position.y - size.y * 0.5;
+    let mut y = 0.0;
+    while y < size.y {
+        let bottom = (y + GRADIENT_ROW).min(size.y);
+        let part = Rect::new(rect.min.x, rect.min.y + y, rect.max.x, rect.min.y + bottom);
+        let centre = Vec2::new(glyph.position.x, top + (y + bottom) * 0.5);
+        piece(part, centre, Vec2::new(size.x, bottom - y), gradient.color_at(centre, block));
+        y = bottom;
+    }
 }
 
 /// Add a box's glyphs to the frame, one sprite per run of glyphs sharing a
@@ -223,22 +280,70 @@ fn push_glyphs(
         });
     };
     for glyph in glyphs {
-        let key = (colour_of(glyph), glyph.atlas_info.texture);
-        if run.is_some_and(|r| r != key) {
-            let end = slices.slices.len();
-            flush(run, start, end);
-            start = end;
-        }
-        run = Some(key);
-        let size = glyph.atlas_info.rect.size();
-        let inside = at.clip.is_none_or(|clip| {
-            let centre = transform.transform_point(glyph.position.extend(0.0)).truncate();
-            let half = size * 0.5 * transform.scale().truncate().abs();
-            !clip.intersect(Rect::from_center_half_size(centre, half)).is_empty()
+        glyph_pieces(glyph, colour_of(glyph), at.gradient, |rect, offset, size, colour| {
+            let key = (colour, glyph.atlas_info.texture);
+            if run.is_some_and(|r| r != key) {
+                let end = slices.slices.len();
+                flush(run, start, end);
+                start = end;
+            }
+            run = Some(key);
+            let inside = at.clip.is_none_or(|clip| {
+                let centre = transform.transform_point(offset.extend(0.0)).truncate();
+                let half = size * 0.5 * transform.scale().truncate().abs();
+                !clip.intersect(Rect::from_center_half_size(centre, half)).is_empty()
+            });
+            if inside {
+                slices.slices.push(ExtractedSlice { offset, rect, size });
+            }
         });
-        if inside {
-            slices.slices.push(ExtractedSlice { offset: glyph.position, rect: glyph.atlas_info.rect, size });
-        }
     }
     flush(run, start, slices.slices.len());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::text::GlyphAtlasInfo;
+
+    fn glyph(position: Vec2, size: Vec2) -> PositionedGlyph {
+        PositionedGlyph {
+            position,
+            atlas_info: GlyphAtlasInfo {
+                texture: AssetId::default(),
+                rect: Rect::from_corners(Vec2::new(10.0, 20.0), Vec2::new(10.0, 20.0) + size),
+                offset: Vec2::ZERO,
+                is_alpha_mask: true,
+            },
+            section_index: 0,
+            line_index: 0,
+        }
+    }
+
+    #[test]
+    fn a_gradient_cuts_a_glyph_into_rows_coloured_down_the_block() {
+        let g = TextGradient::parse("linear 180deg #FFFFFF #000000").unwrap();
+        // A 10px-tall glyph filling a 10px-tall block.
+        let letter = glyph(Vec2::new(5.0, 5.0), Vec2::new(8.0, 10.0));
+        let mut rows = Vec::new();
+        glyph_pieces(&letter, LinearRgba::RED, Some((&g, Vec2::new(10.0, 10.0))), |rect, centre, size, colour| {
+            rows.push((rect, centre, size, colour));
+        });
+        assert_eq!(rows.len(), 5);
+        // Together they are the glyph, top to bottom, with no gap.
+        assert_eq!(rows[0].0.min, Vec2::new(10.0, 20.0));
+        assert_eq!(rows[4].0.max, Vec2::new(18.0, 30.0));
+        assert!(rows.windows(2).all(|w| w[0].0.max.y == w[1].0.min.y));
+        assert_eq!(rows[0].1, Vec2::new(5.0, 1.0));
+        // Lighter at the top than at the foot.
+        assert!(rows[0].3.red > rows[4].3.red);
+    }
+
+    #[test]
+    fn without_a_gradient_a_glyph_is_one_piece_in_its_colour() {
+        let letter = glyph(Vec2::new(5.0, 5.0), Vec2::new(8.0, 10.0));
+        let mut pieces = Vec::new();
+        glyph_pieces(&letter, LinearRgba::RED, None, |_, _, _, colour| pieces.push(colour));
+        assert_eq!(pieces, vec![LinearRgba::RED]);
+    }
 }

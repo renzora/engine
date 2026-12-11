@@ -115,6 +115,8 @@ A few attributes work on any box, shaped or not:
 | `rotate` | `"45deg"` | Turns the box and everything in it. |
 | `scale` | `"1.2"` | Grows or shrinks the box and everything in it. |
 | `text_shadow` | `"(2,3) #000000AA"` | A shadow behind a `<text>`. |
+| `text_outline` | `"2px #1A0B2E"` | A stroke round every letter, behind the text and in front of its shadow. Clean up to about 4px. |
+| `text_gradient` | `"linear 180deg #FFF1C2 #E9B949 55% #8A5A12"` | Fills the letters with a gradient laid across the whole block of text, in place of `font_color`: written like `gradient`, so `180deg` runs top to bottom. On a world sign in mesh mode each letter takes the colour at its centre. |
 | `font` | `"Rajdhani"` / `"fonts/Rajdhani-Bold.ttf"` | A `<text>` in its own typeface: a family name, picked by `font_weight` from the fonts your project has, or one `.ttf` / `.otf` file. Without it, text uses the project's Game UI Font. |
 | `opacity` | `"0.6"` / `"60%"` | Fades the box and everything inside it. |
 | `outline` | `"2px 3px #FFFFFF"` | A line drawn outside the box: width, gap, colour. |
