@@ -34,8 +34,8 @@ mod elements {
 }
 
 use renzora::ui::shape::{
-    GradientKind, GradientStop, Shape2d, Shape2dKind, ShapeGlow, ShapeGradient, ShapeShadow, ShapeStroke, StrokeAlign,
-    MAX_GRADIENT_STOPS, MAX_SHADOWS,
+    GradientKind, GradientStop, Shape2d, Shape2dKind, ShapeBlend, ShapeGlow, ShapeGradient, ShapeShadow, ShapeStroke,
+    StrokeAlign, MAX_GRADIENT_STOPS, MAX_SHADOWS,
 };
 
 mod the_shape {
@@ -61,6 +61,15 @@ mod paint {
         let mut slot = Shape2d::rect(Vec2::new(64.0, 64.0));
         slot.shadow = ShapeShadow { enabled: true, offset: Vec2::new(0.0, -3.0), blur: 10.0, inset: true, ..default() };
         slot
+    }
+
+    /// A light shaft added over the scene, and the mode read from CSS's name.
+    fn light_shaft() -> Shape2d {
+        let mut shaft = Shape2d::rect(Vec2::new(80.0, 400.0));
+        shaft.color = [1.0, 0.9, 0.6, 0.4];
+        shaft.blend = renzora::ui::shape::ShapeBlend::parse("plus-lighter").unwrap_or_default();
+        assert!(shaft.blend.by_hardware());
+        shaft
     }
 
     /// A drop zone: a dashed frame, then the same as dots.

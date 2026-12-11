@@ -140,6 +140,8 @@ pub(crate) struct BoxLook {
     inset: Option<&'static crate::markup::decor::UiInsetShadows>,
     /// Its `border_style`, dashed or dotted.
     border_style: Option<&'static crate::markup::decor::UiBorderStyle>,
+    /// Its `mix_blend_mode`.
+    blend: Option<&'static crate::markup::colour_filter::UiBlend>,
     transform: &'static UiGlobalTransform,
     stack: &'static ComputedStackIndex,
     visibility: &'static InheritedVisibility,
@@ -599,6 +601,9 @@ fn sync_paint(
                     paint.backdrop =
                         Some(ShapeBackdrop { image: image.clone(), blur: glass.blur * scale, filter: glass.filter });
                 }
+            }
+            if let Some(blend) = look.blend {
+                set_blend(wants, blend, glass_image.as_ref());
             }
             // `None` when clipped away entirely; a box with no clip is
             // `Some(None)`.
@@ -1429,6 +1434,20 @@ fn set_shadows(shape: &mut Shape2d, shadows: &BoxShadow, size: Vec2, scale: f32)
         shape.shadow = first;
     }
     shape.more_shadows = list.take(MAX_SHADOWS - 1).collect();
+}
+
+/// A box's `mix_blend_mode` on each of its drawn parts. Against the game, each
+/// part reads the canvas's backdrop picture, unblurred unless it is glass
+/// already (then it mixes with the frosted picture). A sign has no backdrop
+/// picture (`glass_image` is `None`), so there its parts blend by the GPU.
+fn set_blend(wants: &mut [Want], blend: &crate::markup::colour_filter::UiBlend, glass_image: Option<&Handle<Image>>) {
+    for want in wants.iter_mut() {
+        let Some(shape) = want.shape.as_mut() else { continue };
+        shape.blend = blend.mode;
+        if let (true, Some(image), None) = (blend.game, glass_image, &want.backdrop) {
+            want.backdrop = Some(ShapeBackdrop { image: image.clone(), blur: 0.0, filter: ShapeFilter::default() });
+        }
+    }
 }
 
 /// Add a box's inset shadows to its paint, after the shadows behind it, in as

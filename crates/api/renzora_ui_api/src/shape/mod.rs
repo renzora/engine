@@ -29,8 +29,8 @@ use serde::{Deserialize, Serialize};
 
 pub use curve::{PointCurve, PointMode};
 pub use style::{
-    GradientKind, GradientStop, ShapeGlow, ShapeGradient, ShapeShadow, ShapeStroke, StrokeAlign, MAX_GRADIENT_STOPS,
-    MAX_SHADOWS,
+    GradientKind, GradientStop, ShapeBlend, ShapeGlow, ShapeGradient, ShapeShadow, ShapeStroke, StrokeAlign,
+    MAX_GRADIENT_STOPS, MAX_SHADOWS,
 };
 
 /// Which outline a [`Shape2d`] has.
@@ -178,6 +178,9 @@ pub struct Shape2d {
     /// most [`MAX_SHADOWS`] are drawn in all.
     #[reflect(default)]
     pub more_shadows: Vec<ShapeShadow>,
+    /// How it mixes with what is under it. See [`ShapeBlend`].
+    #[reflect(default)]
+    pub blend: ShapeBlend,
 }
 
 /// What a shape saved before `opacity` existed gets: fully there. The field's
@@ -229,6 +232,7 @@ impl Default for Shape2d {
             glow: ShapeGlow::default(),
             shadow: ShapeShadow::default(),
             more_shadows: Vec::new(),
+            blend: ShapeBlend::Normal,
         }
     }
 }

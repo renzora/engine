@@ -12,7 +12,7 @@ use bevy::ecs::system::SystemParam;
 
 #[cfg(feature = "render_3d")]
 use crate::material::ShapeMaterial3d;
-use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
+use crate::material::{hardware_blend, ShapeMaterial, ShapeOutline, ShapeParams};
 use crate::mesh::shape_mesh;
 use crate::{
     Shape2d, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeIn3d, ShapeBackdrop, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture,
@@ -205,7 +205,10 @@ fn build_shapes(
             params.backdrop = Vec4::new(1.0, g.blur.max(0.0), g.filter.saturation.max(0.0), g.filter.brightness.max(0.0));
             g.image.clone()
         });
-        let material = ShapeMaterial { params, outline: ShapeOutline::of(&outline), clip_outline, texture, backdrop };
+        let blend = hardware_blend(shape.blend, backdrop.is_some());
+        params.blend = Vec4::new(blend.index() as f32, shape.blend.index() as f32, 0.0, 0.0);
+        let material =
+            ShapeMaterial { params, outline: ShapeOutline::of(&outline), clip_outline, texture, backdrop, blend };
 
         let mut ec = commands.entity(entity);
         // Handles of the other kind (the shape moved between 2D and 3D) are

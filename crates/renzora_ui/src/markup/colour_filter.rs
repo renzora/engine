@@ -18,11 +18,14 @@
 //! `backdrop_filter` is the frosted-glass sibling: the same functions plus
 //! `blur()`, applied to what is behind the box instead (see
 //! [`UiBackdropFilter`]).
+//!
+//! `mix_blend_mode="multiply"` blends a box with what is under it, and
+//! `"multiply game"` with the game picture under it (see [`UiBlend`]).
 
 use bevy::ecs::system::EntityCommands;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
-use renzora_ui_api::shape::ShapeFilter;
+use renzora_ui_api::shape::{ShapeBlend, ShapeFilter};
 
 /// A box's own `filter`, before its parents' are added to it.
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
@@ -118,17 +121,70 @@ pub(crate) fn apply(defs: &HashMap<String, String>, ec: &mut EntityCommands) {
             ),
         }
     }
+    if let Some(v) = get("mix_blend_mode") {
+        match UiBlend::parse(v) {
+            Some(b) => {
+                ec.insert(b);
+            }
+            None => warn!(
+                "renzora_ui: mix_blend_mode=\"{v}\" is not valid; expected normal, add, multiply, screen, darken, \
+                 lighten, overlay or difference, then optionally game, like \"multiply game\""
+            ),
+        }
+    }
+}
+
+/// A box's `mix_blend_mode`: how its paint, picture and frame mix with what
+/// is under them (see [`ShapeBlend`]).
+///
+/// Plain (`"multiply"`), the GPU blends the box into what its canvas has drawn
+/// before it: other UI. Over the game it can only add light, since the canvas
+/// is a picture of its own laid over the game afterwards, so `add`, `screen`
+/// and `lighten` brighten the game and `multiply` over a bare patch of the
+/// canvas does nothing. With `game` (`"multiply game"`) the box reads the game
+/// picture under it instead, as frosted glass does, and every mode, overlay and
+/// difference included, mixes with the game; like glass, it then covers UI
+/// under it in the same canvas.
+///
+/// Only the box's own parts: its children and its text are drawn normally.
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct UiBlend {
+    pub mode: ShapeBlend,
+    /// Mixed with the game picture rather than by the GPU.
+    pub game: bool,
+}
+
+impl UiBlend {
+    pub fn parse(value: &str) -> Option<Self> {
+        let mut words = value.split_whitespace();
+        let mode = ShapeBlend::parse(words.next()?)?;
+        let game = match words.next() {
+            None => false,
+            Some(w) if w.eq_ignore_ascii_case("game") => true,
+            Some(_) => return None,
+        };
+        words.next().is_none().then_some(Self { mode, game })
+    }
 }
 
 /// Take the filters off, so a scene element whose markup changed is drawn
 /// from the new markup alone.
 pub(crate) fn forget(ec: &mut EntityCommands) {
-    ec.remove::<(UiFilter, UiBackdropFilter)>();
+    ec.remove::<(UiFilter, UiBackdropFilter, UiBlend)>();
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blend_mode_reads_as_in_css_with_game_after_it() {
+        assert_eq!(UiBlend::parse("multiply"), Some(UiBlend { mode: ShapeBlend::Multiply, game: false }));
+        assert_eq!(UiBlend::parse("Overlay game"), Some(UiBlend { mode: ShapeBlend::Overlay, game: true }));
+        assert_eq!(UiBlend::parse("plus-lighter").map(|b| b.mode), Some(ShapeBlend::Add));
+        assert_eq!(UiBlend::parse("multiply world"), None);
+        assert_eq!(UiBlend::parse("burn"), None);
+    }
 
     #[test]
     fn functions_combine_in_any_order() {

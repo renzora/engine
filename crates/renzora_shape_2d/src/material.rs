@@ -3,11 +3,14 @@
 //! `shape2d.wesl` for how they are drawn, and why the repeat is in the shader.
 
 use bevy::prelude::*;
-use bevy::render::render_resource::{AsBindGroup, ShaderType};
+use bevy::render::render_resource::{
+    AsBindGroup, BlendComponent, BlendFactor, BlendOperation, BlendState, RenderPipelineDescriptor, ShaderType,
+    SpecializedMeshPipelineError,
+};
 use bevy::shader::ShaderRef;
-use bevy::sprite_render::{AlphaMode2d, Material2d};
+use bevy::sprite_render::{AlphaMode2d, Material2d, Material2dKey, Material2dPipeline};
 
-use crate::style::{GradientKind, ShapeGradient, StrokeAlign, MAX_GRADIENT_STOPS, MAX_SHADOWS};
+use crate::style::{GradientKind, ShapeBlend, ShapeGradient, StrokeAlign, MAX_GRADIENT_STOPS, MAX_SHADOWS};
 use crate::Shape2d;
 
 pub const SHADER: &str = "embedded://renzora_shape_2d/shape2d.wesl";
@@ -80,6 +83,10 @@ pub struct ShapeParams {
     /// A dashed stroke: `x` the dash, `y` the gap (0 for a solid stroke),
     /// `z` 1 for round ends.
     pub stroke_dash: Vec4,
+    /// A [`crate::ShapeBlend`]: `x` the mode the GPU blends with (Normal
+    /// when the shader mixes it itself), which the shader shapes its output
+    /// for; `y` the shape's own mode, mixed with a backdrop when it has one.
+    pub blend: Vec4,
     /// A [`crate::ShapeClip`] rectangle in world units: `xy` its lower corner,
     /// `zw` its upper one. All zero (the default) is no clip, which the shader
     /// tells by `z` not being past `x`.
@@ -211,7 +218,50 @@ impl ShapeOutline {
     }
 }
 
+/// The mode the GPU blends a shape with. A shape with a backdrop mixes with
+/// it in the shader and lays the result down normally; a mode the GPU cannot
+/// do without reading the colour behind is drawn normally.
+pub(crate) fn hardware_blend(blend: ShapeBlend, backdrop: bool) -> ShapeBlend {
+    if backdrop || !blend.by_hardware() {
+        ShapeBlend::Normal
+    } else {
+        blend
+    }
+}
+
+/// The GPU blend for `blend`, given what the shader writes for it (see the
+/// end of `shape2d.wesl`). Alpha is left as it was for every mode but
+/// Normal: they change the colour under them, not how much is covered, so a
+/// glow added over a clear UI canvas stays colour with no coverage and is
+/// added onto the game when the canvas is laid over it.
+fn blend_state(blend: ShapeBlend) -> BlendState {
+    let keep = BlendComponent { src_factor: BlendFactor::Zero, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+    let color = |src_factor, dst_factor, operation| BlendComponent { src_factor, dst_factor, operation };
+    let color = match blend {
+        ShapeBlend::Add => color(BlendFactor::One, BlendFactor::One, BlendOperation::Add),
+        ShapeBlend::Multiply => color(BlendFactor::Dst, BlendFactor::Zero, BlendOperation::Add),
+        ShapeBlend::Screen => color(BlendFactor::OneMinusDst, BlendFactor::One, BlendOperation::Add),
+        ShapeBlend::Darken => color(BlendFactor::One, BlendFactor::One, BlendOperation::Min),
+        ShapeBlend::Lighten => color(BlendFactor::One, BlendFactor::One, BlendOperation::Max),
+        _ => return BlendState::ALPHA_BLENDING,
+    };
+    BlendState { color, alpha: keep }
+}
+
+/// What picks a 2D shape's pipeline: its GPU blend.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ShapeMaterialKey {
+    pub blend: ShapeBlend,
+}
+
+impl From<&ShapeMaterial> for ShapeMaterialKey {
+    fn from(material: &ShapeMaterial) -> Self {
+        Self { blend: material.blend }
+    }
+}
+
 #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
+#[bind_group_data(ShapeMaterialKey)]
 pub struct ShapeMaterial {
     #[uniform(0)]
     pub params: ShapeParams,
@@ -230,11 +280,30 @@ pub struct ShapeMaterial {
     #[texture(5)]
     #[sampler(6)]
     pub backdrop: Option<Handle<Image>>,
+    /// The GPU blend, from [`hardware_blend`].
+    pub blend: ShapeBlend,
 }
 
 impl Material2d for ShapeMaterial {
     fn fragment_shader() -> ShaderRef {
         SHADER.into()
+    }
+
+    fn specialize(
+        _pipeline: &Material2dPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        _layout: &bevy::mesh::MeshVertexBufferLayoutRef,
+        key: Material2dKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        if key.bind_group_data.blend != ShapeBlend::Normal {
+            let state = blend_state(key.bind_group_data.blend);
+            if let Some(fragment) = descriptor.fragment.as_mut() {
+                for target in fragment.targets.iter_mut().flatten() {
+                    target.blend = Some(state);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Always blended, never the opaque phase. Only the transparent 2D phase is
@@ -304,6 +373,8 @@ mod three {
         pub fn new(flat: ShapeMaterial, sort_bias: f32, lit: bool) -> Self {
             let ShapeMaterial { mut params, outline, clip_outline, texture, .. } = flat;
             params.backdrop = Vec4::ZERO;
+            // Drawn normally in 3D (see `ShapeBlend`).
+            params.blend = Vec4::ZERO;
             Self { params, outline, clip_outline, texture, backdrop: None, sort_bias, lit }
         }
     }
@@ -447,6 +518,28 @@ mod tests {
         let p = ShapeParams::of(&s);
         assert_eq!(p.settings.y as usize, MAX_SHADOWS);
         assert_eq!(p.shadow_geometry[1].z, 30.0);
+    }
+
+    #[test]
+    fn blend_modes_are_numbered_as_the_shader_reads_them() {
+        let shader = include_str!("shape2d.wesl");
+        for mode in ShapeBlend::ALL.into_iter().skip(1) {
+            let name = format!("const BLEND_{}: u32 = {}u;", mode.label().to_uppercase(), mode.index());
+            assert!(shader.contains(&name), "the shader has no `{name}`");
+        }
+    }
+
+    #[test]
+    fn a_blend_goes_to_the_gpu_unless_the_shader_mixes_it() {
+        assert_eq!(hardware_blend(ShapeBlend::Multiply, false), ShapeBlend::Multiply);
+        // Mixed with the backdrop in the shader, then laid down normally.
+        assert_eq!(hardware_blend(ShapeBlend::Multiply, true), ShapeBlend::Normal);
+        // The GPU cannot do overlay without reading the colour behind.
+        assert_eq!(hardware_blend(ShapeBlend::Overlay, false), ShapeBlend::Normal);
+        // Coverage is kept for every mode but Normal.
+        let multiply = blend_state(ShapeBlend::Multiply);
+        assert_eq!((multiply.color.src_factor, multiply.alpha.dst_factor), (BlendFactor::Dst, BlendFactor::One));
+        assert_eq!(blend_state(ShapeBlend::Normal), BlendState::ALPHA_BLENDING);
     }
 
     #[test]

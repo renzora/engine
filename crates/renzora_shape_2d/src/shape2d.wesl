@@ -56,6 +56,32 @@ import bevy_render::color_operations::linear_rgb_to_oklab;
 
 const MAX_STOPS: u32 = 8u;
 const MAX_SHADOWS: u32 = 4u;
+
+// `ShapeBlend`, numbered as `ShapeBlend::ALL` lists them.
+const BLEND_ADD: u32 = 1u;
+const BLEND_MULTIPLY: u32 = 2u;
+const BLEND_SCREEN: u32 = 3u;
+const BLEND_DARKEN: u32 = 4u;
+const BLEND_LIGHTEN: u32 = 5u;
+const BLEND_OVERLAY: u32 = 6u;
+const BLEND_DIFFERENCE: u32 = 7u;
+
+// `own` mixed with `behind` by `mode`, both straight colour, before coverage.
+fn blend_with(behind: vec3<f32>, own: vec3<f32>, mode: u32) -> vec3<f32> {
+    let b = clamp(behind, vec3<f32>(0.0), vec3<f32>(1.0));
+    switch mode {
+        case BLEND_ADD: { return behind + own; }
+        case BLEND_MULTIPLY: { return behind * own; }
+        case BLEND_SCREEN: { return b + own - b * own; }
+        case BLEND_DARKEN: { return min(behind, own); }
+        case BLEND_LIGHTEN: { return max(behind, own); }
+        case BLEND_OVERLAY: {
+            return select(1.0 - 2.0 * (1.0 - b) * (1.0 - own), 2.0 * b * own, b < vec3<f32>(0.5));
+        }
+        case BLEND_DIFFERENCE: { return abs(behind - own); }
+        default: { return own; }
+    }
+}
 const TAU: f32 = 6.283185307179586;
 
 struct Gradient {
@@ -74,6 +100,7 @@ struct ShapeParams {
     settings: vec4<f32>,
     stroke_band: vec4<f32>,
     stroke_dash: vec4<f32>,
+    blend: vec4<f32>,
     clip: vec4<f32>,
     clip_round: vec4<f32>,
     colour_filter: vec4<f32>,
@@ -106,12 +133,16 @@ struct ShapeOutline {
 @group(constants::MATERIAL_BIND_GROUP) @binding(6) var backdrop_sampler: sampler;
 
 // What is behind `screen` (0 to 1 across the viewport), blurred by about
-// `blur` pixels. Mip 0 is half the viewport's size, and each mip's filter
-// spreads a pixel over about its own texel, so a blur of `b` pixels is mip
-// log2(b) - 1. A tent over the mip's texels smooths its blockiness away.
+// `blur` pixels. Mip 0 is the viewport's own picture, and each mip after it
+// halves and spreads a pixel over about its own texel, so a blur of `b` pixels
+// is mip log2(b). A tent over the mip's texels smooths its blockiness away.
+// No blur (a blend mode against the game) is the picture as it is.
 fn backdrop_at(screen: vec2<f32>, blur: f32) -> vec3<f32> {
+    if blur < 1.0 {
+        return textureSampleLevel(backdrop_texture, backdrop_sampler, screen, 0.0).rgb;
+    }
     let levels = f32(textureNumLevels(backdrop_texture));
-    let lod = clamp(log2(max(blur, 1.0)) - 1.0, 0.0, levels - 1.0);
+    let lod = clamp(log2(blur), 0.0, levels - 1.0);
     let texel = exp2(lod) / vec2<f32>(textureDimensions(backdrop_texture, 0));
     var sum = vec3<f32>(0.0);
     for (var y = -1; y <= 1; y++) {
@@ -537,7 +568,12 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         var behind = backdrop_at(screen, params.backdrop.y);
         let luma = dot(behind, vec3<f32>(0.2126, 0.7152, 0.0722));
         behind = max(mix(vec3<f32>(luma), behind, params.backdrop.z) * params.backdrop.w, vec3<f32>(0.0));
-        fill_premultiplied = vec4<f32>(fill_premultiplied.rgb + behind * (1.0 - fill_premultiplied.a), 1.0);
+        // The fill mixed with what is behind by its blend mode, then laid
+        // over it by its coverage: Normal is the fill over the backdrop.
+        let a = fill_premultiplied.a;
+        let own = fill_premultiplied.rgb / max(a, 1e-5);
+        let mixed = blend_with(behind, own, u32(params.blend.y + 0.5));
+        fill_premultiplied = vec4<f32>(behind * (1.0 - a) + mixed * a, 1.0);
     }
 
     // `color` is straight, what a blended shape draws; `light` is the same
@@ -629,11 +665,22 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color = vec4<f32>(light, color.a);
     }
 
+    // What the GPU's blend for the shape's mode expects (see `blend_state`):
+    // the colour premultiplied for those that add it, and faded to white or
+    // black by coverage for those that take the darker or the lighter, so a
+    // smoothed edge fades out of the blend rather than cutting it.
+    // Shaped after the conversions below, which expect straight colour.
 @if(TONEMAP_IN_SHADER)
     color = tonemapping::tone_mapping(color, view.color_grading);
 @if(SRGB_OUTPUT)
     color = vec4(linear_to_srgb(color.rgb), color.a);
 @if(OKLAB_OUTPUT)
     color = vec4(linear_rgb_to_oklab(color.rgb), color.a);
+    let gpu_blend = u32(params.blend.x + 0.5);
+    if gpu_blend == BLEND_ADD || gpu_blend == BLEND_SCREEN || gpu_blend == BLEND_LIGHTEN {
+        color = vec4<f32>(color.rgb * color.a, color.a);
+    } else if gpu_blend == BLEND_MULTIPLY || gpu_blend == BLEND_DARKEN {
+        color = vec4<f32>(mix(vec3<f32>(1.0), color.rgb, color.a), color.a);
+    }
     return color;
 }

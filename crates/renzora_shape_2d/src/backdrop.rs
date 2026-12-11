@@ -9,15 +9,17 @@
 //! tonemapped and post-processed. That is the picture the window shows,
 //! before the final copy onto it.
 //!
-//! The blur is a chain of halvings, each through a 13-tap filter
-//! (`backdrop.wesl`), into the mips of one image: mip 0 half the camera's
-//! size, each mip after it half again and a wider blur. A shape samples the
-//! mip its blur asks for, so shapes with different blurs share one chain, and
-//! the chain costs about a third of a full-size copy however wide the blur.
+//! Mip 0 is a plain copy, the camera's own size: what a shape with a blend mode
+//! against the game (`mix_blend_mode="multiply game"`) reads, sharp. The blur
+//! is a chain of halvings below it, each through a 13-tap filter
+//! (`backdrop.wesl`): mip 1 half the camera's size, each mip after it half
+//! again and a wider blur. A shape samples the mip its blur asks for, so shapes
+//! with different blurs share one chain, and the halvings cost about a third
+//! of the copy however wide the blur.
 //!
 //! The capture runs on the capturing camera before its main pass, and only on
 //! a camera that has a [`BackdropCapture`]: game UI gives one to a draw
-//! camera only while one of its shapes is glass.
+//! camera only while one of its shapes reads a backdrop.
 
 use bevy::core_pipeline::schedule::{Core2d, Core2dSystems};
 use bevy::core_pipeline::FullscreenShader;
@@ -42,9 +44,10 @@ use renzora_ui_api::shape::{BackdropCapture, ShapeBackdrop};
 
 const SHADER: &str = "embedded://renzora_shape_2d/backdrop.wesl";
 
-/// How many halvings the chain holds at most: mip 6 is a 128th of the
-/// camera's size, a blur of about 128 pixels, wider than any glass wants.
-const MAX_LEVELS: u32 = 7;
+/// How many mips the chain holds at most: the copy, then halvings to mip 7, a
+/// 128th of the camera's size, a blur of about 128 pixels, wider than any
+/// glass wants.
+const MAX_LEVELS: u32 = 8;
 
 /// The blurred copy is kept in a float format, so a source drawn in HDR loses
 /// nothing and the chain's averaging does not band.
@@ -75,7 +78,7 @@ fn schedule_main(app: &mut App) {
 /// How big the chain is for a camera `viewport` physical pixels across, and
 /// how many mips it has.
 pub fn chain_size(viewport: UVec2) -> (UVec2, u32) {
-    let size = (viewport / 2).max(UVec2::ONE);
+    let size = viewport.max(UVec2::ONE);
     let levels = (32 - size.min_element().leading_zeros()).clamp(1, MAX_LEVELS);
     (size, levels)
 }
@@ -154,6 +157,9 @@ fn extract_captures(mut commands: Commands, cameras: Extract<Query<(RenderEntity
 struct BackdropPipeline {
     layout: BindGroupLayoutDescriptor,
     sampler: Sampler,
+    /// Mip 0: the source as it is.
+    copy: CachedRenderPipelineId,
+    /// Every mip after: a filtered halving of the one before.
     pipeline: CachedRenderPipelineId,
 }
 
@@ -178,18 +184,22 @@ fn init_pipeline(
         ..default()
     });
     let shader: Handle<Shader> = assets.load(SHADER);
-    let pipeline = cache.queue_render_pipeline(RenderPipelineDescriptor {
-        label: Some("ui_backdrop".into()),
-        layout: vec![layout.clone()],
-        vertex: fullscreen.to_vertex_state(),
-        fragment: Some(FragmentState {
-            shader,
-            targets: vec![Some(ColorTargetState { format: FORMAT, blend: None, write_mask: ColorWrites::ALL })],
+    let step = |entry: &'static str| {
+        cache.queue_render_pipeline(RenderPipelineDescriptor {
+            label: Some("ui_backdrop".into()),
+            layout: vec![layout.clone()],
+            vertex: fullscreen.to_vertex_state(),
+            fragment: Some(FragmentState {
+                shader: shader.clone(),
+                entry_point: Some(entry.into()),
+                targets: vec![Some(ColorTargetState { format: FORMAT, blend: None, write_mask: ColorWrites::ALL })],
+                ..default()
+            }),
             ..default()
-        }),
-        ..default()
-    });
-    commands.insert_resource(BackdropPipeline { layout, sampler, pipeline });
+        })
+    };
+    let (copy, pipeline) = (step("copy"), step("fragment"));
+    commands.insert_resource(BackdropPipeline { layout, sampler, copy, pipeline });
 }
 
 /// Build the chain from the source's picture, before this camera draws.
@@ -203,7 +213,11 @@ fn capture(
 ) {
     let capture = view.into_inner();
     let Some(backdrop) = backdrop else { return };
-    let Some(pipeline) = cache.get_render_pipeline(backdrop.pipeline) else { return };
+    let (Some(copy), Some(halve)) =
+        (cache.get_render_pipeline(backdrop.copy), cache.get_render_pipeline(backdrop.pipeline))
+    else {
+        return;
+    };
     let Some(chain) = images.get(capture.image) else { return };
     // A source that drew nothing this frame (switched off, or gone) has no
     // picture: the glass keeps the last one.
@@ -234,7 +248,7 @@ fn capture(
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(pipeline);
+            pass.set_pipeline(if level == 0 { copy } else { halve });
             pass.set_bind_group(0, &bind_group, &[]);
             pass.draw(0..3, 0..1);
         }
@@ -270,10 +284,10 @@ mod tests {
     }
 
     #[test]
-    fn the_chain_is_half_the_camera_and_stops_before_a_mip_would_vanish() {
-        assert_eq!(chain_size(UVec2::new(1920, 1080)), (UVec2::new(960, 540), MAX_LEVELS));
-        // 40 x 30 halves to 20 x 15: 15, 7, 3, 1 is four mips.
-        assert_eq!(chain_size(UVec2::new(40, 30)), (UVec2::new(20, 15), 4));
+    fn the_chain_is_the_cameras_size_and_stops_before_a_mip_would_vanish() {
+        assert_eq!(chain_size(UVec2::new(1920, 1080)), (UVec2::new(1920, 1080), MAX_LEVELS));
+        // 40 x 30: 30, 15, 7, 3, 1 is five mips.
+        assert_eq!(chain_size(UVec2::new(40, 30)), (UVec2::new(40, 30), 5));
         assert_eq!(chain_size(UVec2::ZERO), (UVec2::ONE, 1));
     }
 }

@@ -1,9 +1,9 @@
-// One step of a frosted-glass backdrop (`backdrop.rs`): the input halved, with
-// a 13-tap filter that weighs a 4x4 block of input pixels and its overlapping
-// neighbours. Run once from the camera's source picture into the first mip,
-// then from each mip into the next, it builds a chain in which every mip is a
-// wider blur than the last, without the shimmer a plain 2x2 average leaves
-// on moving edges.
+// The steps of a backdrop (`backdrop.rs`). `copy` puts the camera's source
+// picture into the first mip as it is, for a blend mode to read sharp.
+// `fragment` is one halving, with a 13-tap filter that weighs a 4x4 block of
+// input pixels and its overlapping neighbours; run from each mip into the
+// next, it builds a chain in which every mip is a wider blur than the last,
+// without the shimmer a plain 2x2 average leaves on moving edges.
 
 import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 
@@ -12,6 +12,11 @@ import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput;
 
 fn tap(uv: vec2<f32>) -> vec3<f32> {
     return textureSampleLevel(input_texture, input_sampler, uv, 0.0).rgb;
+}
+
+@fragment
+fn copy(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    return vec4<f32>(tap(in.uv), 1.0);
 }
 
 @fragment

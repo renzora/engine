@@ -8,7 +8,9 @@
 use bevy::prelude::*;
 use renzora_editor_api::{FieldDef, FieldType, FieldValue, InspectorEntry};
 use renzora_physics_api::physics::{CollisionShapeData, CollisionShapeType};
-use renzora_shape_2d::{GradientKind, PointMode, Shape2d, Shape2dKind, ShapeOutlineOnly, ShapePointsEditing, StrokeAlign};
+use renzora_shape_2d::{
+    GradientKind, PointMode, Shape2d, Shape2dKind, ShapeBlend, ShapeOutlineOnly, ShapePointsEditing, StrokeAlign,
+};
 
 use crate::edit::ShapePointSelection;
 
@@ -144,6 +146,11 @@ macro_rules! toggle {
 
 const GRADIENTS: &[&str] = &["None", "Linear", "Radial", "Conic"];
 const ALIGNS: &[&str] = &["Inside", "Center", "Outside"];
+
+/// `ShapeBlend::label` for each mode. Overlay and Difference need a backdrop
+/// and draw normally without one (see `ShapeBlend`); listed all the same, so
+/// a mode set from a script shows as what it is.
+const BLENDS: &[&str] = &["Normal", "Add", "Multiply", "Screen", "Darken", "Lighten", "Overlay", "Difference"];
 
 fn gradient_label(kind: GradientKind) -> &'static str {
     match kind {
@@ -536,6 +543,16 @@ pub(crate) fn entry() -> InspectorEntry {
                 },
             },
             float!(paint "Opacity", 0.01, 0.0, 1.0, |s| true, s.opacity, |s, v| s.opacity = v.clamp(0.0, 1.0)),
+            FieldDef {
+                name: "Blend",
+                field_type: FieldType::Enum { options: BLENDS },
+                get_fn: |world, entity| painted(world, entity).map(|s| FieldValue::Enum(s.blend.label().into())),
+                set_fn: |world, entity, val| {
+                    if let (FieldValue::Enum(label), Some(mut s)) = (val, world.get_mut::<Shape2d>(entity)) {
+                        s.blend = ShapeBlend::parse(&label).unwrap_or_default();
+                    }
+                },
+            },
             FieldDef {
                 name: "Texture",
                 field_type: FieldType::Asset {

@@ -201,6 +201,90 @@ impl Default for ShapeShadow {
     }
 }
 
+/// How a shape mixes with what is under it, CSS's `mix-blend-mode`.
+///
+/// With nothing to read behind it, a shape is blended by the GPU into what has
+/// been drawn already: the 2D scene, or the UI drawn before it in its canvas.
+/// That does all but [`ShapeBlend::Overlay`] and [`ShapeBlend::Difference`],
+/// which need the colour behind as a value and are drawn normally then. With a
+/// [`crate::shape::ShapeBackdrop`] the shader mixes the shape with that picture
+/// instead, and every mode works. A shape in 3D is always drawn normally.
+#[derive(Reflect, Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[reflect(Default, Serialize, Deserialize)]
+#[type_path = "renzora_shape_2d::style"]
+pub enum ShapeBlend {
+    #[default]
+    Normal,
+    /// Light added: glows, sparks, light shafts.
+    Add,
+    /// Darkens by the shape's colour: shading, stains, a vignette.
+    Multiply,
+    /// Lightens by the shape's colour, never past white.
+    Screen,
+    /// The darker of the two, colour by colour.
+    Darken,
+    /// The lighter of the two, colour by colour.
+    Lighten,
+    /// Multiply in the darks and screen in the lights: contrast, texture.
+    Overlay,
+    /// How far apart the two are: an inverting effect.
+    Difference,
+}
+
+impl ShapeBlend {
+    /// Every mode, in the order the shader numbers them.
+    pub const ALL: [Self; 8] = [
+        Self::Normal,
+        Self::Add,
+        Self::Multiply,
+        Self::Screen,
+        Self::Darken,
+        Self::Lighten,
+        Self::Overlay,
+        Self::Difference,
+    ];
+
+    /// Its number in the shader.
+    pub fn index(self) -> u32 {
+        Self::ALL.iter().position(|m| *m == self).unwrap_or(0) as u32
+    }
+
+    /// Whether the GPU's blending can draw it without reading the colour
+    /// behind.
+    pub fn by_hardware(self) -> bool {
+        !matches!(self, Self::Overlay | Self::Difference)
+    }
+
+    /// CSS's name for it (`"multiply"`, `"plus-lighter"` for add), or this
+    /// engine's (`"add"`).
+    pub fn parse(name: &str) -> Option<Self> {
+        Some(match name.trim().to_ascii_lowercase().as_str() {
+            "normal" => Self::Normal,
+            "add" | "plus-lighter" | "plus_lighter" | "additive" => Self::Add,
+            "multiply" => Self::Multiply,
+            "screen" => Self::Screen,
+            "darken" => Self::Darken,
+            "lighten" => Self::Lighten,
+            "overlay" => Self::Overlay,
+            "difference" => Self::Difference,
+            _ => return None,
+        })
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Normal => "Normal",
+            Self::Add => "Add",
+            Self::Multiply => "Multiply",
+            Self::Screen => "Screen",
+            Self::Darken => "Darken",
+            Self::Lighten => "Lighten",
+            Self::Overlay => "Overlay",
+            Self::Difference => "Difference",
+        }
+    }
+}
+
 /// The most shadows a shape draws: its own plus this many less one from
 /// [`crate::Shape2d::more_shadows`].
 pub const MAX_SHADOWS: usize = 4;

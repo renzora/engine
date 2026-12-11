@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 14:40
+- feat(ui): `mix_blend_mode` in game UI blends a box with the UI under it, or with the game picture under it when it ends in `game`
+- feat(shapes): Shape 2D has a Blend mode (add, multiply, screen, darken, lighten, overlay, difference)
+
 ## 2026-12-11 13:08
 - feat(ui): `border_style="dashed"` and `"dotted"` in game UI, and dashed or dotted strokes on Shape 2D
 
