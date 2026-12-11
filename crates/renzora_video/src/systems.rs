@@ -58,11 +58,11 @@ fn start_players(
         if playing.is_some_and(|p| p.path == player.path && p.looping == player.looping) {
             continue;
         }
-        // The image outlives any one file, so whatever took its handle keeps
-        // showing the player. Black until the first frame.
+        // Clear until the first frame, so a UI box shows its own background
+        // while the file opens, or for good when it cannot be played.
         let image = match frame {
             Some(f) => f.image.clone(),
-            None => images.add(frame_image(UVec2::ONE, vec![0, 0, 0, 255])),
+            None => images.add(frame_image(UVec2::ONE, vec![0, 0, 0, 0])),
         };
         let mut ec = commands.entity(entity);
         let mut fresh = VideoFrame { image, ..default() };
@@ -96,15 +96,18 @@ fn advance_players(
         let Ok(mut decoder) = playing.decoder.lock() else { continue };
         let step = decoder.advance(seconds);
         if let Some(Frame { time, size, bgra }) = step.frame {
-            // The same size is written in place; a new one (the first frame,
-            // another file) is a new image under the same handle.
+            // The same size is written in place, into the same GPU texture.
+            // A new size (the first frame, another file) is a new image with
+            // a new handle: a material binds the texture it found when it was
+            // made, so an image replaced under the same handle kept drawing
+            // the clear placeholder. A new handle is a change it rebuilds for.
             let in_place = frame.size == size && images.contains(frame.image.id());
             if in_place {
                 if let Some(mut image) = images.get_mut(frame.image.id()) {
                     image.data = Some(bgra);
                 }
             } else {
-                let _ = images.insert(frame.image.id(), frame_image(size, bgra));
+                frame.image = images.add(frame_image(size, bgra));
             }
             frame.size = size;
             frame.time = time;
@@ -120,8 +123,8 @@ fn advance_players(
 }
 
 /// A sprite on the player's entity shows the video. Checked each frame, not
-/// on a change: the frame's handle never changes, but a sprite added after
-/// it must still be pointed at it.
+/// on a change: the frame changes every frame a video plays, and a sprite
+/// added to a paused one must still be pointed at it.
 fn show_on_sprites(mut sprites: Query<(&VideoFrame, &mut Sprite)>) {
     for (frame, mut sprite) in &mut sprites {
         if sprite.image != frame.image {
@@ -213,6 +216,40 @@ mod tests {
         app.world_mut().entity_mut(e).remove::<VideoPlayer>();
         app.update();
         assert!(app.world().get::<VideoFrame>(e).is_none());
+    }
+
+    #[test]
+    fn a_new_size_is_a_new_handle_and_the_same_size_is_written_in_place() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Image>()
+            .add_plugins(crate::VideoPlugin);
+        let (send, queue) = std::sync::mpsc::sync_channel(8);
+        let frame = |time: f64, size: u32, value: u8| {
+            crate::decode::Decoded::Frame(Frame {
+                time,
+                size: UVec2::splat(size),
+                bgra: vec![value; (size * size * 4) as usize],
+            })
+        };
+        let playing = Playing { decoder: Mutex::new(Decoder::from_queue(queue)), path: "a.mp4".into(), looping: true };
+        let placeholder = app.world_mut().resource_mut::<Assets<Image>>().add(frame_image(UVec2::ONE, vec![0; 4]));
+        let e = app
+            .world_mut()
+            .spawn((VideoPlayer::new("a.mp4"), VideoFrame { image: placeholder.clone(), ..default() }, playing))
+            .id();
+        send.send(frame(0.0, 2, 10)).unwrap();
+        app.update();
+        let first = app.world().get::<VideoFrame>(e).unwrap().image.clone();
+        assert_ne!(first, placeholder, "a material bound to the placeholder must see a new handle");
+        // Paused, so the next frame is due as soon as it is there.
+        app.world_mut().get_mut::<VideoPlayer>(e).unwrap().playing = false;
+        send.send(frame(0.0, 2, 20)).unwrap();
+        app.update();
+        let second = app.world().get::<VideoFrame>(e).unwrap().image.clone();
+        assert_eq!(first, second, "the same size keeps its handle");
+        let data = app.world().resource::<Assets<Image>>().get(second.id()).unwrap().data.clone().unwrap();
+        assert_eq!(data[0], 20, "written in place");
     }
 
     #[test]

@@ -7,9 +7,12 @@
 //! image: a Shape 2D or a sprite on the same entity shows it on its own, and a
 //! game UI box with a `video` attribute is filled with it.
 //!
-//! The image is one handle for the life of the player, written in place each
-//! time a new frame is due, so a material or a UI box that took the handle
-//! once keeps showing the video without being told about each frame.
+//! The image is written in place each time a new frame is due, so a material
+//! or a UI box holding its handle keeps showing the video without being told
+//! about each frame. The handle changes only when the picture's size does
+//! (the first frame, or another file): a GPU texture cannot change size, and
+//! a material made against the old one would keep drawing it. Whatever shows
+//! the video follows `VideoFrame::image`.
 
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -50,8 +53,8 @@ impl VideoPlayer {
 /// video plugin. Not saved: a loaded scene gets a fresh one.
 #[derive(Component, Clone, Debug, Default)]
 pub struct VideoFrame {
-    /// The current frame. The same handle for the player's whole life (a new
-    /// file plays into it too), sRGB, its size the video's.
+    /// The current frame, sRGB, its size the video's. Clear until the first
+    /// frame. A new handle whenever the size changes; the same one otherwise.
     pub image: Handle<Image>,
     /// The video's size in pixels; zero until the first frame is decoded.
     pub size: UVec2,

@@ -13,7 +13,7 @@ What shows the video:
 - **A sprite** on the same entity shows it, at the video's size unless the sprite has a custom size.
 - **A Shape 2D** on the same entity is filled with it, as its texture: set the shape's Texture Size to the shape's size for one picture across it.
 - **A UI `<video>`** in markup is a box that plays its `src`. See [Game UI](/docs/r1-alpha8/gameplay/game-ui).
-- **Anything else** (a material, your own UI) takes `VideoFrame::image`. The handle is the same for the player's whole life and is written in place, so take it once.
+- **Anything else** (a material, your own UI) takes `VideoFrame::image`. Each new frame is written into the same image, but the handle changes when the picture's size does (at the first frame, and when another file starts), so follow it rather than taking it once.
 
 ## Supported platforms and formats
 
@@ -29,7 +29,7 @@ The picture only: a video's sound is not played yet. In an exported game a video
 | Name | Kind | What it is |
 |---|---|---|
 | `renzora::video::VideoPlayer` | component, saved | `path` (relative to the project), `playing`, `looping`, `speed`. Defaults: playing, looping, speed 1 |
-| `renzora::video::VideoFrame` | component, not saved | Added by the engine: `image` (the current frame, sRGB), `size` (pixels, zero until the first frame), `time` (seconds into the video, counting on across loops), `ended` (a video that does not loop has finished), `error` (why it cannot play) |
+| `renzora::video::VideoFrame` | component, not saved | Added by the engine: `image` (the current frame, sRGB, clear until the first frame), `size` (pixels, zero until the first frame), `time` (seconds into the video, counting on across loops), `ended` (a video that does not loop has finished), `error` (why it cannot play) |
 | `VideoPlayer::new(path)` | fn | A player for `path`, playing and looping |
 | `VideoFrame::ready()` | fn | Whether the first frame has been decoded |
 | `VideoFrame::aspect()` | fn | Width over height, once ready |
