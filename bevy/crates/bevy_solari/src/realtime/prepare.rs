@@ -333,7 +333,7 @@ pub fn prepare_solari_lighting_resources(
         Option<&MainPassResolutionOverride>,
         Has<super::debug::SolariDebug>,
         Has<Dlss<DlssRayReconstructionFeature>>,
-        Has<ViewDlssRayReconstructionTextures>,
+        Option<&ViewDlssRayReconstructionTextures>,
     )>,
     render_device: Res<RenderDevice>,
     render_queue: Res<RenderQueue>,
@@ -355,7 +355,7 @@ pub fn prepare_solari_lighting_resources(
             resolution_override,
             has_debug,
             has_dlss_rr,
-            has_dlss_rr_textures,
+            dlss_rr_textures,
         ) = query_item;
         // RENZORA PATCH: the built-in denoiser steps aside while DLSS Ray
         // Reconstruction denoises (see the node), and must start over when it
@@ -368,6 +368,9 @@ pub fn prepare_solari_lighting_resources(
         if let Some(MainPassResolutionOverride(resolution_override)) = resolution_override {
             view_size = *resolution_override;
         }
+
+        #[cfg(all(feature = "dlss", not(feature = "force_disable_dlss")))]
+        sync_dlss_rr_textures(&mut commands, &render_device, entity, view_size, has_dlss_rr, dlss_rr_textures);
 
         // RENZORA PATCH: the lighting grid. Coarser than the view only where
         // the built-in denoiser runs, since its composite is what brings the
@@ -398,16 +401,6 @@ pub fn prepare_solari_lighting_resources(
                 denoiser_active,
                 uniforms.reset != 0,
                 grid,
-            );
-            #[cfg(all(feature = "dlss", not(feature = "force_disable_dlss")))]
-            sync_dlss_rr_textures(
-                &mut commands,
-                &render_device,
-                entity,
-                view_size,
-                has_dlss_rr,
-                has_dlss_rr_textures,
-                false,
             );
             continue;
         }
@@ -484,31 +477,17 @@ pub fn prepare_solari_lighting_resources(
                 mapped_at_creation: false,
             }),
         });
-
-        #[cfg(all(feature = "dlss", not(feature = "force_disable_dlss")))]
-        sync_dlss_rr_textures(
-            &mut commands,
-            &render_device,
-            entity,
-            view_size,
-            has_dlss_rr,
-            has_dlss_rr_textures,
-            true,
-        );
     }
 }
 
 /// RENZORA PATCH: give a view DLSS Ray Reconstruction's guide textures exactly
-/// while it has DLSS RR, every frame rather than only when the view's other
-/// resources are rebuilt.
+/// while it has DLSS RR, at the view's current size.
 ///
-/// Upstream made them only alongside the rest, which are rebuilt only when the
-/// view changes size, and never took them away. Switching DLSS off at an
-/// unchanged size (DLAA renders at full size, so always) left them on the view,
-/// and the node reads their presence as "DLSS is denoising": the built-in
-/// denoiser stood aside, DLSS no longer ran, and the raw image reached the
-/// screen. Switching DLSS on later at an unchanged size never made them, so DLSS
-/// had nothing to read.
+/// Upstream (bevyengine/bevy#26639) now makes them every frame they are wanted
+/// at a new size, but still never takes them away. Switching DLSS off left
+/// them on the view, and the node reads their presence as "DLSS is
+/// denoising": the built-in denoiser stood aside, DLSS no longer ran, and the
+/// raw image reached the screen.
 #[cfg(all(feature = "dlss", not(feature = "force_disable_dlss")))]
 fn sync_dlss_rr_textures(
     commands: &mut Commands,
@@ -516,105 +495,53 @@ fn sync_dlss_rr_textures(
     entity: Entity,
     view_size: UVec2,
     wanted: bool,
-    present: bool,
-    resized: bool,
+    current: Option<&ViewDlssRayReconstructionTextures>,
 ) {
     if !wanted {
-        if present {
+        if current.is_some() {
             commands.entity(entity).remove::<ViewDlssRayReconstructionTextures>();
         }
         return;
     }
-    if present && !resized {
-        return;
+    if !current.is_some_and(|t| t.depth.texture.size() == view_size.to_extents()) {
+        commands.entity(entity).insert(create_dlss_rr_textures(render_device, view_size));
     }
-    {
-            let diffuse_albedo = render_device.create_texture(&TextureDescriptor {
-                label: Some("solari_lighting_diffuse_albedo"),
-                size: view_size.to_extents(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format: TextureFormat::Rgba8Unorm,
-                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
-                view_formats: &[],
-            });
-            let diffuse_albedo_view = diffuse_albedo.create_view(&TextureViewDescriptor::default());
+}
 
-            let specular_albedo = render_device.create_texture(&TextureDescriptor {
-                label: Some("solari_lighting_specular_albedo"),
-                size: view_size.to_extents(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format: TextureFormat::Rgba8Unorm,
-                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
-                view_formats: &[],
-            });
-            let specular_albedo_view =
-                specular_albedo.create_view(&TextureViewDescriptor::default());
+#[cfg(all(feature = "dlss", not(feature = "force_disable_dlss")))]
+fn create_dlss_rr_textures(
+    render_device: &RenderDevice,
+    view_size: UVec2,
+) -> ViewDlssRayReconstructionTextures {
+    let texture = |label, format| {
+        let texture = render_device.create_texture(&TextureDescriptor {
+            label: Some(label),
+            size: view_size.to_extents(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: TextureDimension::D2,
+            format,
+            usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
+            view_formats: &[],
+        });
+        let default_view = texture.create_view(&TextureViewDescriptor::default());
+        CachedTexture {
+            texture,
+            default_view,
+        }
+    };
 
-            let normal_roughness = render_device.create_texture(&TextureDescriptor {
-                label: Some("solari_lighting_normal_roughness"),
-                size: view_size.to_extents(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format: TextureFormat::Rgba16Float,
-                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
-                view_formats: &[],
-            });
-            let normal_roughness_view =
-                normal_roughness.create_view(&TextureViewDescriptor::default());
-
-            let dlss_rr_depth = render_device.create_texture(&TextureDescriptor {
-                label: Some("solari_lighting_dlss_rr_depth"),
-                size: view_size.to_extents(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format: TextureFormat::R32Float,
-                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
-                view_formats: &[],
-            });
-            let dlss_rr_depth_view = dlss_rr_depth.create_view(&TextureViewDescriptor::default());
-
-            let specular_motion_vectors = render_device.create_texture(&TextureDescriptor {
-                label: Some("solari_lighting_specular_motion_vectors"),
-                size: view_size.to_extents(),
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: TextureDimension::D2,
-                format: TextureFormat::Rg16Float,
-                usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
-                view_formats: &[],
-            });
-            let specular_motion_vectors_view =
-                specular_motion_vectors.create_view(&TextureViewDescriptor::default());
-
-            commands
-                .entity(entity)
-                .insert(ViewDlssRayReconstructionTextures {
-                    diffuse_albedo: CachedTexture {
-                        texture: diffuse_albedo,
-                        default_view: diffuse_albedo_view,
-                    },
-                    specular_albedo: CachedTexture {
-                        texture: specular_albedo,
-                        default_view: specular_albedo_view,
-                    },
-                    normal_roughness: CachedTexture {
-                        texture: normal_roughness,
-                        default_view: normal_roughness_view,
-                    },
-                    depth: CachedTexture {
-                        texture: dlss_rr_depth,
-                        default_view: dlss_rr_depth_view,
-                    },
-                    specular_motion_vectors: CachedTexture {
-                        texture: specular_motion_vectors,
-                        default_view: specular_motion_vectors_view,
-                    },
-                });
+    ViewDlssRayReconstructionTextures {
+        diffuse_albedo: texture("solari_lighting_diffuse_albedo", TextureFormat::Rgba8Unorm),
+        specular_albedo: texture("solari_lighting_specular_albedo", TextureFormat::Rgba8Unorm),
+        normal_roughness: texture(
+            "solari_lighting_normal_roughness",
+            TextureFormat::Rgba16Float,
+        ),
+        depth: texture("solari_lighting_dlss_rr_depth", TextureFormat::R32Float),
+        specular_motion_vectors: texture(
+            "solari_lighting_specular_motion_vectors",
+            TextureFormat::Rg16Float,
+        ),
     }
 }

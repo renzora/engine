@@ -365,7 +365,9 @@ fn reference_trace(@builtin(global_invocation_id) global_id: vec3<u32>) {
                 radiance += throughput * sample_environment_map_light(ray_direction);
                 break;
             }
-            ray_hit = resolve_ray_hit_full(ray, -ray_direction);
+            // The reference trace samples textures at their sharpest mip, as
+            // it did before Solari had mipmaps: a cone width of 0.
+            ray_hit = resolve_ray_hit_full(ray, -ray_direction, 0.0);
             let NdotV = max(dot(ray_hit.world_normal, -ray_direction), 0.0001);
             let p_light = random_emissive_light_pdf(ray_hit, ray.t, NdotV);
             if dot(ray_hit.world_normal, -ray_direction) > 0.0 {

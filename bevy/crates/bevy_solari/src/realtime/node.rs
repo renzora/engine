@@ -8,7 +8,7 @@ use super::{
     },
     SolariLighting,
 };
-use crate::scene::RaytracingSceneBindings;
+use crate::scene::{AtmosphereBindings, RaytracingSceneBindings};
 #[cfg(all(feature = "dlss", not(feature = "force_disable_dlss")))]
 use bevy_anti_alias::dlss::ViewDlssRayReconstructionTextures;
 use bevy_asset::{load_embedded_asset, AssetServer, Handle};
@@ -17,10 +17,7 @@ use bevy_core_pipeline::prepass::{
     MOTION_VECTOR_PREPASS_FORMAT,
 };
 use bevy_ecs::{prelude::*, resource::Resource, system::Commands};
-use bevy_pbr::{
-    resources::{AtmosphereTextures, GpuAtmosphere},
-    LinearSampler,
-};
+use bevy_pbr::resources::{AtmosphereTextures, GpuAtmosphere};
 use bevy_render::{
     diagnostic::RecordDiagnostics as _,
     render_resource::{
@@ -29,14 +26,12 @@ use bevy_render::{
             uniform_buffer, uniform_buffer_sized,
         },
         BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries, BindingResource,
-        Buffer, BufferInitDescriptor, BufferUsages, CachedComputePipelineId, ComputePassDescriptor,
-        ComputePipelineDescriptor, IntoBinding, LoadOp, PipelineCache, RenderPassDescriptor,
-        SamplerBindingType, ShaderStages, ShaderType, StorageTextureAccess, TextureFormat,
-        TextureFormatFeatureFlags, TextureSampleType,
+        CachedComputePipelineId, ComputePassDescriptor, ComputePipelineDescriptor, IntoBinding,
+        LoadOp, PipelineCache, RenderPassDescriptor, SamplerBindingType, ShaderStages,
+        StorageTextureAccess, TextureFormat, TextureFormatFeatureFlags, TextureSampleType,
     },
     renderer::{RenderAdapter, RenderContext, RenderDevice, ViewQuery},
-    texture::FallbackImage,
-    uniform::{ComponentUniforms, DynamicUniformIndex},
+    uniform::DynamicUniformIndex,
     view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms},
 };
 use bevy_shader::{Shader, ShaderDefVal};
@@ -61,8 +56,6 @@ pub struct SolariLightingPipelines {
     no_restir: NoRestirPipelines,
     #[cfg(all(feature = "dlss", not(feature = "force_disable_dlss")))]
     resolve_dlss_rr_textures_pipeline: CachedComputePipelineId,
-    /// Zeroed atmosphere uniform for views without an atmosphere.
-    atmosphere_fallback: Buffer,
     /// RENZORA PATCH: the built-in denoiser.
     denoiser: DenoiserPipelines,
     /// RENZORA PATCH: the diagnostics (debug.wesl).
@@ -189,8 +182,7 @@ pub struct SeeThroughInputs<'w> {
     render_device: Res<'w, RenderDevice>,
     // The lighting layout carries the atmosphere; the see-through passes bind
     // its zeroed fallback, since their shading does not read it.
-    linear_sampler: Res<'w, LinearSampler>,
-    fallback_image: Res<'w, FallbackImage>,
+    atmosphere_bindings: AtmosphereBindings<'w>,
 }
 
 /// RENZORA PATCH: see-through surfaces in front of the sky
@@ -236,8 +228,7 @@ fn dispatch_see_through(
         view_uniforms,
         previous_view_uniforms,
         render_device,
-        linear_sampler,
-        fallback_image,
+        atmosphere_bindings,
     } = inputs
     else {
         return;
@@ -267,6 +258,7 @@ fn dispatch_see_through(
     else {
         return;
     };
+    let atmosphere = atmosphere_bindings.view(None, None);
     let bind_group = lighting_bind_group(
         render_device,
         pipeline_cache,
@@ -275,11 +267,7 @@ fn dispatch_see_through(
         view_target.get_unsampled_color_attachment().view,
         (gbuffer, depth_buffer, motion_vectors),
         (view_uniforms_binding, previous_view_uniforms_binding),
-        (
-            &fallback_image.d2.texture_view,
-            &linear_sampler.0,
-            pipelines.atmosphere_fallback.as_entire_binding(),
-        ),
+        (atmosphere.transmittance_lut, atmosphere.sampler, atmosphere.uniform),
     );
 
     let diagnostics = ctx.diagnostic_recorder();
@@ -310,9 +298,7 @@ pub fn solari_lighting(
     scene_bindings: Res<RaytracingSceneBindings>,
     view_uniforms: Res<ViewUniforms>,
     previous_view_uniforms: Res<PreviousViewUniforms>,
-    atmosphere_uniforms: Option<Res<ComponentUniforms<GpuAtmosphere>>>,
-    linear_sampler: Res<LinearSampler>,
-    fallback_image: Res<FallbackImage>,
+    atmosphere_bindings: AtmosphereBindings,
     render_device: Res<RenderDevice>,
     mut ctx: RenderContext,
 ) {
@@ -434,22 +420,7 @@ pub fn solari_lighting(
         return;
     };
 
-    let (atmosphere_transmittance_lut, atmosphere, atmosphere_offset) = match (
-        atmosphere_textures,
-        atmosphere_uniform_index,
-        atmosphere_uniforms.as_ref().and_then(|u| u.binding()),
-    ) {
-        (Some(textures), Some(uniform_index), Some(atmosphere)) => (
-            &textures.transmittance_lut.default_view,
-            atmosphere,
-            uniform_index.index(),
-        ),
-        _ => (
-            &fallback_image.d2.texture_view,
-            pipelines.atmosphere_fallback.as_entire_binding(),
-            0,
-        ),
-    };
+    let atmosphere = atmosphere_bindings.view(atmosphere_textures, atmosphere_uniform_index);
 
     let reuse_pipelines = match reuse_pipeline_ids {
         Some((temporal_id, spatial_and_shade_id)) => match (
@@ -487,7 +458,7 @@ pub fn solari_lighting(
         view_target_attachment.view,
         (gbuffer, depth_buffer, motion_vectors),
         (view_uniforms_binding.clone(), previous_view_uniforms_binding.clone()),
-        (atmosphere_transmittance_lut, &linear_sampler.0, atmosphere.clone()),
+        (atmosphere.transmittance_lut, atmosphere.sampler, atmosphere.uniform.clone()),
     );
 
     // RENZORA PATCH: the built-in denoiser. It reprojects through last frame's
@@ -534,9 +505,9 @@ pub fn solari_lighting(
                     previous_view_uniforms_binding,
                     s.world_cache.as_entire_binding(),
                     s.constants.as_entire_binding(),
-                    atmosphere_transmittance_lut,
-                    &linear_sampler.0,
-                    atmosphere,
+                    atmosphere.transmittance_lut,
+                    atmosphere.sampler,
+                    atmosphere.uniform,
                     previous_gbuffer,
                     previous_depth_buffer,
                     reservoirs.a.as_entire_binding(),
@@ -628,7 +599,7 @@ pub fn solari_lighting(
         &[
             view_uniform_offset.offset,
             previous_view_uniform_offset.offset,
-            atmosphere_offset,
+            atmosphere.offset,
         ],
     );
 
@@ -682,7 +653,7 @@ pub fn solari_lighting(
             &[
                 view_uniform_offset.offset,
                 previous_view_uniform_offset.offset,
-                atmosphere_offset,
+                atmosphere.offset,
             ],
         );
     }
@@ -738,7 +709,7 @@ pub fn solari_lighting(
             &[
                 view_uniform_offset.offset,
                 previous_view_uniform_offset.offset,
-                atmosphere_offset,
+                atmosphere.offset,
             ],
         );
         pass.set_bind_group(2, None, &[]);
@@ -760,7 +731,7 @@ pub fn solari_lighting(
             &[
                 view_uniform_offset.offset,
                 previous_view_uniform_offset.offset,
-                atmosphere_offset,
+                atmosphere.offset,
             ],
         );
         pass.set_bind_group(2, debug_group, &[]);
@@ -809,7 +780,6 @@ pub fn init_solari_lighting_pipelines(
     scene_bindings: Res<RaytracingSceneBindings>,
     asset_server: Res<AssetServer>,
     render_adapter: Res<RenderAdapter>,
-    render_device: Res<RenderDevice>,
 ) {
     let motion_vectors_storage_read_write = render_adapter
         .get_texture_format_features(MOTION_VECTOR_PREPASS_FORMAT)
@@ -961,12 +931,6 @@ pub fn init_solari_lighting_pipelines(
         })
     };
 
-    let atmosphere_fallback = render_device.create_buffer_with_data(&BufferInitDescriptor {
-        label: Some("solari_lighting_atmosphere_fallback"),
-        contents: &vec![0; GpuAtmosphere::min_size().get() as usize],
-        usage: BufferUsages::UNIFORM,
-    });
-
     commands.insert_resource(SolariLightingPipelines {
         bind_group_layout: bind_group_layout.clone(),
         bind_group_layout_restir: bind_group_layout_restir.clone(),
@@ -1097,7 +1061,6 @@ pub fn init_solari_lighting_pipelines(
             ExtraBindGroup::DlssRrGuideBuffers,
             vec![],
         ),
-        atmosphere_fallback,
         denoiser: init_denoiser_pipelines(&pipeline_cache, &asset_server),
         see_through: [false, true].map(|restir| {
             create_pipeline(

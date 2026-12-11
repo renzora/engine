@@ -81,7 +81,9 @@ fn incoming(origin: vec3<f32>, direction: vec3<f32>, rng: ptr<function, u32>) ->
     if ray.kind == RAY_QUERY_INTERSECTION_NONE {
         return Incoming(sample_environment_map_light(direction), vec3(0.0));
     }
-    let hit = resolve_ray_hit_full(ray, -direction);
+    // A ray cone width of 0 reads textures at their sharpest mip, as every
+    // lookup did before Solari had mipmaps (upstream's world cache does too).
+    let hit = resolve_ray_hit_full(ray, -direction, 0.0);
     // The world cache holds the light arriving at a surface (irradiance), so
     // what leaves it towards us is that times its colour over pi: a diffuse
     // approximation, which is what the cache can say about any surface, and
@@ -307,7 +309,7 @@ struct Layer {
 }
 
 fn shade_layer(front: RayIntersection, direction: vec3<f32>, rng: ptr<function, u32>) -> Layer {
-    let surface = resolve_ray_hit_full(front, -direction);
+    let surface = resolve_ray_hit_full(front, -direction, 0.0);
     let record = materials[material_ids[front.instance_custom_data]];
     var alpha = record.alpha;
     if record.base_color_texture_id != TEXTURE_MAP_NONE {
