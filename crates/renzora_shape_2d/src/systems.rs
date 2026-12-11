@@ -15,7 +15,7 @@ use crate::material::ShapeMaterial3d;
 use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
 use crate::mesh::shape_mesh;
 use crate::{
-    Shape2d, ShapeBuildSet, ShapeClip, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture,
+    Shape2d, ShapeBuildSet, ShapeClip, ShapeClipRadius, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture,
     ShapeTexturePremultiplied, ShapeTextureRegion,
 };
 
@@ -53,9 +53,9 @@ enum MaterialHandle {
     Scene(Handle<ShapeMaterial3d>),
 }
 
-/// The shape's, its texture's, its clip's, its texture region's and its
-/// [`ShapeIn3d`]'s.
-type BuiltFrom = (Tick, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>);
+/// The shape's, its texture's, its clip's, its texture region's, its
+/// [`ShapeIn3d`]'s and its clip's rounding's.
+type BuiltFrom = (Tick, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>);
 
 /// Everything a shape's mesh and material can be put on the entity as.
 #[cfg(feature = "render_3d")]
@@ -80,6 +80,7 @@ type Unbuilt = (
         Without<ShapeHandles>,
         Changed<ShapeTexture>,
         Changed<ShapeClip>,
+        Changed<ShapeClipRadius>,
         Changed<ShapeTextureRegion>,
         Changed<ShapeIn3d>,
     )>,
@@ -100,6 +101,7 @@ fn build_shapes(
             Option<Ref<ShapeTextureRegion>>,
             Option<Ref<ShapeIn3d>>,
             Has<ShapeTexturePremultiplied>,
+            Option<Ref<ShapeClipRadius>>,
         ),
         Unbuilt,
     >,
@@ -113,13 +115,14 @@ fn build_shapes(
         return;
     }
     let filter = project.map(|p| p.config.rendering_2d.image_filter).unwrap_or_default();
-    for (entity, shape, handles, bounds, texture, clip, region, in_3d, premultiplied) in &mut shapes {
+    for (entity, shape, handles, bounds, texture, clip, region, in_3d, premultiplied, rounding) in &mut shapes {
         let built: BuiltFrom = (
             shape.last_changed(),
             texture.as_ref().map(|t| t.last_changed()),
             clip.as_ref().map(|c| c.last_changed()),
             region.as_ref().map(|r| r.last_changed()),
             in_3d.as_ref().map(|s| s.last_changed()),
+            rounding.as_ref().map(|r| r.last_changed()),
         );
         if handles.as_ref().is_some_and(|h| h.built == built) {
             continue;
@@ -140,6 +143,10 @@ fn build_shapes(
         let mut params = ShapeParams::of(shape);
         if let Some(clip) = clip {
             params.clip = Vec4::new(clip.0.min.x, clip.0.min.y, clip.0.max.x, clip.0.max.y);
+            // No larger than the rectangle allows, or the shader's rounded
+            // rectangle turns inside out.
+            let most = clip.0.half_size().min_element().max(0.0);
+            params.clip_round.x = rounding.map_or(0.0, |r| r.0.clamp(0.0, most));
         }
         if let Some(region) = region {
             params.set_region(&region, shape.texture_size);

@@ -303,6 +303,15 @@ pub struct ShapeTexturePremultiplied;
 #[derive(Component, Clone, Copy, Debug, PartialEq)]
 pub struct ShapeClip(pub Rect);
 
+/// Rounds the corners of a [`ShapeClip`] by this radius, in the same units as
+/// the rectangle. Game UI sets it when the box doing the clipping has rounded
+/// corners, so a picture inside a rounded card is cut to the card's corners
+/// rather than poking out of them square. A separate component, not a field
+/// of `ShapeClip`, so every `ShapeClip(rect)` already written still builds.
+/// Not reflected and never saved, like [`ShapeClip`].
+#[derive(Component, Clone, Copy, Debug, PartialEq)]
+pub struct ShapeClipRadius(pub f32);
+
 /// On a shape drawn in the 3D scene rather than the 2D one, with the same
 /// material and shader. Game UI on a world canvas in mesh mode is drawn this
 /// way: every box is a shape lying on the sign's plane, so a sign has the

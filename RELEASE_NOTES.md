@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 11:16
+- fix(ui): a rounded box that clips its children cuts them to its rounded corners instead of square ones
+
 ## 2026-12-11 10:59
 - fix(ui): `on_press="{prop}"` inside a component sends the event its caller names
 

@@ -74,6 +74,7 @@ struct ShapeParams {
     settings: vec4<f32>,
     stroke_band: vec4<f32>,
     clip: vec4<f32>,
+    clip_round: vec4<f32>,
     texture_region: vec4<f32>,
     slice_border: vec4<f32>,
     slice_border_uv: vec4<f32>,
@@ -374,9 +375,20 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     }
     var fade = params.settings.x;
     if params.clip.z > params.clip.x {
-        // How far outside the rectangle, per axis, in pixels.
-        let outside = max(params.clip.xy - world, world - params.clip.zw) / world_pixel;
-        fade *= clamp(0.5 - outside.x, 0.0, 1.0) * clamp(0.5 - outside.y, 0.0, 1.0);
+        let radius = params.clip_round.x;
+        if radius > 0.0 {
+            // A rounded rectangle's signed distance, in pixels: what cuts a
+            // picture to a rounded card's corners.
+            let centre = (params.clip.xy + params.clip.zw) * 0.5;
+            let half = (params.clip.zw - params.clip.xy) * 0.5;
+            let q = abs(world - centre) - half + vec2<f32>(radius);
+            let distance = length(max(q, vec2<f32>(0.0))) + min(max(q.x, q.y), 0.0) - radius;
+            fade *= clamp(0.5 - distance / max(world_pixel.x, world_pixel.y), 0.0, 1.0);
+        } else {
+            // How far outside the rectangle, per axis, in pixels.
+            let outside = max(params.clip.xy - world, world - params.clip.zw) / world_pixel;
+            fade *= clamp(0.5 - outside.x, 0.0, 1.0) * clamp(0.5 - outside.y, 0.0, 1.0);
+        }
     }
     if layer != 4u && layer != 0u {
         light = color.rgb * color.a;

@@ -89,7 +89,7 @@ mod drawing {
     use super::{bevy, renzora};
     use bevy::prelude::*;
     use renzora::ui::shape::{
-        Shape2d, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
+        Shape2d, ShapeBuildSet, ShapeClip, ShapeClipRadius, ShapeFrame, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
         ShapePointsEditing, ShapeRenderer, ShapeSlice, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion,
     };
 
@@ -118,7 +118,7 @@ mod drawing {
         frame.texture_offset = Vec2::new(64.0, -64.0);
         // The right half of the picture, mirrored.
         let half = ShapeTextureRegion { uv_start: Vec2::new(1.0, 0.0), uv_end: Vec2::new(0.5, 1.0), slice: None };
-        commands.spawn((frame, ShapeTexture(picture), ShapeClip(window), half));
+        commands.spawn((frame, ShapeTexture(picture), ShapeClip(window), ShapeClipRadius(12.0), half));
     }
 
     fn panel(commands: &mut Commands, sheet: Handle<Image>) {

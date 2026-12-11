@@ -81,6 +81,9 @@ pub struct ShapeParams {
     /// `zw` its upper one. All zero (the default) is no clip, which the shader
     /// tells by `z` not being past `x`.
     pub clip: Vec4,
+    /// `x`: the clip rectangle's corner radius ([`crate::ShapeClipRadius`]),
+    /// in world units; 0 for square corners.
+    pub clip_round: Vec4,
     /// A [`crate::ShapeTextureRegion`]: where a repeat starts in the texture
     /// (`xy`) and ends (`zw`). The whole texture, `(0, 0, 1, 1)`, without one.
     pub texture_region: Vec4,

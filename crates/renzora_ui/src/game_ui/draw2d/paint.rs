@@ -37,7 +37,7 @@ use bevy::ui::{
 
 use renzora_scene_api::HideInHierarchy;
 use renzora_ui_api::shape::{
-    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeFrame, ShapeGlow, ShapeGradient, ShapeIn3d,
+    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeClipRadius, ShapeFrame, ShapeGlow, ShapeGradient, ShapeIn3d,
     ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion, StrokeAlign,
     MAX_SHADOWS,
 };
@@ -130,6 +130,8 @@ pub(crate) fn register(app: &mut App) {
 #[derive(QueryData)]
 pub(crate) struct BoxLook {
     computed: &'static ComputedNode,
+    /// Read for its `overflow`, to round what a rounded box clips.
+    node: &'static Node,
     transform: &'static UiGlobalTransform,
     stack: &'static ComputedStackIndex,
     visibility: &'static InheritedVisibility,
@@ -189,7 +191,46 @@ type ProxyState<'a> = (
     Option<&'a ShapeClip>,
     Option<&'a ShapeTextureRegion>,
     Option<&'a ShapeIn3d>,
+    Option<&'a ShapeClipRadius>,
 );
+
+/// A clip with rounded corners: the rectangle a rounded box cuts its contents
+/// to, in the 2D world, and its corner radius.
+///
+/// bevy_ui clips to rectangles only, so a picture filling a rounded card was
+/// cut square and its corners showed past the card's. Each box remembers the
+/// nearest rounded ancestor that clips both ways, and a part whose clip is
+/// that ancestor's rectangle (and not something tighter inside it) is cut
+/// with the same corners.
+#[derive(Clone, Copy)]
+struct RoundClip {
+    rect: Rect,
+    radius: f32,
+}
+
+impl RoundClip {
+    /// What `look` clips its children to, when it rounds them.
+    fn of(look: &BoxLookItem, world: Affine2) -> Option<Self> {
+        let overflow = look.node.overflow;
+        if overflow.x.is_visible() || overflow.y.is_visible() {
+            return None;
+        }
+        // The children are clipped to the padding box, inside the border,
+        // whose corners are the outer ones less the border's width.
+        let border = look.computed.border;
+        let inset = border.min_inset.max_element().max(border.max_inset.max_element());
+        let radius = corner_radius(look.computed) - inset;
+        (radius > 0.0).then(|| Self { rect: world_rect(world, look.computed.padding_box()), radius })
+    }
+
+    /// The radius to cut `clip` with: this one's, when `clip` is this
+    /// rectangle. A tighter clip inside it (a scrolled list in the card) is
+    /// square, as bevy_ui made it.
+    fn radius_for(self, clip: Rect) -> f32 {
+        let near = |a: Vec2, b: Vec2| (a - b).abs().max_element() <= 1.0;
+        if near(clip.min, self.rect.min) && near(clip.max, self.rect.max) { self.radius } else { 0.0 }
+    }
+}
 
 /// How much a sign's shapes' sort distance moves per unit of depth, in world
 /// units (see [`Sign`]). The smallest step between two parts, a twentieth of
@@ -444,10 +485,13 @@ fn sync_paint(
     panels: Query<(&crate::game_ui::UiCanvas, &GlobalTransform, Option<&RenderLayers>), Without<UiDrawProxyOf>>,
     mut visited: Local<EntityHashSet>,
     mut stack: Local<Vec<Entity>>,
-    mut scratch: Local<(Vec<Want>, Vec<Role>, LayerScratch)>,
+    // The last is each box's nearest rounded clipping ancestor (see
+    // `RoundClip`), handed down the tree as it is walked.
+    mut scratch: Local<(Vec<Want>, Vec<Role>, LayerScratch, EntityHashMap<RoundClip>)>,
 ) {
-    let (wants, roles, layering) = &mut *scratch;
+    let (wants, roles, layering, rounding) = &mut *scratch;
     visited.clear();
+    rounding.clear();
     for (canvas, flat, in_3d) in &canvases {
         let (layers, detail, sign) = match (flat, in_3d) {
             (Some(drawn_as), _) => (drawn_as.render_layers(), pairs.world_detail(drawn_as.layer), None),
@@ -462,13 +506,25 @@ fn sync_paint(
         stack.clear();
         stack.push(canvas);
         while let Some(node) = stack.pop() {
-            if let Ok(kids) = children.get(node) {
+            let kids = children.get(node).ok();
+            if let Some(kids) = kids {
                 stack.extend(kids.iter());
             }
+            let inherited = rounding.get(&node).copied();
             let Ok(look) = boxes.get(node) else {
+                if let (Some(kids), Some(round)) = (kids, inherited) {
+                    rounding.extend(kids.iter().map(|k| (k, round)));
+                }
                 continue;
             };
             visited.insert(node);
+            // Not on a sign: its clips are in each part's own frame there,
+            // where a world-space radius means nothing.
+            if let (Some(kids), None) = (kids, &sign) {
+                if let Some(round) = RoundClip::of(&look, Affine2::from(*look.transform)).or(inherited) {
+                    rounding.extend(kids.iter().map(|k| (k, round)));
+                }
+            }
 
             wants.clear();
             let focused = focus.as_ref().is_some_and(|f| f.get() == Some(node));
@@ -540,6 +596,11 @@ fn sync_paint(
                     }
                     None => Placed { transform, global: GlobalTransform::from(transform), in_3d: None },
                 };
+                let radius = match (clip, inherited, &sign) {
+                    (Some(c), Some(round), None) => round.radius_for(c),
+                    _ => 0.0,
+                };
+                let clip = clip.map(|c| (c, radius));
                 let found = existing.iter().copied().find(|e| proxies.get(*e).is_ok_and(|p| *p.0 == want.role));
                 match found {
                     Some(proxy) => {
@@ -578,13 +639,15 @@ fn update_proxy(
     placed: Placed,
     shown: bool,
     layers: &RenderLayers,
-    clip: Option<Rect>,
+    clip: Option<(Rect, f32)>,
 ) {
-    let Ok((_, shape, mut current, mut global, mut visibility, mut current_layers, texture, current_clip, region, in_3d)) =
+    let Ok((_, shape, mut current, mut global, mut visibility, mut current_layers, texture, current_clip, region, in_3d, rounded)) =
         proxies.get_mut(proxy)
     else {
         return;
     };
+    let radius = clip.map_or(0.0, |c| c.1);
+    let clip = clip.map(|c| c.0);
     if *global != placed.global {
         *current = placed.transform;
         // Propagation has run for this frame already (see `GameUiDrawSet`).
@@ -620,6 +683,16 @@ fn update_proxy(
         }
         (None, None) => {}
     }
+    match (rounded.map(|r| r.0), radius > 0.0) {
+        (Some(have), true) if have == radius => {}
+        (_, true) => {
+            ec.insert(ShapeClipRadius(radius));
+        }
+        (Some(_), false) => {
+            ec.remove::<ShapeClipRadius>();
+        }
+        (None, false) => {}
+    }
     match (region, want.region) {
         (Some(have), Some(wanted)) if *have == wanted => {}
         (_, Some(wanted)) => {
@@ -649,7 +722,7 @@ fn spawn_proxy(
     placed: Placed,
     shown: bool,
     layers: &RenderLayers,
-    clip: Option<Rect>,
+    clip: Option<(Rect, f32)>,
 ) {
     let mut ec = commands.spawn((
         want.role,
@@ -679,8 +752,11 @@ fn spawn_proxy(
         // found among the sign's many unnamed parts.
         ec.insert((ShapeTexturePremultiplied, Name::new("Sign Particle Picture")));
     }
-    if let Some(clip) = clip {
+    if let Some((clip, radius)) = clip {
         ec.insert(ShapeClip(clip));
+        if radius > 0.0 {
+            ec.insert(ShapeClipRadius(radius));
+        }
     }
     if let Some(region) = want.region {
         ec.insert(region);
@@ -1497,6 +1573,15 @@ mod tests {
         // A clip given in the layout's y-up pixels, around the box's centre.
         let clip = Sign::clip_in_frame(&flat, Rect::new(90.0, -60.0, 110.0, -40.0));
         assert_eq!(clip, Rect::new(-10.0, -10.0, 10.0, 10.0));
+    }
+
+    #[test]
+    fn only_the_rounded_boxs_own_clip_is_rounded() {
+        let card = RoundClip { rect: Rect::new(0.0, 0.0, 400.0, 300.0), radius: 18.0 };
+        // The card's own rectangle, give or take bevy_ui's pixel rounding.
+        assert_eq!(card.radius_for(Rect::new(0.4, -0.3, 400.0, 300.6)), 18.0);
+        // A scrolled list inside the card clips tighter, and stays square.
+        assert_eq!(card.radius_for(Rect::new(20.0, 20.0, 380.0, 200.0)), 0.0);
     }
 
     #[test]
