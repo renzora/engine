@@ -23,14 +23,20 @@ use windows::core::{Interface, HSTRING};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
-use crate::decode::{hand_over, picture, Decoded, Frame};
+use crate::decode::{hand_over, picture, scaled, Decoded, Frame};
 use crate::sound::{stereo, Sound};
 
 const STREAM: u32 = MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32;
 const AUDIO: u32 = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
 const ANY: u32 = MF_SOURCE_READER_ANY_STREAM.0 as u32;
 
-pub(crate) fn decode(file: &Path, looping: bool, queue: &SyncSender<Decoded>, sound: &SyncSender<Sound>) {
+pub(crate) fn decode(
+    file: &Path,
+    looping: bool,
+    max_height: u32,
+    queue: &SyncSender<Decoded>,
+    sound: &SyncSender<Sound>,
+) {
     // SAFETY: COM and Media Foundation are started and stopped in pairs on
     // this thread, and every interface is dropped before `MFShutdown`, when
     // `play` returns.
@@ -38,7 +44,7 @@ pub(crate) fn decode(file: &Path, looping: bool, queue: &SyncSender<Decoded>, so
         let com = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
         let outcome = match MFStartup(MF_VERSION, MFSTARTUP_FULL) {
             Ok(()) => {
-                let outcome = play(file, looping, queue, sound);
+                let outcome = play(file, looping, max_height, queue, sound);
                 let _ = MFShutdown();
                 outcome
             }
@@ -55,12 +61,19 @@ pub(crate) fn decode(file: &Path, looping: bool, queue: &SyncSender<Decoded>, so
 
 /// Decode `file` into `queue`, again from the start each time it ends when it
 /// loops, until the player stops listening.
-unsafe fn play(file: &Path, looping: bool, queue: &SyncSender<Decoded>, sound: &SyncSender<Sound>) -> Result<(), String> {
+unsafe fn play(
+    file: &Path,
+    looping: bool,
+    max_height: u32,
+    queue: &SyncSender<Decoded>,
+    sound: &SyncSender<Sound>,
+) -> Result<(), String> {
     let url = HSTRING::from(file);
     // Where the current pass starts, in the video's time across loops.
     let mut offset = 0.0;
     loop {
-        let reader = unsafe { open(&url) }.map_err(|e| format!("cannot open {}: {e}", file.display()))?;
+        let reader =
+            unsafe { open(&url, max_height) }.map_err(|e| format!("cannot open {}: {e}", file.display()))?;
         let mut format = unsafe { Format::of(&reader) }?;
         let video = unsafe { video_stream(&reader) };
         // A file with no sound, or one Windows cannot decode, plays silent.
@@ -122,8 +135,9 @@ unsafe fn play(file: &Path, looping: bool, queue: &SyncSender<Decoded>, sound: &
     }
 }
 
-/// A reader for the file's first video stream, converting to RGB32.
-unsafe fn open(url: &HSTRING) -> windows::core::Result<IMFSourceReader> {
+/// A reader for the file's first video stream, converting to RGB32, scaled
+/// down to `max_height` rows when it is taller.
+unsafe fn open(url: &HSTRING, max_height: u32) -> windows::core::Result<IMFSourceReader> {
     unsafe {
         let mut attributes = None;
         MFCreateAttributes(&mut attributes, 2)?;
@@ -141,6 +155,22 @@ unsafe fn open(url: &HSTRING) -> windows::core::Result<IMFSourceReader> {
         let wanted = MFCreateMediaType()?;
         wanted.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
         wanted.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
+        // The advanced processor scales to the size asked for, on the GPU
+        // with the colour conversion, so a smaller picture is cheaper all the
+        // way: the read back, the copy, and the upload every frame.
+        let native = reader.GetNativeMediaType(STREAM, 0).and_then(|t| t.GetUINT64(&MF_MT_FRAME_SIZE));
+        if let Ok(packed) = native {
+            let (width, height) = ((packed >> 32) as u32, packed as u32);
+            let (w, h) = scaled(width, height, max_height);
+            if (w, h) != (width, height) {
+                wanted.SetUINT64(&MF_MT_FRAME_SIZE, (w as u64) << 32 | h as u64)?;
+                if reader.SetCurrentMediaType(STREAM, None, &wanted).is_ok() {
+                    return Ok(reader);
+                }
+                // A processor that will not scale it plays it at full size.
+                wanted.DeleteItem(&MF_MT_FRAME_SIZE)?;
+            }
+        }
         reader.SetCurrentMediaType(STREAM, None, &wanted)?;
         Ok(reader)
     }
@@ -298,39 +328,69 @@ impl Hearing {
 mod tests {
     use super::*;
 
-    /// Decodes the video at `RENZORA_VIDEO_SAMPLE`, when it is set, through the
-    /// real Media Foundation: the frames come out at its size, in time order,
-    /// with the picture's own colours. Nothing to decode without one (CI has
-    /// no sample), so it passes.
+    /// Decodes the first three seconds of the video at `RENZORA_VIDEO_SAMPLE`,
+    /// when it is set, through the real Media Foundation: the frames come out
+    /// at its size, in time order, with the picture's own colours. Nothing to
+    /// decode without one (CI has no sample), so it passes.
+    ///
+    /// Read while it decodes, as a player does, keeping only the first frame:
+    /// collecting a whole file first held every frame of a long 4K video in
+    /// memory and then waited forever on the full queue.
     #[test]
     fn a_sample_video_decodes_through_media_foundation() {
         let Some(file) = std::env::var_os("RENZORA_VIDEO_SAMPLE") else { return };
-        let (send, queue) = std::sync::mpsc::sync_channel(512);
-        let (heard, sound) = std::sync::mpsc::sync_channel(4096);
-        decode(Path::new(&file), false, &send, &heard);
-        // Its sound, when it has some: stereo, in time order, and not silence.
-        let sound: Vec<Sound> = sound.try_iter().collect();
-        if let Some(first) = sound.first() {
-            let seconds: f64 = sound.iter().map(|s| s.samples.len() as f64 / 2.0 / s.rate as f64).sum();
-            eprintln!("sound: {} Hz, {seconds:.3}s", first.rate);
-            assert!(sound.iter().all(|s| s.samples.len() % 2 == 0));
-            assert!(sound.windows(2).all(|w| w[1].time >= w[0].time), "sound comes in time order");
-            assert!(sound.iter().any(|s| s.samples.iter().any(|v| v.abs() > 0.01)), "the sound is not silence");
-        }
-        let mut frames = Vec::new();
+        let (send, queue) = std::sync::mpsc::sync_channel(4);
+        let (heard, sound) = std::sync::mpsc::sync_channel(64);
+        // `RENZORA_VIDEO_SAMPLE_MAX` caps its height, to check the scaling.
+        let max = std::env::var("RENZORA_VIDEO_SAMPLE_MAX").ok().and_then(|m| m.parse().ok()).unwrap_or(0);
+        let path = std::path::PathBuf::from(&file);
+        let started = std::time::Instant::now();
+        let decoding = std::thread::spawn(move || decode(&path, false, max, &send, &heard));
+        let (mut first, mut times, mut sounds, mut loud) = (None::<Frame>, Vec::new(), Vec::new(), false);
         let mut ended = false;
-        while let Ok(item) = queue.try_recv() {
-            match item {
-                Decoded::Frame(f) => frames.push(f),
-                Decoded::Ended => ended = true,
-                Decoded::Failed(e) => panic!("decoding failed: {e}"),
+        // Until three seconds in, or the end. Dropping both queues after
+        // stops the decoder at its next send.
+        while times.last().is_none_or(|&t| t < 3.0) {
+            while let Ok(s) = sound.try_recv() {
+                assert!(s.samples.len() % 2 == 0);
+                loud |= s.samples.iter().any(|v| v.abs() > 0.01);
+                sounds.push((s.time, s.rate, s.samples.len()));
+            }
+            match queue.recv_timeout(std::time::Duration::from_millis(200)) {
+                Ok(Decoded::Frame(f)) => {
+                    times.push(f.time);
+                    first.get_or_insert(f);
+                }
+                Ok(Decoded::Ended) => {
+                    ended = true;
+                    break;
+                }
+                Ok(Decoded::Failed(e)) => panic!("decoding failed: {e}"),
+                // The decoder may be waiting on a full sound queue.
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
             }
         }
-        assert!(ended && !frames.is_empty());
-        let first = &frames[0];
-        eprintln!("{} frames of {}, last at {:.3}s", frames.len(), first.size, frames.last().unwrap().time);
+        let took = started.elapsed().as_secs_f64();
+        drop((queue, sound));
+        decoding.join().unwrap();
+        let first = first.expect("no frames");
+        eprintln!(
+            "{} frames of {} in {took:.2}s ({:.0} a second), last at {:.3}s, ended {ended}",
+            times.len(),
+            first.size,
+            times.len() as f64 / took,
+            times.last().unwrap()
+        );
+        // Its sound, when it has some: in time order, and not silence.
+        if let Some(&(_, rate, _)) = sounds.first() {
+            let seconds: f64 = sounds.iter().map(|&(_, r, n)| n as f64 / 2.0 / r as f64).sum();
+            eprintln!("sound: {rate} Hz, {seconds:.3}s");
+            assert!(sounds.windows(2).all(|w| w[1].0 >= w[0].0), "sound comes in time order");
+            assert!(loud, "the sound is not silence");
+        }
         assert_eq!(first.bgra.len(), (first.size.x * first.size.y * 4) as usize);
-        assert!(frames.windows(2).all(|w| w[1].time > w[0].time), "frames come in time order");
+        assert!(times.windows(2).all(|w| w[1] > w[0]), "frames come in time order");
         // Not a blank picture: a decoder that produced nothing would.
         let distinct: std::collections::HashSet<&[u8]> = first.bgra.as_chunks::<4>().0.iter().map(|p| &p[..]).collect();
         assert!(distinct.len() > 16, "only {} colours", distinct.len());

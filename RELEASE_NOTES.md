@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 19:50
+- perf(video): videos taller than 1080 rows are scaled down while they decode, with a Max Height setting to change it
+
 ## 2026-12-11 19:36
 - perf(video): a video's frames are moved to the GPU instead of copied, much faster for 4K video
 

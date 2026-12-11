@@ -1,7 +1,8 @@
 //! Keeping each player's decoder and frame in step with its `VideoPlayer`.
 //!
-//! A decoder starts when a player appears, and again when its file or its
-//! looping changes (a decoder is told whether to loop when it starts). Pausing
+//! A decoder starts when a player appears, and again when its file, its
+//! looping or its height cap changes (a decoder is told those when it
+//! starts). Pausing
 //! or changing the speed only changes how fast the clock runs. The clock is
 //! the game's `Time`, so a paused game pauses its videos too.
 
@@ -26,6 +27,7 @@ struct Playing {
     decoder: Mutex<Decoder>,
     path: String,
     looping: bool,
+    max_height: u32,
 }
 
 pub(crate) fn register(app: &mut App) {
@@ -110,7 +112,7 @@ fn start_players(
     mut images: ResMut<Assets<Image>>,
 ) {
     for (entity, player, frame, playing) in &players {
-        if playing.is_some_and(|p| p.path == player.path && p.looping == player.looping) {
+        if playing.is_some_and(|p| p.path == player.path && p.looping == player.looping && p.max_height == player.max_height) {
             continue;
         }
         // Clear until the first frame, so a UI box shows its own background
@@ -128,8 +130,13 @@ fn start_players(
         }
         match resolve(&player.path, project.as_deref()) {
             Ok(file) => {
-                let decoder = Decoder::start(file, player.looping);
-                ec.insert(Playing { decoder: Mutex::new(decoder), path: player.path.clone(), looping: player.looping });
+                let decoder = Decoder::start(file, player.looping, player.max_height);
+                ec.insert(Playing {
+                    decoder: Mutex::new(decoder),
+                    path: player.path.clone(),
+                    looping: player.looping,
+                    max_height: player.max_height,
+                });
             }
             Err(e) => {
                 warn!("[video] {e}");
@@ -287,7 +294,12 @@ mod tests {
                 bgra: vec![value; (size * size * 4) as usize],
             })
         };
-        let playing = Playing { decoder: Mutex::new(Decoder::from_queues(queue, None)), path: "a.mp4".into(), looping: true };
+        let playing = Playing {
+            decoder: Mutex::new(Decoder::from_queues(queue, None)),
+            path: "a.mp4".into(),
+            looping: true,
+            max_height: 1080,
+        };
         let placeholder = app.world_mut().resource_mut::<Assets<Image>>().add(frame_image(UVec2::ONE, vec![0; 4]));
         let e = app
             .world_mut()
@@ -356,7 +368,7 @@ mod tests {
             // Ten seconds of a steady 0.5 on both sides.
             heard.send(crate::sound::Sound { time: 0.0, rate: 1000, samples: vec![0.5; 20_000] }).unwrap();
             let decoder = Decoder::from_queues(queue, Some(sound));
-            let playing = Playing { decoder: Mutex::new(decoder), path: "a.mp4".into(), looping: true };
+            let playing = Playing { decoder: Mutex::new(decoder), path: "a.mp4".into(), looping: true, max_height: 1080 };
             let player = VideoPlayer { bus: "Music".into(), volume: 0.5, ..VideoPlayer::new("a.mp4") };
             players.push(app.world_mut().spawn((player, VideoFrame::default(), playing)).id());
             senders.push((send, heard));

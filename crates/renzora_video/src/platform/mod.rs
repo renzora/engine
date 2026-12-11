@@ -13,6 +13,7 @@ pub(crate) use media_foundation::decode;
 pub(crate) fn decode(
     _file: &std::path::Path,
     _looping: bool,
+    _max_height: u32,
     queue: &std::sync::mpsc::SyncSender<crate::decode::Decoded>,
     _sound: &std::sync::mpsc::SyncSender<crate::sound::Sound>,
 ) {

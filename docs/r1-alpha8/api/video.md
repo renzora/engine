@@ -29,7 +29,7 @@ In an exported game a video in the game's archive is copied to a temporary file 
 
 | Name | Kind | What it is |
 |---|---|---|
-| `renzora::video::VideoPlayer` | component, saved | `path` (relative to the project), `playing`, `looping`, `speed`, `screen` (a 3D model's material slot; empty for the entity's own mesh), `lit` (shaded by the scene on a 3D mesh), `bus` (the mixer bus its sound plays on, by key; empty for none), `volume`, `muted`. Defaults: playing, looping, speed 1, unlit, sound on `"Master"` at volume 1. In the editor, add **Video Player** from the inspector's Add button; its Status line says what is playing or why nothing is |
+| `renzora::video::VideoPlayer` | component, saved | `path` (relative to the project), `playing`, `looping`, `speed`, `screen` (a 3D model's material slot; empty for the entity's own mesh), `lit` (shaded by the scene on a 3D mesh), `bus` (the mixer bus its sound plays on, by key; empty for none), `volume`, `muted`, `max_height` (the tallest picture decoded, in rows: a taller video is scaled down while it decodes, keeping its shape; 0 keeps the file's own size). Defaults: playing, looping, speed 1, unlit, sound on `"Master"` at volume 1, at most 1080 rows. In the editor, add **Video Player** from the inspector's Add button; its Status line says what is playing or why nothing is |
 | `renzora::video::VideoFrame` | component, not saved | Added by the engine: `image` (the current frame, sRGB, clear until the first frame), `size` (pixels, zero until the first frame), `time` (seconds into the video, counting on across loops), `ended` (a video that does not loop has finished), `error` (why it cannot play) |
 | `VideoPlayer::new(path)` | fn | A player for `path`, playing and looping |
 | `VideoFrame::ready()` | fn | Whether the first frame has been decoded |
@@ -39,7 +39,8 @@ In an exported game a video in the game's archive is copied to a temporary file 
 
 How the fields behave:
 
-- Changing `path` or `looping` starts the file again from the beginning. Changing `playing` or `speed` does not.
+- Every frame is sent to the GPU whole, so a 4K video costs four times what the same video at 1080 rows does. `max_height` keeps that down by default; raise it, or set 0, only for a screen that fills most of the view.
+- Changing `path`, `looping` or `max_height` starts the file again from the beginning. Changing `playing` or `speed` does not.
 - Time is the game's clock, so pausing the game pauses its videos. A frame that is due late is skipped, not slowed down for.
 - Removing the `VideoPlayer` stops decoding and removes the `VideoFrame`.
 

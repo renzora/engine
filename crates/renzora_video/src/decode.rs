@@ -72,13 +72,14 @@ pub(crate) struct Decoder {
 }
 
 impl Decoder {
-    /// Start decoding `file`, its picture and its sound.
-    pub fn start(file: PathBuf, looping: bool) -> Self {
+    /// Start decoding `file`, its picture (no taller than `max_height` rows,
+    /// 0 for any) and its sound.
+    pub fn start(file: PathBuf, looping: bool, max_height: u32) -> Self {
         let (send, queue) = sync_channel(QUEUE);
         let (heard, sound) = sync_channel(SOUND_QUEUE);
         let spawned = std::thread::Builder::new()
             .name("video decode".into())
-            .spawn(move || crate::platform::decode(&file, looping, &send, &heard));
+            .spawn(move || crate::platform::decode(&file, looping, max_height, &send, &heard));
         let decoder = Self::from_queues(queue, Some(sound));
         if let Err(e) = spawned {
             error!("[video] could not start a decoding thread: {e}");
@@ -151,6 +152,17 @@ impl Decoder {
         }
         out
     }
+}
+
+/// The size to decode a `width` by `height` video at, no taller than
+/// `max_height` (0 for any) and the same shape. Even both ways: the decoders'
+/// scalers work on whole 2 by 2 blocks of colour.
+pub(crate) fn scaled(width: u32, height: u32, max_height: u32) -> (u32, u32) {
+    if max_height == 0 || height <= max_height || height == 0 {
+        return (width, height);
+    }
+    let even = |v: f64| ((v / 2.0).round() as u32 * 2).max(2);
+    (even(width as f64 * max_height as f64 / height as f64), even(max_height as f64))
 }
 
 /// Send `frame`, or say the player has gone (its queue was dropped).
@@ -239,6 +251,16 @@ mod tests {
         assert!(left.iter().zip([0.0, 1.0, 2.0, 3.0, 4.0]).all(|(a, b)| (a - b).abs() < 1e-4), "{left:?}");
         d.advance(0.0);
         assert!(!d.hearing(), "a paused video is silent");
+    }
+
+    #[test]
+    fn a_tall_video_is_scaled_down_keeping_its_shape() {
+        assert_eq!(scaled(3840, 2160, 1080), (1920, 1080));
+        assert_eq!(scaled(1920, 1080, 1080), (1920, 1080), "not taller: untouched");
+        assert_eq!(scaled(3840, 2160, 0), (3840, 2160), "0 keeps the file's size");
+        // An odd shape still comes out even.
+        assert_eq!(scaled(1000, 1001, 500), (500, 500));
+        assert_eq!(scaled(4096, 1716, 720), (1718, 720));
     }
 
     #[test]

@@ -50,6 +50,12 @@ pub struct VideoPlayer {
     pub volume: f32,
     /// Silence its sound without touching the bus.
     pub muted: bool,
+    /// The tallest picture decoded, in rows: a taller video is scaled down
+    /// while it is decoded, keeping its shape. 0 keeps the file's own size.
+    /// Every frame goes to the GPU whole, so a 4K video (33 MB a frame) costs
+    /// four times what the same video at 1080 rows does, which a screen a few
+    /// hundred pixels across cannot show anyway.
+    pub max_height: u32,
 }
 
 impl Default for VideoPlayer {
@@ -64,6 +70,7 @@ impl Default for VideoPlayer {
             bus: "Master".into(),
             volume: 1.0,
             muted: false,
+            max_height: 1080,
         }
     }
 }
@@ -130,6 +137,7 @@ mod tests {
         assert!(loaded.playing && loaded.looping);
         // A scene saved before videos had sound plays it on Master, audibly.
         assert!(loaded.bus == "Master" && loaded.volume == 1.0 && !loaded.muted);
+        assert_eq!(loaded.max_height, 1080);
     }
 
     #[test]

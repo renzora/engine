@@ -84,6 +84,18 @@ fn inspector_entry() -> InspectorEntry {
                 set_fn: |_, _, _| {},
             },
             bool_field!("Loop", VideoPlayer, looping),
+            // Rows; 0 keeps the file's own size. A drag, not a list, so any
+            // height can be had, and the value is shown as typed.
+            FieldDef {
+                name: "Max Height",
+                field_type: FieldType::Int { min: 0.0, max: 4320.0 },
+                get_fn: |world, entity| world.get::<VideoPlayer>(entity).map(|p| FieldValue::Float(p.max_height as f32)),
+                set_fn: |world, entity, value| {
+                    if let (FieldValue::Float(v), Some(mut p)) = (value, world.get_mut::<VideoPlayer>(entity)) {
+                        p.max_height = v.max(0.0).round() as u32;
+                    }
+                },
+            },
             float_field!("Speed", VideoPlayer, speed, 0.05, 0.0, 8.0),
             // Only meaningful on a 3D mesh; harmless anywhere else.
             string_field!("Screen Slot", VideoPlayer, screen),
