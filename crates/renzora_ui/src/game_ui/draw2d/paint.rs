@@ -38,7 +38,8 @@ use bevy::ui::{
 use renzora_scene_api::HideInHierarchy;
 use renzora_ui_api::shape::{
     GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeFrame, ShapeGlow, ShapeGradient, ShapeIn3d,
-    ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTextureRegion, StrokeAlign, MAX_SHADOWS,
+    ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion, StrokeAlign,
+    MAX_SHADOWS,
 };
 
 use super::text::UiTextProxy;
@@ -69,6 +70,9 @@ pub(crate) enum Role {
     Underline(u8),
     /// An editable field's caret.
     Caret,
+    /// On a sign's root: the picture its particle effects are drawn into
+    /// (see `particles`), over everything on the sign.
+    Particles,
 }
 
 impl Role {
@@ -87,6 +91,8 @@ impl Role {
                 Role::Text => 0.5,
                 Role::Underline(_) => 0.55,
                 Role::Caret => 0.6,
+                // Placed at the sign's top instead (see `sync_paint`).
+                Role::Particles => 0.7,
             }
     }
 }
@@ -102,11 +108,17 @@ pub(crate) struct UiDrawProxyOf(pub Entity);
 #[relationship_target(relationship = UiDrawProxyOf, linked_spawn)]
 pub(crate) struct UiDrawProxies(Vec<Entity>);
 
+/// Where `paint` places every box's parts, for what builds on those places
+/// (a sign's text meshes, `sign_text`) to run after.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) struct PaintSet;
+
 pub(crate) fn register(app: &mut App) {
     app.add_systems(
         PostUpdate,
         sync_paint
             .in_set(GameUiDrawSet)
+            .in_set(PaintSet)
             .run_if(
                 any_with_component::<DrawnAs2d>
                     .or_eager(any_with_component::<DrawnIn3d>)
@@ -141,6 +153,8 @@ pub(crate) struct BoxLook {
     own_shape: Option<&'static Shape2d>,
     frame: Option<&'static ShapeFrame>,
     shader_widget: super::widget_materials::WidgetMaterials,
+    /// On a sign's root while its elements play effects.
+    sign_particles: Option<&'static super::particles::SignParticleView>,
 }
 
 /// One part a box wants drawn this frame.
@@ -212,11 +226,12 @@ pub(crate) struct Sign {
     /// larger, and every shift rewrote every shape's place and sort, which
     /// rebuilt its mesh and made the sign flicker.
     base: u32,
-    /// Just past the deepest part on the sign, counted from `base`. Shapes
-    /// sort by their depth less this, always below zero, so that the sign's
-    /// text (`world_ui_mesh`), sorted from the same centre with no bias, draws
-    /// over all of them.
+    /// Just past the deepest part on the sign, counted from `base`. Parts
+    /// sort by their depth less this, so every sort bias on the sign is below
+    /// zero and in stacking order, its text (`sign_text`) included.
     top: f32,
+    /// [`UiCanvas::lit`](crate::game_ui::UiCanvas::lit), for every part.
+    lit: bool,
 }
 
 impl Sign {
@@ -233,7 +248,7 @@ impl Sign {
         let to_world = global.to_matrix() * to_local;
         let top = (highest.saturating_sub(base) + 1) as f32 * STACK_STEP;
         let centre = Vec3::new(res.x * 0.5, -res.y * 0.5, 0.0);
-        to_world.is_finite().then_some(Self { to_world, centre, base, top })
+        to_world.is_finite().then_some(Self { to_world, centre, base, top, lit: canvas.lit })
     }
 
     /// A box's depth on the sign, from its stacking index.
@@ -250,6 +265,7 @@ impl Sign {
         let in_3d = ShapeIn3d {
             sort_point: flat.inverse().transform_point3(self.centre),
             sort_bias: (depth - self.top) * SIGN_SORT_PER_DEPTH,
+            lit: self.lit,
         };
         (global, in_3d)
     }
@@ -384,16 +400,25 @@ fn sync_paint(
                 }
             }
 
-            // Text on a sign is drawn by `world_ui_mesh`, as glyph meshes:
-            // the glyph sprites here draw only in 2D.
-            if sign.is_some() {
-                wants.retain(|w| w.shape.is_some());
+            // A sign's particle effects, drawn into a picture of the whole
+            // layout, which is its root's size.
+            if let (Some(_), Some(view)) = (&sign, look.sign_particles) {
+                let size = look.computed.size();
+                let mut picture = Shape2d { kind: Shape2dKind::Rectangle, size, ..default() };
+                picture.color = [1.0; 4];
+                stretch_image(&mut picture, size);
+                wants.push(Want { texture: Some(view.image.clone()), ..Want::new(Role::Particles, Some(picture)) });
             }
             let existing: &[Entity] = look.proxies.map(|p| p.0.as_slice()).unwrap_or(&[]);
             roles.clear();
             roles.extend(wants.iter().map(|w| w.role));
             for want in wants.drain(..) {
-                let transform = world_transform(world, want.offset, depth + want.role.depth());
+                let at = match (&sign, want.role) {
+                    // Over every part on the sign.
+                    (Some(sign), Role::Particles) => sign.top,
+                    _ => depth + want.role.depth(),
+                };
+                let transform = world_transform(world, want.offset, at);
                 let mut clip = if want.in_field { field_clip.or(clip) } else { clip };
                 let placed = match &sign {
                     Some(sign) => {
@@ -535,6 +560,12 @@ fn spawn_proxy(
     }
     if let Some(texture) = want.texture {
         ec.insert(ShapeTexture(texture));
+    }
+    // Drawn by a camera over a clear picture, so premultiplied.
+    if want.role == Role::Particles {
+        // Named so the one picture a sign shows its effects through can be
+        // found among the sign's many unnamed parts.
+        ec.insert((ShapeTexturePremultiplied, Name::new("Sign Particle Picture")));
     }
     if let Some(clip) = clip {
         ec.insert(ShapeClip(clip));
@@ -1300,19 +1331,36 @@ mod tests {
     }
 
     #[test]
-    fn every_shape_on_a_sign_sorts_from_its_centre_in_stacking_order_below_its_text() {
+    fn every_part_on_a_sign_sorts_from_its_centre_in_stacking_order() {
         let sign = sign_at(Vec3::new(0.0, 1.0, -3.0));
         let low = world_transform(Affine2::from_translation(Vec2::new(30.0, 20.0)), Vec2::ZERO, 0.2);
+        // The low box's text, and a box drawn over both.
+        let text = world_transform(Affine2::from_translation(Vec2::new(30.0, 20.0)), Vec2::ZERO, 0.2 + Role::Text.depth());
         let high = world_transform(Affine2::from_translation(Vec2::new(700.0, 350.0)), Vec2::ZERO, 0.4);
-        let (low_global, low_sort) = sign.place(&low);
-        let (high_global, high_sort) = sign.place(&high);
-        // Both measured from the sign's centre, wherever they are on it.
-        for (global, sort) in [(low_global, low_sort), (high_global, high_sort)] {
+        let placed = [sign.place(&low), sign.place(&text), sign.place(&high)];
+        // All measured from the sign's centre, wherever they are on it.
+        for (global, sort) in placed {
             let at = global.transform_point(sort.sort_point);
             assert!((at - Vec3::new(0.0, 1.0, -3.0)).length() < 1e-4, "{at}");
         }
-        assert!(low_sort.sort_bias < high_sort.sort_bias, "the box above sorts later");
-        assert!(high_sort.sort_bias < 0.0, "text, sorted with no bias, draws over every shape");
+        let [(_, low), (_, text), (_, high)] = placed;
+        assert!(low.sort_bias < text.sort_bias, "a box's text sorts after it");
+        assert!(text.sort_bias < high.sort_bias, "a box above the text sorts after it, and covers it");
+        assert!(high.sort_bias < 0.0, "nothing sorts in front of the sign's centre by its bias alone");
+    }
+
+    #[test]
+    fn every_part_of_a_lit_sign_is_lit() {
+        let canvas = crate::game_ui::UiCanvas {
+            render_space: "world".into(),
+            render_mode: "mesh".into(),
+            lit: true,
+            ..default()
+        };
+        let flat = world_transform(Affine2::IDENTITY, Vec2::ZERO, 0.0);
+        let lit = Sign::of((&canvas, &GlobalTransform::IDENTITY), (0, 1)).expect("a finite sign");
+        assert!(lit.place(&flat).1.lit);
+        assert!(!sign_at(Vec3::ZERO).place(&flat).1.lit, "unlit unless asked");
     }
 
     #[test]

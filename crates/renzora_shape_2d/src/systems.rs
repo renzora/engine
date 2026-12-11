@@ -16,7 +16,7 @@ use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
 use crate::mesh::shape_mesh;
 use crate::{
     Shape2d, ShapeBuildSet, ShapeClip, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture,
-    ShapeTextureRegion,
+    ShapeTexturePremultiplied, ShapeTextureRegion,
 };
 
 /// The material assets of both kinds.
@@ -99,6 +99,7 @@ fn build_shapes(
             Option<Ref<ShapeClip>>,
             Option<Ref<ShapeTextureRegion>>,
             Option<Ref<ShapeIn3d>>,
+            Has<ShapeTexturePremultiplied>,
         ),
         Unbuilt,
     >,
@@ -112,7 +113,7 @@ fn build_shapes(
         return;
     }
     let filter = project.map(|p| p.config.rendering_2d.image_filter).unwrap_or_default();
-    for (entity, shape, handles, bounds, texture, clip, region, in_3d) in &mut shapes {
+    for (entity, shape, handles, bounds, texture, clip, region, in_3d, premultiplied) in &mut shapes {
         let built: BuiltFrom = (
             shape.last_changed(),
             texture.as_ref().map(|t| t.last_changed()),
@@ -143,6 +144,8 @@ fn build_shapes(
         if let Some(region) = region {
             params.set_region(&region, shape.texture_size);
         }
+        // `w` is free: 1 when the texture's colours are premultiplied.
+        params.settings.w = if premultiplied && texture.is_some() { 1.0 } else { 0.0 };
         let texture = match texture {
             Some(t) => Some(t.0.clone()),
             None => (!shape.texture.is_empty()).then(|| load_texture(&asset_server, &shape.texture, filter)),
@@ -171,9 +174,9 @@ fn build_shapes(
                     }
                     #[cfg(feature = "render_3d")]
                     MaterialHandle::Scene(handle) => {
-                        let bias = in_3d.map_or(0.0, |s| s.sort_bias);
+                        let s = in_3d.unwrap_or_default();
                         if let Some(mut m) = materials.scene.get_mut(handle) {
-                            *m = ShapeMaterial3d::new(material, bias);
+                            *m = ShapeMaterial3d::new(material, s.sort_bias, s.lit);
                         }
                         ec.insert((Mesh3d(h.mesh.clone()), MeshMaterial3d(handle.clone())));
                     }
@@ -185,7 +188,7 @@ fn build_shapes(
                 let material = match in_3d {
                     #[cfg(feature = "render_3d")]
                     Some(s) => {
-                        let handle = materials.scene.add(ShapeMaterial3d::new(material, s.sort_bias));
+                        let handle = materials.scene.add(ShapeMaterial3d::new(material, s.sort_bias, s.lit));
                         ec.insert((Mesh3d(mesh.clone()), MeshMaterial3d(handle.clone())));
                         MaterialHandle::Scene(handle)
                     }

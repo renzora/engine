@@ -71,7 +71,8 @@ pub struct ShapeParams {
     /// Each shadow's offset (`xy`) and blur (`z`).
     pub shadow_geometry: [Vec4; MAX_SHADOWS],
     /// `x`: opacity. `y`: how many shadows. `z`: the glow's size (0 for
-    /// none).
+    /// none). `w`: 1 when the texture's colours are premultiplied
+    /// ([`crate::ShapeTexturePremultiplied`]).
     pub settings: Vec4,
     /// Where the stroke's band runs, as distances from the outline (negative
     /// inside): from `x` to `y`. `z`: 1 when there is a stroke.
@@ -240,6 +241,7 @@ mod three {
     use bevy::render::render_resource::{RenderPipelineDescriptor, SpecializedMeshPipelineError};
 
     #[derive(Asset, TypePath, AsBindGroup, Clone, Debug, Default)]
+    #[bind_group_data(ShapeMaterial3dKey)]
     pub struct ShapeMaterial3d {
         #[uniform(0)]
         pub params: ShapeParams,
@@ -250,12 +252,26 @@ mod three {
         pub texture: Option<Handle<Image>>,
         /// [`crate::ShapeIn3d::sort_bias`].
         pub sort_bias: f32,
+        /// [`crate::ShapeIn3d::lit`].
+        pub lit: bool,
+    }
+
+    /// What picks a 3D shape's pipeline: lit or not is a shader variant.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+    pub struct ShapeMaterial3dKey {
+        pub lit: bool,
+    }
+
+    impl From<&ShapeMaterial3d> for ShapeMaterial3dKey {
+        fn from(material: &ShapeMaterial3d) -> Self {
+            Self { lit: material.lit }
+        }
     }
 
     impl ShapeMaterial3d {
-        pub fn new(flat: ShapeMaterial, sort_bias: f32) -> Self {
+        pub fn new(flat: ShapeMaterial, sort_bias: f32, lit: bool) -> Self {
             let ShapeMaterial { params, outline, texture } = flat;
-            Self { params, outline, texture, sort_bias }
+            Self { params, outline, texture, sort_bias, lit }
         }
     }
 
@@ -264,9 +280,17 @@ mod three {
             SHADER.into()
         }
 
-        /// Blended for the smoothed edge, as in 2D.
+        /// Blended for the smoothed edge, as in 2D. A premultiplied picture
+        /// (`settings.w`) is blended premultiplied: what a camera drew with
+        /// additive light over a clear picture is colour with no coverage,
+        /// which straight alpha cannot hold, so a glow or a spark would be
+        /// thrown away as clear.
         fn alpha_mode(&self) -> AlphaMode {
-            AlphaMode::Blend
+            if self.params.settings.w > 0.5 {
+                AlphaMode::Premultiplied
+            } else {
+                AlphaMode::Blend
+            }
         }
 
         fn depth_bias(&self) -> f32 {
@@ -288,10 +312,13 @@ mod three {
             _pipeline: &MaterialPipeline,
             descriptor: &mut RenderPipelineDescriptor,
             _layout: &MeshVertexBufferLayoutRef,
-            _key: MaterialPipelineKey<Self>,
+            key: MaterialPipelineKey<Self>,
         ) -> Result<(), SpecializedMeshPipelineError> {
             if let Some(fragment) = descriptor.fragment.as_mut() {
                 fragment.shader_defs.push("SHAPE_3D".into());
+                if key.bind_group_data.lit {
+                    fragment.shader_defs.push("SHAPE_LIT".into());
+                }
             }
             // Seen from behind as well, like a sign's back.
             descriptor.primitive.cull_mode = None;
@@ -327,6 +354,18 @@ mod tests {
         s.gradient.angle = 0.0;
         let g = ShapeParams::of(&s).fill.geometry;
         assert!((g.x + 10.0).abs() < 1e-4 && (g.z - 10.0).abs() < 1e-4);
+    }
+
+    /// A camera's premultiplied picture keeps the light it holds with no
+    /// coverage only if the sign blends it premultiplied.
+    #[cfg(feature = "render_3d")]
+    #[test]
+    fn a_premultiplied_picture_in_3d_is_blended_premultiplied() {
+        use bevy::pbr::Material;
+        let mut m = ShapeMaterial3d::default();
+        assert_eq!(m.alpha_mode(), AlphaMode::Blend);
+        m.params.settings.w = 1.0;
+        assert_eq!(m.alpha_mode(), AlphaMode::Premultiplied);
     }
 
     #[test]

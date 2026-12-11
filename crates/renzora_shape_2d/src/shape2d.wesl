@@ -40,6 +40,12 @@ import bevy_sprite_render::mesh2d::view_bindings::view;
 import bevy_pbr::render::forward_io::VertexOutput;
 @if(SHAPE_3D)
 import bevy_pbr::render::mesh_view_bindings::view;
+@if(SHAPE_LIT)
+import bevy_pbr::render::pbr_functions;
+@if(SHAPE_LIT)
+import bevy_pbr::render::pbr_types;
+@if(SHAPE_LIT)
+import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 
 @if(TONEMAP_IN_SHADER)
 import bevy_core_pipeline::tonemapping;
@@ -239,8 +245,10 @@ fn premultiplied(c: vec4<f32>, strength: f32) -> vec4<f32> {
 }
 
 // The whole shape at `p`, premultiplied: shadows, then the glow, the fill and
-// the stroke, each over the last.
-fn whole_shape(p: vec2<f32>, d: f32, width: f32, texel: vec4<f32>) -> vec4<f32> {
+// the stroke, each over the last. `fill` is the fill's colour (texture
+// included) already premultiplied, so a premultiplied picture's light with no
+// coverage is kept.
+fn whole_shape(p: vec2<f32>, d: f32, width: f32, fill: vec4<f32>) -> vec4<f32> {
     var out = vec4<f32>(0.0);
 
     // The last shadow first, so the first one listed sits on top.
@@ -260,13 +268,36 @@ fn whole_shape(p: vec2<f32>, d: f32, width: f32, texel: vec4<f32>) -> vec4<f32> 
         out = over(out, premultiplied(params.glow_color, falloff(max(d, 0.0) / glow) * (1.0 - fill_cover)));
     }
 
-    out = over(out, premultiplied(gradient_color(params.fill, p) * texel, fill_cover));
+    out = over(out, fill * fill_cover);
 
     if params.stroke_band.z > 0.5 {
         let band = coverage(d - params.stroke_band.y, width) * (1.0 - coverage(d - params.stroke_band.x, width));
         out = over(out, premultiplied(gradient_color(params.stroke, p), band));
     }
     return out;
+}
+
+/// `rgb` shaded by the scene's lights, as a fully rough, non-metal surface.
+@if(SHAPE_LIT)
+fn lit(in: VertexOutput, rgb: vec3<f32>) -> vec3<f32> {
+    let ortho = view.clip_from_view[3].w == 1.0;
+    let v = pbr_functions::calculate_view(in.world_position, ortho);
+    var n = in.world_normal / max(length(in.world_normal), 1e-6);
+    if dot(n, v) < 0.0 {
+        n = -n;
+    }
+    var pbr_input = pbr_types::pbr_input_new();
+    pbr_input.material.base_color = vec4<f32>(rgb, 1.0);
+    pbr_input.material.perceptual_roughness = 1.0;
+    pbr_input.material.metallic = 0.0;
+    pbr_input.frag_coord = in.position;
+    pbr_input.world_position = in.world_position;
+    pbr_input.world_normal = n;
+    pbr_input.N = n;
+    pbr_input.V = v;
+    pbr_input.is_orthographic = ortho;
+    pbr_input.flags = MESH_FLAGS_SHADOW_RECEIVER_BIT;
+    return pbr_functions::apply_pbr_lighting(pbr_input).rgb;
 }
 
 @fragment
@@ -277,7 +308,16 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     // The gradients are the unwrapped ones scaled to the region; a slice's
     // borders are drawn at another scale, but UI images rarely carry mips.
     let span = params.texture_region.zw - params.texture_region.xy;
-    let texel = textureSampleGrad(shape_texture, shape_sampler, region_uv(uv), dpdx(uv) * span, dpdy(uv) * span);
+    var texel = textureSampleGrad(shape_texture, shape_sampler, region_uv(uv), dpdx(uv) * span, dpdy(uv) * span);
+    // A premultiplied picture (a camera's, drawn over clear) back to straight
+    // colour, which is what the fill multiplies by. In 3D the picture's own
+    // premultiplied colour is kept as well, for the light it holds with no
+    // coverage (see the end).
+    let from_camera = params.settings.w > 0.5;
+    let picture = texel;
+    if from_camera {
+        texel = vec4<f32>(texel.rgb / max(texel.a, 1e-5), texel.a);
+    }
     let data = in.color;
     let layer = u32(data.z + 0.5);
     // Also before choosing a layer, for the same reason: the smoothed edge is
@@ -294,12 +334,29 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     world = data.xy;
     let world_pixel = max(fwidth(world), vec2<f32>(1e-4));
 
+    // The fill, texture included, premultiplied. From a premultiplied
+    // picture it is worked out from the picture as sampled, not from the
+    // straightened texel: light the picture holds with no coverage (an
+    // additive spark over clear) has an alpha of zero, and dividing it back
+    // out loses it.
+    let fill = gradient_color(params.fill, data.xy);
+    var fill_premultiplied = premultiplied(fill * texel, 1.0);
+    if from_camera {
+        fill_premultiplied = vec4<f32>(fill.rgb * fill.a * picture.rgb, fill.a * picture.a);
+    }
+
+    // `color` is straight, what a blended shape draws; `light` is the same
+    // colour premultiplied, before the fade, which only a premultiplied
+    // picture in 3D draws (see the end).
     var color: vec4<f32>;
+    var light: vec3<f32>;
     if layer == 4u {
-        let whole = whole_shape(data.xy, d, width, texel);
+        let whole = whole_shape(data.xy, d, width, fill_premultiplied);
         color = vec4<f32>(whole.rgb / max(whole.a, 1e-5), whole.a);
+        light = whole.rgb;
     } else if layer == 0u {
-        color = gradient_color(params.fill, data.xy) * texel;
+        color = fill * texel;
+        light = fill_premultiplied.rgb;
     } else if layer == 1u {
         color = gradient_color(params.stroke, data.xy);
     } else if layer == 2u {
@@ -315,18 +372,34 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         color = params.shadow_colors[i];
         color.a *= select(select(0.0, falloff(d / geo.z), geo.z > 0.0), 1.0, d <= 0.0);
     }
-    color.a *= params.settings.x;
+    var fade = params.settings.x;
     if params.clip.z > params.clip.x {
         // How far outside the rectangle, per axis, in pixels.
         let outside = max(params.clip.xy - world, world - params.clip.zw) / world_pixel;
-        color.a *= clamp(0.5 - outside.x, 0.0, 1.0) * clamp(0.5 - outside.y, 0.0, 1.0);
+        fade *= clamp(0.5 - outside.x, 0.0, 1.0) * clamp(0.5 - outside.y, 0.0, 1.0);
     }
+    if layer != 4u && layer != 0u {
+        light = color.rgb * color.a;
+    }
+    color.a *= fade;
+    light *= fade;
     // In 3D the shape writes depth (`ShapeMaterial3d`), so a pixel it leaves
     // clear (the quad's margin, a clip, a fade) must not, or it would hide
     // whatever is behind it with nothing drawn in its place.
 @if(SHAPE_3D)
-    if color.a < 0.004 {
+    if max(color.a, select(0.0, max(light.r, max(light.g, light.b)), from_camera)) < 0.004 {
         discard;
+    }
+    // Lit (`ShapeIn3d::lit`): shaded by the scene's lights like a matte card,
+    // so a sign in a dark room is dark. Lit as the side being seen. Lighting
+    // scales colour, so a premultiplied one is lit the same way.
+@if(SHAPE_LIT)
+    color = vec4<f32>(lit(in, color.rgb), color.a);
+@if(SHAPE_LIT)
+    light = lit(in, light);
+@if(SHAPE_3D)
+    if from_camera {
+        color = vec4<f32>(light, color.a);
     }
 
 @if(TONEMAP_IN_SHADER)

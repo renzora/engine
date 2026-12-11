@@ -21,11 +21,14 @@
 //! field is empty. Its selection, caret and IME underline are shapes, drawn by
 //! `paint`; the field's clip (its content box) reaches here as the proxy's
 //! [`ShapeClip`]. A colour glyph (an emoji) keeps its own colours, as in bevy_ui.
+//!
+//! On a world canvas in mesh mode the same glyphs, coloured by the same
+//! [`glyph_passes`], are a mesh in the 3D scene instead (`sign_text`):
+//! sprites draw only in 2D.
 
 use bevy::asset::AssetId;
 use bevy::camera::visibility::{add_visibility_class, VisibilityClass};
 use bevy::color::LinearRgba;
-use bevy::math::Affine2;
 use bevy::prelude::*;
 use bevy::render::sync_world::TemporaryRenderEntity;
 use bevy::render::{Extract, ExtractSchedule, RenderApp};
@@ -36,7 +39,7 @@ use bevy::text::{
 use bevy::ui::widget::TextShadow;
 use bevy::ui::ComputedNode;
 
-use renzora_ui_api::shape::ShapeClip;
+use renzora_ui_api::shape::{ShapeClip, ShapeIn3d};
 
 use super::paint::UiDrawProxyOf;
 
@@ -56,26 +59,95 @@ pub(crate) fn register(app: &mut App) {
     render_app.add_systems(ExtractSchedule, extract_ui_text.after(bevy::sprite_render::extract_text2d_sprite));
 }
 
+/// A text proxy on a sign is a mesh in the 3D scene (`sign_text`), not
+/// sprites: left out here, or a 2D camera on its layers would draw its
+/// glyphs flat at its 3D place.
 type TextProxies<'w, 's> = Query<
     'w,
     's,
     (Entity, &'static UiDrawProxyOf, &'static GlobalTransform, &'static ViewVisibility, Option<&'static ShapeClip>),
-    With<UiTextProxy>,
+    (With<UiTextProxy>, Without<ShapeIn3d>),
 >;
 
-type TextBoxes<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static ComputedNode,
-        Option<&'static ComputedTextBlock>,
-        &'static TextLayoutInfo,
-        Option<&'static TextShadow>,
-        Option<&'static EditableText>,
-        Option<&'static TextCursorStyle>,
-        Option<&'static PlaceholderColor>,
-    ),
->;
+pub(super) type TextBoxes<'w, 's> = Query<'w, 's, TextBox>;
+
+/// What a box's glyphs are drawn from.
+pub(super) type TextBox = (
+    &'static ComputedNode,
+    Option<&'static ComputedTextBlock>,
+    &'static TextLayoutInfo,
+    Option<&'static TextShadow>,
+    Option<&'static EditableText>,
+    Option<&'static TextCursorStyle>,
+    Option<&'static PlaceholderColor>,
+);
+
+/// One set of a box's glyphs, drawn in one go: the shadow, the text, a
+/// field's placeholder.
+pub(super) struct GlyphPass<'a> {
+    /// From the glyphs' frame (the content box's top-left, y down, in the
+    /// box's own pixels) to the box's top-left: across to the content box,
+    /// back by how far a field has scrolled, along by a shadow's offset.
+    pub shift: Vec2,
+    /// How far in front of the box's text it draws: a shadow sits a hair
+    /// behind.
+    pub nudge: f32,
+    pub glyphs: &'a [PositionedGlyph],
+}
+
+/// Hand each set of a box's glyphs to `draw`, bottom first, with the colour
+/// each glyph is drawn in, as bevy_ui colours it. Shared by the 2D sprites
+/// here and the meshes on a sign (`sign_text`), so the two cannot drift.
+pub(super) fn glyph_passes(
+    item: bevy::ecs::query::QueryItem<'_, '_, TextBox>,
+    own_colour: Color,
+    colour_of: impl Fn(Entity) -> Option<Color>,
+    mut draw: impl FnMut(GlyphPass, &dyn Fn(&PositionedGlyph) -> LinearRgba),
+) {
+    let (computed, block, layout, shadow, field, cursor_style, placeholder_colour) = item;
+    let scroll = field.map_or(Vec2::ZERO, |f| f.viewport.offset);
+    let shift = computed.content_box().min - scroll;
+    let scale = 1.0 / computed.inverse_scale_factor.max(1e-6);
+
+    if let Some(shadow) = shadow.filter(|s| s.color.alpha() > 0.0) {
+        let colour = LinearRgba::from(shadow.color);
+        let pass = GlyphPass { shift: shift + shadow.offset * scale, nudge: -1e-4, glyphs: &layout.glyphs };
+        draw(pass, &|_| colour);
+    }
+
+    let selected = cursor_style.and_then(|s| s.selected_text_color).map(LinearRgba::from);
+    let text_colour = |glyph: &PositionedGlyph| {
+        if !glyph.atlas_info.is_alpha_mask {
+            return LinearRgba::WHITE;
+        }
+        if let Some(selected) = selected {
+            // As bevy_ui decides it: the glyph lies wholly in a selection.
+            let r = Rect::from_center_size(glyph.position, glyph.atlas_info.rect.size());
+            if layout.selection_rects.iter().any(|s| s.contains(r.min) && s.contains(r.max)) {
+                return selected;
+            }
+        }
+        match block {
+            Some(block) => block
+                .entities()
+                .get(glyph.section_index as usize)
+                .and_then(|t| colour_of(t.entity))
+                .map(LinearRgba::from)
+                .unwrap_or_default(),
+            None => LinearRgba::from(own_colour),
+        }
+    };
+    draw(GlyphPass { shift, nudge: 0.0, glyphs: &layout.glyphs }, &text_colour);
+
+    if field.is_some() && !layout.placeholder_glyphs.is_empty() {
+        let colour = LinearRgba::from(PlaceholderColor::resolve(placeholder_colour, own_colour));
+        // A colour glyph keeps its colours but shares the hint's fade.
+        let colour_glyph = LinearRgba::WHITE.with_alpha(colour.alpha);
+        draw(GlyphPass { shift, nudge: 0.0, glyphs: &layout.placeholder_glyphs }, &|glyph| {
+            if glyph.atlas_info.is_alpha_mask { colour } else { colour_glyph }
+        });
+    }
+}
 
 fn extract_ui_text(
     mut commands: Commands,
@@ -89,59 +161,17 @@ fn extract_ui_text(
         if !view_visibility.get() {
             continue;
         }
-        let Ok((computed, block, layout, shadow, field, cursor_style, placeholder_colour)) = boxes.get(of.0) else {
+        let Ok(item) = boxes.get(of.0) else {
             continue;
         };
-        // From the glyphs' frame (the content box's top-left, y down, in the
-        // box's own pixels) to the world: across to the content box, back by
-        // how far a field has scrolled, y turned over, then the box's place.
-        let scroll = field.map_or(Vec2::ZERO, |f| f.viewport.offset);
-        let to_box = Affine2::from_translation(computed.content_box().min - scroll);
+        // y turned over, then the box's place.
         let base = *global * GlobalTransform::from_scale(Vec3::new(1.0, -1.0, 1.0));
         let clip = clip.map(|c| c.0);
-        let scale = 1.0 / computed.inverse_scale_factor.max(1e-6);
         let own_colour = colours.get(of.0).map(|c| c.0).unwrap_or(Color::WHITE);
-
-        if let Some(shadow) = shadow.filter(|s| s.color.alpha() > 0.0) {
-            // Behind the text, a hair nearer the box than its glyphs.
-            let shifted = Affine2::from_translation(shadow.offset * scale) * to_box;
-            let colour = LinearRgba::from(shadow.color);
-            let at = Placed { proxy, base, to_box: shifted, nudge: -1e-4, clip };
-            push_glyphs(&mut commands, &mut sprites, &mut slices, &at, &layout.glyphs, |_| colour);
-        }
-
-        let at = Placed { proxy, base, to_box, nudge: 0.0, clip };
-        let selected = cursor_style.and_then(|s| s.selected_text_color).map(LinearRgba::from);
-        push_glyphs(&mut commands, &mut sprites, &mut slices, &at, &layout.glyphs, |glyph| {
-            if !glyph.atlas_info.is_alpha_mask {
-                return LinearRgba::WHITE;
-            }
-            if let Some(selected) = selected {
-                // As bevy_ui decides it: the glyph lies wholly in a selection.
-                let r = Rect::from_center_size(glyph.position, glyph.atlas_info.rect.size());
-                if layout.selection_rects.iter().any(|s| s.contains(r.min) && s.contains(r.max)) {
-                    return selected;
-                }
-            }
-            match block {
-                Some(block) => block
-                    .entities()
-                    .get(glyph.section_index as usize)
-                    .and_then(|t| colours.get(t.entity).ok())
-                    .map(|c| LinearRgba::from(c.0))
-                    .unwrap_or_default(),
-                None => LinearRgba::from(own_colour),
-            }
+        glyph_passes(item, own_colour, |e| colours.get(e).ok().map(|c| c.0), |pass, colour_of| {
+            let at = Placed { proxy, base, shift: pass.shift, nudge: pass.nudge, clip };
+            push_glyphs(&mut commands, &mut sprites, &mut slices, &at, pass.glyphs, colour_of);
         });
-
-        if field.is_some() && !layout.placeholder_glyphs.is_empty() {
-            let colour = LinearRgba::from(PlaceholderColor::resolve(placeholder_colour, own_colour));
-            // A colour glyph keeps its colours but shares the hint's fade.
-            let colour_glyph = LinearRgba::WHITE.with_alpha(colour.alpha);
-            push_glyphs(&mut commands, &mut sprites, &mut slices, &at, &layout.placeholder_glyphs, |glyph| {
-                if glyph.atlas_info.is_alpha_mask { colour } else { colour_glyph }
-            });
-        }
     }
 }
 
@@ -149,7 +179,7 @@ fn extract_ui_text(
 struct Placed {
     proxy: Entity,
     base: GlobalTransform,
-    to_box: Affine2,
+    shift: Vec2,
     nudge: f32,
     clip: Option<Rect>,
 }
@@ -162,9 +192,9 @@ fn push_glyphs(
     slices: &mut ExtractedSlices,
     at: &Placed,
     glyphs: &[PositionedGlyph],
-    colour_of: impl Fn(&PositionedGlyph) -> LinearRgba,
+    colour_of: &dyn Fn(&PositionedGlyph) -> LinearRgba,
 ) {
-    let t = at.to_box.translation;
+    let t = at.shift;
     let transform = at.base * GlobalTransform::from_translation(Vec3::new(t.x, t.y, at.nudge));
     let mut start = slices.slices.len();
     let mut run = None;

@@ -9,9 +9,9 @@
 //! behind the `render_3d` feature and this module is not, so the target isn't
 //! always there to link to — see the module doc in `text_mesh/mod.rs`.)
 //!
-//! A plain function (no ECS) so the mesh-based world-space UI could reuse it; in
-//! practice the UI emitter shares only [`pack_sdf_strip`] (it already has bevy_ui's
-//! layout) while this drives its own layout for a standalone `Text3d` entity.
+//! A plain function (no ECS), driving its own layout for a standalone `Text3d`
+//! entity. World-space UI in mesh mode does not use it: its text is bevy_ui's
+//! own glyphs, already laid out (`renzora_ui`'s `draw2d::sign_text`).
 
 use bevy::asset::RenderAssetUsages;
 use bevy::prelude::*;

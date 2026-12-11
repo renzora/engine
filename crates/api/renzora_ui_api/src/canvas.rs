@@ -52,6 +52,12 @@ pub struct UiCanvas {
     #[serde(default = "default_scale_mode")]
     #[reflect(default = "default_scale_mode")]
     pub scale_mode: String,
+    /// World space only: shaded by the scene's lights, so the UI darkens with
+    /// the room it is in. Off, it shows its own colours whatever the
+    /// lighting, as a screen does. Ignored in screen space.
+    #[serde(default)]
+    #[reflect(default)]
+    pub lit: bool,
 }
 
 fn default_render_space() -> String {
@@ -148,6 +154,7 @@ impl Default for UiCanvas {
             render_space: default_render_space(),
             render_mode: default_render_mode(),
             scale_mode: default_scale_mode(),
+            lit: false,
         }
     }
 }

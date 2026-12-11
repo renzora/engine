@@ -90,14 +90,20 @@ mod drawing {
     use bevy::prelude::*;
     use renzora::ui::shape::{
         Shape2d, ShapeBuildSet, ShapeClip, ShapeFrame, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
-        ShapePointsEditing, ShapeRenderer, ShapeSlice, ShapeTexture, ShapeTextureRegion,
+        ShapePointsEditing, ShapeRenderer, ShapeSlice, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion,
     };
 
+    /// What a camera drew over a clear picture, on a card.
+    fn camera_picture(commands: &mut Commands, drawn: Handle<Image>) {
+        commands.spawn((Shape2d::rect(Vec2::new(64.0, 64.0)), ShapeTexture(drawn), ShapeTexturePremultiplied));
+    }
+
     /// A card lying on a sign in the 3D scene, measured from the sign's centre
-    /// 40 units to its left, and drawn over what the sign holds under it.
+    /// 40 units to its left, drawn over what the sign holds under it, and
+    /// shaded by the scene's lights.
     fn on_a_sign(commands: &mut Commands) {
         let card = Shape2d::rect(Vec2::new(80.0, 40.0));
-        commands.spawn((card, ShapeIn3d { sort_point: Vec3::new(-40.0, 0.0, 0.0), sort_bias: 0.01 }));
+        commands.spawn((card, ShapeIn3d { sort_point: Vec3::new(-40.0, 0.0, 0.0), sort_bias: 0.01, lit: true }));
     }
 
     fn sorted_from_the_origin(mut mesh: Mesh) -> Mesh {

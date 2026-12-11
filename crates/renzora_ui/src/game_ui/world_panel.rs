@@ -20,11 +20,12 @@
 //!    for that camera, exactly as it does a screen canvas, so the UI is drawn
 //!    into the image by the 2D shape renderer.
 //!
-//! The canvas itself gains an unlit quad showing the image (texture mode), or
+//! The canvas itself gains a quad showing the image (texture mode), unlit
+//! unless the canvas is `lit`, or
 //! in mesh mode has its boxes drawn on it as 3D shapes (`draw2d`, whose layout
-//! camera the root's camera then is: inactive, its image only a size) and its
-//! text as glyph meshes (`world_ui_mesh`), over an invisible quad kept so the
-//! canvas can still be clicked in the viewport. The
+//! camera the root's camera then is: inactive, its image only a size), text
+//! included, over an invisible quad kept so the canvas can still be clicked in
+//! the viewport. The
 //! runtime pieces are rebuilt from the serialized [`UiCanvas`] on load, so they
 //! survive save/load without being serialized themselves.
 
@@ -364,7 +365,6 @@ fn sync_world_ui_canvases(
         Or<(Changed<UiCanvas>, Changed<HtmlTemplatePath>)>,
     >,
     children: Query<&Children>,
-    text_geom: Query<(), With<super::world_ui_mesh::WorldUiTextGeom>>,
     // The previous build to clear: a screen template's nodes, never the
     // canvas's own scene UI, which is what a world canvas now shows.
     built_node: Query<(), (With<Node>, Without<UiMarkup>)>,
@@ -379,12 +379,7 @@ fn sync_world_ui_canvases(
             if let Some(live) = live {
                 commands.entity(live.camera).try_despawn();
                 commands.entity(live.ui_root).try_despawn();
-                commands.entity(entity).remove::<(
-                    WorldUiPanelLive,
-                    Mesh3d,
-                    MeshMaterial3d<StandardMaterial>,
-                    super::world_ui_mesh::WorldUiMeshBuilt,
-                )>();
+                commands.entity(entity).remove::<(WorldUiPanelLive, Mesh3d, MeshMaterial3d<StandardMaterial>)>();
                 commands
                     .entity(entity)
                     .insert(super::components::canvas_root_node(canvas));
@@ -392,22 +387,19 @@ fn sync_world_ui_canvases(
             continue;
         }
 
-        // (Re)build from scratch. Drop the previous camera/root + any emitted mesh
-        // state so a live mode switch matches a fresh reload.
+        // (Re)build from scratch. Drop the previous camera/root so a live mode
+        // switch matches a fresh reload.
         if let Some(live) = live {
             commands.entity(live.camera).try_despawn();
             commands.entity(live.ui_root).try_despawn();
         }
-        commands
-            .entity(entity)
-            .remove::<super::world_ui_mesh::WorldUiMeshBuilt>();
-        // Despawn anything this entity built as a screen canvas or emitted as mesh
-        // text: the screen template's UI-node children (they'd be a broken taffy
-        // subtree once the canvas loses its own `Node`) and any prior text meshes.
-        // The world template rebuilds fresh on the generated `ui_root` below.
+        // Despawn anything this entity built as a screen canvas: the screen
+        // template's UI-node children (they'd be a broken taffy subtree once
+        // the canvas loses its own `Node`). The world template rebuilds fresh
+        // on the generated `ui_root` below.
         if let Ok(ch) = children.get(entity) {
             for c in ch.iter() {
-                if built_node.get(c).is_ok() || text_geom.get(c).is_ok() {
+                if built_node.get(c).is_ok() {
                     commands.entity(c).try_despawn();
                 }
             }
@@ -575,12 +567,18 @@ fn sync_world_ui_canvases(
                 ..default()
             }
         } else {
+            // Lit as a matte card, like a mesh-mode sign's shapes (see
+            // `UiCanvas::lit`), from whichever side is seen.
             StandardMaterial {
                 base_color: Color::WHITE,
                 base_color_texture: Some(image_handle.clone()),
-                unlit: true,
+                unlit: !canvas.lit,
+                perceptual_roughness: 1.0,
+                metallic: 0.0,
+                reflectance: 0.0,
                 alpha_mode: AlphaMode::Blend,
                 cull_mode: None,
+                double_sided: true,
                 ..default()
             }
         };
@@ -635,10 +633,11 @@ pub(crate) struct SceneUiStale;
 /// are rare and a rebuild is cheap.
 ///
 /// A canvas's own `Children` count only when the scene nodes among them
-/// change. A mesh-mode sign keeps its text meshes under it too, and they are
-/// respawned whenever the text moves; counted, each respawn rebuilt the copy,
-/// whose first frame unlaid-out moved the text again, and the sign rebuilt
-/// itself every frame, its shapes flickering in and out with their meshes.
+/// change. Anything else the engine keeps under a canvas is not the UI: a
+/// mesh-mode sign once kept its text meshes there, respawned whenever the text
+/// moved, and counting them rebuilt the copy, whose first frame unlaid-out
+/// moved the text again, so the sign rebuilt itself every frame, its shapes
+/// flickering in and out with their meshes.
 #[allow(clippy::too_many_arguments)]
 fn mark_scene_ui_stale(
     mut commands: Commands,

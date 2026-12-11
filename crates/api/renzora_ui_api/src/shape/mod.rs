@@ -284,6 +284,15 @@ impl Shape2d {
 #[derive(Component, Clone, Debug, PartialEq)]
 pub struct ShapeTexture(pub Handle<Image>);
 
+/// The [`ShapeTexture`]'s colours are premultiplied by its alpha, as a camera
+/// drawing see-through things over a clear picture leaves them. The shape
+/// divides it back out, or every soft edge in the picture would come out dark.
+/// Insert it with the texture: it is read whenever the texture changes.
+///
+/// Not reflected and never saved, like the texture.
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
+pub struct ShapeTexturePremultiplied;
+
 /// Draws only the part of the shape inside this rectangle, in world units on
 /// the shape's own plane. Game UI clips a box's contents to it this way
 /// (`overflow: clip`). Not reflected and never saved, like [`ShapeTexture`].
@@ -306,12 +315,15 @@ pub struct ShapeClip(pub Rect);
 /// `sort_point`, in its own frame, where the renderer measures it from (game
 /// UI gives every shape on a sign the sign's centre), and `sort_bias`, added
 /// to that distance, puts them in stacking order: larger draws later, on top.
+/// `lit` shades it by the scene's lights, as a matte card; otherwise it shows
+/// its own colours whatever the lighting, as on a screen.
 ///
 /// Drawn only in a build with 3D rendering. Not reflected and never saved.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq)]
 pub struct ShapeIn3d {
     pub sort_point: Vec3,
     pub sort_bias: f32,
+    pub lit: bool,
 }
 
 /// Make `point` the centre of `mesh`'s bounds without changing what it draws:

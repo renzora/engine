@@ -12,11 +12,14 @@ use renzora_shader::material::validate::{library_count, ShaderValidator};
 
 const SHADER: &str = include_str!("../src/shape2d.wesl");
 
-const REQUIRED_LIBRARIES: [&str; 6] = [
+const REQUIRED_LIBRARIES: [&str; 9] = [
     "bevy_sprite_render::mesh2d::vertex_output",
     "bevy_sprite_render::mesh2d::view_bindings",
     "bevy_pbr::render::forward_io",
     "bevy_pbr::render::mesh_view_bindings",
+    "bevy_pbr::render::pbr_functions",
+    "bevy_pbr::render::pbr_types",
+    "bevy_pbr::render::mesh_types",
     "bevy_core_pipeline::tonemapping",
     "bevy_render::color_operations",
 ];
@@ -67,6 +70,7 @@ fn the_shape_shader_compiles() {
         // `VERTEX_UVS_A` and always passes the world position.
         &["SHAPE_3D", "VERTEX_COLORS", "VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_POSITIONS", "VERTEX_NORMALS"],
         &["SHAPE_3D", "VERTEX_COLORS", "VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_POSITIONS", "VERTEX_NORMALS", "TONEMAP_IN_SHADER"],
+        &["SHAPE_3D", "SHAPE_LIT", "VERTEX_COLORS", "VERTEX_UVS", "VERTEX_UVS_A", "VERTEX_POSITIONS", "VERTEX_NORMALS"],
     ] {
         // `MATERIAL_BIND_GROUP` comes from the validator, as from the pipeline.
         if let Err(error) = validator.check_module("renzora_shape_2d::shape2d", SHADER, flags, &[]) {

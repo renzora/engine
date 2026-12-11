@@ -17,15 +17,15 @@ default = ["game_ui", "render_3d", "editor_tools", "all_widgets"]
 # `markup`/`game_ui` (data binding, input fields, the reflection queue behind
 # widgets), so a game with no markup UI needs neither.
 game_ui = ["dep:nom", "dep:thiserror", "dep:uuid", "dep:renzora_scripting"]
-# World-space UI: `game_ui::world_panel` (a template rendered onto a quad in the
-# 3D scene) and `game_ui::world_ui_mesh` (the same template emitted as 3D glyph
-# and rect geometry). Both are `Mesh3d` + `StandardMaterial`, i.e. `bevy_pbr`,
-# and one of them also wants `renzora_text_mesh`'s `SdfTextMaterial`, so a lean
-# export that turns 3D rendering off strips the very thing they are built out
-# of. ON by default; `renzora_runtime` forwards its own `render_3d` here, and the
-# exporter strips that for a 2D game. Nothing else in this crate is 3D, which is
-# why the gate is these two modules rather than the UI layer.
-render_3d = ["renzora_text_mesh/render_3d"]
+# World-space UI: `game_ui::world_panel` (a canvas in the 3D scene, as a quad
+# showing its image or as shapes lying on it) and `game_ui::draw2d::sign_text`
+# (a mesh-mode canvas's text, as glyph meshes). Both are `Mesh3d` +
+# `StandardMaterial`, i.e. `bevy_pbr`, so a lean export that turns 3D rendering
+# off strips the very thing they are built out of. ON by default;
+# `renzora_runtime` forwards its own `render_3d` here, and the exporter strips
+# that for a 2D game. Nothing else in this crate is 3D, which is why the gate is
+# these two modules rather than the UI layer.
+render_3d = []
 # Desktop conveniences that only the EDITOR's widgets use: the system clipboard
 # (`arboard`, for the code editor / text input / console Copy) and local + remote
 # image decoding (`image`, for file-browser thumbnails and markdown `![](url)`).
@@ -102,10 +102,6 @@ bevy = { workspace = true }
 # (runtime-safe — the exported game uses the same Theme).
 serde = { version = "1.0", features = ["derive"] }
 toml = "0.8"
-# The world-space UI mesh emitter's glyph geometry. Its own crate because it is
-# the one part of the contract that needs `bevy::text`; a lean export with the UI
-# capability off strips that, and drops ember, so nothing pulls this in there.
-renzora_text_mesh = { path = "../shared/renzora_text_mesh" }
 # A markup edit is one undoable change.
 # Window resizing helpers.
 renzora_platform_api = { path = "../api/renzora_platform_api" }

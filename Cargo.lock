@@ -8812,7 +8812,6 @@ dependencies = [
  "renzora_scripting_api",
  "renzora_shader_api",
  "renzora_shell_api",
- "renzora_text_mesh",
  "renzora_theme",
  "renzora_ui_api",
  "renzora_viewport_api",

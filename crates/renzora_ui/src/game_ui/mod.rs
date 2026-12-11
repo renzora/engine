@@ -28,8 +28,6 @@ pub mod script_canvas;
 // note in Cargo.toml.
 #[cfg(feature = "render_3d")]
 pub mod world_panel;
-#[cfg(feature = "render_3d")]
-pub mod world_ui_mesh;
 
 use bevy::prelude::*;
 
@@ -104,10 +102,7 @@ impl Plugin for GameUiPlugin {
         // wand or the mouse. Owns the `WorldUiPointers` consumer, so it's also
         // the one place that orders the contract's two sets.
         #[cfg(feature = "render_3d")]
-        {
-            world_panel::register(app);
-            world_ui_mesh::register(app);
-        }
+        world_panel::register(app);
         // Script drawing (`on_draw` onto a `canvas` node). Its own feature;
         // without it a `canvas` node is an ordinary empty node.
         #[cfg(feature = "canvas")]

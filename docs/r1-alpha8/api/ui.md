@@ -8,7 +8,7 @@ The UI layer holds what a UI is, as data: the canvas a UI is laid out on, each U
 
 | Name | Kind | What it is |
 |---|---|---|
-| `renzora::ui::UiCanvas` | component | The root of a UI: its reference resolution (`reference_width`, `reference_height`), draw order (`sort_order`), when it shows (`visibility_mode`: `always`, `play_only`, `editor_only`), whether it is on the screen or on a plane in the world (`render_space`), and how it scales to the window (`scale_mode`). Saved in scenes |
+| `renzora::ui::UiCanvas` | component | The root of a UI: its reference resolution (`reference_width`, `reference_height`), draw order (`sort_order`), when it shows (`visibility_mode`: `always`, `play_only`, `editor_only`), whether it is on the screen or on a plane in the world (`render_space`), how a world one is drawn (`render_mode`: `texture` or `mesh`) and whether the scene's lights shade it (`lit`), and how it scales to the window (`scale_mode`). Saved in scenes |
 | `renzora::ui::CanvasScaleMode` | enum | `Fit` (the design box scales as one piece, the default), `Expand` (layout re-flows to the window), `Constant` (one authored pixel is one screen pixel) |
 | `UiCanvas::scale_mode` | method | The canvas's mode, parsed from the stored text. A world canvas is always `Constant` |
 | `UiCanvas::is_world` | method | Whether the canvas is drawn on a plane in the world |
@@ -129,8 +129,9 @@ fn glowing_button() -> Shape2d {
 | Name | Kind | What it is |
 |---|---|---|
 | `renzora::ui::shape::ShapeTexture` | component | An image to fill the shape with, given as a loaded handle. Wins over the `texture` path on `Shape2d`. Not saved: it is for images made or loaded at run time |
+| `renzora::ui::shape::ShapeTexturePremultiplied` | component | The `ShapeTexture`'s colours are premultiplied by its alpha, as a camera drawing over a clear picture leaves them, so soft edges are not darkened. In the 3D scene (`ShapeIn3d`) the shape is blended premultiplied, which keeps additive light drawn into the picture (sparks, glows) that has colour but no coverage. Insert it with the texture. Not saved |
 | `renzora::ui::shape::ShapeClip` | component | A world-space rectangle the shape is cut to, edges smoothed (in the shape's own frame when it has `ShapeIn3d`). Not saved |
-| `renzora::ui::shape::ShapeIn3d` | component | Draw the shape in the 3D scene, with the same material and shader. `sort_point` (in the shape's own frame) is where its distance from the camera is measured, and `sort_bias` is added to it, larger drawing on top: shapes lying in one plane give the same point and stack by bias. Drawn only in a build with 3D rendering. Not saved |
+| `renzora::ui::shape::ShapeIn3d` | component | Draw the shape in the 3D scene, with the same material and shader. `sort_point` (in the shape's own frame) is where its distance from the camera is measured, and `sort_bias` is added to it, larger drawing on top: shapes lying in one plane give the same point and stack by bias. `lit` shades it by the scene's lights as a matte card. Drawn only in a build with 3D rendering. Not saved |
 | `renzora::ui::shape::centre_mesh_on` | function | Make a point the centre of a mesh's bounds without changing what it draws (two unused vertices), which is where a 3D camera sorts a blended mesh from. How the glyph meshes on a sign sort from the sign's centre like its shapes |
 | `renzora::ui::shape::ShapeTextureRegion` | component | The part of the texture each repeat shows (`uv_start` to `uv_end`, 0 to 1; a start past the end flips that axis), and an optional `ShapeSlice`. How a sprite-sheet frame or a cropped image is drawn. Not saved |
 | `renzora::ui::shape::ShapeSlice` | struct | A nine-slice for `ShapeTextureRegion`: border widths in world units (`border`) and as a share of the region (`border_uv`), each left, top, right, bottom, and how long one copy of the edges and the middle is (`sides_repeat`, `center_repeat`; 0 stretches) |

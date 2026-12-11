@@ -159,7 +159,8 @@ fn core_inspectors(app: &mut App) {
                     }
                 },
             },
-            // World space only: RTT texture-on-quad vs Unity-style emitted mesh.
+            // World space only: an image on a quad, or shapes and text lying
+            // in the scene.
             renzora_editor_api::FieldDef {
                 name: "Render Mode",
                 field_type: renzora_editor_api::FieldType::Enum {
@@ -174,6 +175,21 @@ fn core_inspectors(app: &mut App) {
                         (v, w.get_mut::<components::UiCanvas>(e))
                     {
                         c.render_mode = s;
+                    }
+                },
+            },
+            // World space only: shaded by the scene's lights.
+            renzora_editor_api::FieldDef {
+                name: "Lit",
+                field_type: renzora_editor_api::FieldType::Bool,
+                get_fn: |w, e| {
+                    w.get::<components::UiCanvas>(e).map(|c| renzora_editor_api::FieldValue::Bool(c.lit))
+                },
+                set_fn: |w, e, v| {
+                    if let (renzora_editor_api::FieldValue::Bool(b), Some(mut c)) =
+                        (v, w.get_mut::<components::UiCanvas>(e))
+                    {
+                        c.lit = b;
                     }
                 },
             },

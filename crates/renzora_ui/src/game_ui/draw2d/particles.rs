@@ -19,20 +19,53 @@
 //! element's own scale and `particle_scale`, so an effect made for either kind
 //! of scene comes out a sensible size and grows with the UI.
 //!
+//! A world canvas in mesh mode has no 2D layer of its own: its shapes lie in
+//! the 3D scene. Its effects still play exactly as above, flat and placed in
+//! the canvas's pixels, on a layer of their own (one per canvas, from
+//! [`SIGN_PARTICLE_LAYER_BASE`]) that a camera draws into a picture the size
+//! of the canvas ([`SignParticleView`]). `paint` lays that picture over the
+//! whole sign as one more shape, placed and sorted like the rest of it, so
+//! the effects stay on the sign from any angle, lit when the sign is. They
+//! draw over everything on the sign, not just the box they belong to: one
+//! picture has one place in the stacking order.
+//!
 //! A canvas still drawn by bevy_ui has no 2D layer, so its effects are not
 //! shown; nor are any without the particle runtime in the build.
 
+use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{ImageRenderTarget, MsaaWriteback, RenderTarget};
+use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
 use bevy::ecs::entity::EntityHashSet;
 use bevy::math::Affine2;
 use bevy::prelude::*;
+use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat, TextureUsages};
+use bevy::render::view::Msaa;
 use bevy::ui::{CalculatedClip, ComputedNode, ComputedStackIndex, UiGlobalTransform};
 
 use renzora_particles_api::{DrawFlat, FlatUnitScale, ParticleSystem};
-use renzora_scene_api::HideInHierarchy;
+use renzora_scene_api::{HideInHierarchy, IsolatedCamera};
+use renzora_viewport_api::{SIGN_PARTICLE_LAYER_BASE, SIGN_PARTICLE_LAYER_COUNT};
 
 use super::paint::{world_clip, world_transform, STACK_STEP};
-use super::{DrawnAs2d, GameUiDrawSet};
+use super::{DrawnAs2d, DrawnIn3d, GameUiDrawSet};
+
+/// On the UI root of a world canvas in mesh mode while any of its elements
+/// plays an effect: the camera drawing the effects, flat, into `image`, which
+/// `paint` lays over the sign. Taken down with its camera when the last
+/// effect goes or the canvas leaves mesh mode.
+#[derive(Component, Clone, Debug)]
+pub(crate) struct SignParticleView {
+    pub image: Handle<Image>,
+    camera: Entity,
+    layer: usize,
+}
+
+impl SignParticleView {
+    fn layers(&self) -> RenderLayers {
+        RenderLayers::layer(SIGN_PARTICLE_LAYER_BASE + self.layer)
+    }
+}
 
 /// Where an element's effect sits in its gap in the stacking order: after
 /// everything the element draws itself (its text is at half the gap).
@@ -75,13 +108,102 @@ pub(crate) struct UiParticleEmitterOf(pub Entity);
 #[relationship_target(relationship = UiParticleEmitterOf, linked_spawn)]
 pub(crate) struct UiParticleEmitters(Vec<Entity>);
 
+/// On a sign's particle camera: the layout root it draws the effects of.
+#[derive(Component, Clone, Copy, Debug)]
+#[relationship(relationship_target = SignParticleCameras)]
+pub(crate) struct SignParticleCameraOf(pub Entity);
+
+/// On a sign's layout root: its particle camera. Despawned with the root,
+/// which is rebuilt whenever the canvas changes how it is drawn; the
+/// `SignParticleView` naming the camera goes with the root, and nothing
+/// else would take the camera down.
+#[derive(Component, Debug, Default)]
+#[relationship_target(relationship = SignParticleCameraOf, linked_spawn)]
+pub(crate) struct SignParticleCameras(Vec<Entity>);
+
 pub(crate) fn register(app: &mut App) {
     app.add_systems(
         PostUpdate,
-        sync_particles
-            .in_set(GameUiDrawSet)
-            .run_if(any_with_component::<UiParticles>.or_eager(any_with_component::<UiParticleEmitters>)),
+        sync_particles.in_set(GameUiDrawSet).run_if(
+            any_with_component::<UiParticles>
+                .or_eager(any_with_component::<UiParticleEmitters>)
+                .or_eager(any_with_component::<SignParticleView>),
+        ),
     );
+}
+
+/// The picture a sign's effects are drawn into, `size` physical pixels.
+///
+/// Kept in the main world as well: its size is read there to tell when the
+/// sign was resized, and a render-world-only image leaves the main world
+/// after its first upload, which would read as a resize every frame.
+fn sign_image(size: UVec2) -> Image {
+    let size = size.max(UVec2::ONE);
+    let mut image = Image::new_uninit(
+        Extent3d { width: size.x, height: size.y, depth_or_array_layers: 1 },
+        TextureDimension::D2,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    );
+    image.texture_descriptor.usage =
+        TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST;
+    image
+}
+
+/// A camera drawing `layer`'s effects into a picture of `size` pixels, its
+/// top-left corner at the origin as the effects are placed (see
+/// [`world_transform`]).
+fn spawn_sign_view(
+    commands: &mut Commands,
+    images: &mut Assets<Image>,
+    root: Entity,
+    size: UVec2,
+    layer: usize,
+) -> SignParticleView {
+    let image = images.add(sign_image(size));
+    let view = SignParticleView { image: image.clone(), camera: Entity::PLACEHOLDER, layer };
+    let camera = commands
+        .spawn((
+            Camera2d,
+            Camera {
+                // Before the cameras whose pictures the sign is seen in.
+                order: -20,
+                clear_color: ClearColorConfig::Custom(Color::NONE),
+                msaa_writeback: MsaaWriteback::Off,
+                ..default()
+            },
+            RenderTarget::Image(ImageRenderTarget { handle: image, scale_factor: 1.0 }),
+            Projection::Orthographic(OrthographicProjection {
+                viewport_origin: Vec2::new(0.0, 1.0),
+                ..OrthographicProjection::default_2d()
+            }),
+            view.layers(),
+            // The effects' own colours, as on a screen canvas.
+            Tonemapping::None,
+            DebandDither::Disabled,
+            Msaa::Off,
+            IsolatedCamera,
+            HideInHierarchy,
+            Name::new("Sign Particle Camera"),
+            SignParticleCameraOf(root),
+        ))
+        .id();
+    SignParticleView { camera, ..view }
+}
+
+/// Whether any element under `root` plays an effect.
+fn plays_effects(root: Entity, children: &Query<&Children>, with: &Query<(), With<UiParticles>>, stack: &mut Vec<Entity>) -> bool {
+    stack.clear();
+    stack.push(root);
+    while let Some(node) = stack.pop() {
+        if with.contains(node) {
+            return true;
+        }
+        if let Ok(kids) = children.get(node) {
+            stack.extend(kids.iter());
+        }
+    }
+    false
 }
 
 type ElementState<'a> = (
@@ -104,25 +226,82 @@ type EmitterState<'a> = (
     Option<&'a Children>,
 );
 
+type Canvases<'w, 's> = Query<
+    'w,
+    's,
+    (Entity, Option<&'static DrawnAs2d>, Option<&'static SignParticleView>, Option<&'static ComputedNode>),
+    Or<(With<DrawnAs2d>, With<DrawnIn3d>)>,
+>;
+
 /// Bring every element's emitter up to date, and take emitters away from
 /// elements no longer drawn as 2D or no longer carrying an effect.
 #[allow(clippy::too_many_arguments)]
 fn sync_particles(
     mut commands: Commands,
-    canvases: Query<(Entity, &DrawnAs2d)>,
+    canvases: Canvases,
     children: Query<&Children>,
     elements: Query<ElementState>,
+    with_effects: Query<(), With<UiParticles>>,
     mut emitters: Query<EmitterState, With<UiParticleEmitterOf>>,
     // The emitter's own draw entities, which the particle runtime parents to
     // it. Placed here too, so they draw where the element is this frame.
     mut parts: Query<(&Transform, &mut GlobalTransform), Without<UiParticleEmitterOf>>,
     holders: Query<(Entity, &UiParticleEmitters)>,
+    views: Query<(Entity, &SignParticleView, Has<DrawnIn3d>)>,
+    mut images: ResMut<Assets<Image>>,
     mut visited: Local<EntityHashSet>,
     mut stack: Local<Vec<Entity>>,
 ) {
     visited.clear();
-    for (canvas, drawn_as) in &canvases {
-        let layers = drawn_as.render_layers();
+    let mut taken: Vec<usize> = views.iter().map(|(_, v, _)| v.layer).collect();
+    for (canvas, drawn_as, view, computed) in &canvases {
+        let layers = match (drawn_as, view) {
+            (Some(drawn_as), _) => drawn_as.render_layers(),
+            (None, view) => {
+                // A sign. Its picture is the size of its layout, in the same
+                // physical pixels its effects are placed in.
+                // A root not laid out yet has no size: a picture made then is
+                // 1x1 and replaced a frame later (see below), so wait for it.
+                let size = computed.map_or(UVec2::ZERO, |c| c.size().round().as_uvec2());
+                if size.min_element() == 0 {
+                    continue;
+                }
+                let plays = plays_effects(canvas, &children, &with_effects, &mut stack);
+                match (view, plays) {
+                    (Some(view), true) => {
+                        // A new picture rather than the old one rewritten: the
+                        // sign's material keeps the texture it was bound to
+                        // until the material itself changes, so a picture
+                        // resized in place is drawn into but never shown. A
+                        // new handle changes the overlay's `ShapeTexture`,
+                        // which rebuilds its material.
+                        if images.get(&view.image).is_none_or(|i| i.size() != size) {
+                            let image = images.add(sign_image(size));
+                            commands
+                                .entity(view.camera)
+                                .try_insert(RenderTarget::Image(ImageRenderTarget { handle: image.clone(), scale_factor: 1.0 }));
+                            commands.entity(canvas).insert(SignParticleView { image, ..view.clone() });
+                        }
+                        view.layers()
+                    }
+                    (Some(view), false) => {
+                        drop_view(&mut commands, canvas, view);
+                        continue;
+                    }
+                    (None, true) => {
+                        let Some(layer) = (0..SIGN_PARTICLE_LAYER_COUNT).find(|i| !taken.contains(i)) else {
+                            continue;
+                        };
+                        taken.push(layer);
+                        let view = spawn_sign_view(&mut commands, &mut images, canvas, size, layer);
+                        let layers = view.layers();
+                        commands.entity(canvas).insert(view);
+                        layers
+                    }
+                    (None, false) => continue,
+                }
+            }
+        };
         stack.clear();
         stack.push(canvas);
         while let Some(node) = stack.pop() {
@@ -213,6 +392,21 @@ fn sync_particles(
             commands.entity(emitter).try_despawn();
         }
     }
+
+    // Canvases no longer in mesh mode: their pictures go.
+    for (root, view, on_sign) in &views {
+        if !on_sign {
+            drop_view(&mut commands, root, view);
+        }
+    }
+}
+
+/// Take a sign's particle picture down, camera and all.
+fn drop_view(commands: &mut Commands, root: Entity, view: &SignParticleView) {
+    commands.entity(view.camera).try_despawn();
+    if let Ok(mut ec) = commands.get_entity(root) {
+        ec.try_remove::<SignParticleView>();
+    }
 }
 
 /// `placed`, grown by `scale` across and up, and flattened in depth.
@@ -234,6 +428,54 @@ mod tests {
         // A scale that would hide or mirror the effect is ignored.
         assert_eq!(UiParticles::from_attrs(Some("a.vfx"), Some("-2")).unwrap().scale, 1.0);
         assert_eq!(UiParticles::from_attrs(Some("a.vfx"), Some("zero")).unwrap().scale, 1.0);
+    }
+
+    #[test]
+    fn a_sign_has_a_particle_picture_while_an_element_on_it_plays_an_effect() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.init_resource::<Assets<Image>>();
+        let sign = world.spawn((DrawnIn3d { panel: Entity::PLACEHOLDER }, ComputedNode::default())).id();
+        let effect = UiParticles { path: "vfx/sparks.vfx".into(), scale: 1.0 };
+        let button = world.spawn((effect, ChildOf(sign))).id();
+
+        // Not laid out yet: no picture, rather than a 1x1 one.
+        world.run_system_once(sync_particles).expect("runs");
+        assert!(world.get::<SignParticleView>(sign).is_none());
+
+        let laid_out = |w: f32, h: f32| ComputedNode { size: Vec2::new(w, h), ..default() };
+        world.entity_mut(sign).insert(laid_out(320.0, 180.0));
+        world.run_system_once(sync_particles).expect("runs");
+        let view = world.get::<SignParticleView>(sign).expect("a picture for the sign").clone();
+        let camera = view.camera;
+        assert_eq!(view.layer, 0);
+        assert!(world.get::<Camera2d>(camera).is_some());
+        let image_size = |w: &World, h: &Handle<Image>| w.resource::<Assets<Image>>().get(h).map(|i| i.size());
+        assert_eq!(image_size(&world, &view.image), Some(UVec2::new(320, 180)));
+
+        // Resized: a new picture, which the camera draws into, so the sign's
+        // material is rebuilt for it.
+        world.entity_mut(sign).insert(laid_out(640.0, 360.0));
+        world.run_system_once(sync_particles).expect("runs");
+        let resized = world.get::<SignParticleView>(sign).expect("still a picture").clone();
+        assert_ne!(resized.image, view.image);
+        assert_eq!(image_size(&world, &resized.image), Some(UVec2::new(640, 360)));
+        assert_eq!(resized.camera, camera);
+        let target = world.get::<RenderTarget>(camera).and_then(|t| t.as_image()).cloned();
+        assert_eq!(target, Some(resized.image.clone()));
+
+        // Its last effect taken off: the picture and its camera go.
+        world.entity_mut(button).remove::<UiParticles>();
+        world.run_system_once(sync_particles).expect("runs");
+        assert!(world.get::<SignParticleView>(sign).is_none());
+        assert!(world.get_entity(camera).is_err());
+
+        // A root rebuilt (the canvas drawn another way) takes its camera too.
+        world.entity_mut(button).insert(UiParticles { path: "vfx/sparks.vfx".into(), scale: 1.0 });
+        world.run_system_once(sync_particles).expect("runs");
+        let camera = world.get::<SignParticleView>(sign).expect("a picture again").camera;
+        world.entity_mut(sign).despawn();
+        assert!(world.get_entity(camera).is_err());
     }
 
     #[test]

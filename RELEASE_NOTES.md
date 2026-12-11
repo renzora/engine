@@ -1,5 +1,13 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-10 23:22
+- feat(ui): UI particle effects play on a world canvas in mesh mode
+- feat(ui): `renzora::ui::shape::ShapeTexturePremultiplied` draws a premultiplied texture without dark edges
+
+## 2026-12-10 23:14
+- feat(ui): a world canvas has a Lit toggle that shades it by the scene's lights
+- fix(ui): text on a mesh-mode world canvas keeps its weight, letter spacing and wrapping, and a box laid over it hides it
+
 ## 2026-12-10 22:20
 - feat(ui): a world canvas in mesh mode draws its UI with the same shapes as a screen canvas (corners, borders, gradients, pictures), sharp at any distance
 - feat(ui): `renzora::ui::shape::ShapeIn3d` draws a 2D shape in the 3D scene

@@ -60,13 +60,16 @@
 //! so the shape renderer draws them with the 3D twin of the same material.
 //! Every shape on one sign is measured from the sign's centre and stacked by
 //! a sort bias in bevy_ui's order, so they keep their order from any angle.
-//! Its text is not a sprite (sprites draw only in 2D): it is SDF glyph meshes
-//! from `world_ui_mesh`, drawn over every shape on the sign.
+//! Its text is not sprites (sprites draw only in 2D): `sign_text` gives each
+//! box's text entity a mesh of the same glyphs, cut from the same font atlas,
+//! placed and sorted by `paint` like any other part of the box.
 
 mod cameras;
 mod classify;
 mod paint;
 mod particles;
+#[cfg(feature = "render_3d")]
+mod sign_text;
 mod text;
 mod widget_materials;
 
@@ -122,6 +125,8 @@ pub(crate) fn register(app: &mut App) {
     paint::register(app);
     particles::register(app);
     text::register(app);
+    #[cfg(feature = "render_3d")]
+    sign_text::register(app);
 }
 
 #[cfg(test)]
