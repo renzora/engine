@@ -34,6 +34,7 @@
 //! pipeline (the `render_3d` feature). That is how game UI on a world canvas
 //! in mesh mode is drawn.
 
+pub mod backdrop;
 pub mod material;
 mod mesh;
 mod systems;
@@ -45,7 +46,7 @@ use bevy::prelude::*;
 // that named them here working.
 pub use renzora_ui_api::shape::{curve, outline, style};
 pub use renzora_ui_api::shape::{
-    GradientKind, GradientStop, PointCurve, PointMode, Shape2d, Shape2dKind, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeFrame, ShapeGlow, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
+    BackdropCapture, GradientKind, GradientStop, PointCurve, ShapeBackdrop, PointMode, Shape2d, Shape2dKind, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeFrame, ShapeGlow, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
     ShapeGradient, ShapePointsEditing, ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion, StrokeAlign,
     MAX_GRADIENT_STOPS, MAX_SHADOWS,
 };
@@ -69,5 +70,6 @@ impl Plugin for Shape2dPlugin {
         app.add_plugins(bevy::pbr::MaterialPlugin::<material::ShapeMaterial3d>::default());
         app.init_resource::<renzora_ui_api::shape::ShapeRenderer>();
         systems::register(app);
+        backdrop::register(app);
     }
 }

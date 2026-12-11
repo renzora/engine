@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-11 12:13
+- feat(ui): `backdrop_filter="blur(16px)"` turns a box into frosted glass over the game behind it
+
 ## 2026-12-11 11:46
 - feat(ui): `filter="grayscale(1) brightness(0.6)"` greys or dims a box and everything inside it
 

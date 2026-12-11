@@ -15,7 +15,7 @@ use crate::material::ShapeMaterial3d;
 use crate::material::{ShapeMaterial, ShapeOutline, ShapeParams};
 use crate::mesh::shape_mesh;
 use crate::{
-    Shape2d, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture,
+    Shape2d, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeIn3d, ShapeBackdrop, ShapeLateBuildSet, ShapeOutlineOnly, ShapeTexture,
     ShapeTexturePremultiplied, ShapeTextureRegion,
 };
 
@@ -54,9 +54,19 @@ enum MaterialHandle {
 }
 
 /// The shape's, its texture's, its clip's, its texture region's, its
-/// [`ShapeIn3d`]'s, its clip's rounding's, its mask's and its filter's.
-type BuiltFrom =
-    (Tick, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>, Option<Tick>);
+/// [`ShapeIn3d`]'s, its clip's rounding's, its mask's, its filter's and its
+/// backdrop's.
+type BuiltFrom = (
+    Tick,
+    Option<Tick>,
+    Option<Tick>,
+    Option<Tick>,
+    Option<Tick>,
+    Option<Tick>,
+    Option<Tick>,
+    Option<Tick>,
+    Option<Tick>,
+);
 
 /// Everything a shape's mesh and material can be put on the entity as.
 #[cfg(feature = "render_3d")]
@@ -84,6 +94,7 @@ type Unbuilt = (
         Changed<ShapeClipRadius>,
         Changed<ShapeClipOutline>,
         Changed<ShapeFilter>,
+        Changed<ShapeBackdrop>,
         Changed<ShapeTextureRegion>,
         Changed<ShapeIn3d>,
     )>,
@@ -107,6 +118,7 @@ fn build_shapes(
             Option<Ref<ShapeClipRadius>>,
             Option<Ref<ShapeClipOutline>>,
             Option<Ref<ShapeFilter>>,
+            Option<Ref<ShapeBackdrop>>,
         ),
         Unbuilt,
     >,
@@ -120,8 +132,21 @@ fn build_shapes(
         return;
     }
     let filter = project.map(|p| p.config.rendering_2d.image_filter).unwrap_or_default();
-    for (entity, shape, handles, bounds, texture, clip, region, in_3d, premultiplied, rounding, mask, colour_filter) in
-        &mut shapes
+    for (
+        entity,
+        shape,
+        handles,
+        bounds,
+        texture,
+        clip,
+        region,
+        in_3d,
+        premultiplied,
+        rounding,
+        mask,
+        colour_filter,
+        glass,
+    ) in &mut shapes
     {
         let built: BuiltFrom = (
             shape.last_changed(),
@@ -132,6 +157,7 @@ fn build_shapes(
             rounding.as_ref().map(|r| r.last_changed()),
             mask.as_ref().map(|m| m.last_changed()),
             colour_filter.as_ref().map(|f| f.last_changed()),
+            glass.as_ref().map(|g| g.last_changed()),
         );
         if handles.as_ref().is_some_and(|h| h.built == built) {
             continue;
@@ -175,7 +201,11 @@ fn build_shapes(
             (Some(m), true) if m.0.len() >= 3 => ShapeOutline::of(&m.0),
             _ => ShapeOutline::default(),
         };
-        let material = ShapeMaterial { params, outline: ShapeOutline::of(&outline), clip_outline, texture };
+        let backdrop = glass.map(|g| {
+            params.backdrop = Vec4::new(1.0, g.blur.max(0.0), g.filter.saturation.max(0.0), g.filter.brightness.max(0.0));
+            g.image.clone()
+        });
+        let material = ShapeMaterial { params, outline: ShapeOutline::of(&outline), clip_outline, texture, backdrop };
 
         let mut ec = commands.entity(entity);
         // Handles of the other kind (the shape moved between 2D and 3D) are

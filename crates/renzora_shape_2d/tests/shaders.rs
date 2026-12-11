@@ -11,8 +11,10 @@ use bevy::shader::Shader;
 use renzora_shader::material::validate::{library_count, ShaderValidator};
 
 const SHADER: &str = include_str!("../src/shape2d.wesl");
+const BACKDROP: &str = include_str!("../src/backdrop.wesl");
 
-const REQUIRED_LIBRARIES: [&str; 9] = [
+const REQUIRED_LIBRARIES: [&str; 10] = [
+    "bevy_core_pipeline::fullscreen_vertex_shader",
     "bevy_sprite_render::mesh2d::vertex_output",
     "bevy_sprite_render::mesh2d::view_bindings",
     "bevy_pbr::render::forward_io",
@@ -76,6 +78,10 @@ fn the_shape_shader_compiles() {
         if let Err(error) = validator.check_module("renzora_shape_2d::shape2d", SHADER, flags, &[]) {
             failures.push(format!("{flags:?}:\n{error}"));
         }
+    }
+    // The frosted-glass downsample (`backdrop.rs`), a plain fullscreen pass.
+    if let Err(error) = validator.check_module("renzora_shape_2d::backdrop", BACKDROP, &[], &[]) {
+        failures.push(format!("backdrop.wesl:\n{error}"));
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }

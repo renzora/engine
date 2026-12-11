@@ -52,6 +52,7 @@ use bevy::ui::{IsDefaultUiCamera, UiTargetCamera};
 use bevy::window::{PrimaryWindow, WindowRef};
 
 use renzora_scene_api::{HideInHierarchy, IsolatedCamera};
+use renzora_ui_api::shape::{BackdropCapture, ShapeBackdrop};
 use renzora_viewport_api::{GAME_UI_DRAW_LAYER_BASE, GAME_UI_DRAW_LAYER_COUNT};
 
 use super::classify::{draws_its_tree, UiTreeRoot, Wants2d};
@@ -225,7 +226,46 @@ pub(crate) fn register(app: &mut App) {
         // on exactly the frames its source does. One that ran alone would
         // blend the UI over a picture that already has it, a little brighter
         // every frame.
-        .add_systems(Last, mirror_cameras.run_if(|pairs: Res<GameUiLayoutCameras>| !pairs.pairs.is_empty()));
+        .add_systems(
+            Last,
+            (mirror_cameras, keep_backdrops).run_if(|pairs: Res<GameUiLayoutCameras>| !pairs.pairs.is_empty()),
+        );
+}
+
+/// The blurred backdrop the glass on draw layer `layer` shows: the image its
+/// draw camera's [`BackdropCapture`] keeps. Named by the layer rather than
+/// handed out, so `paint` can give it to a box without asking which camera a
+/// canvas is drawn by; it exists while that layer has glass.
+pub(crate) fn backdrop_image(layer: usize) -> Handle<Image> {
+    const BASE: u128 = 0x6d2b_51c4_0f7e_4a39_b1e2_8c0d_0000_0000;
+    Handle::Uuid(bevy::asset::uuid::Uuid::from_u128(BASE + layer as u128), std::marker::PhantomData)
+}
+
+/// Give each draw camera a backdrop capture while it draws glass, and take it
+/// (and its image) away when it stops: the capture is a few passes over the
+/// source's whole picture every frame, not worth paying for nothing.
+fn keep_backdrops(
+    mut commands: Commands,
+    pairs: Res<GameUiLayoutCameras>,
+    glass: Query<&ShapeBackdrop>,
+    captures: Query<&BackdropCapture>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    for pair in &pairs.pairs {
+        let image = backdrop_image(pair.layer);
+        let wanted = glass.iter().any(|g| g.image == image);
+        match (captures.get(pair.draw).ok(), wanted) {
+            (Some(c), true) if c.source == pair.source && c.image == image => {}
+            (_, true) => {
+                commands.entity(pair.draw).try_insert(BackdropCapture { source: pair.source, image });
+            }
+            (Some(_), false) => {
+                commands.entity(pair.draw).try_remove::<BackdropCapture>();
+                images.remove(image.id());
+            }
+            (None, false) => {}
+        }
+    }
 }
 
 /// Point each canvas at the camera it is laid out with: its source's layout
@@ -683,5 +723,38 @@ mod tests {
     fn the_layout_image_is_the_window_times_the_detail() {
         let e = layout_extent(UVec2::new(1280, 720), 2.0);
         assert_eq!((e.width, e.height), (2560, 1440));
+    }
+
+    #[test]
+    fn a_draw_camera_captures_a_backdrop_only_while_it_draws_glass() {
+        let mut app = App::new();
+        app.init_resource::<Assets<Image>>().add_systems(Update, keep_backdrops);
+        let source = app.world_mut().spawn_empty().id();
+        let draw = app.world_mut().spawn_empty().id();
+        let pair = Pair {
+            source,
+            layout: Entity::PLACEHOLDER,
+            draw,
+            layer: 3,
+            used: true,
+            fresh: false,
+            world: None,
+        };
+        app.insert_resource(GameUiLayoutCameras { pairs: vec![pair] });
+
+        app.update();
+        assert!(app.world().get::<BackdropCapture>(draw).is_none(), "no glass, no capture");
+
+        let glass = ShapeBackdrop { image: backdrop_image(3), blur: 16.0, filter: default() };
+        let shape = app.world_mut().spawn(glass).id();
+        // Glass on another layer is not this camera's.
+        app.world_mut().spawn(ShapeBackdrop { image: backdrop_image(4), blur: 16.0, filter: default() });
+        app.update();
+        let capture = app.world().get::<BackdropCapture>(draw).expect("glass on its layer");
+        assert_eq!((capture.source, capture.image.clone()), (source, backdrop_image(3)));
+
+        app.world_mut().despawn(shape);
+        app.update();
+        assert!(app.world().get::<BackdropCapture>(draw).is_none(), "taken away with the glass");
     }
 }

@@ -360,6 +360,36 @@ impl ShapeFilter {
     }
 }
 
+/// Frosted glass: the shape's fill is laid over a blurred copy of what is
+/// behind it, instead of over nothing.
+///
+/// `image` is a [`BackdropCapture`]'s, kept by the camera that draws the
+/// shape; `blur` is the blur's radius in that camera's pixels (a CSS
+/// `blur()`'s standard deviation), and `filter` colours the blurred picture
+/// before the fill goes over it. A fill with some alpha (`#FFFFFF1A`) tints
+/// the glass; a clear one leaves it plain. Drawn by 2D shapes only; a shape in
+/// 3D ignores it. Not reflected and never saved: game UI puts it on the shapes
+/// of a box with a `backdrop_filter`.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct ShapeBackdrop {
+    pub image: Handle<Image>,
+    pub blur: f32,
+    pub filter: ShapeFilter,
+}
+
+/// On a 2D camera: before it draws, keep a blurred copy of what `source` drew
+/// this frame in `image`, for its [`ShapeBackdrop`] shapes to show.
+///
+/// The shape renderer makes `image` (as a chain of ever blurrier halvings, a
+/// shape picking the one its blur asks for) and keeps it the camera's size.
+/// `source` has to draw first, which a camera ordered after it on the same
+/// target does: game UI's draw cameras are. Not reflected and never saved.
+#[derive(Component, Clone, Debug, PartialEq)]
+pub struct BackdropCapture {
+    pub source: Entity,
+    pub image: Handle<Image>,
+}
+
 /// On a shape drawn in the 3D scene rather than the 2D one, with the same
 /// material and shader. Game UI on a world canvas in mesh mode is drawn this
 /// way: every box is a shape lying on the sign's plane, so a sign has the

@@ -87,6 +87,10 @@ pub struct ShapeParams {
     /// A [`crate::ShapeFilter`]: `x` saturation, `y` brightness, `z` 1 when
     /// there is one (all zero, the default, is none).
     pub colour_filter: Vec4,
+    /// A [`crate::ShapeBackdrop`]: `x` 1 when there is one, `y` its blur in
+    /// the camera's pixels, `z` and `w` its filter's saturation and
+    /// brightness.
+    pub backdrop: Vec4,
     /// A [`crate::ShapeTextureRegion`]: where a repeat starts in the texture
     /// (`xy`) and ends (`zw`). The whole texture, `(0, 0, 1, 1)`, without one.
     pub texture_region: Vec4,
@@ -215,6 +219,11 @@ pub struct ShapeMaterial {
     #[texture(1)]
     #[sampler(2)]
     pub texture: Option<Handle<Image>>,
+    /// A [`crate::ShapeBackdrop`]'s blurred picture; the fallback, unread,
+    /// without one.
+    #[texture(5)]
+    #[sampler(6)]
+    pub backdrop: Option<Handle<Image>>,
 }
 
 impl Material2d for ShapeMaterial {
@@ -262,6 +271,11 @@ mod three {
         #[texture(1)]
         #[sampler(2)]
         pub texture: Option<Handle<Image>>,
+        /// Bound because the shader declares it; a shape in 3D never has a
+        /// backdrop.
+        #[texture(5)]
+        #[sampler(6)]
+        pub backdrop: Option<Handle<Image>>,
         /// [`crate::ShapeIn3d::sort_bias`].
         pub sort_bias: f32,
         /// [`crate::ShapeIn3d::lit`].
@@ -282,8 +296,9 @@ mod three {
 
     impl ShapeMaterial3d {
         pub fn new(flat: ShapeMaterial, sort_bias: f32, lit: bool) -> Self {
-            let ShapeMaterial { params, outline, clip_outline, texture } = flat;
-            Self { params, outline, clip_outline, texture, sort_bias, lit }
+            let ShapeMaterial { mut params, outline, clip_outline, texture, .. } = flat;
+            params.backdrop = Vec4::ZERO;
+            Self { params, outline, clip_outline, texture, backdrop: None, sort_bias, lit }
         }
     }
 

@@ -37,7 +37,7 @@ use bevy::ui::{
 
 use renzora_scene_api::HideInHierarchy;
 use renzora_ui_api::shape::{
-    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeFrame, ShapeGlow, ShapeGradient, ShapeIn3d,
+    GradientKind, GradientStop, PointCurve, Shape2d, Shape2dKind, ShapeClip, ShapeClipOutline, ShapeBackdrop, ShapeClipRadius, ShapeFilter, ShapeFrame, ShapeGlow, ShapeGradient, ShapeIn3d,
     ShapeShadow, ShapeSlice, ShapeStroke, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion, StrokeAlign,
     MAX_SHADOWS,
 };
@@ -134,6 +134,8 @@ pub(crate) struct BoxLook {
     node: &'static Node,
     /// Its own `filter`, added to its ancestors' (see `Inherited`).
     filter: Option<&'static crate::markup::colour_filter::UiFilter>,
+    /// Its `backdrop_filter`: frosted glass behind its paint.
+    backdrop: Option<&'static crate::markup::colour_filter::UiBackdropFilter>,
     transform: &'static UiGlobalTransform,
     stack: &'static ComputedStackIndex,
     visibility: &'static InheritedVisibility,
@@ -174,11 +176,13 @@ struct Want {
     /// Part of an editable field's text, so clipped to the field's content
     /// box: the text scrolls inside it, and bevy_ui cuts it off there.
     in_field: bool,
+    /// Frosted glass behind its fill, from the box's `backdrop_filter`.
+    backdrop: Option<ShapeBackdrop>,
 }
 
 impl Want {
     fn new(role: Role, shape: Option<Shape2d>) -> Self {
-        Self { role, shape, texture: None, region: None, offset: Vec2::ZERO, in_field: false }
+        Self { role, shape, texture: None, region: None, offset: Vec2::ZERO, in_field: false, backdrop: None }
     }
 }
 
@@ -196,6 +200,7 @@ type ProxyState<'a> = (
     Option<&'a ShapeClipRadius>,
     Option<&'a ShapeClipOutline>,
     Option<&'a ShapeFilter>,
+    Option<&'a ShapeBackdrop>,
 );
 
 /// A clip that is more than a rectangle: the rectangle a box cuts its
@@ -537,6 +542,10 @@ fn sync_paint(
             }
             (None, None) => continue,
         };
+        // Where this canvas's glass gets its blurred backdrop: its draw
+        // camera's (see `cameras::backdrop_image`). A sign has no draw camera
+        // of its own to take one, so its glass is a plain fill.
+        let glass_image = flat.map(|d| super::cameras::backdrop_image(d.layer));
         stack.clear();
         stack.push(canvas);
         while let Some(node) = stack.pop() {
@@ -565,6 +574,14 @@ fn sync_paint(
                 .and_then(|c| targets.get(c).ok())
                 .and_then(|t| t.as_image());
             box_wants(&look, &images, &layouts, &materials, camera_view, focused, wants);
+            if let (Some(image), Some(glass)) = (&glass_image, look.backdrop) {
+                // The blur in the camera's pixels, which the box's are.
+                let scale = 1.0 / look.computed.inverse_scale_factor.max(1e-6);
+                if let Some(paint) = wants.iter_mut().find(|w| w.role == Role::Paint) {
+                    paint.backdrop =
+                        Some(ShapeBackdrop { image: image.clone(), blur: glass.blur * scale, filter: glass.filter });
+                }
+            }
             // `None` when clipped away entirely; a box with no clip is
             // `Some(None)`.
             let clip = look.clip.map_or(Some(None), world_clip);
@@ -701,6 +718,7 @@ fn update_proxy(
         rounded,
         mask,
         current_filter,
+        current_backdrop,
     )) = proxies.get_mut(proxy)
     else {
         return;
@@ -783,6 +801,16 @@ fn update_proxy(
         }
         (None, None) => {}
     }
+    match (current_backdrop, want.backdrop) {
+        (Some(have), Some(wanted)) if *have == wanted => {}
+        (_, Some(wanted)) => {
+            ec.insert(wanted);
+        }
+        (Some(_), None) => {
+            ec.remove::<ShapeBackdrop>();
+        }
+        (None, None) => {}
+    }
     match (in_3d, placed.in_3d) {
         (Some(have), Some(wanted)) if *have == wanted => {}
         (_, Some(wanted)) => {
@@ -848,6 +876,9 @@ fn spawn_proxy(
     }
     if let Some(region) = want.region {
         ec.insert(region);
+    }
+    if let Some(backdrop) = want.backdrop {
+        ec.insert(backdrop);
     }
     // The shape's mesh is rewritten in place as it changes, which leaves an
     // entity's culling bounds behind, and a sign's shapes are few.
@@ -1011,7 +1042,9 @@ fn box_wants(
 
         let mut paint = Shape2d { kind: Shape2dKind::Rectangle, size, corner_radius: radius, ..default() };
         paint.color = srgba(look.background.map(|b| b.0).unwrap_or(Color::NONE));
-        let mut draws = paint.color[3] > 0.0;
+        // Glass is drawn by the paint, so a glass box with no colour of its
+        // own still has one.
+        let mut draws = paint.color[3] > 0.0 || look.backdrop.is_some();
         if let Some(gradient) = look.gradient.and_then(|g| g.0.first()) {
             paint.gradient = bevy_gradient(gradient, size, scale);
             draws = true;

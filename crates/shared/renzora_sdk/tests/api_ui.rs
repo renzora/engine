@@ -89,7 +89,7 @@ mod drawing {
     use super::{bevy, renzora};
     use bevy::prelude::*;
     use renzora::ui::shape::{
-        Shape2d, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeFrame, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
+        BackdropCapture, Shape2d, ShapeBackdrop, ShapeBuildSet, ShapeClip, ShapeClipOutline, ShapeClipRadius, ShapeFilter, ShapeFrame, ShapeIn3d, ShapeLateBuildSet, ShapeOutlineOnly,
         ShapePointsEditing, ShapeRenderer, ShapeSlice, ShapeTexture, ShapeTexturePremultiplied, ShapeTextureRegion,
     };
 
@@ -127,6 +127,15 @@ mod drawing {
         assert!(!locked.is_identity());
         let _grey: Vec3 = locked.apply(Vec3::new(1.0, 0.5, 0.0));
         commands.spawn((Shape2d::rect(Vec2::splat(128.0)), locked));
+    }
+
+    /// A frosted panel over what `game` draws, drawn by `overlay`.
+    fn frosted(commands: &mut Commands, game: Entity, overlay: Entity, blurred: Handle<Image>) {
+        commands.entity(overlay).insert(BackdropCapture { source: game, image: blurred.clone() });
+        let mut panel = Shape2d::rect(Vec2::new(400.0, 240.0));
+        panel.color = [1.0, 1.0, 1.0, 0.08];
+        let filter = ShapeFilter { saturation: 1.4, brightness: 0.9 };
+        commands.spawn((panel, ShapeBackdrop { image: blurred, blur: 16.0, filter }));
     }
 
     fn panel(commands: &mut Commands, sheet: Handle<Image>) {

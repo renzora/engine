@@ -76,6 +76,7 @@ struct ShapeParams {
     clip: vec4<f32>,
     clip_round: vec4<f32>,
     colour_filter: vec4<f32>,
+    backdrop: vec4<f32>,
     texture_region: vec4<f32>,
     slice_border: vec4<f32>,
     slice_border_uv: vec4<f32>,
@@ -97,6 +98,30 @@ struct ShapeOutline {
 // A mask: the outline of the box that clips this shape, in the clip's units.
 // No points for none.
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var<uniform> clip_outline: ShapeOutline;
+// Frosted glass (`ShapeBackdrop`): a blurred copy of what the camera's source
+// drew, covering the camera's viewport, each mip blurrier than the last (see
+// `backdrop.rs`). Bevy's fallback when the shape has no backdrop, never read.
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var backdrop_texture: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var backdrop_sampler: sampler;
+
+// What is behind `screen` (0 to 1 across the viewport), blurred by about
+// `blur` pixels. Mip 0 is half the viewport's size, and each mip's filter
+// spreads a pixel over about its own texel, so a blur of `b` pixels is mip
+// log2(b) - 1. A tent over the mip's texels smooths its blockiness away.
+fn backdrop_at(screen: vec2<f32>, blur: f32) -> vec3<f32> {
+    let levels = f32(textureNumLevels(backdrop_texture));
+    let lod = clamp(log2(max(blur, 1.0)) - 1.0, 0.0, levels - 1.0);
+    let texel = exp2(lod) / vec2<f32>(textureDimensions(backdrop_texture, 0));
+    var sum = vec3<f32>(0.0);
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let weight = f32((2 - abs(x)) * (2 - abs(y)));
+            let at = screen + vec2<f32>(f32(x), f32(y)) * texel;
+            sum += textureSampleLevel(backdrop_texture, backdrop_sampler, at, lod).rgb * weight;
+        }
+    }
+    return sum / 16.0;
+}
 
 fn clip_outline_point(i: u32) -> vec2<f32> {
     let v = clip_outline.points[i / 2u];
@@ -376,6 +401,15 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
     if from_camera {
         fill_premultiplied = vec4<f32>(fill.rgb * fill.a * picture.rgb, fill.a * picture.a);
     }
+    // Frosted glass: the fill laid over the blurred picture of what is
+    // behind, which makes the inside of the shape solid.
+    if params.backdrop.x > 0.5 {
+        let screen = (in.position.xy - view.viewport.xy) / view.viewport.zw;
+        var behind = backdrop_at(screen, params.backdrop.y);
+        let luma = dot(behind, vec3<f32>(0.2126, 0.7152, 0.0722));
+        behind = max(mix(vec3<f32>(luma), behind, params.backdrop.z) * params.backdrop.w, vec3<f32>(0.0));
+        fill_premultiplied = vec4<f32>(fill_premultiplied.rgb + behind * (1.0 - fill_premultiplied.a), 1.0);
+    }
 
     // `color` is straight, what a blended shape draws; `light` is the same
     // colour premultiplied, before the fade, which only a premultiplied
@@ -388,6 +422,9 @@ fn fragment(in: VertexOutput) -> @location(0) vec4<f32> {
         light = whole.rgb;
     } else if layer == 0u {
         color = fill * texel;
+        if params.backdrop.x > 0.5 {
+            color = vec4<f32>(fill_premultiplied.rgb / max(fill_premultiplied.a, 1e-5), fill_premultiplied.a);
+        }
         light = fill_premultiplied.rgb;
     } else if layer == 1u {
         color = gradient_color(params.stroke, data.xy);
