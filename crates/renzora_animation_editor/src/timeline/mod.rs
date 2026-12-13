@@ -113,10 +113,10 @@ impl Plugin for TimelinePanel {
         // Gated on there being a selection or a held pose, not on a panel: the
         // pose is made in the viewport, so the only time there is nothing to do
         // is when nothing is selected and nothing is posed.
-        // panel-systems-ungated: posing happens in the VIEWPORT, not this panel
         // Bevy applies clips in its own `AnimationApply` schedule, between
         // Update and PostUpdate: the capture goes in it ahead of the clip, and
         // the put-back in PostUpdate, which already runs after every clip.
+        // panel-systems-ungated: posing happens in the VIEWPORT, not this panel
         app.add_systems(
             bevy::animation::AnimationApply,
             pose::capture_pose
@@ -125,6 +125,7 @@ impl Plugin for TimelinePanel {
                 .run_if(renzora_project_api::not_in_play_mode)
                 .run_if(pose::pose_layer_live),
         );
+        // panel-systems-ungated: posing happens in the VIEWPORT, not this panel
         app.add_systems(
             PostUpdate,
             pose::apply_pose

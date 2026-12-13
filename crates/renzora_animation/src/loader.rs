@@ -351,6 +351,10 @@ mod tests {
         // Held past the clip's end.
         let late: Vec<f32> = face.sample_iter_clamped(9.0).collect();
         assert!((late[2] - 1.0).abs() < 1e-6);
+        // The clip only carries morph curves with the feature that plays them,
+        // so a plain `cargo test -p renzora_animation` checks the grouping above
+        // and leaves the clip alone.
+        #[cfg(feature = "morph")]
         assert_eq!(to_animation_clip(&clip).curves().len(), 2);
     }
 
