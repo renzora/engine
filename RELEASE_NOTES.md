@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-13 10:23
+- fix(camera): a viewport look-drag on Wayland no longer logs a cursor-position error every frame
+
 ## 2026-12-11 21:38
 - fix(render): auto exposure looks as it did before the Bevy update, instead of about two stops brighter and lifting night scenes
 
