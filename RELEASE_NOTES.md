@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-13 10:23
+- fix(camera): a viewport look-drag on Wayland no longer logs a cursor-position error every frame
+
 ## 2026-12-11 20:09
 - perf(video): video frames are uploaded in the decoder's compact format and turned into colour on the GPU
 

@@ -48,6 +48,10 @@ The viewport header keeps this resource in step with `ViewportSettings`. Holding
 
 While the pivot is in use, `pivot_marker` draws it as a ring labelled with its distance, in its own gizmo group (`PivotGizmoGroup`). `ViewportSettings::show_pivot` (default `true`) turns it off.
 
+### Pointer warping on Wayland
+
+A look-drag hides the cursor and keeps it at the press point, so a long drag does not walk the pointer out of the window. On Windows and X11 the controller recentres it with `Window::set_cursor_position`. On Wayland it does not: winit only allows that call under `CursorGrabMode::Locked`, and the drag runs `Confined` there so the absolute-pointer fallback can still read a moving cursor. The compositor already confines the pointer to the window, so there is nothing to recentre. The session is detected the way winit detects it, with a non-empty `WAYLAND_DISPLAY` or `WAYLAND_SOCKET`. The controller used to call it anyway, and every frame of a Wayland drag logged `could not set cursor position: cursor position can be set only for locked cursor` from `bevy_winit`, with three more lines following mouse-up from the release tail.
+
 ### Projection
 
 The controller writes Bevy's `Projection` on the focused camera, and only when it differs: a `Projection` written through a mutable reference is marked changed even when equal, and the viewport reads a changed projection as camera motion, so writing it every frame kept every viewport from idling.
