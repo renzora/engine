@@ -16,7 +16,7 @@ mod pivot_marker;
 use bevy::camera::primitives::Aabb;
 use bevy::input::mouse::{MouseMotion, MouseWheel};
 use bevy::prelude::*;
-use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
+use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow, RawHandleWrapperHolder};
 use renzora_shell_api::keybindings::{EditorAction, KeyBindings};
 use renzora_viewport_api::{
     CameraOrbitSnapshot, NavOverlayState, ProjectionMode as VpProjectionMode,
@@ -26,6 +26,7 @@ use renzora_project_api::InputFocusState;
 use renzora_scene_api::{EditorCamera, ViewportCamera};
 use renzora_project_api::PlayModeCamera;
 use renzora_editor_framework::EditorSelection;
+use renzora_platform_api::desktop_session::is_wayland;
 
 /// Orbit camera state for the editor viewport.
 ///
@@ -274,31 +275,6 @@ const DRAG_GRAB_MODE: CursorGrabMode = CursorGrabMode::Locked;
 #[cfg(not(target_os = "macos"))]
 const DRAG_GRAB_MODE: CursorGrabMode = CursorGrabMode::Confined;
 
-/// Whether this is a Wayland session.
-///
-/// The Cargo target only says `linux`, but winit's X11 and Wayland backends
-/// disagree about the cursor: Wayland refuses `set_cursor_position` unless the
-/// grab is `Locked`, and a pointer that reports absolute positions delivers no
-/// relative motion there, which is why the fallback below exists. Ask the
-/// session, not the target.
-fn is_wayland() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        static WAYLAND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *WAYLAND.get_or_init(|| {
-            // The test winit itself makes: either variable marks a Wayland
-            // session, Wayland is preferred over X11 when both are present, and
-            // an empty value counts as unset.
-            let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
-            set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET")
-        })
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
-}
-
 /// Whether a drag may fall back to measuring the cursor's own movement when no
 /// raw `MouseMotion` arrives (see `CameraDragState::raw_seen`). Only a Wayland
 /// session needs it: there a pointer reporting absolute positions produces no
@@ -308,8 +284,8 @@ fn is_wayland() -> bool {
 /// mouse moving. A plain right-click on Windows ran entirely on the fallback,
 /// and the MCP plugin holding the window's cursor at its own pointer (until the
 /// person's mouse moves) turned the camera dozens of degrees on a click.
-fn cursor_fallback_allowed() -> bool {
-    is_wayland()
+fn cursor_fallback_allowed(wayland: bool) -> bool {
+    wayland
 }
 
 /// Whether this frame's drag should recentre the pointer with
@@ -1297,7 +1273,14 @@ fn camera_controller(
     mut mouse_motion: MessageReader<MouseMotion>,
     mut scroll_events: MessageReader<MouseWheel>,
     mut camera_query: Query<&mut Transform, With<EditorCamera>>,
-    mut window_query: Query<(&mut Window, &mut CursorOptions), With<PrimaryWindow>>,
+    mut window_query: Query<
+        (
+            &mut Window,
+            &mut CursorOptions,
+            Option<&RawHandleWrapperHolder>,
+        ),
+        With<PrimaryWindow>,
+    >,
     mut surface_ahead: SurfaceAhead,
 ) {
     // Don't touch cursor or process input during play mode
@@ -1460,7 +1443,10 @@ fn camera_controller(
     // Only start the drag if the click originated inside the viewport.
     if (right_just_pressed || middle_just_pressed) && viewport_hovered {
         drag.dragging = true;
-        drag.anchor = window_query.single().ok().and_then(|(w, _)| w.cursor_position());
+        drag.anchor = window_query
+            .single()
+            .ok()
+            .and_then(|(w, _, _)| w.cursor_position());
         drag.last_cursor = drag.anchor;
         drag.raw_seen = false;
         drag.release_hold = 0;
@@ -1471,14 +1457,21 @@ fn camera_controller(
     // them, otherwise how far the cursor moved. Measured before any warp
     // below, which in fallback mode never runs, so the last position stays
     // the real one.
+    let wayland = window_query
+        .single()
+        .ok()
+        .is_some_and(|(_, _, holder)| is_wayland(holder));
     let mut motion = Vec2::ZERO;
     if drag.dragging {
         if drag.raw_seen {
             motion = raw_motion.unwrap_or(Vec2::ZERO);
-        } else if !cursor_fallback_allowed() {
+        } else if !cursor_fallback_allowed(wayland) {
             // No raw motion yet, and this platform always sends it for a real
             // movement: the hand has not moved, so neither does the camera.
-        } else if let Some(now) = window_query.single().ok().and_then(|(w, _)| w.cursor_position())
+        } else if let Some(now) = window_query
+            .single()
+            .ok()
+            .and_then(|(w, _, _)| w.cursor_position())
         {
             if let Some(last) = drag.last_cursor {
                 motion = now - last;
@@ -1518,8 +1511,8 @@ fn camera_controller(
     // without moving delivers no raw motion and still needs the unfreeze.
     if drag.dragging || drag.release_hold > 0 {
         let release_tail = !drag.dragging;
-        if drag_warps_cursor(is_wayland(), drag.dragging, drag.raw_seen, DRAG_GRAB_MODE) {
-            if let (Some(at), Ok((mut window, _))) = (drag.anchor, window_query.single_mut()) {
+        if drag_warps_cursor(wayland, drag.dragging, drag.raw_seen, DRAG_GRAB_MODE) {
+            if let (Some(at), Ok((mut window, _, _))) = (drag.anchor, window_query.single_mut()) {
                 // The release tail warps unconditionally: a just-released macOS
                 // `Locked` leaves the cursor frozen *at* the anchor, so a
                 // position-equality guard would skip the one warp that
@@ -1545,7 +1538,7 @@ fn camera_controller(
     // platforms; requesting the wrong one fails silently and leaves the pointer
     // ungrabbed. Combined with `visible = false` it hides the pointer for the
     // look-drag.
-    if let Ok((_, mut cursor)) = window_query.single_mut() {
+    if let Ok((_, mut cursor, _)) = window_query.single_mut() {
         if drag.dragging {
             if cursor.visible {
                 cursor.visible = false;

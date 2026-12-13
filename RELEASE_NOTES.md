@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-13 18:17
+- fix(editor): a gizmo grab, rotate or scale on Wayland no longer logs a cursor-position error during the gesture
+- fix(camera): a Wayland look-drag in a session with only `WAYLAND_SOCKET` no longer logs the cursor-position error
+
 ## 2026-12-13 10:23
 - fix(camera): a viewport look-drag on Wayland no longer logs a cursor-position error every frame
 

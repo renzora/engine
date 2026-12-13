@@ -6732,6 +6732,7 @@ dependencies = [
  "bevy",
  "renzora_editor_framework",
  "renzora_log_api",
+ "renzora_platform_api",
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_shell_api",
@@ -7906,6 +7907,7 @@ name = "renzora_platform_api"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "raw-window-handle",
  "renzora_companion_proto",
  "renzora_log_api",
  "renzora_native_build",
