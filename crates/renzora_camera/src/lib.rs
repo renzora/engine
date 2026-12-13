@@ -252,9 +252,9 @@ const RELEASE_HOLD_FRAMES: u8 = 3;
 
 /// The cursor grab mode a look-drag requests, chosen per platform because
 /// winit's two modes are complementary, not interchangeable: `Confined` is
-/// implemented on Windows and X11 and returns `NotSupported` on macOS, while
-/// `Locked` is implemented on macOS and Wayland and returns `NotSupported` on
-/// Windows and X11. Requesting the mode a platform does not support fails
+/// implemented on Windows, X11 and Wayland and returns `NotSupported` on macOS,
+/// while `Locked` is implemented on macOS, Windows and Wayland and returns
+/// `NotSupported` on X11. Requesting the mode a platform does not support fails
 /// silently, leaving the pointer ungrabbed: on Windows that showed the
 /// crosshair during an orbit (why this code reached for `Confined`), and on
 /// macOS it left the manual anchor-warp below dragging the visible pointer back
@@ -264,6 +264,41 @@ const RELEASE_HOLD_FRAMES: u8 = 3;
 /// warp is skipped entirely (see the drag loop): warping on top of a real lock
 /// is redundant, and on macOS `CGWarpMouseCursorPosition` suppresses motion
 /// deltas for ~0.25s afterward, which would stutter the orbit.
+///
+/// Wayland implements both modes and, like Windows and X11, takes `Confined`:
+/// the absolute-pointer fallback below needs a pointer that moves, which
+/// `Locked` freezes. The recentre warp that `Confined` normally wants is
+/// skipped there; see [`drag_warps_cursor`].
+#[cfg(target_os = "macos")]
+const DRAG_GRAB_MODE: CursorGrabMode = CursorGrabMode::Locked;
+#[cfg(not(target_os = "macos"))]
+const DRAG_GRAB_MODE: CursorGrabMode = CursorGrabMode::Confined;
+
+/// Whether this is a Wayland session.
+///
+/// The Cargo target only says `linux`, but winit's X11 and Wayland backends
+/// disagree about the cursor: Wayland refuses `set_cursor_position` unless the
+/// grab is `Locked`, and a pointer that reports absolute positions delivers no
+/// relative motion there, which is why the fallback below exists. Ask the
+/// session, not the target.
+fn is_wayland() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        static WAYLAND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *WAYLAND.get_or_init(|| {
+            // The test winit itself makes: either variable marks a Wayland
+            // session, Wayland is preferred over X11 when both are present, and
+            // an empty value counts as unset.
+            let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+            set("WAYLAND_DISPLAY") || set("WAYLAND_SOCKET")
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        false
+    }
+}
+
 /// Whether a drag may fall back to measuring the cursor's own movement when no
 /// raw `MouseMotion` arrives (see `CameraDragState::raw_seen`). Only a Wayland
 /// session needs it: there a pointer reporting absolute positions produces no
@@ -274,21 +309,39 @@ const RELEASE_HOLD_FRAMES: u8 = 3;
 /// and the MCP plugin holding the window's cursor at its own pointer (until the
 /// person's mouse moves) turned the camera dozens of degrees on a click.
 fn cursor_fallback_allowed() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        static WAYLAND: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *WAYLAND.get_or_init(|| std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty()))
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        false
-    }
+    is_wayland()
 }
 
-#[cfg(target_os = "macos")]
-const DRAG_GRAB_MODE: CursorGrabMode = CursorGrabMode::Locked;
-#[cfg(not(target_os = "macos"))]
-const DRAG_GRAB_MODE: CursorGrabMode = CursorGrabMode::Confined;
+/// Whether this frame's drag should recentre the pointer with
+/// `Window::set_cursor_position`.
+///
+/// Split out of the drag loop so the Wayland rule is testable. Wayland only
+/// allows `set_cursor_position` while the grab is `Locked`, and this drag runs
+/// `Confined` there on purpose (see [`DRAG_GRAB_MODE`]). Calling it anyway
+/// failed with "cursor position can be set only for locked cursor" on every
+/// frame of every drag, plus the three-frame release tail, and Bevy logged each
+/// failure as an error. There is nothing to recentre: the compositor confines
+/// the pointer to the window for us, and the release tail exists only to
+/// unfreeze the hardware mouse after macOS's `Locked` grab, not Wayland's.
+///
+/// The caller only asks while dragging or in the release tail, so `!dragging`
+/// here always means that tail.
+fn drag_warps_cursor(
+    wayland: bool,
+    dragging: bool,
+    raw_seen: bool,
+    grab_mode: CursorGrabMode,
+) -> bool {
+    if wayland {
+        return false;
+    }
+    let warps = raw_seen || grab_mode == CursorGrabMode::Locked;
+    if dragging {
+        warps && grab_mode == CursorGrabMode::Confined
+    } else {
+        warps
+    }
+}
 
 /// Smoothed WASD velocity for the editor camera. Each frame the controller
 /// computes a target velocity from held keys and lerps the current velocity
@@ -1438,34 +1491,34 @@ fn camera_controller(
         drag.release_hold = RELEASE_HOLD_FRAMES;
     }
     // Hold the pointer at the anchor through the drag and briefly after it. The
-    // warp runs in two cases, and is skipped in exactly one:
+    // warp runs in two cases, and is skipped in two:
     //
     //   * `Confined` (Windows/X11), while dragging: the pointer still roams
     //     inside the window, so recenter it every frame to keep a long drag off
     //     the window edge.
     //   * Either mode, in the release tail (`!drag.dragging`): warp once the
     //     grab has been dropped back to `None`. This is what unfreezes the
-    //     pointer under `Locked` on macOS — releasing the OS lock does not on
-    //     its own re-associate the hardware mouse with the on-screen cursor, so
-    //     without a warp to kick it the pointer stays stuck where the drag
+    //     pointer under `Locked` on macOS, where releasing the OS lock does not
+    //     on its own re-associate the hardware mouse with the on-screen cursor,
+    //     so without a warp to kick it the pointer stays stuck where the drag
     //     ended. The anchor is the press point, which is where `Locked` already
     //     froze the (hidden) cursor, so this restores motion with no visible
     //     jump. `RELEASE_HOLD_FRAMES` of it covers the frame the grab is still
     //     being released on.
     //
-    // The skipped case is `Locked` *while dragging*: warping on top of a live OS
-    // lock is redundant and, on macOS, suppresses motion deltas for ~0.25s after
-    // each warp — see `DRAG_GRAB_MODE`.
+    // The skipped cases are `Locked` *while dragging* and every warp on
+    // Wayland; both are decided by [`drag_warps_cursor`]. Warping on top of a
+    // live OS lock is redundant and, on macOS, suppresses motion deltas for
+    // ~0.25s after each warp (see `DRAG_GRAB_MODE`), while Wayland rejects the
+    // call outright and logged an error for each one.
     //
     // Neither runs for a drag that never saw raw motion: its deltas are the
     // pointer's own movement, which a warp back to the anchor would erase.
     // `Locked` keeps the release warp regardless, since a press released
     // without moving delivers no raw motion and still needs the unfreeze.
     if drag.dragging || drag.release_hold > 0 {
-        let warps = drag.raw_seen || DRAG_GRAB_MODE == CursorGrabMode::Locked;
-        let active_confined = drag.dragging && DRAG_GRAB_MODE == CursorGrabMode::Confined;
         let release_tail = !drag.dragging;
-        if warps && (active_confined || release_tail) {
+        if drag_warps_cursor(is_wayland(), drag.dragging, drag.raw_seen, DRAG_GRAB_MODE) {
             if let (Some(at), Ok((mut window, _))) = (drag.anchor, window_query.single_mut()) {
                 // The release tail warps unconditionally: a just-released macOS
                 // `Locked` leaves the cursor frozen *at* the anchor, so a
@@ -2441,6 +2494,77 @@ mod tests {
         orbit.set_from_view(Vec3::ZERO, Quat::from_rotation_x(-std::f32::consts::FRAC_PI_2));
         assert!(orbit.pitch <= 1.5 && orbit.pitch >= -1.5);
         assert!(orbit.calculate_transform().rotation.is_finite());
+    }
+
+    // ── drag cursor warping ──────────────────────────────────────────────────
+
+    /// Wayland rejects `set_cursor_position` unless the grab is `Locked`, but
+    /// the drag deliberately runs `Confined` there. The old code called it
+    /// every frame anyway, and through the release tail too, so Bevy logged
+    /// "cursor position can be set only for locked cursor" for each one.
+    #[test]
+    fn a_wayland_drag_never_warps_the_pointer() {
+        for dragging in [true, false] {
+            for raw_seen in [true, false] {
+                assert!(
+                    !drag_warps_cursor(true, dragging, raw_seen, DRAG_GRAB_MODE),
+                    "Wayland warped: dragging={dragging} raw={raw_seen}"
+                );
+            }
+        }
+    }
+
+    /// X11 and Windows confine the pointer to the window and then recentre it
+    /// every frame while dragging, and once more in the release tail, but only
+    /// for a drag whose deltas come from raw motion: a warp there would erase
+    /// the cursor-position fallback's own measurement.
+    #[test]
+    fn a_confined_drag_warps_only_while_raw_motion_arrives() {
+        assert!(drag_warps_cursor(
+            false,
+            true,
+            true,
+            CursorGrabMode::Confined
+        ));
+        assert!(!drag_warps_cursor(
+            false,
+            true,
+            false,
+            CursorGrabMode::Confined
+        ));
+        // The release tail, the state the system actually passes for the
+        // `RELEASE_HOLD_FRAMES` after mouse-up.
+        assert!(drag_warps_cursor(
+            false,
+            false,
+            true,
+            CursorGrabMode::Confined
+        ));
+        assert!(!drag_warps_cursor(
+            false,
+            false,
+            false,
+            CursorGrabMode::Confined
+        ));
+    }
+
+    /// macOS locks the pointer, so it is recentred only in the release tail:
+    /// the one warp that re-associates the hardware mouse after the lock is
+    /// dropped. A press released without moving still needs it.
+    #[test]
+    fn a_locked_drag_warps_only_on_release() {
+        assert!(!drag_warps_cursor(
+            false,
+            true,
+            true,
+            CursorGrabMode::Locked
+        ));
+        assert!(drag_warps_cursor(
+            false,
+            false,
+            false,
+            CursorGrabMode::Locked
+        ));
     }
 
     // ── projection mode ──────────────────────────────────────────────────────
