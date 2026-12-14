@@ -13,6 +13,13 @@
 //! mixed into one buffer here and pushed once: two videos pushed one after
 //! the other would play one after the other.
 
+// `stereo` is called by the Windows Media Foundation decoder to upmix
+// multi-channel sound into stereo before it enters the queue. On the other
+// platforms the stub never reaches the decoder, so it reads as unused — scope
+// the allow to non-Windows, non-test so Windows and test builds still flag
+// real dead code.
+#![cfg_attr(not(any(windows, test)), allow(dead_code))]
+
 use std::collections::{HashMap, VecDeque};
 
 use bevy::prelude::*;

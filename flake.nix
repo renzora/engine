@@ -13,11 +13,11 @@
 
         runtimeLibs = with pkgs; [
           stdenv.cc.cc.lib
-          xorg.libX11
-          xorg.libXi
-          xorg.libXcursor
-          xorg.libXrandr
-          xorg.libXinerama
+          libx11
+          libxi
+          libxcursor
+          libxrandr
+          libxinerama
           wayland
           libxkbcommon
           alsa-lib
@@ -35,11 +35,11 @@
           ];
 
           buildInputs = with pkgs; [
-            xorg.libX11
-            xorg.libXi
-            xorg.libXcursor
-            xorg.libXrandr
-            xorg.libXinerama
+            libx11
+            libxi
+            libxcursor
+            libxrandr
+            libxinerama
             wayland
             libxkbcommon
             alsa-lib

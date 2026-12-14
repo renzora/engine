@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-14 23:23
+- chore(nix): the devShell uses the current nixpkgs library attribute names (libx11 and friends), so `nix develop` no longer prints xorg deprecation warnings on every entry
+- chore(video): dead-code warnings on non-Windows builds are silenced, because the items are constructed only by the Windows Media Foundation decoder
+
 ## 2026-12-14 21:28
 - feat(xtask): `cargo renzora shell` drops into the flake's devShell interactively on any host with Nix installed, so plain `cargo check` / `clippy` / `test` work from that shell without a `.envrc` or `direnv`
 

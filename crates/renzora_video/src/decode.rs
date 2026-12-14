@@ -13,6 +13,15 @@
 //! The sound comes over a queue of its own, taken in up to a little past the
 //! clock and kept until the clock has passed it (`sound`).
 
+// The frame variants, the `nv12`/`picture`/`scaled` helpers and the
+// `Decoded::Frame`/`Ended` variants are constructed only by the Windows Media
+// Foundation decoder (`platform::media_foundation`) and in the tests below.
+// On Linux, macOS and the other platforms the stub in `platform/mod.rs` only
+// ever sends `Decoded::Failed`, so those items read as unused — scope the
+// allow to non-Windows, non-test so Windows and test builds still catch real
+// dead code.
+#![cfg_attr(not(any(windows, test)), allow(dead_code))]
+
 use std::path::PathBuf;
 use std::sync::mpsc::{sync_channel, Receiver, SyncSender, TryRecvError};
 
