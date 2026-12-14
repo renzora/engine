@@ -30,10 +30,11 @@ serde_json = "1"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tga", "webp", "hdr"] }
 # The project watcher. The version Bevy's own file watcher already resolves.
 notify = "8"
-# The window. OpenGL (glow) rather than wgpu: the window is a few lists and,
-# later, the profiler's timeline, and a GL context is far lighter than a wgpu
-# device. Not built on Bevy, so it comes from crates.io like any plain crate.
-eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
+# The window. wgpu rather than glow: glow's glutin context-negotiation fails on
+# Wayland/NixOS ("no glutin configs matching ... ConfigTemplate"), where wgpu's
+# Vulkan backend works. Not built on Bevy, so it comes from crates.io like any
+# plain crate.
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "wgpu", "wayland", "x11"] }
 
 # Naming the game's sampled call stacks from its PDBs (`src/symbols.rs`):
 # dbghelp, and Rust's mangled symbol names back into paths.

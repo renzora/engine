@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-14 14:22
+- fix(companion): the companion window opens on Wayland/NixOS where glow's glutin context-negotiation failed to find a matching GL config
+
 ## 2026-12-14 13:05
 - feat(xtask): `cargo renzora` on NixOS enters the repo's flake devShell automatically, so `git clone` and `cargo renzora` is the whole setup
 
