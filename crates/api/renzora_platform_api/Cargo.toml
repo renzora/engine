@@ -2,7 +2,7 @@
 name = "renzora_platform_api"
 version = "0.1.0"
 edition = "2021"
-description = "What the engine knows about the machine and the install it runs from: its version, the plugins on disk and their updates, the Rust toolchain, child processes, sign-in state, DLSS's libraries, world streaming and window resizing"
+description = "What the engine knows about the machine and the install it runs from: its version, the plugins on disk and their updates, the Rust toolchain, child processes, sign-in state, DLSS's libraries, world streaming, window resizing and the desktop session"
 
 # A contract layer. It needs the Console, project and scene layers, and not
 # `renzora` itself. Plugins reach every module at the path it always had
@@ -22,6 +22,10 @@ renzora_scene_api = { path = "../renzora_scene_api" }
 renzora_project_api = { path = "../renzora_project_api" }
 renzora_log_api = { path = "../renzora_log_api" }
 bevy = { workspace = true }
+# `desktop_session` reads the window's `RawDisplayHandle` to tell Wayland from
+# X11. Already in the graph through winit and Bevy, so this adds no crate, just
+# the name the contract needs to match the handle's variant.
+raw-window-handle = "0.6"
 # `companion` serializes job arguments.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

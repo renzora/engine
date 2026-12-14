@@ -135,6 +135,8 @@ You can also move things without touching a handle. Press a key, move the mouse,
 
 `Alt+D` duplicates the selection and starts grabbing the copy straight away.
 
+On Windows, X11 and macOS the editor also moves the pointer for you: pressing `G`, `R` or `S` while the pointer is outside the viewport starts the gesture from the selection, and a long grab or rotate wraps around when it reaches the edge of the viewport. On Wayland the editor cannot move the pointer, so the gesture starts from wherever the pointer is and keeps following it across the whole window instead of wrapping at the viewport edge. If the pointer leaves the window, a grab or rotate picks up again when it comes back.
+
 ## Selecting
 
 | What you do | What happens |

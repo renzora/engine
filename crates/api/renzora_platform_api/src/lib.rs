@@ -53,6 +53,12 @@ pub mod app_link;
 // Window resizing helpers (not flattened: the names are generic).
 pub mod resize;
 
+// The windowing backend winit chose, read from the window's display handle
+// rather than the environment. In the contract because the camera and the
+// gizmo both decide from it whether `set_cursor_position` can work, and the
+// two must not disagree. Not flattened: `is_wayland` needs its subject.
+pub mod desktop_session;
+
 pub mod auth; // sign-in state mirrored for the title bar
 pub mod load_work; // what a freshly loaded scene still has to build
 pub mod plugin_inventory; // what plugins were found on disk, and their state

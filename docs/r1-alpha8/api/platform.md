@@ -1,10 +1,10 @@
 # Platform API
 
-This layer is what the engine knows about the machine and the install it runs from: the engine version, native plugins and their updates, the Rust compiler scripts need, the companion process, the project file index, child processes, sign-in state, NVIDIA's DLSS libraries, world streaming, `renzora://` links and window resizing. Plugin authors use it most: `renzora::plugin!` declares a native plugin, and the rest lets a plugin hand heavy work to the companion, find files without walking the project, or hold a loading screen until its own content is built.
+This layer is what the engine knows about the machine and the install it runs from: the engine version, native plugins and their updates, the Rust compiler scripts need, the companion process, the project file index, child processes, sign-in state, NVIDIA's DLSS libraries, world streaming, `renzora://` links, window resizing and the desktop session's windowing backend. Plugin authors use it most: `renzora::plugin!` declares a native plugin, and the rest lets a plugin hand heavy work to the companion, find files without walking the project, or hold a loading screen until its own content is built.
 
-**Crate:** `renzora_platform_api` · **Plugins and scripts:** at the root of `renzora`, with `renzora::version`, `renzora::app_link`, `renzora::child_process`, `renzora::dlss_runtime` and `renzora::resize` as modules
+**Crate:** `renzora_platform_api` · **Plugins and scripts:** at the root of `renzora`, with `renzora::version`, `renzora::app_link`, `renzora::child_process`, `renzora::dlss_runtime`, `renzora::resize` and `renzora::desktop_session` as modules
 
-Most of this layer is flattened onto the root (`renzora::CompanionJobs`, `renzora::PluginInventory`, `renzora::SceneLoadWork`). Every module is also reachable by name (`renzora::companion::CompanionJobs`, `renzora::streaming::world_streaming_active`), and the same names answer under `renzora::core::...` too. The modules that are **not** flattened are `version`, `app_link`, `child_process`, `dlss_runtime` and `resize`, because their names (`push`, `take`, `display`, `RELEASE`) mean nothing without the module in front.
+Most of this layer is flattened onto the root (`renzora::CompanionJobs`, `renzora::PluginInventory`, `renzora::SceneLoadWork`). Every module is also reachable by name (`renzora::companion::CompanionJobs`, `renzora::streaming::world_streaming_active`), and the same names answer under `renzora::core::...` too. The modules that are **not** flattened are `version`, `app_link`, `child_process`, `dlss_runtime`, `resize` and `desktop_session`, because their names (`push`, `take`, `display`, `RELEASE`, `is_wayland`) mean nothing without the module in front.
 
 ## Engine version
 
@@ -429,6 +429,24 @@ fn build(app: &mut App) {
 }
 
 fn start_box_select() {}
+```
+
+## Desktop session
+
+winit chooses a windowing backend per process: Wayland or X11 on Linux, AppKit on macOS, Win32 on Windows. Some engine behaviour depends on that choice, most visibly whether `Window::set_cursor_position` is allowed. The answer comes from the display handle the primary window actually holds, not from `WAYLAND_DISPLAY`: a session launched with only `WAYLAND_SOCKET` loses that variable when wayland-client connects, so an environment check run later would mistake it for X11.
+
+| Name | Kind | What it is |
+|---|---|---|
+| `renzora::desktop_session::is_wayland` | fn | `is_wayland(holder: Option<&RawHandleWrapperHolder>) -> bool`; whether the primary window's chosen backend is Wayland. A missing, not-yet-filled or locked holder reads as `false` (not Wayland) |
+
+```rust
+use renzora::bevy::prelude::*;
+use renzora::bevy::window::{PrimaryWindow, RawHandleWrapperHolder};
+use renzora::desktop_session::is_wayland;
+
+fn on_wayland(holder: Query<&RawHandleWrapperHolder, With<PrimaryWindow>>) -> bool {
+    is_wayland(holder.single().ok())
+}
 ```
 
 ## For engine crates

@@ -9,8 +9,9 @@ use renzora_sdk as renzora;
 // Module paths.
 use renzora::companion::CompanionJobs as ModCompanionJobs;
 use renzora::core::AuthBridge as CoreAuthBridge;
+use renzora::desktop_session::is_wayland;
 use renzora::streaming::world_streaming_active as mod_world_streaming_active;
-use renzora::{app_link, child_process, dlss_runtime, resize, version};
+use renzora::{app_link, child_process, desktop_session, dlss_runtime, resize, version};
 
 // Engine version.
 use renzora::version::{
@@ -313,6 +314,17 @@ mod resizing {
     }
 
     fn start_box_select() {}
+}
+
+mod desktop {
+    use renzora::bevy::prelude::*;
+    use renzora::bevy::window::{PrimaryWindow, RawHandleWrapperHolder};
+    use renzora::desktop_session::is_wayland;
+    use renzora_sdk as renzora;
+
+    fn on_wayland(holder: Query<&RawHandleWrapperHolder, With<PrimaryWindow>>) -> bool {
+        is_wayland(holder.single().ok())
+    }
 }
 
 #[test]

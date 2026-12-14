@@ -10,6 +10,7 @@ renzora_viewport_api = { path = "../api/renzora_viewport_api" }
 renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_log_api = { path = "../api/renzora_log_api" }
+renzora_platform_api = { path = "../api/renzora_platform_api" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
 bevy = { workspace = true }
 serde = { version = "1", features = ["derive"] }

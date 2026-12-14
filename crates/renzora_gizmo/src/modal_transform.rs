@@ -7,14 +7,112 @@
 //! Enter/Left-click confirms, Escape/Right-click cancels.
 
 use bevy::prelude::*;
-use bevy::window::{CursorOptions, PrimaryWindow};
+use bevy::window::{CursorOptions, PrimaryWindow, RawHandleWrapperHolder};
 
 use renzora_shell_api::keybindings::{EditorAction, KeyBindings};
 use renzora_viewport_api::{SnapSettings, ViewportSettings, ViewportState};
 use renzora_project_api::InputFocusState;
 use renzora_editor_framework::{EditorCamera, EditorSelection, HideInHierarchy};
+use renzora_platform_api::desktop_session::is_wayland;
 
 use crate::OverlayGizmoGroup;
+
+// ── Cursor warping ──────────────────────────────────────────────────────────
+
+/// Inset from the viewport edge that the edge wrap uses, so a wrapped pointer
+/// lands inside the viewport rather than on its boundary.
+const EDGE_WRAP_MARGIN: f32 = 5.0;
+
+/// Whether the modal gesture may move the pointer with
+/// `Window::set_cursor_position`.
+///
+/// Wayland rejects that call unless the grab is `Locked`, and this gesture
+/// takes none, so every warp there failed with "cursor position can be set only
+/// for locked cursor" and Bevy logged it as an error: once when a gesture
+/// started with the pointer outside the viewport, and once per frame while a
+/// Grab or Rotate sat at a viewport edge.
+///
+/// Without the wrap the gesture keeps following the pointer across the whole
+/// window, not just the viewport, and pauses when the pointer leaves the
+/// window. Locking the pointer to make the warp legal is the wrong trade,
+/// because the absolute-position deltas the gesture is built on need a pointer
+/// that moves.
+///
+/// Split out of the systems so the Wayland rule is testable.
+fn modal_warps_cursor(wayland: bool) -> bool {
+    !wayland
+}
+
+/// Where a modal gesture's first delta is measured from, and whether the next
+/// frame should only take that baseline.
+///
+/// A gesture started over the viewport uses the pointer as-is. One started
+/// elsewhere is meant to begin on the selection: where a warp is allowed the
+/// pointer is moved to `pivot` before the gesture begins. On Wayland it stays
+/// put, so the first apply frame takes its baseline instead of applying the
+/// pointer-to-pivot gap as a jump (only possible when there is no pointer
+/// reading at all and the pivot is the baseline).
+///
+/// `None` when the gesture cannot start: the pointer is outside the viewport,
+/// there is no pointer reading, and the pivot has no on-screen position.
+fn modal_start_cursor(
+    viewport_hovered: bool,
+    pointer: Option<Vec2>,
+    pivot: Option<Vec2>,
+    warps: bool,
+) -> Option<(Vec2, bool)> {
+    if viewport_hovered {
+        return Some((pointer.unwrap_or(Vec2::ZERO), false));
+    }
+    if warps {
+        Some((pivot?, false))
+    } else {
+        pointer
+            .map(|pointer| (pointer, false))
+            .or(pivot.map(|pivot| (pivot, true)))
+    }
+}
+
+/// Where to move the pointer when a Grab or Rotate reaches a viewport edge:
+/// the opposite side, inset by the margin, so a long gesture keeps going in
+/// the same direction without walking the pointer out of the viewport.
+///
+/// `None` when the pointer is not at an edge, or when the session cannot warp
+/// at all (see [`modal_warps_cursor`]).
+fn edge_wrap_target(
+    cursor: Vec2,
+    viewport_pos: Vec2,
+    viewport_size: Vec2,
+    warps: bool,
+) -> Option<Vec2> {
+    if !warps {
+        return None;
+    }
+
+    let min_x = viewport_pos.x + EDGE_WRAP_MARGIN;
+    let max_x = viewport_pos.x + viewport_size.x - EDGE_WRAP_MARGIN;
+    let min_y = viewport_pos.y + EDGE_WRAP_MARGIN;
+    let max_y = viewport_pos.y + viewport_size.y - EDGE_WRAP_MARGIN;
+
+    let mut target = cursor;
+    let mut wrapped = false;
+    if cursor.x <= min_x {
+        target.x = max_x - EDGE_WRAP_MARGIN;
+        wrapped = true;
+    } else if cursor.x >= max_x {
+        target.x = min_x + EDGE_WRAP_MARGIN;
+        wrapped = true;
+    }
+    if cursor.y <= min_y {
+        target.y = max_y - EDGE_WRAP_MARGIN;
+        wrapped = true;
+    } else if cursor.y >= max_y {
+        target.y = min_y + EDGE_WRAP_MARGIN;
+        wrapped = true;
+    }
+
+    wrapped.then_some(target)
+}
 
 // ── Enums ───────────────────────────────────────────────────────────────────
 
@@ -173,7 +271,9 @@ pub struct ModalTransformState {
     pub start_transforms: Vec<EntityStartState>,
     /// Sensitivity multiplier.
     pub sensitivity: f32,
-    /// Whether we just warped the cursor (skip one frame of delta).
+    /// Whether the next frame's delta is already accounted for: the cursor was
+    /// just warped, the pointer left the window, or the pivot was the gesture's
+    /// start baseline because there was no pointer reading.
     pub just_warped: bool,
     /// Pending grab mode for duplicate-and-move.
     pub pending_grab: bool,
@@ -259,7 +359,7 @@ pub fn modal_transform_input_system(
     // transform sits at world 0,0,0) is nowhere near what's on screen.
     aabbs: Query<(Option<&bevy::camera::primitives::Aabb>, &GlobalTransform), crate::BoundsMeshes>,
     children: Query<&Children>,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut windows: Query<(&mut Window, Option<&RawHandleWrapperHolder>), With<PrimaryWindow>>,
     mut cursor_options: Query<&mut CursorOptions, With<PrimaryWindow>>,
     input_focus: Res<InputFocusState>,
     camera_query: Query<(&Camera, &GlobalTransform), With<EditorCamera>>,
@@ -310,7 +410,7 @@ pub fn modal_transform_input_system(
     };
 
     let Some(mode) = mode else { return };
-    let Ok(mut window) = windows.single_mut() else {
+    let Ok((mut window, holder)) = windows.single_mut() else {
         return;
     };
 
@@ -357,20 +457,22 @@ pub fn modal_transform_input_system(
             ))
         });
 
-    let cursor_pos = if viewport_hovered {
-        window.cursor_position().unwrap_or(Vec2::ZERO)
-    } else {
-        let Some(pivot) = pivot_screen_pos else {
-            return;
-        };
-        window.set_cursor_position(Some(pivot));
-        modal.just_warped = true;
-        pivot
+    let warps = modal_warps_cursor(is_wayland(holder));
+    let Some((cursor_pos, rebaseline)) = modal_start_cursor(
+        viewport_hovered,
+        window.cursor_position(),
+        pivot_screen_pos,
+        warps,
+    ) else {
+        return;
     };
+    if !viewport_hovered && warps {
+        window.set_cursor_position(Some(cursor_pos));
+    }
 
-    // Hide cursor for all modal modes (Grab / Rotate / Scale). The warped
-    // pivot position is the anchor; the cursor itself isn't a useful
-    // visual during modal drag.
+    // Hide cursor for all modal modes (Grab / Rotate / Scale). The pivot (or
+    // the pointer, where the session cannot warp) is the anchor; the cursor
+    // itself isn't a useful visual during modal drag.
     if let Ok(mut cursor) = cursor_options.single_mut() {
         cursor.visible = false;
     }
@@ -397,6 +499,11 @@ pub fn modal_transform_input_system(
 
     if !start_transforms.is_empty() {
         modal.start(mode, cursor_pos, start_transforms);
+        // `start` clears this. It is set only when the pivot, not a pointer
+        // reading, was the start baseline: the first apply frame then takes
+        // the real pointer's position as the new baseline instead of applying
+        // the gap from the pivot as movement.
+        modal.just_warped = rebaseline;
         modal.pivot_screen_pos = pivot_screen_pos;
         modal.pivot_world = avg_pos;
     }
@@ -543,7 +650,7 @@ pub fn modal_transform_apply_system(
     mut modal: ResMut<ModalTransformState>,
     viewport: Option<Res<ViewportState>>,
     viewport_settings: Option<Res<ViewportSettings>>,
-    mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    mut windows: Query<(&mut Window, Option<&RawHandleWrapperHolder>), With<PrimaryWindow>>,
     mut transforms: Query<&mut Transform>,
     camera_query: Query<&GlobalTransform, With<EditorCamera>>,
 ) {
@@ -556,10 +663,15 @@ pub fn modal_transform_apply_system(
         .map(|s| s.snap)
         .unwrap_or_default();
 
-    let Ok(mut window) = windows.single_mut() else {
+    let Ok((mut window, holder)) = windows.single_mut() else {
         return;
     };
     let Some(current_cursor_pos) = window.cursor_position() else {
+        // Leaving the window breaks the delta chain. The next reading is a new
+        // baseline, not movement from where the pointer left; without this a
+        // Wayland gesture, which no longer wraps at the viewport edge, jumps
+        // the selection by the exit-to-entry distance.
+        modal.just_warped = true;
         return;
     };
 
@@ -573,35 +685,19 @@ pub fn modal_transform_apply_system(
         modal.last_cursor_pos = current_cursor_pos;
     }
 
-    // Cursor wrapping at viewport edges (skip for scale mode)
+    // Cursor wrapping at viewport edges (skip for scale mode). On Wayland the
+    // wrap cannot run: see `modal_warps_cursor`. There the gesture keeps
+    // following the pointer across the whole window instead of retrying a call
+    // that only logs an error, and pauses when the pointer leaves the window.
     let is_scale = matches!(modal.mode, Some(ModalTransformMode::Scale));
     if !is_scale {
         if let Some(vp) = viewport.as_ref() {
-            let margin = 5.0;
-            let vp_min_x = vp.screen_position.x + margin;
-            let vp_max_x = vp.screen_position.x + vp.screen_size.x - margin;
-            let vp_min_y = vp.screen_position.y + margin;
-            let vp_max_y = vp.screen_position.y + vp.screen_size.y - margin;
-
-            let mut new_pos = current_cursor_pos;
-            let mut should_warp = false;
-
-            if current_cursor_pos.x <= vp_min_x {
-                new_pos.x = vp_max_x - margin;
-                should_warp = true;
-            } else if current_cursor_pos.x >= vp_max_x {
-                new_pos.x = vp_min_x + margin;
-                should_warp = true;
-            }
-            if current_cursor_pos.y <= vp_min_y {
-                new_pos.y = vp_max_y - margin;
-                should_warp = true;
-            } else if current_cursor_pos.y >= vp_max_y {
-                new_pos.y = vp_min_y + margin;
-                should_warp = true;
-            }
-
-            if should_warp {
+            if let Some(new_pos) = edge_wrap_target(
+                current_cursor_pos,
+                vp.screen_position,
+                vp.screen_size,
+                modal_warps_cursor(is_wayland(holder)),
+            ) {
                 window.set_cursor_position(Some(new_pos));
                 modal.last_cursor_pos = new_pos;
                 modal.just_warped = true;
@@ -1172,6 +1268,178 @@ mod tests {
         state.set_axis(AxisConstraint::Y);
         state.set_axis(AxisConstraint::PlaneXY);
         assert_eq!(state.axis_constraint, AxisConstraint::PlaneXY);
+    }
+
+    // ── cursor warping ──────────────────────────────────────────────────────
+
+    /// Wayland rejects `set_cursor_position` unless the grab is `Locked`, and
+    /// a modal G/R/S gesture takes no grab. The old code called it at the
+    /// start of a gesture from outside the viewport and every frame the
+    /// pointer sat on a viewport edge, so Bevy logged an error for each one.
+    #[test]
+    fn a_wayland_modal_never_warps_the_pointer() {
+        assert!(!modal_warps_cursor(true));
+        assert!(modal_warps_cursor(false));
+    }
+
+    /// A gesture started with the pointer outside the viewport begins on the
+    /// selection where the pointer can be moved there. On Wayland it starts
+    /// from the real pointer and does not need an on-screen pivot; the
+    /// baseline skip only applies when the pivot itself is the baseline.
+    #[test]
+    fn a_modal_starts_from_the_pointer_or_the_pivot_by_platform() {
+        let pivot = Vec2::new(200.0, 100.0);
+        let pointer = Vec2::new(40.0, 30.0);
+
+        // Over the viewport: the real pointer, no baseline to skip.
+        assert_eq!(
+            modal_start_cursor(true, Some(pointer), Some(pivot), true),
+            Some((pointer, false))
+        );
+        assert_eq!(
+            modal_start_cursor(true, None, Some(pivot), false),
+            Some((Vec2::ZERO, false))
+        );
+
+        // Outside it with a warp: the gesture starts on the selection. A
+        // pointer reading is irrelevant there, and no pivot means no start.
+        assert_eq!(
+            modal_start_cursor(false, Some(pointer), Some(pivot), true),
+            Some((pivot, false))
+        );
+        assert_eq!(modal_start_cursor(false, Some(pointer), None, true), None);
+
+        // Outside it on Wayland: the real pointer, no baseline to skip, and
+        // the pivot is not needed. This is the case where the selection is
+        // behind the camera: the gesture still starts.
+        assert_eq!(
+            modal_start_cursor(false, Some(pointer), Some(pivot), false),
+            Some((pointer, false))
+        );
+        assert_eq!(
+            modal_start_cursor(false, Some(pointer), None, false),
+            Some((pointer, false))
+        );
+        // With no pointer reading at all, the pivot is the baseline and the
+        // gap is skipped.
+        assert_eq!(
+            modal_start_cursor(false, None, Some(pivot), false),
+            Some((pivot, true))
+        );
+        // Nothing to start from.
+        assert_eq!(modal_start_cursor(false, None, None, false), None);
+    }
+
+    /// A pointer that leaves the window breaks the delta chain. The next
+    /// position is a new baseline: without this a Wayland gesture, which no
+    /// longer wraps at the viewport edge, jumps by the exit-to-entry distance.
+    #[test]
+    fn leaving_the_window_rebaselines_the_gesture() {
+        use bevy::ecs::system::RunSystemOnce;
+
+        let mut world = World::new();
+        world.insert_resource(ModalTransformState {
+            active: true,
+            mode: Some(ModalTransformMode::Grab),
+            last_cursor_pos: Vec2::new(100.0, 100.0),
+            accumulated_delta: Vec2::ZERO,
+            ..Default::default()
+        });
+        let window = world.spawn((Window::default(), PrimaryWindow)).id();
+
+        // No cursor reading: the gesture is paused, not fed a delta.
+        world.run_system_once(modal_transform_apply_system).unwrap();
+        assert_eq!(
+            world.resource::<ModalTransformState>().accumulated_delta,
+            Vec2::ZERO
+        );
+        assert!(world.resource::<ModalTransformState>().just_warped);
+
+        // Re-entering at a different place only establishes the baseline.
+        world
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(300.0, 200.0)));
+        world.run_system_once(modal_transform_apply_system).unwrap();
+        assert_eq!(
+            world.resource::<ModalTransformState>().accumulated_delta,
+            Vec2::ZERO
+        );
+
+        // The next move is measured from the re-entry point.
+        world
+            .get_mut::<Window>(window)
+            .unwrap()
+            .set_cursor_position(Some(Vec2::new(310.0, 220.0)));
+        world.run_system_once(modal_transform_apply_system).unwrap();
+        assert_eq!(
+            world.resource::<ModalTransformState>().accumulated_delta,
+            Vec2::new(10.0, 20.0)
+        );
+    }
+
+    /// X11, Windows and macOS wrap at every viewport edge, so a long Grab or
+    /// Rotate keeps moving in the same direction instead of stopping at the
+    /// boundary.
+    #[test]
+    fn a_modal_wraps_at_every_viewport_edge() {
+        let pos = Vec2::new(100.0, 50.0);
+        let size = Vec2::new(400.0, 300.0);
+        // The wrap target is the opposite edge, inset by the margin on both
+        // sides, which is the path the old inline code took.
+        let left_target = Vec2::new(490.0, 200.0);
+        let right_target = Vec2::new(110.0, 200.0);
+        let top_target = Vec2::new(300.0, 340.0);
+        let bottom_target = Vec2::new(300.0, 60.0);
+
+        // Inside the viewport there is nothing to wrap.
+        assert_eq!(
+            edge_wrap_target(Vec2::new(300.0, 200.0), pos, size, true),
+            None
+        );
+        assert_eq!(
+            edge_wrap_target(Vec2::new(106.0, 200.0), pos, size, true),
+            None
+        );
+
+        assert_eq!(
+            edge_wrap_target(Vec2::new(105.0, 200.0), pos, size, true),
+            Some(left_target)
+        );
+        assert_eq!(
+            edge_wrap_target(Vec2::new(495.0, 200.0), pos, size, true),
+            Some(right_target)
+        );
+        assert_eq!(
+            edge_wrap_target(Vec2::new(300.0, 55.0), pos, size, true),
+            Some(top_target)
+        );
+        assert_eq!(
+            edge_wrap_target(Vec2::new(300.0, 345.0), pos, size, true),
+            Some(bottom_target)
+        );
+        // Both axes wrap in the same frame at a corner.
+        assert_eq!(
+            edge_wrap_target(Vec2::new(105.0, 345.0), pos, size, true),
+            Some(Vec2::new(490.0, 60.0))
+        );
+    }
+
+    /// On Wayland the same edge positions produce no warp at all, which is
+    /// what stops the once-per-frame error while the pointer sits there.
+    #[test]
+    fn a_wayland_modal_never_wraps_at_the_viewport_edge() {
+        let pos = Vec2::new(100.0, 50.0);
+        let size = Vec2::new(400.0, 300.0);
+        let warps = modal_warps_cursor(true);
+        for cursor in [
+            Vec2::new(105.0, 200.0),
+            Vec2::new(495.0, 200.0),
+            Vec2::new(300.0, 55.0),
+            Vec2::new(300.0, 345.0),
+        ] {
+            assert_eq!(edge_wrap_target(cursor, pos, size, warps), None);
+        }
     }
 
     // ── apply_grab ──────────────────────────────────────────────────────────
