@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-14 13:05
+- feat(xtask): `cargo renzora` on NixOS enters the repo's flake devShell automatically, so `git clone` and `cargo renzora` is the whole setup
+
 ## 2026-12-14 05:04
 - fix(editor): a gizmo Grab tracks the cursor one-to-one in screen space, so the mesh stays under the pointer at any camera distance, and the cursor is visible on the mesh throughout the drag
 

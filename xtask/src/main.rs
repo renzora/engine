@@ -134,6 +134,9 @@ fn main() -> ExitCode {
     // dependency that stops it loading), so they have to keep working on a
     // machine that cannot yet link. Every other command compiles something.
     if !matches!(cmd.as_str(), "sync" | "remove") {
+        if let Some(code) = maybe_reexec_in_nix_shell(&repo) {
+            return code;
+        }
         if let Err(code) = preflight_host_deps() {
             return code;
         }
@@ -1197,8 +1200,8 @@ fn linux_manual(distro: Distro, missing: &[String], why: &str) -> Result<(), Exi
     eprintln!("[xtask] missing: {}", missing.join(", "));
     if distro == Distro::Nixos {
         eprintln!(
-            "[xtask] (or add them to your flake/configuration.nix devShell — \
-             this repo ships no nix expression yet)"
+            "[xtask] (the repo ships a flake.nix — `cargo renzora` normally \
+             enters its shell automatically; unset RENZORA_NO_NIX to let it)"
         );
     }
     Err(ExitCode::FAILURE)
@@ -1316,6 +1319,93 @@ fn finish(distro: Distro) -> Result<(), ExitCode> {
 #[cfg(not(target_os = "linux"))]
 fn preflight_host_deps() -> Result<(), ExitCode> {
     Ok(())
+}
+
+/// On NixOS, re-enter inside `nix develop` so `cargo renzora` is the one
+/// command a user runs after `git clone`, matching every other distro.
+///
+/// NixOS cannot `apt install` the X11/Wayland/alsa/vulkan/openssl/fontconfig
+/// libraries [`LINUX_PROBES`] looks for: the stock preflight therefore prints
+/// `nix-shell -p ...` and stops, so the real workflow on a vanilla install is
+/// two commands (`nix develop`, then `cargo renzora`) instead of one. The
+/// flake at the repo root already describes the shell the build needs; this
+/// function just drops the user into it automatically when they haven't done
+/// it themselves.
+///
+/// Gating, in order (each returning `None` means "continue the normal path"):
+///
+///   * `RENZORA_NO_NIX=1` — opt-out for anyone who does not want their
+///     `cargo renzora` to shell out to `nix`.
+///   * `IN_NIX_SHELL` already set — we are inside the shell this function
+///     would have entered, either from this re-exec or from a user who ran
+///     `nix develop` themselves. Re-entering would loop.
+///   * Not on NixOS — a Nix install on another distro has its system libs
+///     from the host package manager, which the normal preflight can see.
+///   * `nix` not on PATH — the detection said NixOS but something is wrong
+///     with the install; let preflight print its usual guidance.
+///   * No `flake.nix` at the repo root — nothing for `nix develop` to enter.
+///
+/// `--extra-experimental-features 'nix-command flakes'` is passed so the
+/// re-exec works even on a stock Nix install that has not enabled flakes in
+/// `nix.conf`. Without it the first call would die with "experimental Nix
+/// feature 'nix-command' is disabled" and the user would be told to edit a
+/// config file to run one command — the opposite of what the integration is
+/// for. See `flake.nix` at the repo root.
+#[cfg(target_os = "linux")]
+fn maybe_reexec_in_nix_shell(repo: &Path) -> Option<ExitCode> {
+    if std::env::var_os("RENZORA_NO_NIX").is_some() {
+        return None;
+    }
+    if std::env::var_os("IN_NIX_SHELL").is_some() {
+        return None;
+    }
+    if !Path::new("/etc/NIXOS").exists() && !have_bin("nixos-version") {
+        return None;
+    }
+    if !have_bin("nix") {
+        return None;
+    }
+    if !repo.join("flake.nix").exists() {
+        return None;
+    }
+
+    eprintln!(
+        "[xtask] NixOS detected: entering `nix develop` shell from flake.nix \
+         (set RENZORA_NO_NIX=1 to skip)"
+    );
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let status = Command::new("nix")
+        .args([
+            "--extra-experimental-features",
+            "nix-command flakes",
+            "develop",
+        ])
+        .arg(repo)
+        .arg("--command")
+        .arg("cargo")
+        .arg("renzora")
+        .args(&args)
+        .stdin(std::process::Stdio::inherit())
+        .stdout(std::process::Stdio::inherit())
+        .stderr(std::process::Stdio::inherit())
+        .status();
+
+    match status {
+        Ok(s) if s.success() => Some(ExitCode::SUCCESS),
+        Ok(_) => Some(ExitCode::FAILURE),
+        Err(e) => {
+            eprintln!(
+                "[xtask] could not spawn `nix develop`: {e} — continuing without the shell"
+            );
+            None
+        }
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn maybe_reexec_in_nix_shell(_repo: &Path) -> Option<ExitCode> {
+    None
 }
 
 fn cargo() -> String {

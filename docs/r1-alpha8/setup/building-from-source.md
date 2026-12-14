@@ -18,7 +18,9 @@ The host binary, the editor image and every installed plugin must share **one** 
 - **Rust** via [rustup](https://rustup.rs). `rust-toolchain.toml` pins the version (currently **1.100.0**), so rustup installs and selects it on the first build. Nightly is not needed.
 - **Your platform's native build tools.** On Windows, the Visual Studio Build Tools (the MSVC target's C compiler and the Windows SDK). On macOS, the Xcode command line tools. On Linux, a C toolchain plus `clang`, `mold` and the X11, Wayland, ALSA and udev development headers.
 
-On Linux, `cargo renzora` checks for the packages it needs before it builds and installs any that are missing with your distribution's package manager (apt, dnf, pacman or zypper; `sudo` asks for your password). Set `RENZORA_NO_AUTO_INSTALL=1` to have the install command printed instead. On NixOS it prints a `nix-shell -p ...` line, because NixOS has no imperative install.
+On Linux, `cargo renzora` checks for the packages it needs before it builds and installs any that are missing with your distribution's package manager (apt, dnf, pacman or zypper; `sudo` asks for your password). Set `RENZORA_NO_AUTO_INSTALL=1` to have the install command printed instead.
+
+On NixOS there is nothing to install imperatively, so `cargo renzora` re-enters itself inside the repo's `flake.nix` devShell (`nix develop`) and continues the build there. This means `git clone && cd engine && cargo renzora` is the whole setup on NixOS too; set `RENZORA_NO_NIX=1` to skip the auto-entry if you want to manage the shell yourself.
 
 You do **not** need Docker for anything on this page.
 
