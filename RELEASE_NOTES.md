@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-14 14:45
+- feat(editor): the Scripting workspace defaults to Hierarchy over Assets on the left and Shader Preview over Problems on the right, so the project tree and diagnostics are visible without opening a bottom panel
+
 ## 2026-12-14 14:22
 - fix(companion): the companion window opens on Wayland/NixOS where glow's glutin context-negotiation failed to find a matching GL config
 

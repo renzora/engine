@@ -609,40 +609,40 @@ pub fn workspace_layouts() -> Vec<(String, DockTree)> {
     ]
 }
 
-/// Scripting: Hierarchy over Problems | CodeEditor.
+/// Scripting: Hierarchy over Assets | CodeEditor | ShaderPreview over Problems.
 ///
-/// The code editor gets the whole width beside one narrow column. It carries
-/// its own tab strip for open files and its own toolbar, so the Scripts, Outline
-/// and Variables panels were mostly duplicating it and are gone.
+/// The code editor owns the middle column flanked by two narrow ones. It
+/// carries its own tab strip for open files and its own toolbar, so the
+/// Scripts, Outline and Variables panels were mostly duplicating it and are
+/// gone.
 ///
 /// No viewport: this workspace is for reading and writing code, and a viewport
 /// sharing the row with the editor left neither one wide enough to be worth
 /// having. Scene is a ribbon click away when you want to see what the script
 /// does, and it already renders the same live scene.
 ///
-/// Problems sits under the hierarchy rather than under the editor — the diagnostics
-/// list is short and narrow, so a side column costs the editor nothing, where a
-/// row beneath it cost the editor the height it most needs.
+/// Assets sits under the hierarchy rather than only in the global bottom panel.
+/// A second instance of Assets is the cost: keeping the project tree always on
+/// screen while editing a script is what someone browsing between files reaches
+/// for most, and a side column is where they look for it first. Console is left
+/// to the bottom panel, where every workspace has it.
 ///
-/// Neither `console` nor `assets` is here: both are [`DEFAULT_BOTTOM_TABS`],
-/// present in every workspace via the global bottom panel. A copy in the
-/// workspace would be a second, independent instance of the same panel sitting
-/// right above it.
+/// Problems sits under the shader preview on the right — the diagnostics list
+/// is short and narrow, so a side column costs the editor nothing, where a row
+/// beneath it cost the editor the height it most needs.
 fn layout_scripting() -> DockTree {
-    // Mirrors `renzora_shell_api::layouts::layout_scripting` — see the note there for
-    // why Problems is on the left and the editor owns the middle column.
     DockTree::horizontal(
         DockTree::vertical(
             DockTree::leaf("hierarchy"),
-            DockTree::tabs(&["problems", "console"]),
+            DockTree::leaf("assets"),
             0.5,
         ),
         DockTree::horizontal(
             DockTree::leaf("code_editor"),
             DockTree::vertical(
-                DockTree::leaf("viewport"),
                 DockTree::leaf("shader_preview"),
-                0.62,
+                DockTree::leaf("problems"),
+                0.5,
             ),
             0.66,
         ),
@@ -947,13 +947,14 @@ mod tests {
 
     /// No default workspace may carry a panel the global bottom dock owns: a
     /// fresh install would open two of it, and "Reset Workspace" would then be
-    /// resetting global state. `console` is the one exception: Scripting docks
-    /// it beside Problems deliberately.
+    /// resetting global state. `assets` is the one exception: Scripting docks
+    /// it under the hierarchy deliberately, because the project tree is what
+    /// someone browsing between script files reaches for most.
     #[test]
     fn no_default_workspace_duplicates_a_global_bottom_tab() {
         for (name, tree) in workspace_layouts() {
             for tab in DEFAULT_BOTTOM_TABS {
-                if tab == "console" {
+                if tab == "assets" && name == "Scripting" {
                     continue;
                 }
                 assert!(
