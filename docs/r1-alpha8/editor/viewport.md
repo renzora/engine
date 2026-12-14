@@ -135,6 +135,8 @@ You can also move things without touching a handle. Press a key, move the mouse,
 
 `Alt+D` duplicates the selection and starts grabbing the copy straight away.
 
+A Grab tracks the cursor one-to-one in screen space: one pixel of mouse motion moves the mesh by one of its pixels on screen, at any camera distance. The cursor stays visible and sits on the selection throughout the drag. Rotate and Scale hide the cursor because the motion drives an angle or a factor rather than a position, and a visible cursor near the pivot would not line up with what it is driving.
+
 On Windows, X11 and macOS the editor also moves the pointer for you: pressing `G`, `R` or `S` while the pointer is outside the viewport starts the gesture from the selection, and a long grab or rotate wraps around when it reaches the edge of the viewport. On Wayland the editor cannot move the pointer, so the gesture starts from wherever the pointer is and keeps following it across the whole window instead of wrapping at the viewport edge. If the pointer leaves the window, a grab or rotate picks up again when it comes back.
 
 ## Selecting

@@ -73,6 +73,43 @@ fn modal_start_cursor(
     }
 }
 
+/// World-space size of one logical pixel at the camera-forward depth of
+/// `pivot`.
+///
+/// What makes a Grab stick to the cursor: one pixel of cursor motion scales to
+/// `pixel_world_scale_at_pivot` world units along the camera's right or up
+/// vector, so the mesh's screen-space position tracks the mouse one-to-one. The
+/// old hard-coded `0.02 units/pixel` did not depend on the camera at all, so a
+/// mesh close to the camera moved faster than the cursor and a mesh far from it
+/// moved slower.
+///
+/// The depth is the pivot's projection onto the camera forward direction, not
+/// the straight-line distance: an off-axis pivot has the same pixel-to-world
+/// scale as one at the centre of the viewport at the same forward depth.
+/// Clamped to `0.01` so a pivot that falls behind the camera mid-gesture does
+/// not flip the sign and reverse the direction of travel.
+///
+/// `None` when the viewport has no height yet, or the projection is neither
+/// perspective nor orthographic (e.g. a custom one): the caller freezes the
+/// apply this frame rather than scale pixel motion by a wrong factor.
+fn pixel_world_scale_at_pivot(
+    projection: &Projection,
+    cam_gt: &GlobalTransform,
+    pivot: Vec3,
+    viewport_height: f32,
+) -> Option<f32> {
+    if viewport_height <= 0.0 {
+        return None;
+    }
+    let forward = cam_gt.forward().as_vec3();
+    let depth = (pivot - cam_gt.translation()).dot(forward).max(0.01);
+    match projection {
+        Projection::Perspective(p) => Some(depth * (p.fov * 0.5).tan() * 2.0 / viewport_height),
+        Projection::Orthographic(o) => Some(o.area.height() / viewport_height),
+        _ => None,
+    }
+}
+
 /// Where to move the pointer when a Grab or Rotate reaches a viewport edge:
 /// the opposite side, inset by the margin, so a long gesture keeps going in
 /// the same direction without walking the pointer out of the viewport.
@@ -470,11 +507,14 @@ pub fn modal_transform_input_system(
         window.set_cursor_position(Some(cursor_pos));
     }
 
-    // Hide cursor for all modal modes (Grab / Rotate / Scale). The pivot (or
-    // the pointer, where the session cannot warp) is the anchor; the cursor
-    // itself isn't a useful visual during modal drag.
+    // Grab keeps the cursor visible, because the mesh tracks the cursor
+    // one-to-one in screen space (see `pixel_world_scale_at_pivot`), so the
+    // cursor sits on the selection throughout the drag. Rotate and Scale
+    // convert pixel motion into an angle or a factor instead, and a visible
+    // cursor near the pivot reads wrong because it does not line up with
+    // what it is driving.
     if let Ok(mut cursor) = cursor_options.single_mut() {
-        cursor.visible = false;
+        cursor.visible = matches!(mode, ModalTransformMode::Grab);
     }
     let _ = mode;
 
@@ -652,7 +692,7 @@ pub fn modal_transform_apply_system(
     viewport_settings: Option<Res<ViewportSettings>>,
     mut windows: Query<(&mut Window, Option<&RawHandleWrapperHolder>), With<PrimaryWindow>>,
     mut transforms: Query<&mut Transform>,
-    camera_query: Query<&GlobalTransform, With<EditorCamera>>,
+    camera_query: Query<(&Projection, &GlobalTransform), With<EditorCamera>>,
 ) {
     if !modal.active {
         return;
@@ -708,11 +748,24 @@ pub fn modal_transform_apply_system(
     let Some(mode) = modal.mode else { return };
 
     // Camera directions from GlobalTransform
-    let Ok(cam_gt) = camera_query.single() else {
+    let Ok((projection, cam_gt)) = camera_query.single() else {
         return;
     };
     let cam_right = cam_gt.right().as_vec3();
     let cam_up = cam_gt.up().as_vec3();
+
+    // World units per cursor pixel at the pivot's depth. Grab uses it to track
+    // the cursor one-to-one in screen space; a pivot the formula does not
+    // cover freezes the apply for the frame.
+    let viewport_height = viewport.as_ref().map(|v| v.screen_size.y).unwrap_or(0.0);
+    let Some(pixel_world_scale) = pixel_world_scale_at_pivot(
+        projection,
+        cam_gt,
+        modal.pivot_world,
+        viewport_height,
+    ) else {
+        return;
+    };
 
     let delta = modal.accumulated_delta;
 
@@ -731,6 +784,7 @@ pub fn modal_transform_apply_system(
                     delta,
                     cam_right,
                     cam_up,
+                    pixel_world_scale,
                     &snap,
                 );
             }
@@ -894,6 +948,7 @@ fn apply_grab(
     delta: Vec2,
     cam_right: Vec3,
     cam_up: Vec3,
+    pixel_world_scale: f32,
     snap: &SnapSettings,
 ) {
     // Numeric input: use value as distance along axis
@@ -920,38 +975,42 @@ fn apply_grab(
         return;
     }
 
-    let sensitivity = 0.02;
+    // Pixel-delta path: one pixel of cursor motion maps to `pixel_world_scale`
+    // world units along cam_right or cam_up, so the mesh's screen-space
+    // position stays glued to the cursor at the pivot's depth. See
+    // [`pixel_world_scale_at_pivot`].
+    let scale = pixel_world_scale;
 
     let world_delta = match modal.axis_constraint {
-        AxisConstraint::None => (cam_right * delta.x - cam_up * delta.y) * sensitivity,
+        AxisConstraint::None => (cam_right * delta.x - cam_up * delta.y) * scale,
         AxisConstraint::X => {
             let x_on_right = Vec3::X.dot(cam_right);
             let x_on_up = Vec3::X.dot(cam_up);
             let proj = delta.x * x_on_right - delta.y * x_on_up;
-            Vec3::X * proj * sensitivity
+            Vec3::X * proj * scale
         }
         AxisConstraint::Y => {
             let y_on_right = Vec3::Y.dot(cam_right);
             let y_on_up = Vec3::Y.dot(cam_up);
             let proj = delta.x * y_on_right - delta.y * y_on_up;
-            Vec3::Y * proj * sensitivity
+            Vec3::Y * proj * scale
         }
         AxisConstraint::Z => {
             let z_on_right = Vec3::Z.dot(cam_right);
             let z_on_up = Vec3::Z.dot(cam_up);
             let proj = delta.x * z_on_right - delta.y * z_on_up;
-            Vec3::Z * proj * sensitivity
+            Vec3::Z * proj * scale
         }
         AxisConstraint::PlaneYZ => {
-            let move_yz = (cam_right * delta.x - cam_up * delta.y) * sensitivity;
+            let move_yz = (cam_right * delta.x - cam_up * delta.y) * scale;
             Vec3::new(0.0, move_yz.y, move_yz.z)
         }
         AxisConstraint::PlaneXZ => {
-            let move_xz = (cam_right * delta.x - cam_up * delta.y) * sensitivity;
+            let move_xz = (cam_right * delta.x - cam_up * delta.y) * scale;
             Vec3::new(move_xz.x, 0.0, move_xz.z)
         }
         AxisConstraint::PlaneXY => {
-            let move_xy = (cam_right * delta.x - cam_up * delta.y) * sensitivity;
+            let move_xy = (cam_right * delta.x - cam_up * delta.y) * scale;
             Vec3::new(move_xy.x, move_xy.y, 0.0)
         }
     };
@@ -1442,6 +1501,81 @@ mod tests {
         }
     }
 
+    // ── pixel_world_scale_at_pivot ──────────────────────────────────────────
+
+    /// Perspective: scale = depth * tan(fov/2) * 2 / viewport_height. With
+    /// fov = 90°, viewport 1000px tall and a pivot one unit in front of the
+    /// camera, that is `1 * 1 * 2 / 1000 = 0.002`, and twice the depth is
+    /// twice the scale.
+    #[test]
+    fn pixel_world_scale_grows_with_pivot_depth_on_perspective() {
+        use std::f32::consts::FRAC_PI_2;
+        let projection = Projection::Perspective(PerspectiveProjection {
+            fov: FRAC_PI_2,
+            aspect_ratio: 1.0,
+            ..Default::default()
+        });
+        let cam = GlobalTransform::IDENTITY; // camera at origin, forward = -Z.
+        let near = pixel_world_scale_at_pivot(&projection, &cam, Vec3::new(0.0, 0.0, -1.0), 1000.0)
+            .unwrap();
+        let far = pixel_world_scale_at_pivot(&projection, &cam, Vec3::new(0.0, 0.0, -2.0), 1000.0)
+            .unwrap();
+        assert!((near - 0.002).abs() < 1e-5, "got {near}");
+        assert!((far - 0.004).abs() < 1e-5, "got {far}");
+    }
+
+    /// Orthographic ignores pivot depth: the scale is the ortho world height
+    /// over the viewport height, same at every distance.
+    #[test]
+    fn pixel_world_scale_is_depth_independent_on_orthographic() {
+        let mut ortho = OrthographicProjection::default_3d();
+        ortho.area = Rect::new(-5.0, -5.0, 5.0, 5.0); // world height = 10.
+        let projection = Projection::Orthographic(ortho);
+        let cam = GlobalTransform::IDENTITY;
+        let near = pixel_world_scale_at_pivot(&projection, &cam, Vec3::new(0.0, 0.0, -1.0), 500.0)
+            .unwrap();
+        let far = pixel_world_scale_at_pivot(&projection, &cam, Vec3::new(0.0, 0.0, -100.0), 500.0)
+            .unwrap();
+        assert!((near - 0.02).abs() < 1e-5, "got {near}");
+        assert_eq!(near, far);
+    }
+
+    /// A pivot behind the camera clamps to the floor depth rather than
+    /// flipping the sign and reversing the gesture.
+    #[test]
+    fn pixel_world_scale_clamps_a_pivot_behind_the_camera() {
+        use std::f32::consts::FRAC_PI_2;
+        let projection = Projection::Perspective(PerspectiveProjection {
+            fov: FRAC_PI_2,
+            aspect_ratio: 1.0,
+            ..Default::default()
+        });
+        let cam = GlobalTransform::IDENTITY;
+        // +Z is behind the camera (forward = -Z); dot gives a negative depth.
+        let scale = pixel_world_scale_at_pivot(&projection, &cam, Vec3::new(0.0, 0.0, 5.0), 1000.0)
+            .unwrap();
+        // Clamped to `0.01`: 0.01 * tan(45°) * 2 / 1000 = 2e-5. Positive and tiny,
+        // which stalls the grab rather than reversing it.
+        assert!(scale > 0.0, "expected a positive scale, got {scale}");
+        assert!((scale - 2e-5).abs() < 1e-7, "got {scale}");
+    }
+
+    /// A zero-height viewport (before layout) and a projection the formula
+    /// does not cover both read as `None`, so the apply freezes for the
+    /// frame rather than producing nonsense motion.
+    #[test]
+    fn pixel_world_scale_is_none_without_a_viewport_or_a_known_projection() {
+        use std::f32::consts::FRAC_PI_2;
+        let perspective = Projection::Perspective(PerspectiveProjection {
+            fov: FRAC_PI_2,
+            aspect_ratio: 1.0,
+            ..Default::default()
+        });
+        let cam = GlobalTransform::IDENTITY;
+        assert!(pixel_world_scale_at_pivot(&perspective, &cam, Vec3::ZERO, 0.0).is_none());
+        assert!(pixel_world_scale_at_pivot(&perspective, &cam, Vec3::ZERO, -1.0).is_none());
+    }
+
     // ── apply_grab ──────────────────────────────────────────────────────────
 
     #[test]
@@ -1452,12 +1586,13 @@ mod tests {
 
         let start = start_state(Transform::from_xyz(1.0, 2.0, 3.0));
         let mut transform = Transform::IDENTITY;
-        apply_grab(&mut transform, &start, &modal, Vec2::ZERO, Vec3::X, Vec3::Y, &SnapSettings::default());
+        // `pixel_world_scale` is unused on the numeric path.
+        apply_grab(&mut transform, &start, &modal, Vec2::ZERO, Vec3::X, Vec3::Y, 0.02, &SnapSettings::default());
         assert_eq!(transform.translation, Vec3::new(1.0, 7.0, 3.0));
 
         // Negative value moves the other way.
         modal.numeric_input.toggle_negative();
-        apply_grab(&mut transform, &start, &modal, Vec2::ZERO, Vec3::X, Vec3::Y, &SnapSettings::default());
+        apply_grab(&mut transform, &start, &modal, Vec2::ZERO, Vec3::X, Vec3::Y, 0.02, &SnapSettings::default());
         assert_eq!(transform.translation, Vec3::new(1.0, -3.0, 3.0));
     }
 
@@ -1474,9 +1609,10 @@ mod tests {
             Vec2::new(10.0, 20.0),
             Vec3::X,
             Vec3::Y,
+            0.02,
             &SnapSettings::default(),
         );
-        let expected = Vec3::new(0.2, -0.4, 0.0); // (right*10 - up*20) * 0.02
+        let expected = Vec3::new(0.2, -0.4, 0.0); // (right*10 - up*20) * scale
         assert!((transform.translation - expected).length() < 1e-5);
     }
 
@@ -1495,6 +1631,7 @@ mod tests {
             Vec2::new(10.0, 20.0),
             Vec3::X,
             Vec3::Y,
+            0.02,
             &SnapSettings::default(),
         );
         // The free-move delta would be (0.2, -0.4, 0.0); XZ plane drops Y.
@@ -1516,10 +1653,33 @@ mod tests {
             Vec2::new(10.0, 20.0),
             Vec3::X,
             Vec3::Y,
+            0.02,
             &SnapSettings::default(),
         );
-        // X projects fully onto cam_right: proj = dx = 10 → 10 * 0.02 along X.
+        // X projects fully onto cam_right: proj = dx = 10 → 10 * scale along X.
         assert!((transform.translation - Vec3::new(0.2, 0.0, 0.0)).length() < 1e-5);
+    }
+
+    /// At `pixel_world_scale = 1`, a horizontal pixel of cursor motion moves
+    /// the mesh by one world unit along cam_right. This is the one-to-one
+    /// screen-space tracking the camera-aware scale is designed to deliver.
+    #[test]
+    fn apply_grab_scales_pixel_delta_into_world_delta() {
+        let modal = ModalTransformState::default();
+        let start = start_state(Transform::IDENTITY);
+        let mut transform = Transform::IDENTITY;
+        apply_grab(
+            &mut transform,
+            &start,
+            &modal,
+            Vec2::new(100.0, 50.0),
+            Vec3::X,
+            Vec3::Y,
+            1.0,
+            &SnapSettings::default(),
+        );
+        // Screen Y is inverted: dy = 50 moves -50 along world +Y.
+        assert_eq!(transform.translation, Vec3::new(100.0, -50.0, 0.0));
     }
 
     // ── apply_rotate ────────────────────────────────────────────────────────

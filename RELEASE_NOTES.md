@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-14 05:04
+- fix(editor): a gizmo Grab tracks the cursor one-to-one in screen space, so the mesh stays under the pointer at any camera distance, and the cursor is visible on the mesh throughout the drag
+
 ## 2026-12-13 18:17
 - fix(editor): a gizmo grab, rotate or scale on Wayland no longer logs a cursor-position error during the gesture
 - fix(camera): a Wayland look-drag in a session with only `WAYLAND_SOCKET` no longer logs the cursor-position error
