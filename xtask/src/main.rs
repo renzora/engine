@@ -132,8 +132,11 @@ fn main() -> ExitCode {
 
     // `sync` and `remove` REPAIR a workspace (they prune the dangling generated
     // dependency that stops it loading), so they have to keep working on a
-    // machine that cannot yet link. Every other command compiles something.
-    if !matches!(cmd.as_str(), "sync" | "remove") {
+    // machine that cannot yet link. `shell` IS the thing that gives a NixOS
+    // host the libraries the preflight is looking for, so running it first
+    // would reject the one command meant to fix it. Every other command
+    // compiles something.
+    if !matches!(cmd.as_str(), "sync" | "remove" | "shell") {
         if let Some(code) = maybe_reexec_in_nix_shell(&repo) {
             return code;
         }
@@ -314,6 +317,19 @@ fn main() -> ExitCode {
         // Regenerate the script function reference from the staged engine.
         // See `api_docs.rs`.
         "api-docs" => api_docs::run(&repo, &plat),
+        // Drop into an interactive `nix develop` from the repo's flake.nix.
+        //
+        // The same shell `cargo renzora` enters on NixOS, but held open so the
+        // whole workspace is usable from it: `cargo check --profile dist`,
+        // `cargo clippy --profile dist`, `cargo test -p <crate>` all find
+        // clang / mold / pkg-config and the X11 / Wayland / vulkan / openssl /
+        // fontconfig libs the preflight otherwise cannot. The direnv-free
+        // equivalent of its "enter the directory, have the shell" flow — one
+        // explicit command instead of a `.envrc` + `direnv allow`.
+        //
+        // No-op off NixOS (the host already provides those libs) and when
+        // already inside a shell (every command here would work without it).
+        "shell" => enter_nix_shell(&repo),
         // Fail if anything built on Bevy comes from crates.io instead of
         // `bevy/` or `vendor/`. Runs before every build; standalone for CI.
         // See `bevy_source.rs`.
@@ -332,7 +348,7 @@ fn main() -> ExitCode {
                 "[xtask] unknown command '{other}' \
                  (expected: run | xr | dist | sdk | wasm [--no-opt] [--no-serve] | profile | \
                  coverage [--check|--bless] | sync [--check] | check-bevy | remove <crate-name> | \
-                 bench --project <dir> | api-docs)"
+                 bench --project <dir> | api-docs | shell)"
             );
             ExitCode::from(2)
         }
@@ -1128,7 +1144,6 @@ const LINUX_PROBES: &[&str] = &[
     "fontconfig",
 ];
 
-#[cfg(target_os = "linux")]
 fn have_bin(tool: &str) -> bool {
     Command::new(tool)
         .arg("--version")
@@ -1406,6 +1421,69 @@ fn maybe_reexec_in_nix_shell(repo: &Path) -> Option<ExitCode> {
 #[cfg(not(target_os = "linux"))]
 fn maybe_reexec_in_nix_shell(_repo: &Path) -> Option<ExitCode> {
     None
+}
+
+/// `cargo renzora shell` — enter the flake's devShell interactively.
+///
+/// Available anywhere Nix is: NixOS, a Nix install on another Linux distro,
+/// or Nix on macOS. The intent is "the reproducible toolchain this flake
+/// pins, held open", not "the thing that patches around NixOS's missing
+/// imperative install" — the auto-entry in [`maybe_reexec_in_nix_shell`]
+/// is the one that keys on NixOS, because that is where the preflight has
+/// nothing else to fall back to. `shell` is a user asking; the user
+/// deciding they want the flake's pinned clang / mold / vulkan over
+/// whatever `apt install` gave them is a legitimate answer on any host.
+///
+/// Guards it still has to carry:
+///
+///   * Already inside a nix shell — return cleanly; nesting adds nothing.
+///   * `nix` not on PATH, or no `flake.nix` — surface the real cause
+///     instead of letting nix's own error land without context.
+///
+/// `--extra-experimental-features 'nix-command flakes'` is passed so it
+/// works on a stock Nix install that has not enabled flakes in `nix.conf`.
+#[cfg(unix)]
+fn enter_nix_shell(repo: &Path) -> ExitCode {
+    if std::env::var_os("IN_NIX_SHELL").is_some() {
+        eprintln!("[xtask] already inside a nix shell; nothing to do");
+        return ExitCode::SUCCESS;
+    }
+    if !have_bin("nix") {
+        eprintln!(
+            "[xtask] `nix` is not on PATH; install it from https://nixos.org/download"
+        );
+        return ExitCode::FAILURE;
+    }
+    if !repo.join("flake.nix").exists() {
+        eprintln!("[xtask] no flake.nix at {}", repo.display());
+        return ExitCode::FAILURE;
+    }
+
+    let status = Command::new("nix")
+        .args([
+            "--extra-experimental-features",
+            "nix-command flakes",
+            "develop",
+        ])
+        .arg(repo)
+        .stdin(std::process::Stdio::inherit())
+        .stdout(std::process::Stdio::inherit())
+        .stderr(std::process::Stdio::inherit())
+        .status();
+    match status {
+        Ok(s) if s.success() => ExitCode::SUCCESS,
+        Ok(_) => ExitCode::FAILURE,
+        Err(e) => {
+            eprintln!("[xtask] could not spawn `nix develop`: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+#[cfg(not(unix))]
+fn enter_nix_shell(_repo: &Path) -> ExitCode {
+    eprintln!("[xtask] `shell` is Unix-only (Nix does not run natively on Windows)");
+    ExitCode::SUCCESS
 }
 
 fn cargo() -> String {

@@ -22,6 +22,8 @@ On Linux, `cargo renzora` checks for the packages it needs before it builds and 
 
 On NixOS there is nothing to install imperatively, so `cargo renzora` re-enters itself inside the repo's `flake.nix` devShell (`nix develop`) and continues the build there. This means `git clone && cd engine && cargo renzora` is the whole setup on NixOS too; set `RENZORA_NO_NIX=1` to skip the auto-entry if you want to manage the shell yourself.
 
+If you have Nix installed on any host (NixOS, Nix on another Linux distro, or Nix on macOS) and want to iterate with plain cargo commands (`cargo check --profile dist`, `cargo clippy --profile dist`, `cargo test -p <crate>`), run `cargo renzora shell` once to drop into the flake's devShell interactively. From that shell every cargo command finds the pinned clang, mold, pkg-config and library set, so it is also useful on a non-NixOS host that would rather use the flake's reproducible toolchain than whatever `apt install` gave it. The direnv-free equivalent of a `.envrc` with `use flake`.
+
 You do **not** need Docker for anything on this page.
 
 ## Clone and build

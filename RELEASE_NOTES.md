@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-14 21:28
+- feat(xtask): `cargo renzora shell` drops into the flake's devShell interactively on any host with Nix installed, so plain `cargo check` / `clippy` / `test` work from that shell without a `.envrc` or `direnv`
+
 ## 2026-12-14 14:45
 - feat(editor): the Scripting workspace defaults to Hierarchy over Assets on the left and Shader Preview over Problems on the right, so the project tree and diagnostics are visible without opening a bottom panel
 
