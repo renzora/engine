@@ -200,31 +200,75 @@ pub(crate) fn exit_prompt_buttons(
     // cancel → nothing else; the close is abandoned.
 }
 
-/// After "Save & Close", wait for the scene-save to complete, then exit. If the
-/// save was redirected to a Save-As dialog the user cancelled (changes remain
+/// After "Save & Close", save every dirty scene tab in turn, then exit. If a
+/// save is redirected to a Save-As dialog the user cancels (changes remain
 /// unsaved), abort the exit instead of losing work.
+///
+/// Issue #130: the exit used to run `SaveSceneRequested` once and then check
+/// `any_unsaved`, which only clears `is_modified` on the **active** scene tab
+/// (`save_scene_system` writes the project's main scene for anything else). So
+/// a dirty background scene, or a dirty scene opened while an asset tab held
+/// focus, left `any_unsaved` true — and the exit aborted silently, with the
+/// prompt already gone. Appeared to the user as "I pressed Save and nothing
+/// happened."
+///
+/// This runs as a resource-driven state machine: each tick either requests the
+/// next save, activates the next dirty tab, or (when nothing pathed is left)
+/// decides to exit. Tab switches go through `TabSwitchRequest` so
+/// `handle_tab_switch` snapshots + swaps the scene the usual way, and the
+/// `switch_req` guard holds the flow still until that frame completes.
 pub(crate) fn pending_exit_after_save(
     pending: Option<Res<PendingExitAfterSave>>,
     save_req: Option<Res<renzora_project_api::SaveSceneRequested>>,
     save_as_req: Option<Res<renzora_project_api::SaveAsSceneRequested>>,
-    tabs: Option<Res<renzora_shell_api::DocumentTabState>>,
+    switch_req: Option<Res<renzora_project_api::TabSwitchRequest>>,
+    tabs: Option<ResMut<renzora_shell_api::DocumentTabState>>,
     mut exit: MessageWriter<AppExit>,
     mut commands: Commands,
 ) {
     if pending.is_none() {
         return;
     }
-    // Still saving (or prompting for a path) — keep waiting.
-    if save_req.is_some() || save_as_req.is_some() {
+    // Still saving, prompting for a path, or switching tabs — keep waiting.
+    if save_req.is_some() || save_as_req.is_some() || switch_req.is_some() {
         return;
     }
-    commands.remove_resource::<PendingExitAfterSave>();
 
-    let still_dirty = tabs.is_some_and(|t| any_unsaved(&t));
-    if !still_dirty {
+    let Some(mut tabs) = tabs else {
+        commands.remove_resource::<PendingExitAfterSave>();
+        return;
+    };
+
+    // Only Scene tabs ever flip `is_modified` in `DocumentTabState` (asset tabs
+    // own their own dirty state outside this flow), so the loop is
+    // scene-scoped. Pathed first — untitled dirty scenes fall through to the
+    // existing SaveAs redirect once their tab is active, so pressing Cancel
+    // still aborts the exit rather than looping on a dialog.
+    let pathed = tabs.tabs.iter().position(|t| {
+        t.is_modified
+            && t.kind == renzora_shell_api::DocTabKind::Scene
+            && t.scene_path.is_some()
+    });
+    if let Some(idx) = pathed {
+        if idx == tabs.active_tab {
+            // Already in front → let `save_scene_system` write it out.
+            commands.insert_resource(renzora_project_api::SaveSceneRequested);
+        } else if let Some((old_id, new_id)) = tabs.activate_tab(idx) {
+            // Bring the dirty tab forward; the next tick saves it from here.
+            commands.insert_resource(renzora_project_api::TabSwitchRequest {
+                old_tab_id: old_id,
+                new_tab_id: new_id,
+            });
+        }
+        return;
+    }
+
+    // Every pathed scene tab is clean. If anything is still dirty (an untitled
+    // scene whose Save-As was cancelled), stay open rather than discard work.
+    commands.remove_resource::<PendingExitAfterSave>();
+    if !any_unsaved(&tabs) {
         exit.write(AppExit::Success);
     }
-    // else: save failed or Save-As was cancelled → stay open, don't lose work.
 }
 
 // ── Close-tab save prompt ─────────────────────────────────────────────────────
@@ -540,28 +584,55 @@ pub(crate) fn switch_prompt_buttons(
     // cancel → nothing; the switch is abandoned.
 }
 
-/// After "Save & …", wait for the scene-save to complete, then leave. If the
-/// save was redirected to a Save-As dialog the user cancelled (something is
-/// still dirty), abort the switch instead of losing work — the same conservative
-/// ending [`pending_exit_after_save`] has, and for the same reason: `Save` saves
-/// the *active* scene, so anything still unsaved means the answer to "may I
-/// throw this away" is still no.
+/// After "Save & …", cycle through every dirty scene tab and save it, then
+/// leave. If a Save-As was cancelled (something stays dirty), abort the switch
+/// instead of losing work — the same conservative ending
+/// [`pending_exit_after_save`] has, and for the same reason: `Save` saves the
+/// *active* scene, so anything still unsaved means the answer to "may I throw
+/// this away" is still no.
+///
+/// Carries the same fix as `pending_exit_after_save` for issue #130: a single
+/// `SaveSceneRequested` only clears the active scene tab, so one untouched
+/// background scene would leave the switch silently abandoned.
 pub(crate) fn pending_switch_after_save(
     pending: Option<Res<PendingSwitchAfterSave>>,
     save_req: Option<Res<renzora_project_api::SaveSceneRequested>>,
     save_as_req: Option<Res<renzora_project_api::SaveAsSceneRequested>>,
-    tabs: Option<Res<renzora_shell_api::DocumentTabState>>,
+    switch_req: Option<Res<renzora_project_api::TabSwitchRequest>>,
+    tabs: Option<ResMut<renzora_shell_api::DocumentTabState>>,
     mut commands: Commands,
 ) {
     let Some(pending) = pending else { return };
-    // Still saving (or prompting for a path) — keep waiting.
-    if save_req.is_some() || save_as_req.is_some() {
+    // Still saving, prompting for a path, or switching tabs — keep waiting.
+    if save_req.is_some() || save_as_req.is_some() || switch_req.is_some() {
         return;
     }
+
+    let Some(mut tabs) = tabs else {
+        commands.remove_resource::<PendingSwitchAfterSave>();
+        return;
+    };
+
+    let pathed = tabs.tabs.iter().position(|t| {
+        t.is_modified
+            && t.kind == renzora_shell_api::DocTabKind::Scene
+            && t.scene_path.is_some()
+    });
+    if let Some(idx) = pathed {
+        if idx == tabs.active_tab {
+            commands.insert_resource(renzora_project_api::SaveSceneRequested);
+        } else if let Some((old_id, new_id)) = tabs.activate_tab(idx) {
+            commands.insert_resource(renzora_project_api::TabSwitchRequest {
+                old_tab_id: old_id,
+                new_tab_id: new_id,
+            });
+        }
+        return;
+    }
+
     let switch = pending.0.clone();
     commands.remove_resource::<PendingSwitchAfterSave>();
-
-    if !tabs.is_some_and(|t| any_unsaved(&t)) {
+    if !any_unsaved(&tabs) {
         switch.perform(&mut commands);
     }
 }

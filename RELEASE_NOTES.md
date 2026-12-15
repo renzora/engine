@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-15 00:58
+- fix(shell): Save & Close (and Save & Open) now save every dirty scene tab, not only the active one, so closing with a background scene dirty no longer silently abandons the exit (#130)
+
 ## 2026-12-15 00:09
 - feat(companion): the Render tab's nodes carry a category strip, a prominent ms number and a cost bar showing the pass's share of a 16.67 ms frame
 - feat(companion): the Render tab fits the viewport width and wraps a wide wave onto a second row instead of scrolling horizontally off-screen
