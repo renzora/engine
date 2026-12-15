@@ -186,13 +186,20 @@ pub(super) fn header_snapshot(world: &Rx) -> KeyedSnapshot {
     let th = state(w).map(|s| s.track_height).unwrap_or(super::ROW_DEFAULT);
     let (first, last) = layout.visible_range(th);
     let total = clip.tracks.len() + clip.property_tracks.len() + clip.morph_tracks.len() + fx.map(|f| f.doc.tracks.len()).unwrap_or(0);
+    // Issue #132: a track is deleted *after* `rebuild_layout` in the same
+    // frame, so a reactive `header_snapshot` fires with `layout.rows` still
+    // pointing at indices that are now past the end of `clip.tracks` /
+    // `property_tracks` / `morph_tracks`. Index defensively via `.get()` — the
+    // keyframe/fx snapshots below already do, and the lost rows reappear
+    // correctly on the next frame's rebuild. `.filter_map` drops a stale row
+    // rather than rendering a blank placeholder for it.
     let rows: Vec<(RowKind, bool, HeaderRow)> = layout.rows[first..last]
         .iter()
-        .map(|r| {
+        .filter_map(|r| {
             let row = match r.kind {
                 RowKind::Summary => HeaderRow::Summary { count: total },
                 RowKind::Bone(i) => {
-                    let t = &clip.tracks[i];
+                    let t = clip.tracks.get(i)?;
                     HeaderRow::Bone {
                         track: i,
                         name: t.bone_name.clone(),
@@ -203,11 +210,11 @@ pub(super) fn header_snapshot(world: &Rx) -> KeyedSnapshot {
                     }
                 }
                 RowKind::Prop(i) => {
-                    let pt = &clip.property_tracks[i];
+                    let pt = clip.property_tracks.get(i)?;
                     HeaderRow::Prop { track: i, label: (!pt.component.is_empty()).then(|| property_label(pt)), muted: pt.muted }
                 }
                 RowKind::Morph(i) => {
-                    let m = &clip.morph_tracks[i];
+                    let m = clip.morph_tracks.get(i)?;
                     HeaderRow::Morph { label: m.label(), node: m.target.clone(), muted: m.muted }
                 }
                 RowKind::FxGroup => HeaderRow::FxGroup {
@@ -228,7 +235,7 @@ pub(super) fn header_snapshot(world: &Rx) -> KeyedSnapshot {
                     editable: fx.is_some_and(|f| f.editable),
                 },
             };
-            (r.kind, layout.selected == Some(r.kind), row)
+            Some((r.kind, layout.selected == Some(r.kind), row))
         })
         .collect();
     let items: Vec<(u64, u64)> = rows
