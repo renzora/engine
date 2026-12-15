@@ -35,7 +35,7 @@ To start from a finished project instead of an empty one, go to **Templates**.
 
 A template is a whole project, already made. Pick one, pick an empty folder, and the template is copied there as your own project and opened. From then on it is no different from a project you started yourself.
 
-Templates come from the Marketplace, three across in a list that scrolls. Each card shows the template's picture (a colour band stands in until it has downloaded, or when the template has none) and says what the template is, who made it and whether it is free, and **Use this template** starts it. Free templates need no account; a paid one needs you signed in. While one downloads, its card shows how many megabytes have arrived.
+Templates come from the Marketplace, three across in a list that scrolls. Each card shows the template's picture, cropped from the middle to fill the card rather than stretched (a colour band stands in until it has downloaded, or when the template has none), with who made it in its corner. Below the picture the card says what the template is, shows the price if it is not free, and **Use this template** starts it. Free templates need no account; a paid one needs you signed in. While one downloads, its card shows how many megabytes have arrived.
 
 ## Plugins
 

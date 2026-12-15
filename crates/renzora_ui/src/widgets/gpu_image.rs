@@ -31,6 +31,13 @@ impl GpuImageSizes {
     pub fn forget(&mut self, id: AssetId<Image>) {
         self.0.remove(&id);
     }
+
+    /// The pixel size of a GPU-only image. `Assets<Image>` cannot answer this
+    /// once the pixels have moved to the GPU, so a node that crops one (a
+    /// thumbnail filling a frame of another shape) asks here.
+    pub fn get(&self, id: AssetId<Image>) -> Option<UVec2> {
+        self.0.get(&id).copied()
+    }
 }
 
 /// Register decoded sRGB RGBA8 pixels as a GPU-only `Image`, remembering its

@@ -35,6 +35,7 @@ use renzora_ui::font::{icon_text, ui_font, EmberFonts};
 use renzora_ui::interaction::{BLOCK, PASS_THROUGH};
 use renzora_ui::reactive::tracked::{bind_display, bind_text, bind_with, keyed_list};
 use renzora_ui::reactive::{KeyedSnapshot, Rx};
+use renzora_ui::widgets::GpuImageSizes;
 use renzora_ui::UiInteraction;
 use renzora_splash::{register_splash_section, SplashSection, TEMPLATES_SECTION_ID};
 
@@ -341,17 +342,34 @@ fn listing_card(
                 // description would otherwise widen its whole column.
                 min_width: Val::Px(0.0),
                 flex_direction: FlexDirection::Column,
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(24.0)),
+                border: UiRect::all(Val::Px(CARD_BORDER)),
+                border_radius: BorderRadius::all(Val::Px(CARD_RADIUS)),
                 overflow: Overflow::clip(),
                 ..default()
             },
             BackgroundColor(card_bg()),
             BorderColor::all(splash::border_soft()),
             splash::Frosted,
+            UiInteraction::default(),
             BLOCK,
         ))
         .id();
+    // The card lights its edge under the pointer, so the picture is what says
+    // "pick me" and the button can stay quiet.
+    bind_with(
+        commands,
+        card,
+        move |w: &Rx| splash::is_hovered(w, card),
+        |w, e, hovered: &bool| {
+            if let Some(mut border) = w.get_mut::<BorderColor>(e) {
+                *border = BorderColor::all(if *hovered {
+                    splash::ca(255, 255, 255, 70)
+                } else {
+                    splash::border_soft()
+                });
+            }
+        },
+    );
 
     let header = build_header(commands, fonts, asset);
 
@@ -371,7 +389,7 @@ fn listing_card(
     let desc = splash::label(
         commands,
         fonts,
-        elide(first_line(&asset.description), 120),
+        elide(first_line(&asset.description), 140),
         splash::Face::Regular,
         13.0,
         splash::text_soft(),
@@ -394,20 +412,15 @@ fn listing_card(
     } else {
         ("Use this template", true)
     };
-    // The theme's one solid control, white, when it can be pressed.
+    // Outlined rather than the theme's solid white: a grid of nine white
+    // buttons outshouted the pictures they sit under, and the pictures are
+    // what a template is chosen by.
     let label = if enabled { renzora_lang_api::t("splash.templates.use") } else { label.to_string() };
-    let action = splash::pill_button(commands, fonts, None, &label, enabled);
+    let icon = enabled.then_some("folder-plus");
+    let action = splash::pill_button(commands, fonts, icon, &label, false);
     if enabled {
         commands.entity(action).insert(TemplateUseBtn(asset.clone()));
     }
-    let by = splash::label(
-        commands,
-        fonts,
-        renzora_lang_api::t("splash.templates.by").replace("{author}", &asset.creator_name),
-        splash::Face::Regular,
-        12.0,
-        splash::text_muted(),
-    );
     let foot = commands
         .spawn((
             Node {
@@ -421,7 +434,20 @@ fn listing_card(
             PASS_THROUGH,
         ))
         .id();
-    commands.entity(foot).add_children(&[action, by]);
+    commands.entity(foot).add_child(action);
+    // Free is the norm, so it goes unsaid; only a price is worth the space.
+    // The author moved up onto the picture, where the price badge used to be.
+    if asset.price_credits > 0 {
+        let price = splash::label(
+            commands,
+            fonts,
+            crate::auth::billing::usd(asset.price_credits),
+            splash::Face::SemiBold,
+            13.0,
+            splash::text(),
+        );
+        commands.entity(foot).add_child(price);
+    }
     commands.entity(info).add_child(foot);
 
     commands.entity(card).add_children(&[header, info]);
@@ -531,6 +557,9 @@ fn build_header(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummar
                 aspect_ratio: Some(16.0 / 9.0),
                 flex_shrink: 0.0,
                 overflow: Overflow::clip(),
+                // Rounded itself: the card's clip is a rectangle, so without
+                // this the picture squares off the card's top corners.
+                border_radius: picture_corners(),
                 ..default()
             },
             splash::diagonal(&[splash::rgb(a), splash::rgb(b), splash::rgb(c)]),
@@ -548,6 +577,8 @@ fn build_header(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummar
                     width: Val::Percent(100.0),
                     height: Val::Percent(100.0),
                     display: Display::None,
+                    // An image is rounded by its own node's radius only.
+                    border_radius: picture_corners(),
                     ..default()
                 },
                 PASS_THROUGH,
@@ -559,8 +590,17 @@ fn build_header(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummar
             move |w| w.get_resource::<HubThumbs>().and_then(|t| t.get(&url)),
             |w, e, handle: &Option<Handle<Image>>| {
                 let Some(h) = handle.clone() else { return };
+                // Cropped to the frame's 16:9 from the middle, not stretched:
+                // a screenshot taken at any other shape came out squashed.
+                // The size comes from `GpuImageSizes`: the thumbnail cache keeps
+                // its pictures on the GPU only, out of `Assets<Image>`.
+                let crop = w
+                    .get_resource::<GpuImageSizes>()
+                    .and_then(|sizes| sizes.get(h.id()))
+                    .map(|size| cover_rect(size.as_vec2(), 16.0 / 9.0));
                 if let Some(mut node) = w.get_mut::<ImageNode>(e) {
                     node.image = h;
+                    node.rect = crop;
                 }
                 if let Some(mut n) = w.get_mut::<Node>(e) {
                     n.display = Display::Flex;
@@ -579,20 +619,39 @@ fn build_header(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummar
         },
         PASS_THROUGH,
     ));
-    let price = if asset.price_credits == 0 {
-        renzora_lang_api::t("splash.free")
-    } else {
-        crate::auth::billing::usd(asset.price_credits)
-    };
-    let tag = splash::chip(commands, fonts, &price, Color::WHITE, Color::srgba_u8(26, 11, 61, 140));
-    commands.entity(tag).insert(Node {
-        position_type: PositionType::Absolute,
-        right: Val::Px(18.0),
-        top: Val::Px(18.0),
-        padding: UiRect::axes(Val::Px(12.0), Val::Px(4.0)),
-        border_radius: BorderRadius::all(Val::Px(12.0)),
-        ..default()
-    });
+    // Who made it, on the picture. Near-opaque with a hairline edge: a
+    // see-through badge vanished into any thumbnail with its own HUD there.
+    let tag = commands
+        .spawn((
+            Node {
+                position_type: PositionType::Absolute,
+                right: Val::Px(14.0),
+                top: Val::Px(14.0),
+                max_width: Val::Percent(60.0),
+                flex_direction: FlexDirection::Row,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(5.0),
+                padding: UiRect::axes(Val::Px(10.0), Val::Px(4.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(11.0)),
+                ..default()
+            },
+            BackgroundColor(Color::srgba_u8(18, 8, 42, 225)),
+            BorderColor::all(Color::srgba_u8(255, 255, 255, 46)),
+            PASS_THROUGH,
+        ))
+        .id();
+    let who = icon_text(commands, &fonts.phosphor, "user", (204, 194, 255), 12.0);
+    commands.entity(who).insert(PASS_THROUGH);
+    let name = splash::label(
+        commands,
+        fonts,
+        splash::elide(&asset.creator_name, 24),
+        splash::Face::SemiBold,
+        11.5,
+        Color::WHITE,
+    );
+    commands.entity(tag).add_children(&[who, name]);
     let mut kids = vec![glyph];
     kids.extend(picture);
     kids.push(tag);
@@ -600,16 +659,49 @@ fn build_header(commands: &mut Commands, fonts: &EmberFonts, asset: &AssetSummar
     frame
 }
 
+/// The card's corner radius and its one-pixel border.
+const CARD_RADIUS: f32 = 24.0;
+const CARD_BORDER: f32 = 1.0;
+
+/// Rounded at the top to sit exactly inside the card's corners, square at the
+/// bottom where the picture meets the text.
+fn picture_corners() -> BorderRadius {
+    BorderRadius::top(Val::Px(CARD_RADIUS - CARD_BORDER))
+}
+
 fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or("").trim()
 }
 
+/// Shorten a description at a word, never inside one: "your own tail. Ev…"
+/// reads as a typo. Falls back to a hard cut only when there is no space to
+/// break at (one very long word).
 fn elide(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         return s.to_string();
     }
     let cut: String = s.chars().take(max.saturating_sub(1)).collect();
-    format!("{}…", cut.trim_end())
+    let at_word = match cut.rfind(char::is_whitespace) {
+        Some(i) if i > 0 => &cut[..i],
+        _ => cut.as_str(),
+    };
+    let trimmed = at_word.trim_end_matches(|c: char| c.is_whitespace() || ",;:-".contains(c));
+    format!("{trimmed}…")
+}
+
+/// The source rectangle that fills a frame of `aspect` (width / height) from
+/// the middle of an image of `size`, the way CSS `object-fit: cover` does.
+fn cover_rect(size: Vec2, aspect: f32) -> Rect {
+    if size.x <= 0.0 || size.y <= 0.0 {
+        return Rect::from_corners(Vec2::ZERO, size);
+    }
+    let crop = if size.x / size.y > aspect {
+        Vec2::new(size.y * aspect, size.y)
+    } else {
+        Vec2::new(size.x, size.x / aspect)
+    };
+    let min = (size - crop) * 0.5;
+    Rect::from_corners(min, min + crop)
 }
 
 // ── Fetching ─────────────────────────────────────────────────────────────────
@@ -867,5 +959,31 @@ fn poll_jobs(world: &mut World) {
                 )));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_description_is_cut_at_a_word() {
+        let s = "the glowing orbs, grow longer, and avoid the walls and your own tail. Every orb";
+        let out = elide(s, 72);
+        assert_eq!(out, "the glowing orbs, grow longer, and avoid the walls and your own tail.…");
+        assert_eq!(elide("short", 72), "short");
+    }
+
+    #[test]
+    fn a_wide_picture_is_cropped_at_its_sides_and_a_tall_one_top_and_bottom() {
+        let wide = cover_rect(Vec2::new(2000.0, 900.0), 16.0 / 9.0);
+        assert!((wide.height() - 900.0).abs() < 0.01);
+        assert!((wide.width() - 1600.0).abs() < 0.01);
+        assert!((wide.min.x - 200.0).abs() < 0.01);
+
+        let tall = cover_rect(Vec2::new(1600.0, 1200.0), 16.0 / 9.0);
+        assert!((tall.width() - 1600.0).abs() < 0.01);
+        assert!((tall.height() - 900.0).abs() < 0.01);
+        assert!((tall.min.y - 150.0).abs() < 0.01);
     }
 }

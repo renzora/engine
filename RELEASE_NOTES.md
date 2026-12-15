@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-15 16:59
+- fix(launcher): template cards crop their pictures instead of stretching them, keep the price badge readable over busy art, and cut descriptions at a word
+- feat(launcher): template cards light their edge on hover, with a quieter outlined "Use this template" button
+- fix(launcher): template pictures keep the card's rounded top corners
+- feat(launcher): a template card shows its author on the picture, and a price only when it is not free
+
 ## 2026-12-15 14:56
 - fix(ci): the test and clippy gates pass on `main` again
 
