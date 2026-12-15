@@ -195,6 +195,8 @@ impl Plugin for RustScriptPlugin {
         {
             app.init_resource::<LoadedScripts>()
                 .init_resource::<hooks::ReadiedScripts>()
+                .init_resource::<hooks::RustEventInbox>()
+                .add_observer(hooks::collect_game_event)
                 .add_systems(PreUpdate, (register_backend, load_static_scripts))
                 .add_systems(
                     Update,
@@ -302,6 +304,10 @@ impl Plugin for RustScriptPlugin {
             // script's preview button would take effect a frame later here than
             // in the Lua path for no reason anyone could see.
             .init_resource::<hooks::ReadiedScripts>()
+            // Game events reach Rust hooks through the drain's observer event,
+            // not by reading the queue; see `hooks::RustEventInbox`.
+            .init_resource::<hooks::RustEventInbox>()
+            .add_observer(hooks::collect_game_event)
             .add_systems(
                 Update,
                 dispatch

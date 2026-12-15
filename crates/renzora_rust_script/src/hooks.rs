@@ -40,6 +40,37 @@ use crate::{LoadedScripts, ScriptHookFn};
 #[derive(Resource, Default)]
 pub struct ReadiedScripts(HashSet<(Entity, String)>);
 
+/// Game events waiting for Rust scripts' `Event` hook.
+///
+/// Game events are the one inbox that cannot be read in place like the others.
+/// `GameEventQueue` is filled by the very scripts this module calls: a Rust
+/// script that emits from inside a hook pushes onto it during
+/// [`dispatch_hooks`], and one that emits from `update` pushes during
+/// [`crate::dispatch`], which is not ordered against this at all. Either way the
+/// executor's drain in `ScriptExecution` took the event before any Rust hook had
+/// read it, so an event sent from one Rust script to another never arrived
+/// (a coin's `coin` never reached the script keeping score).
+///
+/// The drain triggers each event as a `GameEvent` observer event, exactly once,
+/// whoever emitted it. Collecting them from there and delivering them on the
+/// next [`dispatch_hooks`] gives every event one Rust delivery regardless of
+/// system order, the frame after it was emitted, as the docs have always said.
+#[derive(Resource, Default)]
+pub struct RustEventInbox(Vec<renzora_scripting_api::GameEvent>);
+
+/// Most events held while nothing delivers them (no Rust script attached, or
+/// scripts stopped), so an idle editor fed by the plugin bus cannot grow the
+/// inbox without bound. The oldest go first.
+const EVENT_INBOX_LIMIT: usize = 1024;
+
+/// Observer: keep each drained game event for the Rust hooks.
+pub fn collect_game_event(ev: On<renzora_scripting_api::GameEvent>, mut inbox: ResMut<RustEventInbox>) {
+    if inbox.0.len() >= EVENT_INBOX_LIMIT {
+        inbox.0.remove(0);
+    }
+    inbox.0.push(ev.event().clone());
+}
+
 /// Every Rust script attached to a live entity this frame, as
 /// `(entity, file name)`.
 fn attached(world: &mut World) -> Vec<(Entity, String)> {
@@ -143,6 +174,12 @@ pub fn dispatch_draw_hooks(world: &mut World) {
 
 /// Fire `Ready` once per `(entity, script)`, then broadcast the frame's events.
 pub fn dispatch_hooks(world: &mut World) {
+    // Taken before the early return, so events sent while no Rust script is
+    // attached are dropped rather than delivered late to the next one.
+    let game_events = world
+        .get_resource_mut::<RustEventInbox>()
+        .map(|mut inbox| std::mem::take(&mut inbox.0))
+        .unwrap_or_default();
     let attached = attached(world);
     if attached.is_empty() {
         return;
@@ -194,13 +231,6 @@ pub fn dispatch_hooks(world: &mut World) {
         .get_resource::<renzora_scripting_api::ScriptNetLifecycleInbox>()
         .map(|i| i.pending.clone())
         .unwrap_or_default();
-    // The queue Lua's `on_event` drains, read before that drain (this system
-    // runs ahead of `ScriptExecution`), so both languages hear each event once.
-    let game_events: Vec<renzora_scripting_api::GameEvent> = world
-        .get_resource::<renzora_scripting_api::GameEventQueue>()
-        .map(|q| q.pending.clone())
-        .unwrap_or_default();
-
     if scene_events.is_empty()
         && ui_events.is_empty()
         && rpc_events.is_empty()

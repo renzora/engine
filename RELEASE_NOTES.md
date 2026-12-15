@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-15 12:54
+- fix(scripting): a game event sent by one Rust script now reaches the other Rust scripts' `Event` hook
+
 ## 2026-12-15 00:58
 - fix(animation-editor): deleting a timeline track no longer panics with an out-of-bounds index when the layout's rows haven't yet rebuilt around the shrunken clip (#132)
 - fix(shell): Save & Close (and Save & Open) now save every dirty scene tab, not only the active one, so closing with a background scene dirty no longer silently abandons the exit (#130)
