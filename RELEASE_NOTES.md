@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-15 00:09
+- feat(companion): the Render tab's nodes carry a category strip, a prominent ms number and a cost bar showing the pass's share of a 16.67 ms frame
+- feat(companion): the Render tab fits the viewport width and wraps a wide wave onto a second row instead of scrolling horizontally off-screen
+
 ## 2026-12-14 23:23
 - chore(nix): the devShell uses the current nixpkgs library attribute names (libx11 and friends), so `nix develop` no longer prints xorg deprecation warnings on every entry
 - chore(video): dead-code warnings on non-Windows builds are silenced, because the items are constructed only by the Windows Media Foundation decoder

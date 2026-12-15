@@ -15,19 +15,41 @@
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
-use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke};
+use eframe::egui::{self, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind};
 
 use renzora_companion_proto::frame::{ProfileFrame, Span};
 
 use super::profiler::Profiler;
-use super::{short, MUTED, WARN};
+use super::{short, BAD, FAINT, MUTED, PANEL, WARN};
 use crate::capture::Capture;
 
-/// Spacing of passes that ran at once, side by side in a row.
-const COL_W: f32 = 250.0;
-const ROW_H: f32 = 80.0;
-const NODE_W: f32 = 220.0;
-const NODE_H: f32 = 44.0;
+/// Spacing of passes that ran at once, side by side in a row. `COL_W` is the
+/// slot a node sits in (node width + a small gutter); `ROW_H` is the vertical
+/// step between waves, which must be large enough for one node plus the wire
+/// to the next row.
+///
+/// Both the column width and the node width are clamped so the whole graph
+/// fits the viewport when it can — a widest-wave of six on a 1200 px window
+/// shrinks node slots to ~180 px rather than overflowing the right edge and
+/// forcing a horizontal scroll to read any single row. Below the minimum, we
+/// stop shrinking and let the scroll area do its job.
+const COL_W_MAX: f32 = 220.0;
+const COL_W_MIN: f32 = 130.0;
+const NODE_GUTTER: f32 = 12.0;
+const ROW_H: f32 = 76.0;
+const NODE_H: f32 = 50.0;
+/// Width of the category-tinted strip on the left of a node. Doubles as the
+/// visual key to what kind of pass this is (shadow / prepass / lighting /
+/// post / UI / compute / sky / other) without a label.
+const STRIP_W: f32 = 5.0;
+/// Height of the cost bar at the bottom of a node. `heat(ms)` fills it up to
+/// `ms / FRAME_BUDGET_MS` of the node's width, so a pass at a quarter of a
+/// 60 Hz frame reads as a quarter-full bar before you look at the number.
+const COST_BAR_H: f32 = 3.0;
+/// 1000 / 60 — the frame a Bevy editor is normally aiming for. Not chosen to
+/// shame: any single pass taking a quarter of the budget is worth seeing at
+/// a glance, and that is what the cost bar is sized to show.
+const FRAME_BUDGET_MS: f64 = 16.666_7;
 /// Frames looked back over to decide which systems belong to a render
 /// schedule. Enough that a main-world system has run outside the schedule's
 /// window at least once, few enough to stay cheap once a second.
@@ -65,6 +87,139 @@ pub(super) struct RenderGraph {
     center: bool,
 }
 
+/// What family of work a pass is doing. The screen's left strip is tinted by
+/// this so a reader can tell shadow passes from lighting from post at a
+/// glance without having to read the name. Classified by substring matching
+/// on the pass name, which is what Bevy's own schedule labels are.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Category {
+    /// Depth/normal prepass, visibility, early-Z: what the main pass reads.
+    Prepass,
+    /// Shadow caster passes (directional / point / spot / per-view).
+    Shadow,
+    /// The main geometry pass: opaque, transmissive, alpha.
+    Main,
+    /// Sky, atmosphere, clouds, environment prefilter.
+    Sky,
+    /// Lighting and GI that run after geometry: deferred lighting,
+    /// reflections, Solari, SSAO/SSIL applied as a pass.
+    Lighting,
+    /// Post-processing: tonemap, bloom, DOF, motion blur, TAA, OIT resolve,
+    /// upscale.
+    Post,
+    /// UI, overlays, gizmos, debug draws.
+    Ui,
+    /// Setup work that is not rendering a view: buffer allocation, GPU
+    /// preprocessing, indirect-draw builds, bin unpacking.
+    Compute,
+    /// Did not match any of the above. Most editor / game custom passes
+    /// land here; a slot kept so the colour palette stays finite.
+    Other,
+}
+
+impl Category {
+    /// The accent colour for this category on PANEL. Tuned to be distinct at
+    /// a glance (not just a hue shift): shadow is violet, main is green,
+    /// lighting is warm amber, post is orange, compute is teal.
+    fn color(self) -> Color32 {
+        match self {
+            Category::Prepass => Color32::from_rgb(90, 180, 200),
+            Category::Shadow => Color32::from_rgb(170, 120, 210),
+            Category::Main => Color32::from_rgb(120, 200, 130),
+            Category::Sky => Color32::from_rgb(130, 170, 230),
+            Category::Lighting => Color32::from_rgb(230, 185, 95),
+            Category::Post => Color32::from_rgb(230, 135, 90),
+            Category::Ui => Color32::from_rgb(170, 175, 190),
+            Category::Compute => Color32::from_rgb(95, 190, 180),
+            Category::Other => MUTED,
+        }
+    }
+
+    /// The name shown in the detail line and (when there is room) on hover.
+    fn label(self) -> &'static str {
+        match self {
+            Category::Prepass => "prepass",
+            Category::Shadow => "shadow",
+            Category::Main => "main",
+            Category::Sky => "sky",
+            Category::Lighting => "lighting",
+            Category::Post => "post",
+            Category::Ui => "ui",
+            Category::Compute => "compute",
+            Category::Other => "other",
+        }
+    }
+}
+
+/// Guess a pass's [`Category`] from its name. The matches are ordered so a
+/// name containing both "shadow" and "lighting" lands in the right bucket:
+/// shadow passes come first because `per_view_shadow_pass` would otherwise
+/// read as main (the "pass" suffix is on every one of these).
+fn categorize(name: &str) -> Category {
+    let n = name.to_ascii_lowercase();
+    // UI / overlay / debug first — a gizmo pass named `overlay_opaque` must
+    // not drift into Main just because it has "opaque" in it.
+    if n.contains("ui")
+        || n.contains("gizmo")
+        || n.contains("overlay")
+        || n.contains("wireframe")
+        || n.contains("outline")
+    {
+        return Category::Ui;
+    }
+    if n.contains("shadow") {
+        return Category::Shadow;
+    }
+    if n.contains("prepass") || n.contains("visibility") || n.contains("any_match_filter") {
+        return Category::Prepass;
+    }
+    if n.contains("sky") || n.contains("atmosphere") || n.contains("clouds") || n.contains("environment") {
+        return Category::Sky;
+    }
+    if n.contains("light")
+        || n.contains("reflect")
+        || n.contains("solari")
+        || n.contains("gi_")
+        || n.contains("irradiance")
+        || n.contains("deferred")
+    {
+        return Category::Lighting;
+    }
+    if n.contains("tonemap")
+        || n.contains("bloom")
+        || n.contains("dof")
+        || n.contains("depth_of_field")
+        || n.contains("motion_blur")
+        || n.contains("temporal_anti_alias")
+        || n.contains("taa")
+        || n.contains("fxaa")
+        || n.contains("smaa")
+        || n.contains("ssao")
+        || n.contains("ssil")
+        || n.contains("oit_resolve")
+        || n.contains("upscale")
+        || n.contains("volumetric_fog")
+        || n.contains("fog")
+        || n.contains("post")
+    {
+        return Category::Post;
+    }
+    if n.contains("opaque") || n.contains("transmissive") || n.contains("transparent") || n.contains("alpha") {
+        return Category::Main;
+    }
+    if n.contains("allocate_uniforms")
+        || n.contains("preprocess")
+        || n.contains("unpack_bins")
+        || n.contains("build_indir")
+        || n.contains("downsample")
+        || n.contains("msaa_writeback")
+        || n.contains("writeback")
+    {
+        return Category::Compute;
+    }
+    Category::Other
+}
+
 impl RenderGraph {
     pub(super) fn reset(&mut self) {
         *self = Self::default();
@@ -96,72 +251,101 @@ impl RenderGraph {
         let Some(run) = self.runs.get(self.camera) else { return };
         let detail = match self.selected.and_then(|i| run.passes.get(i).map(|p| (i, p))) {
             Some((i, pass)) => format!(
-                "{} of {}  ·  {}  ·  CPU {:.3} ms  ·  GPU {}  ·  {}",
+                "{} of {}  ·  {}  ·  {}  ·  CPU {:.3} ms  ·  GPU {}  ·  {}",
                 i + 1,
                 run.passes.len(),
+                categorize(&pass.name).label(),
                 short(&pass.name),
                 pass.cpu_ms,
                 pass.gpu_ms.map_or("not timed".into(), |g| format!("{g:.3} ms")),
                 pass.name,
             ),
-            None => "Click a node to see its times".into(),
+            None => "Click a node to see its times · left strip = category · bottom bar = share of the 16.67 ms frame".into(),
         };
-        ui.monospace(detail);
-        ui.add_space(4.0);
+        ui.label(RichText::new(detail).color(MUTED).monospace());
+        ui.add_space(6.0);
 
         let columns = waves(&run.passes);
-        // The longest pass of each wave: the one the next wave waited for, so
-        // the wires between them trace the run's critical path.
+        // The longest pass of each wave is what the next wave waited for, so
+        // the wire from one row to the next is the run's critical path.
         let longest: Vec<usize> = columns
             .iter()
             .map(|wave| *wave.iter().max_by(|a, b| run.passes[**a].cpu_ms.total_cmp(&run.passes[**b].cpu_ms)).unwrap_or(&wave[0]))
             .collect();
-        // Top to bottom: one row per wave, its passes side by side and
-        // centred, so the frame reads downward in run order and a wide wave
-        // is plainly work that ran at once.
-        let widest = columns.iter().map(Vec::len).max().unwrap_or(1) as f32;
-        let size = egui::vec2(40.0 + widest * COL_W, 30.0 + columns.len() as f32 * ROW_H);
+
+        // Fit the graph to the viewport width WITHOUT horizontal scrolling:
+        // pick a column width that gives each node at least `COL_W_MIN`
+        // pixels, work out how many columns that leaves room for, and wrap
+        // a wave that is wider onto a second row (and a third, …). Horizontal
+        // scrolling in a graph this dense was the actual complaint: ten
+        // concurrent passes fell off the right edge of a 1200 px window and
+        // the viewport was mostly blank while rows rearranged around them.
+        let viewport = ui.available_width().max(400.0);
+        let avail = (viewport - 40.0).max(COL_W_MIN);
+        let widest = columns.iter().map(Vec::len).max().unwrap_or(1).max(1) as f32;
+        let col_w = (avail / widest).clamp(COL_W_MIN, COL_W_MAX);
+        let max_cols_per_row = ((avail / col_w).floor() as usize).max(1);
+        let node_w = col_w - NODE_GUTTER;
+
+        // One visual row per `max_cols_per_row` passes of a wave, so a wave
+        // of twelve on an eight-wide viewport takes two rows.
+        let total_rows: usize = columns.iter().map(|w| w.len().div_ceil(max_cols_per_row)).sum();
+        let size = egui::vec2(viewport, 24.0 + total_rows as f32 * ROW_H);
         let mut clicked = None;
-        let mut scroll = egui::ScrollArea::both().auto_shrink([false, false]);
-        if std::mem::take(&mut self.center) {
-            scroll = scroll.horizontal_scroll_offset(((size.x - ui.available_width()) * 0.5).max(0.0));
-        }
+        let scroll = egui::ScrollArea::vertical().auto_shrink([false, false]);
+        self.center = false;
+        let selected = self.selected;
         scroll.show(ui, |ui| {
             let (rect, response) = ui.allocate_exact_size(size, Sense::click());
             let painter = ui.painter_at(rect);
+            let hover = response.hover_pos();
+
+            // Lay out each wave onto one or more rows. A wave wider than
+            // `max_cols_per_row` wraps to the next row at column 0, so the
+            // reader sees it as one contiguous block (the next wave begins
+            // on a fresh row below the last wrapped chunk).
             let mut boxes: HashMap<usize, Rect> = HashMap::new();
-            for (row, wave) in columns.iter().enumerate() {
-                let left = rect.left() + 40.0 + (widest - wave.len() as f32) * COL_W * 0.5;
-                let y = rect.top() + 30.0 + row as f32 * ROW_H;
-                for (col, &i) in wave.iter().enumerate() {
-                    boxes.insert(i, Rect::from_min_size(Pos2::new(left + col as f32 * COL_W, y), egui::vec2(NODE_W, NODE_H)));
-                }
-            }
-            for (row, wave) in columns.iter().enumerate().skip(1) {
-                let Some(from) = boxes.get(&longest[row - 1]) else { continue };
-                for i in wave {
-                    if let Some(to) = boxes.get(i) {
-                        painter.line_segment([from.center_bottom(), to.center_top()], Stroke::new(1.5, MUTED));
+            let mut row = 0usize;
+            for wave in &columns {
+                for chunk in wave.chunks(max_cols_per_row) {
+                    let y = rect.top() + 12.0 + row as f32 * ROW_H;
+                    for (col, &i) in chunk.iter().enumerate() {
+                        boxes.insert(
+                            i,
+                            Rect::from_min_size(
+                                Pos2::new(rect.left() + 20.0 + col as f32 * col_w, y),
+                                egui::vec2(node_w, NODE_H),
+                            ),
+                        );
                     }
+                    row += 1;
                 }
             }
+
+            // Wires first so the nodes cover their ends cleanly. The wire
+            // runs from the previous wave's longest pass (what the next
+            // wave waited for) down to the first pass of the next wave,
+            // which is always on a fresh row directly under that wave's
+            // longest — so the Z-route is simply a vertical step with a
+            // short horizontal offset. Drawing to each pass of the next
+            // wave (the old behaviour) turned into a fan of crossing
+            // diagonals on a graph with more than a handful of waves.
+            for wave_idx in 1..columns.len() {
+                let Some(from) = boxes.get(&longest[wave_idx - 1]) else { continue };
+                let Some(first_next) = columns[wave_idx].first() else { continue };
+                let Some(to) = boxes.get(first_next) else { continue };
+                draw_critical_wire(&painter, *from, *to);
+            }
+
             for (i, pass) in run.passes.iter().enumerate() {
-                let Some(node) = boxes.get(&i) else { continue };
+                let Some(&node) = boxes.get(&i) else { continue };
                 let ms = pass.gpu_ms.map_or(pass.cpu_ms, f64::from);
-                painter.rect_filled(*node, 6.0, heat(ms));
-                if self.selected == Some(i) {
-                    painter.rect_stroke(*node, 6.0, Stroke::new(2.0, WARN), egui::StrokeKind::Outside);
-                }
-                let title: String = format!("{} · {}", i + 1, short(&pass.name)).chars().take(30).collect();
-                painter.text(node.left_top() + egui::vec2(8.0, 6.0), Align2::LEFT_TOP, title, FontId::proportional(13.0), Color32::WHITE);
-                painter.text(
-                    node.left_bottom() + egui::vec2(8.0, -6.0),
-                    Align2::LEFT_BOTTOM,
-                    format!("{ms:.3} ms {}", if pass.gpu_ms.is_some() { "GPU" } else { "CPU" }),
-                    FontId::monospace(11.0),
-                    Color32::from_gray(210),
-                );
+                let category = categorize(&pass.name);
+                let is_selected = selected == Some(i);
+                let is_hovered = hover.is_some_and(|p| node.contains(p));
+                draw_node(&painter, node, i, pass, ms, category, is_selected, is_hovered);
             }
+
             if response.clicked() {
                 if let Some(pos) = response.interact_pointer_pos() {
                     clicked = Some(boxes.iter().find(|(_, r)| r.contains(pos)).map(|(i, _)| *i));
@@ -217,15 +401,152 @@ impl RenderGraph {
     }
 }
 
-/// A heat colour for a pass's time: dark blue for nothing to rust for a lot.
+/// Heat colour for a pass's time: muted at the cold end, warm→hot as the
+/// pass gets more expensive. Now used only for the cost bar at the bottom of
+/// a node — the body itself stays theme-neutral so the ms number and name
+/// stay readable at every cost. Thresholds aim for one visible step per
+/// order of magnitude: under 100 µs reads as free, 0.1-0.5 ms is one block
+/// of ~30 passes, and anything past 4 ms is a candidate for attention.
 fn heat(ms: f64) -> Color32 {
     match ms {
-        m if m < 0.1 => Color32::from_rgb(36, 44, 62),
-        m if m < 0.5 => Color32::from_rgb(36, 54, 95),
-        m if m < 1.5 => Color32::from_rgb(47, 76, 143),
-        m if m < 4.0 => Color32::from_rgb(122, 90, 38),
-        _ => Color32::from_rgb(154, 58, 42),
+        m if m < 0.1 => Color32::from_rgb(90, 110, 150),
+        m if m < 0.5 => Color32::from_rgb(110, 165, 215),
+        m if m < 1.5 => Color32::from_rgb(230, 185, 95),
+        m if m < 4.0 => Color32::from_rgb(230, 135, 90),
+        _ => Color32::from_rgb(220, 90, 85),
     }
+}
+
+/// Draw one pass's node: panel body, category strip on the left, the pass
+/// name + index up top, the big ms number centred, and a cost bar across the
+/// bottom whose width is the pass's share of a 60 Hz frame budget.
+fn draw_node(
+    painter: &egui::Painter,
+    node: Rect,
+    index: usize,
+    pass: &Pass,
+    ms: f64,
+    category: Category,
+    is_selected: bool,
+    is_hovered: bool,
+) {
+    // Body: theme-neutral panel, one shade up on hover so the pointer gets
+    // a response without reading the stroke.
+    let body_fill = if is_hovered { FAINT } else { PANEL };
+    painter.rect_filled(node, 6.0, body_fill);
+
+    // Category strip on the left: the first thing the eye catches, so shadow
+    // passes feel distinct from main geometry without a label.
+    let strip = Rect::from_min_size(node.min, egui::vec2(STRIP_W, node.height()));
+    painter.rect_filled(strip, 6.0, category.color());
+    // Cover the right side of the strip's rounded rect so it reads as a
+    // vertical bar flush with the body rather than a floating pill.
+    let strip_cap = Rect::from_min_size(
+        Pos2::new(node.min.x + STRIP_W * 0.5, node.min.y),
+        egui::vec2(STRIP_W * 0.5, node.height()),
+    );
+    painter.rect_filled(strip_cap, 0.0, category.color());
+
+    // Content area starts after the strip, with a little breathing room.
+    let content_left = node.min.x + STRIP_W + 8.0;
+    let content_right = node.max.x - 8.0;
+    let content_w = (content_right - content_left).max(0.0);
+
+    // Title and ms number live on two lines of their own, so a narrow node
+    // just truncates the title instead of overlapping the number. Budget:
+    // the ms text and its unit are right-aligned on the lower half and the
+    // index + name owns the upper half from the strip to the right padding.
+    // At ~6.5 px per proportional char at 12.5 pt, this is how many fit.
+    let title_chars = ((content_w / 6.5) as usize).max(4);
+    let title: String = format!("{} · {}", index + 1, short(&pass.name)).chars().take(title_chars).collect();
+    painter.text(
+        Pos2::new(content_left, node.min.y + 5.0),
+        Align2::LEFT_TOP,
+        title,
+        FontId::proportional(12.5),
+        Color32::from_gray(225),
+    );
+
+    // The ms reading is the thing someone scanning this screen cares about:
+    // bottom-right, big, right-aligned so passes of very different costs
+    // line up at the decimal point. Shrink the digit font on a narrow node
+    // so a wide widest-wave does not clip the number onto the strip.
+    let ms_size = if content_w > 110.0 { 17.0 } else { 14.5 };
+    let ms_y = node.max.y - COST_BAR_H - 4.0;
+    painter.text(
+        Pos2::new(content_right, ms_y),
+        Align2::RIGHT_BOTTOM,
+        format!("{ms:.3}"),
+        FontId::monospace(ms_size),
+        Color32::WHITE,
+    );
+    // The unit sits to the LEFT of the number on the same baseline (rather
+    // than under it, where the shrunk node had no vertical room for two
+    // stacked lines). GPU vs CPU is a load-bearing distinction here: Bevy
+    // only measures GPU time for passes whose system name matches the pass,
+    // so a CPU row means "the GPU timing has not been attributed", not
+    // "this pass was cheap on the GPU". Right-edge of the unit sits one
+    // digit's width to the left of the ms number so they do not collide.
+    let unit = if pass.gpu_ms.is_some() { "GPU" } else { "CPU" };
+    let unit_color = if pass.gpu_ms.is_some() { Color32::from_gray(185) } else { MUTED };
+    // Approximate width of "0.000" at ms_size — just enough to clear it.
+    let digit_pad = ms_size * 3.3;
+    painter.text(
+        Pos2::new(content_right - digit_pad, ms_y),
+        Align2::RIGHT_BOTTOM,
+        unit,
+        FontId::proportional(10.5),
+        unit_color,
+    );
+
+    // Cost bar across the bottom: the pass's share of a 16.67 ms frame.
+    // Visible even for cheap passes because anything < 1 % reads as a sliver
+    // at the left — that itself is useful information, so it is not clamped
+    // to an invisible minimum.
+    let bar_y = node.max.y - COST_BAR_H;
+    let bar_track = Rect::from_min_size(
+        Pos2::new(node.min.x + STRIP_W, bar_y),
+        egui::vec2(node.width() - STRIP_W, COST_BAR_H),
+    );
+    painter.rect_filled(bar_track, 0.0, Color32::from_gray(45));
+    let share = (ms / FRAME_BUDGET_MS).min(1.0).max(0.0) as f32;
+    if share > 0.0 {
+        let bar = Rect::from_min_size(
+            Pos2::new(node.min.x + STRIP_W, bar_y),
+            egui::vec2((node.width() - STRIP_W) * share, COST_BAR_H),
+        );
+        // Over budget: the bar saturates in BAD so a single pass eating a
+        // whole frame is unmissable on the overview.
+        let fill = if ms >= FRAME_BUDGET_MS { BAD } else { heat(ms) };
+        painter.rect_filled(bar, 0.0, fill);
+    }
+
+    // Selection stroke last so it covers the strip/bar edges.
+    if is_selected {
+        painter.rect_stroke(node, 6.0, Stroke::new(2.0, WARN), StrokeKind::Outside);
+    } else if is_hovered {
+        painter.rect_stroke(node, 6.0, Stroke::new(1.0, Color32::from_gray(80)), StrokeKind::Outside);
+    }
+}
+
+/// The wire that traces the critical path from one wave to the next: out of
+/// the bottom of the previous wave's longest pass, down into the gutter
+/// between rows, across to the destination column, and down into its top.
+///
+/// Three straight segments beat a diagonal in a dense graph: the eye tracks
+/// the step and the corner reads as "depends on" rather than as a line
+/// chasing a point. Both ends of the step are drawn as a small dot so the
+/// endpoints are unambiguous even when several wires cluster near one node.
+fn draw_critical_wire(painter: &egui::Painter, from: Rect, to: Rect) {
+    let start = from.center_bottom();
+    let end = to.center_top();
+    let mid_y = (start.y + end.y) * 0.5;
+    let stroke = Stroke::new(1.5, Color32::from_rgb(120, 125, 140));
+    painter.line_segment([start, Pos2::new(start.x, mid_y)], stroke);
+    painter.line_segment([Pos2::new(start.x, mid_y), Pos2::new(end.x, mid_y)], stroke);
+    painter.line_segment([Pos2::new(end.x, mid_y), end], stroke);
+    painter.circle_filled(start, 2.0, stroke.color);
+    painter.circle_filled(end, 2.0, stroke.color);
 }
 
 /// The render schedule runs in `frame`: one per camera per schedule.
