@@ -265,7 +265,7 @@ mod tests {
     /// still build. They once did not, and the app opened to a grey window.
     #[test]
     fn the_backdrop_systems_make_no_cycle_with_the_engines_order() {
-        use bevy::ecs::schedule::{ScheduleLabel, Schedules};
+        use bevy::ecs::schedule::ScheduleLabel;
         use bevy::transform::TransformSystems;
         let mut app = App::new();
         app.configure_sets(PostUpdate, crate::ShapeBuildSet.before(TransformSystems::Propagate))
@@ -274,13 +274,15 @@ mod tests {
             .add_systems(PostUpdate, (|| {}).in_set(bevy::camera::CameraUpdateSystems));
         crate::systems::register(&mut app);
         schedule_main(&mut app);
+        // `schedule_scope`, not `resource_scope` over `Schedules`: initializing
+        // a schedule inserts `Schedules` again, which Bevy refuses (a panic in
+        // debug) while the resource is scoped out.
         let world = app.world_mut();
-        world.resource_scope(|world, mut schedules: Mut<Schedules>| {
-            for label in [PostUpdate.intern(), Last.intern()] {
-                let schedule = schedules.get_mut(label).expect("the schedule exists");
+        for label in [PostUpdate.intern(), Last.intern()] {
+            world.schedule_scope(label, |world, schedule| {
                 schedule.initialize(world).unwrap_or_else(|e| panic!("{label:?} does not build: {e:?}"));
-            }
-        });
+            });
+        }
     }
 
     #[test]

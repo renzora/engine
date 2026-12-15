@@ -187,10 +187,13 @@ mod tests {
         app.add_systems(PostUpdate, (|| {}).in_set(BetweenPropagateAndCameras));
         register(&mut app);
         extra(&mut app);
-        let world = app.world_mut();
-        world.resource_scope(|world, mut schedules: Mut<bevy::ecs::schedule::Schedules>| {
-            let schedule = schedules.get_mut(PostUpdate).ok_or_else(|| "no PostUpdate".to_string())?;
-            schedule.initialize(world).map(|_| ()).map_err(|e| format!("{e:?}"))
-        })
+        // `schedule_scope`, not `resource_scope` over `Schedules`: initializing
+        // a schedule inserts `Schedules` again, which Bevy refuses (a panic in
+        // debug) while the resource is scoped out.
+        app.world_mut()
+            .try_schedule_scope(PostUpdate, |world, schedule| {
+                schedule.initialize(world).map(|_| ()).map_err(|e| format!("{e:?}"))
+            })
+            .map_err(|_| "no PostUpdate".to_string())?
     }
 }

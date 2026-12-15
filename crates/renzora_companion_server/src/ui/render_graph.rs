@@ -509,7 +509,7 @@ fn draw_node(
         egui::vec2(node.width() - STRIP_W, COST_BAR_H),
     );
     painter.rect_filled(bar_track, 0.0, Color32::from_gray(45));
-    let share = (ms / FRAME_BUDGET_MS).min(1.0).max(0.0) as f32;
+    let share = (ms / FRAME_BUDGET_MS).clamp(0.0, 1.0) as f32;
     if share > 0.0 {
         let bar = Rect::from_min_size(
             Pos2::new(node.min.x + STRIP_W, bar_y),

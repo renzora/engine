@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-15 14:56
+- fix(ci): the test and clippy gates pass on `main` again
+
 ## 2026-12-15 12:54
 - fix(scripting): a game event sent by one Rust script now reaches the other Rust scripts' `Event` hook
 
