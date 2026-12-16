@@ -5,8 +5,9 @@
 //!
 //! No randomness is involved, so the plant is identical on every peer.
 //!
-//! Setup: attach to a manager entity. Growth is exponential in `ITERS`; the
-//! segments are named `frac_<n>`.
+//! Setup: attach to a manager entity; the plant grows from it, as its
+//! children. Growth is exponential in `ITERS`; the segments are named
+//! `frac_<n>`.
 
 use bevy::prelude::*;
 use renzora::core::{MeshColor, MeshPrimitive};
@@ -18,6 +19,8 @@ const ITERS: usize = 3;
 const ANGLE: f32 = 25.0;
 /// Length of one forward step.
 const STEP: f32 = 0.5;
+/// Size of the cube each step drops.
+const SEGMENT_SIZE: f32 = 0.2;
 
 /// The production for one symbol; symbols without a rule copy through.
 fn rule(c: char) -> Option<&'static str> {
@@ -53,6 +56,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
     let (mut x, mut y, mut heading) = (0.0f32, 0.0f32, 90.0f32);
     let mut stack: Vec<(f32, f32, f32)> = Vec::new();
     let mut n = 0;
+    let me = ctx.entity();
     let world = ctx.world();
     for c in s.chars() {
         match c {
@@ -63,7 +67,10 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
                 n += 1;
                 world.spawn((
                     Name::new(format!("frac_{n}")),
-                    Transform::from_xyz(nx, ny + 1.0, 0.0),
+                    ChildOf(me),
+                    // Smaller than a step, or neighbouring segments merge
+                    // into one solid block and the branching is lost.
+                    Transform::from_xyz(nx, ny + 1.0, 0.0).with_scale(Vec3::splat(SEGMENT_SIZE)),
                     Visibility::default(),
                     MeshPrimitive("cube".into()),
                     MeshColor(Color::srgb(0.3, 0.8, 0.3)),

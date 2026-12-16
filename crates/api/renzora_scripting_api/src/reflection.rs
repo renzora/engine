@@ -46,11 +46,9 @@ fn find_registration<'a>(
         return Some(reg);
     }
     let query = component_type.to_lowercase();
-    registry.iter().find(|reg| {
-        let path = reg.type_info().type_path();
-        let short = path.rsplit("::").next().unwrap_or(path);
-        short.to_lowercase() == query
-    })
+    registry
+        .iter()
+        .find(|reg| reg.type_info().type_path_table().short_path().to_lowercase() == query)
 }
 
 /// A concrete copy of a reflected component.
@@ -451,9 +449,10 @@ pub fn get_entity_component_names(world: &World, entity: Entity) -> Vec<String> 
         };
         if let Some(registration) = registry.get(type_id) {
             if registration.data::<ReflectComponent>().is_some() {
-                let path = registration.type_info().type_path();
-                let short = path.rsplit("::").next().unwrap_or(path);
-                names.push(short.to_string());
+                // Bevy's own short path, which shortens a generic's arguments
+                // too: splitting the full path on "::" turned
+                // `MeshMaterial3d<StandardMaterial>` into `StandardMaterial>`.
+                names.push(registration.type_info().type_path_table().short_path().to_string());
             }
         }
     }
@@ -632,6 +631,29 @@ mod tests {
         assert!(matches!(
             get_reflected_field(&world, e, "Sample", "nested.value"),
             Some(PropertyValue::Float(v)) if (v - 1.5).abs() < f32::EPSILON
+        ));
+    }
+
+    #[derive(Component, Reflect, Default)]
+    #[reflect(Component)]
+    struct Holder<T: Reflect + bevy::reflect::TypePath + Default + Send + Sync + 'static> {
+        inner: T,
+    }
+
+    /// A generic component is listed whole, and the listed name finds it again.
+    #[test]
+    fn a_generic_component_keeps_its_whole_short_name() {
+        let mut world = World::new();
+        let registry = AppTypeRegistry::default();
+        registry.write().register::<Holder<Nested>>();
+        world.insert_resource(registry);
+        let e = world.spawn(Holder { inner: Nested { value: 2.0, count: 1 } }).id();
+
+        let names = get_entity_component_names(&world, e);
+        assert_eq!(names, vec!["Holder<Nested>".to_string()]);
+        assert!(matches!(
+            get_reflected_field(&world, e, &names[0], "inner.value"),
+            Some(PropertyValue::Float(v)) if (v - 2.0).abs() < f32::EPSILON
         ));
     }
 

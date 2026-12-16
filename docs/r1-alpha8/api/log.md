@@ -6,7 +6,7 @@ The editor's Console panel shows lines that code writes to it on purpose, not th
 
 Two rules hold for everything below:
 
-- **The Console belongs to the editor.** The buffer these functions write to is created when the editor's Console starts. In a shipped game there is no editor, so every call here does nothing (it is safe, just silent). For output that must reach a terminal or a log file in a game, use Bevy's `info!`, `warn!` and `error!` as well.
+- **The Console belongs to the editor.** The buffer these functions write to is created when the editor's Console starts. In a shipped game there is no editor, so every call here does nothing (it is safe, just silent). For output that must reach a terminal or a log file in a game, use Bevy's `info!`, `warn!` and `error!` as well. A game started with **Play** is the exception: it sends its lines back to the editor's Console, with their own category and level, so a script logs the same way in Play as in Simulate.
 - **Repeated lines collapse.** A line with the same level, category and message as the line before it is not added again; the earlier entry's `count` goes up instead. A message logged every frame shows as one row with a counter, so it cannot flood the panel.
 
 ## Writing to the Console
@@ -85,6 +85,10 @@ These are public because more than one engine crate calls them. A plugin has no 
 | `renzora::console_log::clear_log_history` | fn | Empties `log_history`, when the Console is cleared |
 | `renzora::console_log::register_script_log_target` | fn | `register_script_log_target(crate_name)`: lets log lines whose target is that Rust script's crate reach the Console. Called by the script loader; calling it twice is harmless |
 | `renzora::console_log::script_for_log_target` | fn | `script_for_log_target(target) -> Option<String>`: the loaded script a log target belongs to (`"city_build::helpers"` gives `"city_build"`), or `None` |
+| `renzora::console_log::CONSOLE_ECHO_ENV` | const `&str` | `RENZORA_CONSOLE_ECHO`. Set (to anything but `0`) in a process's environment, it makes `console_log` also print each line to stdout. Play sets it on every game, server and client it starts |
+| `renzora::console_log::CONSOLE_ECHO_MARKER` | const `&str` | The prefix of an echoed line, so the editor can tell one from ordinary output |
+| `renzora::console_log::encode_echo` | fn | `encode_echo(level, category, message) -> String`: one Console line as one line of stdout |
+| `renzora::console_log::decode_echo` | fn | `decode_echo(line) -> Option<(LogLevel, String, String)>`: the level, category and message back, or `None` for any other line. The editor reads its games' output with it |
 
 The same module is also reachable as `renzora::core::console_log`.
 

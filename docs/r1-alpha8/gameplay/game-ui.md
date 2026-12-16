@@ -450,6 +450,7 @@ A script opens and closes whole screens with a few actions. A screen built in th
 | `ui_hide` | `name` | Hides the named box (and everything inside it). |
 | `ui_show` | `name` | Shows it again. |
 | `ui_toggle` | `name` | Hides the named box if it is showing, shows it if it is hidden. |
+| `ui_set_text` | `name`, `text` | Rewrites the named label. On a box without text of its own, such as a `<button>`, it rewrites the first text inside it. |
 | `quit` | | Closes the game. |
 
 These were called `hui_spawn`, `hui_despawn`, `hui_hide` and `hui_show` before `r1-alpha8`. The old names no longer do anything; the Console warns once with the new name when a script sends one.
@@ -465,6 +466,12 @@ ScriptAction::new("ui_spawn", me)
 // Hide the HUD while it is open.
 ScriptAction::new("ui_hide", me)
     .arg("name", "hud_root")
+    .send(ctx.world());
+
+// Update a label.
+ScriptAction::new("ui_set_text", me)
+    .arg("name", "score")
+    .arg("text", format!("Score: {}", 12))
     .send(ctx.world());
 ```
 

@@ -1,8 +1,10 @@
-//! A reflection "hot inspector": once a second, dump every reflected component
-//! on this entity, and watch chosen fields for changes every frame. The live
+//! A reflection "hot inspector": dump every reflected component on this
+//! entity, and watch chosen fields for changes every frame. The live
 //! reflected state is enough for a script to act as a debugger overlay without
 //! engine support. Watched fields are diffed frame to frame and only logged on
-//! change, because a log line every frame stalls frames.
+//! change, because a log line every frame stalls frames. The full dump runs at
+//! start and again only when a component is added or removed: repeating an
+//! unchanged dump every second filled the Console within a few seconds.
 //!
 //! Read-only, so it is safe anywhere, networked or not.
 //!
@@ -15,13 +17,15 @@ use renzora::script_bridge::PropertyValue;
 use renzora::{ScriptCtx, ScriptHook};
 
 const WATCH: [(&str, &str); 2] = [("Transform", "translation.y"), ("Transform", "scale.x")];
-/// Seconds between full dumps.
+/// Seconds between checks for added or removed components.
 const INSPECT_EVERY: f32 = 1.0;
 
 #[derive(Component)]
 struct Inspector {
     timer: f32,
     last: Vec<Option<PropertyValue>>,
+    /// The component names at the last dump; empty until the first one.
+    components: Vec<String>,
 }
 
 fn update(ctx: &mut ScriptCtx) {
@@ -49,9 +53,18 @@ fn update(ctx: &mut ScriptCtx) {
         inspector.timer += INSPECT_EVERY;
     }
     drop(inspector);
-    if due {
-        snapshot(ctx);
+    if !due {
+        return;
     }
+    let mut names = get_entity_component_names(ctx.world(), me);
+    names.sort_unstable();
+    let Some(mut inspector) = ctx.get_mut::<Inspector>() else { return };
+    if inspector.components == names {
+        return;
+    }
+    inspector.components = names;
+    drop(inspector);
+    snapshot(ctx);
 }
 
 fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
@@ -60,7 +73,8 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
     }
     let me = ctx.entity();
     let last = watched(ctx.world(), me);
-    ctx.insert(Inspector { timer: INSPECT_EVERY, last });
+    // A zero timer and no remembered components: the first update dumps.
+    ctx.insert(Inspector { timer: 0.0, last, components: Vec::new() });
 }
 
 fn watched(world: &World, entity: Entity) -> Vec<Option<PropertyValue>> {

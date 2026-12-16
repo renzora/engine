@@ -7,8 +7,9 @@
 //! The wave is a pure function of elapsed time, so every peer sees the same
 //! field without any networking.
 //!
-//! Setup: attach to a manager entity. `GRID` sets the resolution (`GRID * GRID`
-//! cells, named `wf_<i>_<j>`).
+//! Setup: attach to a manager entity; the field is built around it, as its
+//! children. `GRID` sets the resolution (`GRID * GRID` cells, named
+//! `wf_<i>_<j>`).
 
 use bevy::prelude::*;
 use renzora::core::{MeshColor, MeshPrimitive};
@@ -46,6 +47,8 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
     if !matches!(hook, ScriptHook::Ready) {
         return;
     }
+    // Children of the manager, so the field sits wherever it is placed.
+    let me = ctx.entity();
     let world = ctx.world();
     let mut cells = Vec::new();
     for i in 1..=GRID {
@@ -57,6 +60,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
             let cell = world
                 .spawn((
                     Name::new(format!("wf_{i}_{j}")),
+                    ChildOf(me),
                     Transform::from_xyz(x, 0.0, z).with_scale(Vec3::splat(CELL_SCALE)),
                     Visibility::default(),
                     MeshPrimitive("cube".into()),

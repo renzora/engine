@@ -2,13 +2,17 @@
 //! build dread or focus around a landmark. The fog is only rewritten when its
 //! start distance actually changes, not every frame.
 //!
-//! The Lua version called `set_fog`, which did nothing. This sets Bevy's
-//! `DistanceFog` on the active 3D camera directly, adding one if it has none.
+//! The Lua version called `set_fog`, which did nothing. This switches on the
+//! World Environment's fog and sets its linear range; the fog colour is the
+//! one the environment already has.
 //!
-//! Setup: attach to the player. The scene needs an active 3D camera.
+//! Setup: attach to the player. The scene needs a World Environment.
 
 use bevy::prelude::*;
-use renzora::ScriptCtx;
+use renzora::{ScriptCtx, WorldEnvironment};
+
+/// `FogSection::mode` for a linear falloff.
+const FOG_LINEAR: u32 = 0;
 
 /// Fog start distance when standing at the origin.
 const NEAR: f32 = 5.0;
@@ -37,14 +41,16 @@ fn update(ctx: &mut ScriptCtx) {
         return;
     }
 
+    // Through the World Environment, which the engine applies to every camera
+    // it lights. Writing a camera's `DistanceFog` directly kept the engine's
+    // transparent "fog off" colour, so nothing showed.
     let world = ctx.world();
-    let mut cameras = world.query_filtered::<(Entity, &Camera), With<Camera3d>>();
-    let Some(camera) = cameras.iter(world).find(|(_, c)| c.is_active).map(|(e, _)| e) else { return };
-    let falloff = FogFalloff::Linear { start, end: FAR };
-    if let Some(mut fog) = world.get_mut::<DistanceFog>(camera) {
-        fog.falloff = falloff;
-    } else {
-        world.entity_mut(camera).insert(DistanceFog { falloff, ..default() });
+    let mut envs = world.query::<&mut WorldEnvironment>();
+    for mut env in envs.iter_mut(world) {
+        env.fog.enabled = true;
+        env.fog.mode = FOG_LINEAR;
+        env.fog.start = start;
+        env.fog.end = FAR;
     }
 
     if let Some(mut band) = ctx.get_mut::<FogBand>() {

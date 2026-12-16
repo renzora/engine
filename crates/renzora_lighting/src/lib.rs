@@ -152,6 +152,74 @@ fn handle_sun_script_actions(trigger: On<renzora_scripting_api::ScriptAction>, m
     }
 }
 
+/// Observer: `set_light_intensity { intensity }` and `set_light_color { r, g, b }`.
+///
+/// Both were in the scripting vocabulary (`ScriptCommand::SetLightIntensity`
+/// and `SetLightColor` turn into them) with nothing answering, so a flicker or
+/// a colour change ran without error and the light never changed.
+///
+/// Intensity is in the light's own unit, the one the inspector shows: lumens
+/// for a point or spot light, lux for a directional one. A `Sun` is written
+/// through its component rather than its light, because [`sync_sun`] rebuilds
+/// the light from the `Sun` and would put the old value straight back.
+#[allow(clippy::type_complexity)]
+fn handle_light_script_actions(
+    trigger: On<renzora_scripting_api::ScriptAction>,
+    mut lights: Query<(
+        Option<&mut PointLight>,
+        Option<&mut SpotLight>,
+        Option<&mut DirectionalLight>,
+        Option<&mut Sun>,
+    )>,
+) {
+    use renzora_scripting_api::ScriptActionValue as V;
+    let action = trigger.event();
+    let name = action.name.as_str();
+    if name != "set_light_intensity" && name != "set_light_color" {
+        return;
+    }
+    let number = |key: &str| match action.args.get(key) {
+        Some(V::Float(v)) => Some(*v),
+        Some(V::Int(v)) => Some(*v as f32),
+        _ => None,
+    };
+    let target = match action.args.get("entity_id") {
+        Some(V::Int(id)) => Entity::from_bits(*id as u64),
+        _ => action.entity,
+    };
+    let Ok((point, spot, directional, sun)) = lights.get_mut(target) else { return };
+
+    if name == "set_light_intensity" {
+        let Some(intensity) = number("intensity").map(|v| v.max(0.0)) else { return };
+        if let Some(mut sun) = sun {
+            sun.illuminance = intensity;
+        } else if let Some(mut light) = directional {
+            light.illuminance = intensity;
+        }
+        if let Some(mut light) = point {
+            light.intensity = intensity;
+        }
+        if let Some(mut light) = spot {
+            light.intensity = intensity;
+        }
+        return;
+    }
+
+    let rgb = Vec3::new(number("r").unwrap_or(1.0), number("g").unwrap_or(1.0), number("b").unwrap_or(1.0));
+    let color = Color::srgb(rgb.x, rgb.y, rgb.z);
+    if let Some(mut sun) = sun {
+        sun.color = rgb;
+    } else if let Some(mut light) = directional {
+        light.color = color;
+    }
+    if let Some(mut light) = point {
+        light.color = color;
+    }
+    if let Some(mut light) = spot {
+        light.color = color;
+    }
+}
+
 /// Start Bevy's GPU light-clustering lists big enough for a scene with many
 /// point lights.
 ///
@@ -180,6 +248,7 @@ impl Plugin for LightingPlugin {
         #[cfg(any(test, feature = "render_3d"))]
         shadows::register(app);
         app.add_observer(handle_sun_script_actions);
+        app.add_observer(handle_light_script_actions);
     }
 }
 

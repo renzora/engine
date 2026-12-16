@@ -22,6 +22,8 @@ mod gpu_culling;
 #[cfg(feature = "gltf")]
 pub mod material_binding;
 #[cfg(feature = "render_3d")]
+pub mod material_script;
+#[cfg(feature = "render_3d")]
 pub mod mesh_lod;
 pub mod named_entities;
 // The primitive meshers behind `MeshPrimitive` (cube, sphere and the
@@ -35,6 +37,7 @@ pub mod procedural_meshes;
 pub mod procedural_meshes_more;
 pub mod save_location;
 pub mod scene_io;
+pub mod screen_shake;
 pub mod scene_stream;
 #[cfg(feature = "render_3d")]
 mod shapes;
@@ -782,6 +785,9 @@ impl Plugin for RuntimePlugin {
             // Both systems take their materials from one shared set, one per
             // colour, so primitives of a colour batch. Initialised here, the
             // block both sessions reach.
+            // `set_material_color` from scripts. Both sessions, so a script
+            // previewed in the editor recolours too.
+            app.add_observer(material_script::handle_set_material_color);
             app.init_resource::<blockout::BlockoutMaterials>()
                 // Both react only to their component changing.
                 .add_systems(
@@ -881,6 +887,19 @@ impl Plugin for RuntimePlugin {
             );
             extensions.register(camera_script::CameraScriptExtension);
         }
+
+        // `screen_shake { intensity, duration }`. The offset comes off in
+        // `PreUpdate` and goes back on in `PostUpdate` before propagation, so
+        // camera scripts in between always read the steady pose; see the module.
+        app.init_resource::<screen_shake::ScreenShake>()
+            .add_observer(screen_shake::handle_screen_shake)
+            .add_systems(PreUpdate, screen_shake::remove_shake.run_if(any_with_component::<screen_shake::AppliedShake>))
+            .add_systems(
+                PostUpdate,
+                screen_shake::apply_shake
+                    .run_if(|shake: Res<screen_shake::ScreenShake>| shake.remaining > 0.0)
+                    .before(TransformSystems::Propagate),
+            );
 
         // Keep ProjectAssetPath in sync with CurrentProject so the asset reader
         // always resolves from the correct project directory.

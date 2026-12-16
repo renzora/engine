@@ -189,6 +189,29 @@ fn hooks(_ctx: &mut ScriptCtx, hook: &ScriptHook) {
 
 For anything a declared function only wraps, a Rust script can usually skip the action and write the component or resource directly, since it has the world.
 
+### Built-in effect actions
+
+The engine handles these actions itself, so they work in every game with no plugin. Each one acts on the sending entity unless it is given `entity_id` (or, for `set_material_color`, `target_entity`, a name or an id).
+
+| Action | Arguments | What it does |
+|---|---|---|
+| `set_material_color` | `r`, `g`, `b`, `a` (0 to 1, sRGB) | Recolours the entity's mesh, or every mesh under it for a model. The first call gives the entity a material of its own, so other objects sharing the colour are left alone. `a` below 1 makes it see-through; 1 makes it solid again. |
+| `screen_shake` | `intensity`, `duration` (seconds) | Shakes the game camera, fading out over the duration. A weaker shake never cuts a stronger one short. The editor's own camera never shakes. |
+| `set_light_intensity` | `intensity` | Sets a point, spot or directional light's brightness. On a sun it changes the sun's own setting. |
+| `set_light_color` | `r`, `g`, `b` (0 to 1, sRGB) | Sets the light's colour. |
+| `ui_set_text` | `name`, `text` | Rewrites a UI label; see [Game UI](/docs/r1-alpha8/gameplay/game-ui). |
+
+```rust
+let me = ctx.entity();
+ScriptAction::new("set_material_color", me)
+    .arg("r", 1.0_f32).arg("g", 0.2_f32).arg("b", 0.2_f32).arg("a", 1.0_f32)
+    .send(ctx.world());
+ScriptAction::new("screen_shake", me)
+    .arg("intensity", 0.4_f32)
+    .arg("duration", 0.25_f32)
+    .send(ctx.world());
+```
+
 ### The plugin bus
 
 Script events and the [plugin bus](/docs/r1-alpha8/extending/plugin-bus) share one event space (`renzora_scripting::bus_bridge`): every script event is emitted on the bus under the same name, and every bus event is queued for scripts. A Rust script can also call a bus service directly and get the answer back in the same call:
@@ -270,7 +293,7 @@ Each entity's scripts are read from its `ScriptComponent`; entries are enabled `
 
 A panic in a script is caught (through `renzora_crash_api::catch`) and reported to the Console with the message and the line in the script's own file, not the staged copy the compiler read. The panic ends that call; the next script and the next frame carry on. A script that panics every frame reports every frame, and the Console folds the repeats into a count. A segfault in a script is still fatal.
 
-`info!`, `warn!` and `error!` from a script reach the Console under the script's crate name (the file stem, hyphens as underscores). The loader registers that target with `renzora_log_api::register_script_log_target` when it maps the library.
+`info!`, `warn!` and `error!` from a script reach the Console under the script's crate name (the file stem, hyphens as underscores). The loader registers that target with `renzora_log_api::register_script_log_target` when it maps the library. `clog_info!` and the other `clog_*!` lines reach it too, in Play as well as in the editor: the game process sends them back with their own category and level.
 
 ## How a script is built
 

@@ -159,6 +159,12 @@ pub fn forward_to_console(stream: impl std::io::Read + Send + 'static, category:
             if line.trim().is_empty() {
                 continue;
             }
+            // A Console line the child echoed (see `renzora_log_api::encode_echo`)
+            // keeps the category and level it was logged with.
+            if let Some((level, echoed_category, message)) = renzora_log_api::decode_echo(&line) {
+                console_log(level, &echoed_category, message);
+                continue;
+            }
             let (level, message) = classify_line(&line);
             console_log(level, category, message);
         }

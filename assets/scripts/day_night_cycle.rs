@@ -16,7 +16,7 @@
 //! "world_environment" (`SUN_NAME`).
 
 use bevy::prelude::*;
-use renzora::{ScriptCtx, Sun};
+use renzora::{ScriptCtx, Sun, WorldEnvironment};
 
 /// The entity holding the `Sun` component.
 const SUN_NAME: &str = "world_environment";
@@ -42,7 +42,7 @@ const WARM_BELOW: f32 = 18.0;
 const NOON_COLOR: Vec3 = Vec3::new(1.0, 0.96, 0.90);
 const DAWN_COLOR: Vec3 = Vec3::new(1.0, 0.52, 0.28);
 
-/// Distance fog on the 3D cameras that closes in when the sun is low.
+/// Distance fog (the World Environment's) that closes in when the sun is low.
 const FOG: bool = false;
 const FOG_START: f32 = 8.0;
 const FOG_FAR_DAY: f32 = 320.0;
@@ -123,17 +123,16 @@ fn update(ctx: &mut ScriptCtx) {
     }
 }
 
-/// Linear distance fog on every 3D camera, keeping any colour already set.
+/// Linear fog through the World Environment, keeping its colour. The engine
+/// applies it to the cameras; writing a camera's `DistanceFog` directly kept
+/// the engine's transparent "fog off" colour, so nothing showed.
 fn set_fog(world: &mut World, start: f32, end: f32) {
-    let mut cameras = world.query_filtered::<Entity, With<Camera3d>>();
-    let cameras: Vec<Entity> = cameras.iter(world).collect();
-    for camera in cameras {
-        let falloff = FogFalloff::Linear { start, end };
-        if let Some(mut fog) = world.get_mut::<DistanceFog>(camera) {
-            fog.falloff = falloff;
-        } else {
-            world.entity_mut(camera).insert(DistanceFog { falloff, ..default() });
-        }
+    let mut envs = world.query::<&mut WorldEnvironment>();
+    for mut env in envs.iter_mut(world) {
+        env.fog.enabled = true;
+        env.fog.mode = 0; // linear
+        env.fog.start = start;
+        env.fog.end = end;
     }
 }
 

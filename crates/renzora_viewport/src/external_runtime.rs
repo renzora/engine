@@ -209,6 +209,9 @@ pub fn spawn_runtime(
     // then blocks the child on its next log line. The reader threads below are
     // what makes this safe, not just useful.
     command.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Echo the child's Console lines (`clog_*`, `console_*`) over that pipe, so
+    // a script's messages reach this Console in Play as they do in Simulate.
+    command.env(renzora_log_api::CONSOLE_ECHO_ENV, "1");
 
     #[allow(unused_mut)]
     let mut child = command.spawn()?;

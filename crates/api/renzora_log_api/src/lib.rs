@@ -197,12 +197,71 @@ pub fn script_for_log_target(target: &str) -> Option<String> {
     targets.iter().find(|n| n.as_str() == first).cloned()
 }
 
+/// Set (to anything but `0`) in a process the editor started, so its Console
+/// lines reach the editor's Console. See [`encode_echo`].
+pub const CONSOLE_ECHO_ENV: &str = "RENZORA_CONSOLE_ECHO";
+
+/// Starts an echoed Console line on stdout. A control character, so no
+/// ordinary log line can be mistaken for one.
+pub const CONSOLE_ECHO_MARKER: &str = "\u{1e}renzora-console";
+
+/// Whether this process echoes its Console lines to stdout, read once.
+fn echo_enabled() -> bool {
+    static ECHO: OnceLock<bool> = OnceLock::new();
+    *ECHO.get_or_init(|| std::env::var_os(CONSOLE_ECHO_ENV).is_some_and(|v| v != "0"))
+}
+
+/// A Console line as one line of stdout, for the editor to read back with
+/// [`decode_echo`].
+///
+/// A game Play starts is a separate process with no Console of its own: its
+/// `console_*` lines went into a buffer nothing there reads, while its
+/// `tracing` lines reached the editor through the piped stdout. So a script's
+/// `clog_info!` showed in Simulate and vanished in Play. Echoing them over the
+/// same pipe, marked, keeps each line's own category and level, which a plain
+/// `tracing` line would lose (every one arrives labelled `Runtime`).
+///
+/// Newlines in the message become U+001F so the entry stays one line, and the
+/// fields are tab separated; a tab inside the message survives because the
+/// message is the last field.
+pub fn encode_echo(level: LogLevel, category: &str, message: &str) -> String {
+    let level = match level {
+        LogLevel::Info => 'I',
+        LogLevel::Success => 'S',
+        LogLevel::Warning => 'W',
+        LogLevel::Error => 'E',
+    };
+    let category = category.replace(['\t', '\n', '\r'], " ");
+    let message = message.replace("\r\n", "\n").replace('\n', "\u{1f}");
+    format!("{CONSOLE_ECHO_MARKER}\t{level}\t{category}\t{message}")
+}
+
+/// Read back a line [`encode_echo`] wrote: its level, category and message.
+pub fn decode_echo(line: &str) -> Option<(LogLevel, String, String)> {
+    let rest = line.strip_prefix(CONSOLE_ECHO_MARKER)?.strip_prefix('\t')?;
+    let mut fields = rest.splitn(3, '\t');
+    let level = match fields.next()? {
+        "I" => LogLevel::Info,
+        "S" => LogLevel::Success,
+        "W" => LogLevel::Warning,
+        "E" => LogLevel::Error,
+        _ => return None,
+    };
+    let category = fields.next()?.to_string();
+    let message = fields.next().unwrap_or_default().replace('\u{1f}', "\n");
+    Some((level, category, message))
+}
+
 /// Log a message to the global console (can be called from anywhere).
 pub fn console_log(level: LogLevel, category: &str, message: impl Into<String>) {
+    let message = message.into();
+    if echo_enabled() {
+        println!("{}", encode_echo(level, category, &message));
+    }
     if let Some(buffer) = get_global_log_buffer() {
         buffer.push(LogEntry {
             level,
-            message: message.into(),
+            message,
             timestamp: 0.0,
             frame: 0,
             category: category.to_string(),
@@ -272,5 +331,22 @@ mod tests {
         assert_eq!(script_for_log_target("city_build::helpers").as_deref(), Some("city_build"));
         assert_eq!(script_for_log_target("city_builder"), None);
         assert_eq!(script_for_log_target("renzora_physics"), None);
+    }
+
+    /// An echoed line comes back with its level, category and message intact,
+    /// newlines and tabs included.
+    #[test]
+    fn an_echoed_line_round_trips() {
+        let line = encode_echo(LogLevel::Success, "Script", "two\nlines\twith a tab");
+        assert!(!line.contains('\n'));
+        let (level, category, message) = decode_echo(&line).unwrap();
+        assert_eq!(level, LogLevel::Success);
+        assert_eq!(category, "Script");
+        assert_eq!(message, "two\nlines\twith a tab");
+    }
+
+    #[test]
+    fn an_ordinary_line_is_not_an_echo() {
+        assert!(decode_echo("2026-12-15T10:00:00Z  INFO renzora: hello").is_none());
     }
 }

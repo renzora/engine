@@ -7,8 +7,8 @@
 //! instead of being unit cubes with gaps between them, and the east and south
 //! outer edges get walls too (the original left them open).
 //!
-//! Setup: attach to a manager entity; tune `W`, `H` and `CELL`. Walls are named
-//! "maze_<n>". The layout is random per run; send a seed over an RPC if peers
+//! Setup: attach to a manager entity, which marks the maze's corner; the walls
+//! are its children. Tune `W`, `H` and `CELL`. Walls are named "maze_<n>". The layout is random per run; send a seed over an RPC if peers
 //! must match.
 
 use bevy::prelude::*;
@@ -95,10 +95,12 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
         }
     }
 
+    let me = ctx.entity();
     let world = ctx.world();
     for (i, (pos, scale)) in segments.iter().enumerate() {
         world.spawn((
             Name::new(format!("maze_{}", i + 1)),
+            ChildOf(me),
             Transform::from_translation(*pos).with_scale(*scale),
             Visibility::default(),
             MeshPrimitive("cube".into()),

@@ -1,5 +1,21 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-16 11:19
+- fix(physics): shapes a script spawns during Simulate no longer get the editor's default static collider
+- fix(scripting): component names with generic arguments read whole (`MeshMaterial3d<StandardMaterial>`) in reflection and script lookups
+- fix(scripts): the example spawners build around their manager, turret bolts fly and expire, toggle_light restores the lamp's brightness, and the fog scripts write the World Environment's fog
+
+## 2026-12-16 11:00
+- feat(editor): the Scene workspace docks Assets under the Hierarchy and the Timeline, Console, Mixer, Shapes, Tilemap and Sprite Anim tabs under the viewport, and the global bottom panel starts empty
+
+## 2026-12-15 17:56
+- feat(scripting): a script can recolour or fade its mesh with the `set_material_color` action
+- feat(scripting): a script can shake the game camera with the `screen_shake` action
+- feat(scripting): a script can change a light's brightness and colour with `set_light_intensity` and `set_light_color`
+- feat(ui): a script can rewrite a UI label with the `ui_set_text` action
+- fix(console): `clog_*` lines from a game started with Play now show in the editor's Console
+- feat(physics): a shape spawned with `NoDefaultCollider` no longer gets the editor's default collider
+
 ## 2026-12-15 16:59
 - fix(launcher): template cards crop their pictures instead of stretching them, keep the price badge readable over busy art, and cut descriptions at a word
 - feat(launcher): template cards light their edge on hover, with a quieter outlined "Use this template" button

@@ -58,6 +58,7 @@ Physics data you create at runtime is saved with the scene like anything else. W
 | Name | Kind | What it is |
 |---|---|---|
 | `renzora::physics::RuntimeOnlyPhysics` | component | The physics data on this entity is generated at runtime, so scenes never save its body or collider |
+| `renzora::physics::NoDefaultCollider` | component | Spawn a library shape without the static body and collider the editor gives every new shape. Put it on in the same spawn as the `MeshPrimitive`; it is removed once the default is skipped, and never saved |
 
 ## Reading what physics did
 

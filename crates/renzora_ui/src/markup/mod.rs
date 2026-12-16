@@ -103,6 +103,7 @@ impl Plugin for MarkupPlugin {
             .add_observer(lua_bridge::handle_ui_hide)
             .add_observer(lua_bridge::handle_ui_show)
             .add_observer(lua_bridge::handle_ui_toggle)
+            .add_observer(lua_bridge::handle_ui_set_text)
             .add_observer(lua_bridge::warn_retired_names)
             .add_observer(lua_bridge::handle_quit);
 

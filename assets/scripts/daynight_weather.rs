@@ -4,8 +4,8 @@
 //! avoids drift. The server owns the time and sends it out; a small weather FSM
 //! thickens the fog for storms and changes the music on transitions.
 //!
-//! Fog is written straight onto every 3D camera's `DistanceFog`, since the Lua
-//! `set_fog` it replaces never did anything.
+//! Fog is written into the scene's World Environment, since the Lua `set_fog`
+//! it replaces never did anything.
 //!
 //! Setup: attach to a single world manager entity. In multiplayer the server
 //! broadcasts `world_time`; clients render it and never advance the clock.
@@ -13,7 +13,7 @@
 use bevy::prelude::*;
 use renzora::network::{self as net, Rpc, RpcArgs};
 use renzora::script_bridge::ScriptAction;
-use renzora::{ScriptCtx, ScriptHook};
+use renzora::{ScriptCtx, ScriptHook, WorldEnvironment};
 
 /// Seconds per full day.
 const DAY_LEN: f32 = 120.0;
@@ -144,16 +144,18 @@ fn apply_sky(ctx: &mut ScriptCtx) {
     }
 }
 
+/// Exponential fog through the World Environment, which the engine applies to
+/// the cameras. Inserting a `DistanceFog` on cameras directly also reached
+/// the editor's own cameras in Simulate, and changing whether a camera has one
+/// at all is what the engine's resident fog exists to avoid.
 fn set_fog(world: &mut World, density: f32) {
-    let mut cameras = world.query_filtered::<Entity, With<Camera3d>>();
-    let cameras: Vec<Entity> = cameras.iter(world).collect();
-    for camera in cameras {
-        let fog = DistanceFog {
-            color: FOG_COLOR,
-            falloff: FogFalloff::Exponential { density },
-            ..default()
-        };
-        world.entity_mut(camera).insert(fog);
+    let color = FOG_COLOR.to_linear();
+    let mut envs = world.query::<&mut WorldEnvironment>();
+    for mut env in envs.iter_mut(world) {
+        env.fog.enabled = true;
+        env.fog.mode = 1; // exponential
+        env.fog.density = density;
+        env.fog.color = [color.red, color.green, color.blue];
     }
 }
 

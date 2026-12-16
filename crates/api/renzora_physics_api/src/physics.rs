@@ -466,6 +466,17 @@ pub struct RuntimePhysics2d;
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct RuntimeOnlyPhysics;
 
+/// Spawn this shape without the default static body and collider.
+///
+/// The editor makes every freshly spawned library shape solid, a frame after
+/// its `MeshPrimitive` lands, so a floor or a wall works without a second step.
+/// Something that spawns a shape as pure decoration puts this on in the same
+/// spawn: before it existed there was no way to say so, and a tool asked for a
+/// shape without a collider got one anyway. The default is decided once, so the
+/// marker is removed with it, and it is not reflected, so it is never saved.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct NoDefaultCollider;
+
 /// Collider geometry, already built, in the entity's local space.
 ///
 /// The engine resolves this from [`CollisionShapeData`] so a backend never

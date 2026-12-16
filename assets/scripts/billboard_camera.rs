@@ -10,7 +10,7 @@
 //! Setup: attach to a flat quad or plane facing +Z in its local space.
 
 use bevy::prelude::*;
-use renzora::{ScriptCtx, ScriptHook};
+use renzora::{DefaultCamera, SceneCamera, ScriptCtx, ScriptHook};
 
 /// Degrees added to the camera yaw; 180 if the quad's front faces -Z.
 const YAW_OFFSET: f32 = 0.0;
@@ -41,10 +41,17 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
     }
 }
 
-/// Yaw in radians of the first active 3D camera.
+/// Yaw in radians of the game's camera: the default camera, else the first
+/// active scene camera. Only scene cameras count; in Simulate "any active 3D
+/// camera" could be one of the editor's preview cameras.
 fn active_camera_yaw(world: &mut World) -> Option<f32> {
-    let mut cameras = world.query_filtered::<(&Camera, &GlobalTransform), With<Camera3d>>();
-    let (_, transform) = cameras.iter(world).find(|(camera, _)| camera.is_active)?;
+    let mut cameras = world.query_filtered::<(&Camera, &GlobalTransform, Has<DefaultCamera>), (With<Camera3d>, With<SceneCamera>)>();
+    let all: Vec<(bool, bool, GlobalTransform)> =
+        cameras.iter(world).map(|(c, t, default)| (default, c.is_active, *t)).collect();
+    let (_, _, transform) = all
+        .iter()
+        .find(|(default, _, _)| *default)
+        .or_else(|| all.iter().find(|(_, active, _)| *active))?;
     let (yaw, _, _) = transform.compute_transform().rotation.to_euler(EulerRot::YXZ);
     Some(yaw)
 }

@@ -1105,12 +1105,28 @@ fn auto_insert_collider_for_shape(
 /// writing every entity. An entity carrying a `SceneEntityId` (assigned only by
 /// a save, so present only on something read from a file or restored from one)
 /// keeps exactly the physics it was saved with, which may be none.
+///
+/// Nothing gets one while scripts run. The default is an authoring
+/// convenience: a shape placed by hand should be something to stand on. A
+/// shape a script spawns in Simulate (a bolt, a maze wall, a flock member) is
+/// gameplay, and the game process, which has no editor, never gives it a
+/// collider; adding one here made Simulate collide with things Play does not.
 fn apply_default_shape_colliders(world: &mut World) {
     let pending = std::mem::take(&mut world.resource_mut::<PendingShapeColliders>().0);
+    let scripts_running = world
+        .get_resource::<renzora_project_api::play_mode::PlayModeState>()
+        .is_some_and(|pm| pm.is_scripts_running() || pm.is_paused());
+    if scripts_running {
+        return;
+    }
     for entity in pending {
         let Ok(e) = world.get_entity(entity) else {
             continue;
         };
+        if e.contains::<renzora_physics_api::physics::NoDefaultCollider>() {
+            world.entity_mut(entity).remove::<renzora_physics_api::physics::NoDefaultCollider>();
+            continue;
+        }
         if e.contains::<renzora_scene_api::SceneEntityId>()
             || e.contains::<CollisionShapeData>()
             || e.contains::<PhysicsBodyData>()
@@ -1170,5 +1186,30 @@ mod tests {
         assert!(app.world().get::<PhysicsBodyData>(bare).is_none(), "removed physics came back");
         assert!(app.world().get::<CollisionShapeData>(bare).is_none());
         assert!(app.world().get::<PhysicsBodyData>(child).is_none(), "a body was added under the parent's");
+    }
+
+    /// A shape spawned as decoration stays without physics, and the marker
+    /// does not outlive the decision.
+    #[test]
+    fn a_shape_marked_no_default_collider_stays_bare() {
+        use renzora_physics_api::physics::NoDefaultCollider;
+        let mut app = app();
+        let e = app.world_mut().spawn((MeshPrimitive("cube".into()), NoDefaultCollider)).id();
+        app.update();
+        assert!(app.world().get::<PhysicsBodyData>(e).is_none());
+        assert!(app.world().get::<CollisionShapeData>(e).is_none());
+        assert!(app.world().get::<NoDefaultCollider>(e).is_none());
+    }
+
+    /// What a script spawns in Simulate stays as the game would have it.
+    #[test]
+    fn a_shape_spawned_while_simulating_gets_no_physics() {
+        use renzora_project_api::play_mode::{PlayModeState, PlayState};
+        let mut app = app();
+        app.insert_resource(PlayModeState { state: PlayState::Simulating, ..Default::default() });
+        let e = app.world_mut().spawn(MeshPrimitive("cube".into())).id();
+        app.update();
+        assert!(app.world().get::<PhysicsBodyData>(e).is_none());
+        assert!(app.world().get::<CollisionShapeData>(e).is_none());
     }
 }

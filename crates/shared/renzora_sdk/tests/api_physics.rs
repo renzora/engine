@@ -7,7 +7,7 @@ use renzora::bevy;
 // Bodies and colliders.
 use renzora::physics::{
     CoefficientCombine, CollisionLayers, CollisionShapeData, CollisionShapeType, Physics2d, PhysicsBodyData,
-    PhysicsBodyType, RuntimeOnlyPhysics, DEFAULT_ROLLING_RESISTANCE,
+    PhysicsBodyType, RuntimeOnlyPhysics, NoDefaultCollider, DEFAULT_ROLLING_RESISTANCE,
 };
 // Reading what physics did.
 use renzora::physics::{BodyAsleep, BodyVelocity, CollisionEnded, CollisionStarted, Contact, PhysicsContacts};

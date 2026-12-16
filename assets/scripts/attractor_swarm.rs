@@ -6,8 +6,9 @@
 //! The motion is a function of elapsed time, so peers see the same swarm once
 //! it has settled; only the starting scatter is random.
 //!
-//! Setup: attach to a manager entity. `SWARM` sets the member count; members
-//! are spawned as `swarm_<n>`.
+//! Setup: attach to a manager entity; the swarm flies around it, as its
+//! children. `SWARM` sets the member count; members are spawned as
+//! `swarm_<n>`.
 
 use bevy::ecs::system::SystemState;
 use bevy::gizmos::config::GizmoConfigStore;
@@ -38,7 +39,10 @@ fn update(ctx: &mut ScriptCtx) {
             tr.translation = tr.translation.lerp(goal, k);
         }
     }
-    draw_line(ctx.world(), attractor, attractor + Vec3::Y * 0.5);
+    // The members are the manager's children, so their goal is local; the
+    // debug line is drawn in world space.
+    let origin = ctx.get::<GlobalTransform>().map_or(Vec3::ZERO, |t| t.translation());
+    draw_line(ctx.world(), origin + attractor, origin + attractor + Vec3::Y * 0.5);
 }
 
 fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
@@ -46,6 +50,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
         return;
     }
     let mut seed = ctx.entity().to_bits() ^ ((ctx.elapsed().to_bits() as u64) << 32);
+    let me = ctx.entity();
     let world = ctx.world();
     let members = (1..=SWARM)
         .map(|i| {
@@ -56,6 +61,7 @@ fn hooks(ctx: &mut ScriptCtx, hook: &ScriptHook) {
             world
                 .spawn((
                     Name::new(format!("swarm_{i}")),
+                    ChildOf(me),
                     Transform::from_xyz(x, y + 3.0, z).with_scale(Vec3::splat(MEMBER_SIZE)),
                     Visibility::default(),
                     MeshPrimitive("sphere".into()),

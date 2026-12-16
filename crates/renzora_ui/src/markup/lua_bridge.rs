@@ -14,6 +14,7 @@
 //! - `ui_hide    { name = "..." }`: `Visibility::Hidden` on the named entity.
 //! - `ui_show    { name = "..." }`: `Visibility::Inherited` on the named entity.
 //! - `ui_toggle  { name = "..." }`: hides it if showing, shows it if hidden.
+//! - `ui_set_text { name = "...", text = "..." }`: rewrites the named label.
 //! - `quit`: send `AppExit::Success`.
 //!
 //! The verbs were once `hui_*`, after a UI library that is gone. A script
@@ -199,6 +200,66 @@ fn toggled(visibility: Visibility) -> Visibility {
     if visibility == Visibility::Hidden { Visibility::Inherited } else { Visibility::Hidden }
 }
 
+/// `ui_set_text { name = "score", text = "Score: 12" }` rewrites a label.
+///
+/// The named entity's own text when it has some (a `<text>` element, an
+/// `<input>`, a `Text2d`), otherwise the first text below it, which is where a
+/// `<button>` keeps its label. Every entity of that name is updated, as the
+/// other verbs here do, so a HUD shown twice (split screen) stays in step.
+///
+/// Scripts sent this before anything answered it: a score, a prompt or a chat
+/// line ran without error and the label never changed.
+///
+/// Writes only when the text differs. A HUD script sends its label every
+/// frame, and an unconditional write would mark the text changed each time and
+/// re-lay it out for nothing.
+#[allow(clippy::type_complexity)]
+pub fn handle_ui_set_text(
+    trigger: On<ScriptAction>,
+    names: Query<(Entity, &Name)>,
+    children: Query<&Children>,
+    mut texts: ParamSet<(Query<&mut Text>, Query<&mut Text2d>)>,
+) {
+    let action = trigger.event();
+    if action.name != "ui_set_text" {
+        return;
+    }
+    let Some(ScriptActionValue::String(name)) = action.args.get("name") else {
+        warn!("ui_set_text: missing string arg `name`");
+        return;
+    };
+    let text = match action.args.get("text") {
+        Some(ScriptActionValue::String(s)) => s.clone(),
+        Some(ScriptActionValue::Float(v)) => v.to_string(),
+        Some(ScriptActionValue::Int(v)) => v.to_string(),
+        Some(ScriptActionValue::Bool(v)) => v.to_string(),
+        _ => String::new(),
+    };
+    for (entity, en) in &names {
+        if en.as_str() != name {
+            continue;
+        }
+        let has_text = |e: Entity, texts: &mut ParamSet<(Query<&mut Text>, Query<&mut Text2d>)>| {
+            texts.p0().contains(e) || texts.p1().contains(e)
+        };
+        let target = if has_text(entity, &mut texts) {
+            Some(entity)
+        } else {
+            children.iter_descendants(entity).find(|e| has_text(*e, &mut texts))
+        };
+        let Some(target) = target else { continue };
+        if let Ok(mut label) = texts.p0().get_mut(target) {
+            if label.0 != text {
+                label.0 = text.clone();
+            }
+        } else if let Ok(mut label) = texts.p1().get_mut(target) {
+            if label.0 != text {
+                label.0 = text.clone();
+            }
+        }
+    }
+}
+
 /// The new name for a retired `hui_*` verb, if `name` is one.
 fn renamed(name: &str) -> Option<&'static str> {
     match name {
@@ -242,6 +303,34 @@ mod tests {
         assert_eq!(toggled(Visibility::Hidden), Visibility::Inherited);
         assert_eq!(toggled(Visibility::Inherited), Visibility::Hidden);
         assert_eq!(toggled(Visibility::Visible), Visibility::Hidden);
+    }
+
+    /// A `<text>` is rewritten in place; a `<button>` has its label on a child.
+    #[test]
+    fn set_text_rewrites_a_label_or_the_text_below_it() {
+        use bevy::prelude::*;
+        use renzora_scripting_api::{ScriptAction, ScriptActionValue};
+
+        let mut app = App::new();
+        app.add_observer(super::handle_ui_set_text);
+        let label = app.world_mut().spawn((Name::new("score"), Text::new("0"))).id();
+        let button = app.world_mut().spawn(Name::new("play")).id();
+        let caption = app.world_mut().spawn((Text::new("Play"), ChildOf(button))).id();
+
+        let mut send = |name: &str, text: &str| {
+            let args = [
+                ("name".to_string(), ScriptActionValue::String(name.into())),
+                ("text".to_string(), ScriptActionValue::String(text.into())),
+            ]
+            .into_iter()
+            .collect();
+            app.world_mut().trigger(ScriptAction { name: "ui_set_text".into(), entity: label, target_entity: None, args });
+        };
+        send("score", "Score: 12");
+        send("play", "Resume");
+
+        assert_eq!(app.world().get::<Text>(label).unwrap().0, "Score: 12");
+        assert_eq!(app.world().get::<Text>(caption).unwrap().0, "Resume");
     }
 
     #[test]
