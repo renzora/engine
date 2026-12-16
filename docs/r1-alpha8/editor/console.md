@@ -2,7 +2,7 @@
 
 The Console shows the messages the editor and your game write as they run: what loaded, what was saved, warnings, errors, and anything your scripts log. When something does not work, look here first.
 
-It is a tab in the bottom panel (`Ctrl+Space` opens the panel), and in the Scripting workspace it sits under the Hierarchy.
+In the Scene workspace it is a tab under the viewport, and in the Scripting workspace it sits under the Hierarchy.
 
 ![The Console tab with the level pills and their counts along the top](/docs/r1-alpha8/images/console-panel.png)
 

@@ -64,7 +64,7 @@ A lamp, for example, could be: a Transform (where it stands), a mesh and Materia
 
 ## Assets
 
-An asset is a file your game uses: a 3D model, a texture, a sound, a material, a script, a scene. Assets live in your project folder, and the **Assets** tab in the bottom panel is a window onto that folder.
+An asset is a file your game uses: a 3D model, a texture, a sound, a material, a script, a scene. Assets live in your project folder, and the **Assets** panel is a window onto that folder.
 
 ![The Assets tab showing a project's folders and files](/docs/r1-alpha8/images/assets-panel.png)
 

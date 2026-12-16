@@ -1,6 +1,6 @@
 # Assets and Importing
 
-The **Assets** panel shows the files in your project: models, textures, sounds, materials, scripts and scenes. It is the first tab of the bottom panel. Press `Ctrl+Space` if the bottom panel is closed.
+The **Assets** panel shows the files in your project: models, textures, sounds, materials, scripts and scenes. In the Scene workspace it sits under the Hierarchy.
 
 ![The Assets tab: folder tree on the left, the grid on the right, the toolbar along the top](/docs/r1-alpha8/images/assets-panel.png)
 

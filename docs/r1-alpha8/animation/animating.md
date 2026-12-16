@@ -49,7 +49,7 @@ The Animation panel's **Create Animation** button does the same job: it writes a
 
 ## The Animation workspace
 
-Switch to the **Animation** workspace from the workspace tabs (see [Workspaces](/docs/r1-alpha8/editor/workspaces)). It has three panels, with the Timeline in the bottom panel as always:
+Switch to the **Animation** workspace from the workspace tabs (see [Workspaces](/docs/r1-alpha8/editor/workspaces)). It has three panels:
 
 - the **stage** in the middle,
 - **Animation Tools** on the left,
@@ -95,7 +95,7 @@ Ghosts only appear on the stage, follow your edits as you make them, and hide wh
 
 ## The Timeline
 
-The Timeline is a tab in the bottom panel. It shows the clip open on the selected entity: one row per track, a diamond per key, and the playhead.
+The Timeline is a tab under the viewport in the Scene workspace; add it anywhere else with a tab bar's **+**. It shows the clip open on the selected entity: one row per track, a diamond per key, and the playhead.
 
 ### The toolbar
 

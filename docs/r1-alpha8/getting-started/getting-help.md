@@ -10,7 +10,7 @@ You can also reach it from the editor through **Menu > Help > Discord**, and fro
 
 ## Check the Console
 
-Most problems leave a message. Open the **Console** tab in the bottom panel (`Ctrl+Space` if the bottom panel is hidden).
+Most problems leave a message. Open the **Console** tab under the viewport.
 
 ![The Console tab with its level pills along the top](/docs/r1-alpha8/images/console-panel.png)
 

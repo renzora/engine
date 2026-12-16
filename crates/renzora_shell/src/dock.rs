@@ -67,20 +67,16 @@ pub fn clamp_height(height: f32, avail: f32) -> f32 {
     height.clamp(BOTTOM_DOCK_MIN_HEIGHT, avail.max(BOTTOM_DOCK_MIN_HEIGHT))
 }
 
-/// The tabs the one global bottom panel ships with, in tab order.
+/// The default global bottom panel: empty.
 ///
-/// These are the panels that are useful in *every* workspace rather than in one
-/// of them — a browser for the project's files, the animation timeline, the log,
-/// the audio mixer and the shape library. None of them appear in a workspace
-/// tree any more (see [`scene_layout`]): the panel is global, so a second copy
-/// docked inside a workspace would be an independent instance of the same panel
-/// sitting a few pixels above the real one.
-pub const DEFAULT_BOTTOM_TABS: [&str; 5] =
-    ["assets", "timeline", "console", "mixer", "shape_library"];
-
-/// The default global bottom panel: one leaf tabbing [`DEFAULT_BOTTOM_TABS`].
+/// The panels it used to ship with (assets, timeline, console, mixer, shapes)
+/// are docked in the Scene workspace itself now (see [`scene_layout`]), and a
+/// copy here would be a second, independent instance of each a few pixels
+/// below the first. The panel stays for whatever the user wants in every
+/// workspace. `Empty` rather than a leaf with no tabs: ember renders an empty
+/// tree as its "Add Panel" button, but an empty leaf as a bare tab bar.
 pub fn default_bottom_tree() -> DockTree {
-    DockTree::tabs(&DEFAULT_BOTTOM_TABS)
+    DockTree::Empty
 }
 
 /// The global bottom panel a fresh install starts with — the state
@@ -730,48 +726,57 @@ fn layout_particles() -> DockTree {
     )
 }
 
-/// Scene workspace: the viewport | hierarchy over inspector. (The Scenes list
-/// that shared the hierarchy's column is the top bar's scene switcher now.)
+/// Scene workspace: (hierarchy over assets) | (viewport over a tool strip) |
+/// inspector. (The Scenes list that shared the hierarchy's column is the top
+/// bar's scene switcher now.)
 ///
-/// **One right-hand column, tree stacked over inspector.** You pick an entity
-/// and edit it directly below, and the viewport gets the whole left side,
-/// which every pixel of a second side column used to come out of. The cost is
-/// height: the tree is a tall list and shares the column with an inspector
-/// that grows with the selection. So the tree gets the smaller share, enough
-/// for a screenful of names, and the split stays draggable. Two side columns
-/// were tried before this; in use they left the viewport the narrowest it has
-/// been.
+/// **Three columns.** The tree and the project files share the left column,
+/// so dragging an asset into the scene or onto an entity is a short move;
+/// the inspector gets a full-height column of its own, because it grows with
+/// the selection and a stacked tree kept pushing its components off screen.
 ///
 /// `game` is tabbed with the viewport because Play shows the running game
 /// there (with Embed Game in Editor on), and finding it in the same place as
-/// the scene it runs is the point.
+/// the scene it runs is the point. `docs` sits after it so the manual opens at
+/// a readable width instead of squeezed into a side column.
 ///
-/// **No bottom strip, and no `assets`.** Both used to live here: assets as the
-/// lower half of the left column, and console/timeline/mixer/shape_library as a
-/// strip under the viewport. All five are [`DEFAULT_BOTTOM_TABS`] now — the one
-/// global bottom panel, shared by every workspace and owned by none of them.
-/// Leaving a copy in this tree would mean a fresh install opened two `assets`
-/// panels, each with its own independent state, one directly above the other;
-/// and it would put the global panel's contents inside a workspace, where
-/// "Reset Workspace" would be entitled to overwrite them.
+/// **UI Widgets behind the tree:** game UI is laid out in this workspace's
+/// viewport, and the widgets are what you drop into it.
+///
+/// **The strip under the viewport is the workspace's own.** Timeline, console,
+/// mixer, shapes, tilemap and sprite animation all act on what the viewport
+/// shows, so they sit directly under it and only as wide as it is. The global
+/// bottom panel starts empty (see [`default_bottom_tree`]) so a fresh install
+/// never opens a second copy of any of them.
 ///
 /// **The inspector is alone in its column.** `gamepad` and `history` used to be
-/// tabbed beside it. Neither is something you keep an eye on while editing — you
+/// tabbed beside it. Neither is something you keep an eye on while editing: you
 /// open the undo history when you want to step back through it, and the gamepad
-/// panel when you are wiring up input — so as defaults they only cost the
-/// inspector two tab widths and gave a fresh install two tabs it would never
-/// click. Both are still one click away in the panel menu.
+/// panel when you are wiring up input. Both are one click away in the panel menu.
 pub fn scene_layout() -> DockTree {
     DockTree::horizontal(
-        DockTree::tabs(&["viewport", "code_editor", "game"]),
         DockTree::vertical(
-            // UI Widgets behind the tree: game UI is laid out in this
-            // workspace's viewport, and the widgets are what you drop into it.
             DockTree::tabs(&["hierarchy", "ui_palette"]),
-            DockTree::leaf("inspector"),
-            0.35,
+            DockTree::leaf("assets"),
+            0.4,
         ),
-        0.7,
+        DockTree::horizontal(
+            DockTree::vertical(
+                DockTree::tabs(&["viewport", "code_editor", "game", "docs"]),
+                DockTree::tabs(&[
+                    "timeline",
+                    "console",
+                    "mixer",
+                    "shape_library",
+                    "tilemap",
+                    "sprite_anim",
+                ]),
+                0.7,
+            ),
+            DockTree::leaf("inspector"),
+            0.74,
+        ),
+        0.19,
     )
 }
 
@@ -891,15 +896,13 @@ mod tests {
     }
 
     /// The default global panel is what a fresh install gets and what
-    /// "Reset Global Docks" restores, so its tab set is worth pinning.
+    /// "Reset Global Docks" restores: empty, as a tree rather than a tabless
+    /// leaf, so it draws the "Add Panel" button.
     #[test]
-    fn the_default_bottom_dock_holds_every_default_tab() {
+    fn the_default_bottom_dock_is_empty() {
         let bottom = default_bottom_dock();
 
-        let mut ids = Vec::new();
-        bottom.tree.collect_panels(&mut ids);
-        let want: Vec<String> = DEFAULT_BOTTOM_TABS.iter().map(|t| t.to_string()).collect();
-        assert_eq!(ids, want);
+        assert!(bottom.tree.is_empty());
         // Left for the shell to wrap in its one default set — see
         // `default_bottom_dock` for why the name isn't spelled twice.
         assert!(bottom.sets.is_empty());
@@ -945,23 +948,31 @@ mod tests {
         assert_eq!(clamp_height(500.0, f32::INFINITY), 500.0);
     }
 
-    /// No default workspace may carry a panel the global bottom dock owns: a
-    /// fresh install would open two of it, and "Reset Workspace" would then be
-    /// resetting global state. `assets` is the one exception: Scripting docks
-    /// it under the hierarchy deliberately, because the project tree is what
-    /// someone browsing between script files reaches for most.
+    /// No default workspace may carry a panel the default global bottom dock
+    /// also holds: a fresh install would open two of it.
     #[test]
     fn no_default_workspace_duplicates_a_global_bottom_tab() {
+        let mut global = Vec::new();
+        default_bottom_tree().collect_panels(&mut global);
         for (name, tree) in workspace_layouts() {
-            for tab in DEFAULT_BOTTOM_TABS {
-                if tab == "assets" && name == "Scripting" {
-                    continue;
-                }
+            for tab in &global {
                 assert!(
                     !tree.contains_panel(tab),
                     "workspace {name} docks {tab}, which lives in the global bottom panel"
                 );
             }
+        }
+    }
+
+    /// The Scene workspace's shape: the panels a fresh install expects to see.
+    #[test]
+    fn the_scene_layout_docks_its_tool_strip() {
+        let tree = scene_layout();
+        for id in [
+            "hierarchy", "ui_palette", "assets", "viewport", "code_editor", "game", "docs",
+            "timeline", "console", "mixer", "shape_library", "tilemap", "sprite_anim", "inspector",
+        ] {
+            assert!(tree.contains_panel(id), "scene layout is missing {id}");
         }
     }
 

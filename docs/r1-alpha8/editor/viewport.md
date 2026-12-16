@@ -172,9 +172,9 @@ Each of these is one undo step.
 
 The shapes menu in the toolbar lists every built-in shape, grouped into Primitives, Blocks, Architecture, Stairs and ramps, Pipes and Props. Pick one and it appears at the centre of the scene. The menu stays open so you can add several.
 
-The **Shapes** tab in the bottom panel shows the same shapes as picture tiles. Click a tile to add it, or drag it into the viewport to place it exactly where you want.
+The **Shapes** tab under the viewport shows the same shapes as picture tiles. Click a tile to add it, or drag it into the viewport to place it exactly where you want.
 
-![The shape library in the bottom panel, with tiles grouped by category and the size slider in its toolbar](/docs/r1-alpha8/images/shapes-panel.png)
+![The shape library, with tiles grouped by category and the size slider in its toolbar](/docs/r1-alpha8/images/shapes-panel.png)
 
 New shapes arrive with a grid material, so you can judge their size before you have made any materials.
 

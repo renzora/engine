@@ -10,9 +10,11 @@ A quick walk around the editor so you know what you are looking at. Every area h
 |---|---|---|
 | Top bar | Across the top | The menu, saving, Settings, which scene you are editing, the workspaces, and **Play**. |
 | Viewport | Middle | Your scene, live. Click things to select them and drag to move them. |
-| Hierarchy | Top right | A list of everything in the scene. |
-| Inspector | Below the Hierarchy | The settings of whatever you have selected. |
-| Bottom panel | Along the bottom | Assets, Timeline, Console, Mixer and Shapes, shared by every workspace. |
+| Hierarchy | Top left | A list of everything in the scene. |
+| Assets | Below the Hierarchy | The files in your project. |
+| Tool tabs | Below the Viewport | Timeline, Console, Mixer, Shapes, Tilemap and Sprite Anim. |
+| Inspector | Right | The settings of whatever you have selected. |
+| Bottom panel | Along the bottom | Empty to begin with: a place for panels you want in every workspace. |
 | Status bar | The very bottom | Save state, language, theme, and live readouts such as frame rate and memory. |
 
 The editor window is an ordinary window: move it, resize it and maximize it the way you would any other.
@@ -76,7 +78,7 @@ Plugins can add more workspaces. You can also make your own: press **+** at the 
 
 ## The viewport
 
-The big view in the middle is your scene. In the Scene workspace it shares its spot with two other tabs: **Code Editor**, for your scripts, and **Game**, where your game appears when you press Play.
+The big view in the middle is your scene. In the Scene workspace it shares its spot with three other tabs: **Code Editor**, for your scripts, **Game**, where your game appears when you press Play, and **Docs**, this manual.
 
 ![A selected crate with the move gizmo on it](/docs/r1-alpha8/images/viewport-move-gizmo.jpg)
 
@@ -110,19 +112,24 @@ With nothing selected, the Inspector shows the scene itself: its name, how many 
 
 The **Add** button at the top of the Inspector attaches a new component, which gives the selected thing a new ability. See [The Inspector](/docs/r1-alpha8/editor/inspector).
 
-## The bottom panel
+## Assets and the tool tabs
 
-One panel along the bottom, shared by every workspace. `Ctrl+Space` shows or hides it.
+**Assets**, under the Hierarchy, holds the files in your project: models, textures, materials, scripts, scenes. Drag them into the viewport. See [Assets](/docs/r1-alpha8/editor/assets).
 
-![The bottom panel open on the Assets tab](/docs/r1-alpha8/images/assets-panel.png)
+Under the viewport is a row of tool tabs:
 
 | Tab | What it is |
 |---|---|
-| **Assets** | The files in your project: models, textures, materials, scripts, scenes. Drag them into the viewport. See [Assets](/docs/r1-alpha8/editor/assets). |
 | **Timeline** | For animation. See [Animating](/docs/r1-alpha8/animation/animating). |
 | **Console** | Messages from the editor and your game, including script errors. See [The Console](/docs/r1-alpha8/editor/console). |
 | **Mixer** | Sound volumes. See [Audio](/docs/r1-alpha8/world/audio). |
 | **Shapes** | Ready-made shapes: click one to add it, or drag it into the viewport. |
+| **Tilemap** | Painting 2D tile maps. |
+| **Sprite Anim** | Building 2D sprite animations. |
+
+## The bottom panel
+
+One panel along the bottom, shared by every workspace. It starts empty: drag any tab into it to have that panel in every workspace. `Ctrl+Space` shows or hides it.
 
 ## Panels everywhere
 

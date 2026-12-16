@@ -29,9 +29,9 @@ Names in Renzora are lowercase with underscores, like `ground` or `red_cube`. If
 
 ## 3. Add some shapes
 
-Open the **Shapes** tab in the bottom panel (press `Ctrl+Space` if the bottom panel is hidden). It is a library of ready-made shapes.
+Open the **Shapes** tab under the viewport. It is a library of ready-made shapes.
 
-![The shape library in the bottom panel](/docs/r1-alpha8/images/shapes-panel.png)
+![The shape library](/docs/r1-alpha8/images/shapes-panel.png)
 
 **Drag** a **Cube** from the library and drop it onto the ground in the viewport. It lands sitting on the surface where you let go. Do the same with a **Sphere** and a **Cylinder**, spread out a little.
 
@@ -84,7 +84,7 @@ Behaviour comes from **scripts**. A script is a small piece of Rust code attache
 2. A **Create Asset** window opens. Change the **Name** to `spin`. Leave the destination as the `scripts` folder, and leave **Attach to cube** ticked.
 3. Click **Create**.
 
-Renzora writes `scripts/spin.rs`, attaches it to the cube, and starts compiling it in the background. The first compile takes a little while; after that it takes about a second. The **Console** tab in the bottom panel shows a line saying the script compiled.
+Renzora writes `scripts/spin.rs`, attaches it to the cube, and starts compiling it in the background. The first compile takes a little while; after that it takes about a second. The **Console** tab under the viewport shows a line saying the script compiled.
 
 ![spin.rs in the Inspector's Scripts section](/docs/r1-alpha8/images/inspector-scripts.png)
 

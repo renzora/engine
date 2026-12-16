@@ -38,7 +38,7 @@ Press `Ctrl+P`, or click the magnifier, to search for anything by name. The pale
 
 | Workspace | What it is laid out for |
 |---|---|
-| Scene | Building levels and their game UI: Viewport, Code Editor and Game tabs in the middle, Hierarchy (with UI Widgets behind it) above Inspector on the right |
+| Scene | Building levels and their game UI: Hierarchy (with UI Widgets behind it) above Assets on the left; Viewport, Code Editor, Game and Docs tabs in the middle, with Timeline, Console, Mixer, Shapes, Tilemap and Sprite Anim tabbed underneath; Inspector on the right |
 | Scripting | Writing code: Hierarchy above Problems and Console, the Code Editor in the middle, a Viewport and a shader preview on the right (see [Code Editor](/docs/r1-alpha8/editor/code-editor)) |
 | Animation | Animating characters: animation tools, a stage, and an animation inspector (see [Animating](/docs/r1-alpha8/animation/animating)) |
 | Materials | Building materials: a preview, the material's settings and its node graph (see [Materials](/docs/r1-alpha8/world/materials)) |
@@ -84,9 +84,7 @@ A floating window is a full panel area of its own: you can stack and split tabs 
 
 ## The bottom panel
 
-The bottom panel is shared by every workspace, so your Assets and Console are always one keypress away. Its tabs are **Assets**, **Timeline**, **Console**, **Mixer** and **Shapes**.
-
-![The bottom panel open on Assets, with the Panels dropdown at its top right](/docs/r1-alpha8/images/assets-panel.png)
+The bottom panel is shared by every workspace: whatever you put in it is one keypress away wherever you are. It starts empty; drag a tab into it, or click **Add Panel**, to fill it.
 
 | What you do | What happens |
 |---|---|

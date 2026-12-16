@@ -1033,7 +1033,7 @@ pub(crate) fn reset_workspace_action(w: &mut World) {
 }
 
 /// Reset the global bottom panel: one set, named the default, holding
-/// [`dock::DEFAULT_BOTTOM_TABS`], at the default height, opened.
+/// [`dock::default_bottom_tree`] (empty), at the default height, opened.
 ///
 /// This is the counterpart to the two workspace resets above — the panel is
 /// global, so neither of them touches it and it needs a way back of its own.
