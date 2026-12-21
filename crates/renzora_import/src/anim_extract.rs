@@ -372,14 +372,14 @@ fn load_buffers(glb: &gltf::Gltf, blob: Option<&[u8]>) -> Result<HashMap<usize, 
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use gltf::animation::Interpolation;
 
     /// A tiny skinned GLB: `Armature > Hips > Spine` with `Hips` and `Spine` as
     /// joints, a `Face` mesh with two named morph targets, and one clip moving
-    /// the hips and stepping both shapes.
-    fn tiny_glb() -> Vec<u8> {
+    /// the hips and stepping both shapes. The pipeline's tests use it too.
+    pub(crate) fn tiny_glb() -> Vec<u8> {
         let floats: [f32; 21] = [
             0.0, 1.0, // times
             0.0, 1.0, 0.0, 0.0, 2.0, 0.0, // hips translations

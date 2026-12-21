@@ -97,6 +97,9 @@ pub fn convert_in_place(
     let result = match in_companion.unwrap_or_else(|| convert_to_glb(source, &settings)) {
         Ok(r) => r,
         Err(e) => {
+            if extract_animations_beside(source, None, model_dir, &settings) > 0 {
+                info!("[import] {:?} has no model to convert; its animations were extracted", source);
+            }
             warn!(
                 "[import] convert failed for {:?}: {}; falling back to plain copy",
                 source, e
@@ -111,7 +114,19 @@ pub fn convert_in_place(
         }
     };
 
-    let (bytes, extension) = crate::model_file(&result.glb_bytes);
+    // Clips out first, then the GLB compacted, as the import window does: the
+    // runtime plays the `.anim` files, so the keyframes left embedded (and the
+    // bytes of textures written out above) are dead weight in the model file.
+    let clips = extract_animations_beside(source, Some(&result.glb_bytes), model_dir, &settings);
+    let glb = match crate::compact_glb(&result.glb_bytes, settings.extract_animations && clips > 0) {
+        Ok(compacted) => compacted,
+        Err(e) => {
+            warn!("[import] GLB compaction failed for {:?}: {e}", source);
+            result.glb_bytes.clone()
+        }
+    };
+
+    let (bytes, extension) = crate::model_file(&glb);
     let dest = dest.with_extension(extension);
     if let Err(e) = std::fs::write(&dest, &bytes) {
         error!("[import] write model to {:?}: {}", dest, e);
@@ -133,6 +148,58 @@ pub fn convert_in_place(
     }
 
     Some(ConvertedInPlace { written: dest, model_dir: model_dir.to_path_buf(), materials: result.extracted_materials })
+}
+
+/// Write `source`'s animations as `.anim` clips in `<model_dir>/animations/`,
+/// with the rest pose they were keyed on beside them as `<stem>.skel`, which is
+/// where clip discovery looks when the model is placed in a scene. Returns how
+/// many clips were written.
+///
+/// The import window has always done this; the in-place path did not, so a
+/// model copied into the project and imported where it stood (a marketplace
+/// install, `import_model` on a project file) arrived with its mesh and no
+/// clips, and spawned with no Animator.
+///
+/// `glb` is the converted model, or `None` when conversion failed: an
+/// animation-only FBX or BVH has no mesh to convert but still carries clips.
+/// glTF keeps its keyframes in the converted GLB; the FBX and USD converters
+/// emit geometry only, so theirs are sampled from the source, as the window
+/// does.
+fn extract_animations_beside(
+    source: &Path,
+    glb: Option<&[u8]>,
+    model_dir: &Path,
+    settings: &crate::ImportSettings,
+) -> usize {
+    if !settings.extract_animations {
+        return 0;
+    }
+    let anim_dir = model_dir.join("animations");
+    let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    let result = match (ext.as_str(), glb) {
+        ("fbx", _) => crate::extract_animations_from_fbx(source, &anim_dir, settings),
+        ("usd" | "usda" | "usdc" | "usdz", _) => crate::extract_animations_from_usd(source, &anim_dir),
+        ("bvh", _) => crate::extract_animations_from_bvh(source, &anim_dir),
+        (_, Some(glb)) => crate::extract_animations_from_glb(glb, &anim_dir),
+        (_, None) => return 0,
+    };
+    let extracted = match result {
+        Ok(r) => r,
+        Err(e) => {
+            warn!("[import] could not extract the animations of {}: {e}", source.display());
+            return 0;
+        }
+    };
+    for w in &extracted.warnings {
+        warn!("[import] {}: {w}", source.display());
+    }
+    if let (Some(glb), false) = (glb, extracted.written_files.is_empty()) {
+        let stem = source.file_stem().and_then(|s| s.to_str()).unwrap_or("model");
+        if let Err(e) = crate::write_rest_skeleton(glb, &anim_dir, stem, &extracted.written_files) {
+            warn!("[import] rest skeleton for {}: {e}", source.display());
+        }
+    }
+    extracted.written_files.len()
 }
 
 /// The half of [`run_import_pipeline`] that needs the `World`: one
@@ -298,5 +365,29 @@ fn collect_models(path: &Path, out: &mut Vec<std::path::PathBuf>) {
     };
     for entry in entries.flatten() {
         collect_models(&entry.path(), out);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A model imported where it stands gets its clips beside it, where clip
+    /// discovery looks, exactly as one imported through the window does.
+    #[test]
+    fn in_place_import_writes_clips_beside_the_model() {
+        let dir = std::env::temp_dir().join(format!("renzora_in_place_anim_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("Hero.glb");
+        std::fs::write(&source, crate::anim_extract::tests::tiny_glb()).unwrap();
+
+        let done = convert_in_place(&source, &source, &dir, None).expect("the model converts");
+
+        let anim_dir = dir.join("animations");
+        assert!(anim_dir.join("talk.anim").is_file(), "the clip is extracted");
+        assert!(anim_dir.join("Hero.skel").is_file(), "its rest pose is written beside it");
+        assert!(done.written.is_file(), "the model itself is still written");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

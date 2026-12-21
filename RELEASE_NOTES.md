@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-21 11:44
+- fix(import): a model imported inside the project, or installed from the marketplace, keeps its animations as `.anim` clips
+
 ## 2026-12-21 11:32
 - fix(animation): imported characters animate again; their `.anim` clips had stopped loading
 
