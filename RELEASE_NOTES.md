@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-21 21:25
+- fix(companion): a Rust script build no longer waits for a free worker behind thumbnail renders
+
 ## 2026-12-21 11:44
 - fix(import): a model imported inside the project, or installed from the marketplace, keeps its animations as `.anim` clips
 

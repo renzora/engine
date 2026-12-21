@@ -1,8 +1,9 @@
 //! The job queue: what the editor hands over, run on worker threads.
 //!
 //! Jobs wait in a queue ordered by priority and run on worker threads, at
-//! most [`WORKERS`] at once. Each reports progress, can be cancelled, and ends
-//! with exactly one `Done`, which the server forwards to the editor.
+//! most [`WORKERS`] at once, beside at most [`RENDER_SLOTS`] handed to the
+//! render worker. Each reports progress, can be cancelled, and ends with
+//! exactly one `Done`, which the server forwards to the editor.
 //!
 //! Ported from the engine companion's `app::jobs`, without the `Resource` and
 //! the systems: the server thread owns the queue and calls [`JobQueue::start`]
@@ -21,6 +22,13 @@ use crate::server::Event;
 /// Jobs running at once. Most are disk- or CPU-bound and the editor is busy on
 /// the same machine, so a few is plenty.
 pub(crate) const WORKERS: usize = 3;
+
+/// Rendering jobs handed to the render worker at once. They are counted apart
+/// from [`WORKERS`] because they use no thread here: they shared the one count
+/// once, and a backlog of thumbnails (or a render worker still starting, up to
+/// its 90 s timeout) held every slot, so a saved Rust script sat behind them
+/// as "waits for a free worker" though it outranked them all.
+pub(crate) const RENDER_SLOTS: usize = 3;
 
 /// Finished jobs the window keeps listing.
 const HISTORY: usize = 200;
@@ -80,6 +88,9 @@ pub(crate) struct Entry {
     pub started_at: Option<Instant>,
     /// Started by hand while it would otherwise wait for a recording.
     pub forced: bool,
+    /// Goes to the render worker, so it takes a [`RENDER_SLOTS`] slot rather
+    /// than a [`WORKERS`] one.
+    pub renders: bool,
 }
 
 /// A job that ended.
@@ -112,6 +123,7 @@ impl JobQueue {
             note: String::new(),
             started_at: None,
             forced: false,
+            renders: job.uses_gpu(),
         };
         // Highest priority first; equal priorities keep their order.
         let at = self
@@ -171,13 +183,17 @@ impl JobQueue {
         self.running.is_empty() && self.pending.is_empty()
     }
 
-    /// Start as many waiting jobs as there are free workers. A worker reports
-    /// through `events`, which is how its progress and result reach
-    /// [`Self::report`].
+    /// Start as many waiting jobs as there are free slots, each in its own
+    /// pool (see [`RENDER_SLOTS`]). A worker reports through `events`, which
+    /// is how its progress and result reach [`Self::report`].
     pub fn start(&mut self, editor: &EditorState, recording: bool, events: &Sender<Event>) {
-        while self.running.len() < WORKERS {
-            let Some(at) = self.pending.iter().position(|(entry, job)| held(entry, job, editor, recording).is_none())
-            else {
+        loop {
+            let rendering = self.running.values().filter(|(e, _)| e.renders).count();
+            let threads = self.running.len() - rendering;
+            let Some(at) = self.pending.iter().position(|(entry, job)| {
+                let free = if entry.renders { rendering < RENDER_SLOTS } else { threads < WORKERS };
+                free && held(entry, job, editor, recording).is_none()
+            }) else {
                 break;
             };
             let Some((mut entry, job)) = self.pending.remove(at) else { break };
@@ -267,7 +283,16 @@ mod tests {
     }
 
     fn entry() -> Entry {
-        Entry { id: 0, label: "", target: String::new(), fraction: None, note: String::new(), started_at: None, forced: false }
+        Entry {
+            id: 0,
+            label: "",
+            target: String::new(),
+            fraction: None,
+            note: String::new(),
+            started_at: None,
+            forced: false,
+            renders: false,
+        }
     }
 
     #[test]
@@ -348,5 +373,24 @@ mod tests {
         assert_eq!(handed, [4]);
         queue.report(Report::Done { id: 4, result: Ok("x.png".into()) });
         assert!(queue.idle());
+    }
+
+    /// Thumbnails filling the render worker's slots leave the threads free,
+    /// so a saved script starts at once instead of waiting behind them.
+    #[test]
+    fn thumbnails_do_not_hold_the_worker_threads() {
+        let (events, _rx) = std::sync::mpsc::channel();
+        let mut queue = JobQueue::default();
+        for id in 0..(RENDER_SLOTS as JobId + 2) {
+            queue.submit(id, run("model_thumbnail"));
+        }
+        queue.start(&EditorState::default(), false, &events);
+        assert_eq!(queue.running.len(), RENDER_SLOTS);
+        assert_eq!(queue.waiting().count(), 2);
+
+        queue.submit(100, echo("script"));
+        queue.start(&EditorState::default(), false, &events);
+        assert!(queue.running.contains_key(&100));
+        assert_eq!(queue.waiting().count(), 2, "the extra thumbnails still wait for a render slot");
     }
 }
