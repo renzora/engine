@@ -41,7 +41,7 @@ renzora_solari = { path = "../renzora_solari" }
 renzora_solari_api = { path = "../api/renzora_solari_api" }
 # Which of those can run here: CI's GPU job has a software Vulkan with no ray
 # tracing, so the Solari tests ask the adapter before they build an app.
-wgpu = { version = "30", default-features = false }
+wgpu = { version = "31", default-features = false }
 # A headless app whose shader libraries the terrain shader test compiles
 # against, and the validator it compiles with (`editor`).
 renzora_test_harness = { path = "../renzora_test_harness" }

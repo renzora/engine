@@ -17,11 +17,10 @@ pub fn parse(source: &str) -> Result<Module, ParseError> {
 /// so no call site decides them alone — four of them once did, identically.
 ///
 /// The error comes boxed: naga's `WithSpan` carries the whole codespan, and an
-/// Err that fat costs every caller a `result_large_err` warning.
+/// Err that fat costs every caller a `result_large_err` warning. naga 31 boxes
+/// it itself.
 pub fn validate(module: &Module) -> Result<ModuleInfo, Box<WithSpan<ValidationError>>> {
-    Validator::new(ValidationFlags::all(), Capabilities::all())
-        .validate(module)
-        .map_err(Box::new)
+    Validator::new(ValidationFlags::all(), Capabilities::all()).validate(module)
 }
 
 /// [`parse`] + [`validate`], with the compiler's own rendering against

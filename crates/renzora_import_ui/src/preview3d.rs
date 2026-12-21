@@ -1079,7 +1079,6 @@ fn isolate_selection(
     mesh_q: Query<(), With<Mesh3d>>,
     handles: Query<&Mesh3d>,
     gltfs: Res<Assets<Gltf>>,
-    gltf_meshes: Res<Assets<bevy::gltf::GltfMesh>>,
     mut visibility: Query<&mut Visibility>,
     mut last: Local<Option<Option<crate::window::TreeItem>>>,
 ) {
@@ -1153,7 +1152,6 @@ fn isolate_selection(
             .as_ref()
             .and_then(|h| gltfs.get(h))
             .and_then(|g| g.meshes.get(mi))
-            .and_then(|h| gltf_meshes.get(h))
             .map(|m| m.primitives.iter().map(|p| p.mesh.id()).collect())
             .unwrap_or_default();
         if !ids.is_empty() {

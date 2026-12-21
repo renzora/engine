@@ -22,7 +22,7 @@ use bevy_render::{
 };
 use bevy_utils::{default, once};
 use tracing::{info_span, warn};
-use wgpu::{BufferTransition, BufferUses};
+use wgpu::{AccelerationStructureInstanceFlags, BufferTransition, BufferUses};
 
 /// Compute pipeline that writes per-slot transforms and BLAS addresses into TLAS descriptors.
 #[derive(Resource)]
@@ -527,7 +527,14 @@ fn build_tlas_through_wgpu_core(
                 continue;
             };
             // RENZORA PATCH: the slot's ray mask, opaque or see-through.
-            tlas[slot as usize] = Some(TlasInstance::new(blas, transform, slot, mask));
+            tlas[slot as usize] = Some(TlasInstance::new(
+                blas,
+                transform,
+                slot,
+                mask,
+                0,
+                AccelerationStructureInstanceFlags::empty(),
+            ));
         }
     }
 

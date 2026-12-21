@@ -31,7 +31,7 @@ use std::path::{Path, PathBuf};
 
 /// The DLSS SDK release the engine is built against. Must match `REQUIRED` in
 /// `xtask/src/dlss.rs`, which checks the SDK a build compiles with.
-pub const RELEASE: &str = "310.9.1";
+pub const RELEASE: &str = "310.9.16";
 
 /// One library the DLSS build loads at run time.
 #[derive(Clone, Copy, Debug)]
@@ -62,25 +62,25 @@ pub fn libraries() -> &'static [Library] {
         &[
             Library {
                 name: "nvngx_dlss.dll",
-                sha256: "3975567b8943c53acce397f2b72380092f84f162d00b0d2c7d08a1025c563983",
+                sha256: "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e",
                 size: 58_956_912,
             },
             Library {
                 name: "nvngx_dlssd.dll",
-                sha256: "4bc7ea5fcb2f32cf86bc2cb072e8d2860914a0be511cbdcb2fc206c1d9d83b80",
+                sha256: "b49435ae346f227feafe7bbe937d88277ea0ee7323975ec06488f377fdb46cee",
                 size: 48_343_664,
             },
         ]
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         &[
             Library {
-                name: "libnvidia-ngx-dlss.so.310.9.1",
-                sha256: "7561f16cab74e2b7ccf791bf44bb9cc43abb44bcf78f33c5663520ad4e857e02",
+                name: "libnvidia-ngx-dlss.so.310.9.16",
+                sha256: "30982c937afed85c96b8d313323de9a650a2eec6de1bb0f714b21750f4ce98f6",
                 size: 59_481_944,
             },
             Library {
-                name: "libnvidia-ngx-dlssd.so.310.9.1",
-                sha256: "15043b4129a420b09dcd45a0294cb15f135da23054602827f68095f8080b05b0",
+                name: "libnvidia-ngx-dlssd.so.310.9.16",
+                sha256: "a5d59de18841f15779039dda567a15dd723ba737915f489271fdb5f109fbfb96",
                 size: 48_238_232,
             },
         ]

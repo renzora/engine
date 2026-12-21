@@ -53,7 +53,7 @@ renzora_test_harness = { path = "../renzora_test_harness" }
 # gpu/tests.rs validates every generated compute shader and measures the
 # WGSL structs' layout against the Rust sizes, with the naga the contract
 # crate already links (`renzora::wgsl`).
-naga = { version = "30", features = ["wgsl-in"] }
+naga = { version = "31", features = ["wgsl-in"] }
 # tests/legacy.rs loads an old scene line through the real scene parser, which
 # is what resolves the retired `renzora_hanabi::data::HanabiEffect` path to the
 # migration component by its short name.

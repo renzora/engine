@@ -1160,7 +1160,7 @@ fn material_memory_rows(world: &World) -> Vec<renzora_diagnostics_api::load_time
         return Vec::new();
     };
     let graph_mats = world.get_resource::<Assets<GraphMaterial>>();
-    let gltf_mats = world.get_resource::<Assets<bevy::gltf::GltfMaterial>>();
+    let gltf_mats = world.get_resource::<Assets<bevy::gltf::Gltf>>();
     let cache_counts = world.get_resource::<renzora_diagnostics_api::diagnostics::MaterialCacheCounts>();
     let mut rows = vec![unreferenced_file_images(images, asset_server, std_mats, graph_mats, gltf_mats)];
     let used_std: std::collections::HashSet<AssetId<StandardMaterial>> = world
@@ -1243,7 +1243,7 @@ fn unreferenced_file_images(
     asset_server: &AssetServer,
     std_mats: &Assets<StandardMaterial>,
     graph_mats: Option<&Assets<GraphMaterial>>,
-    gltf_mats: Option<&Assets<bevy::gltf::GltfMaterial>>,
+    gltfs: Option<&Assets<bevy::gltf::Gltf>>,
 ) -> renzora_diagnostics_api::load_timeline::AssetMemoryRow {
     let mut slots: Vec<Handle<Image>> = Vec::new();
     for (_, mat) in std_mats.iter() {
@@ -1254,8 +1254,9 @@ fn unreferenced_file_images(
         slots.extend(mat.extension.d2_slots().into_iter().flatten().cloned());
     }
     // A glTF's own materials hold its textures for as long as the glTF is
-    // loaded, whether or not anything was built from them.
-    for (_, mat) in gltf_mats.into_iter().flat_map(|m| m.iter()) {
+    // loaded, whether or not anything was built from them. They live inside
+    // the `Gltf` asset, not as assets of their own.
+    for mat in gltfs.into_iter().flat_map(|g| g.iter()).flat_map(|(_, gltf)| &gltf.materials) {
         slots.extend(
             [
                 &mat.base_color_texture,

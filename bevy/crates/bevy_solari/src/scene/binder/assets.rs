@@ -47,12 +47,16 @@ pub struct GpuMaterial {
     uv_transform: Mat2,
     alpha: f32,
     alpha_cutoff: f32,
+    normal_map_scale: f32,
     /// RENZORA PATCH: how a see-through surface blends ([`BLEND_NONE`] for an
     /// opaque one), and its clear coat's strength. Read by the see-through pass
-    /// (`realtime/transparent.wesl`). They fill what was padding, so the layout
-    /// is unchanged.
+    /// (`realtime/transparent.wesl`). Upstream's `normal_map_scale` took one of
+    /// the two padding words these used to fill, so `clearcoat` opens a new
+    /// 16-byte row (the struct is 112 bytes, not 96); must match
+    /// `scene/bindings.wesl`.
     blend: u32,
     clearcoat: f32,
+    _padding: [f32; 3],
 }
 
 impl_atomic_pod!(GpuMaterial, GpuMaterialBlob);
@@ -299,8 +303,10 @@ impl AssetState {
                 uv_transform: material.uv_transform.matrix2,
                 alpha: base_color.alpha,
                 alpha_cutoff,
+                normal_map_scale: material.normal_map_scale,
                 blend: if blend == BLEND_NONE { blend } else { blend | culled_faces },
                 clearcoat: material.clearcoat.clamp(0.0, 1.0),
+                _padding: [0.0; 3],
             },
         );
 

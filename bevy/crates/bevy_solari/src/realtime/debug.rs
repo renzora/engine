@@ -308,6 +308,7 @@ fn texture(render_device: &RenderDevice, label: &'static str, size: UVec2, forma
         format,
         usage: TextureUsages::TEXTURE_BINDING | TextureUsages::STORAGE_BINDING,
         view_formats: &[],
+        texture_binding_view_dimension: None,
     });
     let default_view = texture.create_view(&TextureViewDescriptor::default());
     CachedTexture {

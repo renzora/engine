@@ -9,7 +9,7 @@ NVIDIA DLSS appears in the engine in two roles:
   in `renzora_antialiasing`). See [Camera](/docs/r1-alpha8/rendering/camera).
 
 Both come from Bevy's `bevy::anti_alias::dlss` (`Dlss<DlssRayReconstructionFeature>`,
-`Dlss<DlssSuperResolutionFeature>`), which wraps the vendored `dlss_wgpu`. DLSS
+`Dlss<DlssSuperResolutionFeature>`), which wraps `dlss_wgpu` 7 from crates.io. DLSS
 is NVIDIA's proprietary SDK, so it is compiled in only where the SDK is
 installed, and every path falls back cleanly where it is missing: Solari to its
 built-in denoiser, anti-aliasing to a warning on the dropdown entry.
@@ -62,7 +62,7 @@ Every `cargo renzora` build calls `xtask/src/dlss.rs::detect()` and adds
 - the host is not x86_64 Windows or Linux (the only platforms NVIDIA ships DLSS for);
 - `DLSS_SDK` is unset, not absolute, or has no `include/`;
 - `lib/<Windows_x86_64|Linux_x86_64>` (and `x64/` under it on Windows) is missing;
-- the SDK is not release **310.9.1** (`REQUIRED`). On Windows the version is
+- the SDK is not release **310.9.16** (`REQUIRED`). On Windows the version is
   read from `nvngx_dlss.dll`'s `VS_FIXEDFILEINFO`; on Linux the versioned
   library file name is the check. A different release compiles bindings that
   do not match its libraries, so it is refused rather than trusted;
@@ -73,7 +73,7 @@ Clang is not checked by xtask; a missing clang fails in `dlss_wgpu`'s build
 script.
 
 ```powershell
-$env:DLSS_SDK = "C:\sdk\DLSS"   # a clone of github.com/NVIDIA/DLSS at v310.9.1
+$env:DLSS_SDK = "C:\sdk\DLSS"   # a clone of github.com/NVIDIA/DLSS at v310.9.16
 cargo renzora dist
 ```
 
@@ -89,7 +89,7 @@ the SDK's `LICENSE.txt` (as `DLSS_LICENSE.txt`) into `dist/<platform>/`:
 | Platform | Files |
 |---|---|
 | Windows x64 | `nvngx_dlss.dll`, `nvngx_dlssd.dll`, `DLSS_LICENSE.txt` |
-| Linux x64 | `libnvidia-ngx-dlss.so.310.9.1`, `libnvidia-ngx-dlssd.so.310.9.1`, `DLSS_LICENSE.txt` |
+| Linux x64 | `libnvidia-ngx-dlss.so.310.9.16`, `libnvidia-ngx-dlssd.so.310.9.16`, `DLSS_LICENSE.txt` |
 
 The first is Super Resolution, the second Ray Reconstruction. A missing one is a
 warning, not an error: the engine falls back at run time. `RENZORA_DLSS_LIBS=0`
@@ -112,7 +112,7 @@ without DLSS. The downloads therefore carry DLSS code but not NVIDIA's roughly
 `dlss_wgpu` looks for the libraries beside the executable and under
 `$DLSS_SDK/lib/<platform>/rel`, nowhere else. Beside the executable is not
 always writable (a Linux AppImage is a read-only mount), so the editor installs
-into `~/.renzora/dlss/310.9.1/lib/<platform>/rel`, laid out like the SDK, and
+into `~/.renzora/dlss/310.9.16/lib/<platform>/rel`, laid out like the SDK, and
 `main` calls `dlss_runtime::point_env_at_install()` before any thread starts,
 setting `DLSS_SDK` to that root when the install is complete and nothing has set
 the variable already. A developer with the real SDK keeps theirs.
@@ -121,7 +121,7 @@ The Solari inspector shows an **Install DLSS** button only when
 `install_offered` holds: `DlssSupport::compiled`, Ray Reconstruction not
 available, an NVIDIA adapter (PCI vendor `0x10DE`), and the libraries not found
 beside the executable, in the install, or under `DLSS_SDK`. The download runs on
-a thread from `raw.githubusercontent.com/NVIDIA/DLSS/v310.9.1/...`, each library
+a thread from `raw.githubusercontent.com/NVIDIA/DLSS/v310.9.16/...`, each library
 is written to a `.partial` file, checked against the SHA-256 compiled into
 `dlss_runtime::libraries()`, and deleted rather than kept if it does not match.
 NVIDIA's licence is saved beside them. Progress shows in a read-only **DLSS**

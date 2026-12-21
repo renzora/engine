@@ -154,6 +154,7 @@ impl AssetLoader for RmipAssetLoader {
                     format,
                     usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
                 sampler: ImageSampler::Default,
                 texture_view_descriptor: None,
@@ -183,6 +184,7 @@ impl AssetLoader for RmipAssetLoader {
                 format,
                 usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
             // `ImageSampler::Default` lets the global ImagePlugin sampler
             // (linear + anisotropic, configured at app build) apply on
@@ -267,6 +269,7 @@ pub fn preview_image(path: &std::path::Path, max: u32) -> Result<Image, RmipLoad
             format: wgpu_format(rmip_format),
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
         sampler: ImageSampler::Default,
         texture_view_descriptor: None,

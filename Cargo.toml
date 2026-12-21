@@ -44,7 +44,6 @@ members = [
 exclude = [
     "bevy",
     "vendor/bevy_oxr",
-    "vendor/dlss_wgpu",
     "vendor/vleue_navigator",
 ]
 # Physics is Renzora Physics (`crates/renzora_physics`, module `engine`), the engine's
@@ -743,10 +742,3 @@ strip = "symbols"
 
 [lints]
 workspace = true
-
-# dlss_wgpu (Bevy's DLSS, behind the `dlss` feature) without Direct3D helpers
-# off Windows: 6.0.0 left four undefined NGX D3D symbols in the Linux
-# `libbevy_dylib.so`, which stopped every Linux download built with DLSS from
-# starting. See the note at the top of `vendor/dlss_wgpu/Cargo.toml`.
-[patch.crates-io]
-dlss_wgpu = { path = "vendor/dlss_wgpu" }

@@ -301,6 +301,9 @@ fn init_pipelines(
             format: HDR_FORMAT,
             usage: TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            // Bound as a cube below. Left to inference, six layers read as a
+            // 2D array, which a GL backend then refuses to bind as a cube.
+            texture_binding_view_dimension: Some(TextureViewDimension::Cube),
         })
         .create_view(&TextureViewDescriptor {
             dimension: Some(TextureViewDimension::Cube),
@@ -355,6 +358,7 @@ impl History {
             format: HDR_FORMAT,
             usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         });
         let mips = (0..mip_count)
             .map(|mip| {
@@ -430,6 +434,7 @@ fn prepare(
                     format,
                     usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
             )
         };

@@ -21,7 +21,7 @@ renzora_render_api = { path = "../api/renzora_render_api", features = ["postproc
 # Reads an effect's settings struct (field types and byte offsets) and checks its
 # bindings before wgpu sees them. The version wgpu itself uses, so the layout it
 # reports is the one the GPU gets.
-naga = { version = "30", features = ["wgsl-in"] }
+naga = { version = "31", features = ["wgsl-in"] }
 
 [dev-dependencies]
 renzora_test_harness = { path = "../renzora_test_harness" }

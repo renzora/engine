@@ -240,11 +240,13 @@ surfaces are lit from the coarser world cache, which this pass only reads.
 ## Quality
 
 `solari_lighting_for` maps `SolariQuality` onto `SolariLighting` (Bevy's own
-defaults are `primary_di_samples: 8`, `secondary_di_samples: 4`,
-`max_bounces: 3`, `world_cache_direct_light_sample_count: 32`,
-`world_cache_max_cell_updates_per_frame: 40000`, with `restir: false`):
+defaults are `primary_local_light_samples: 8`, `secondary_local_light_samples: 4`,
+`max_bounces: 3`, `world_cache_local_light_sample_count: 32`,
+`world_cache_max_cell_updates_per_frame: 40000`, with `restir: false`). The
+sample counts are for local lights (point, spot, rect and emissive meshes);
+each directional light gets one sample of its own on top:
 
-| Preset | ReSTIR | Bounces | DI samples (primary / secondary) | World cache light samples | Cell updates per frame |
+| Preset | ReSTIR | Bounces | Local light samples (primary / secondary) | World cache light samples | Cell updates per frame |
 |---|---|---|---|---|---|
 | Low | off | 1 | 2 / 1 | 8 | 10,000 |
 | Medium | on | 2 | 4 / 2 | 16 | 20,000 |

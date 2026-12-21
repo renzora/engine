@@ -97,6 +97,7 @@ fn chain_image(size: UVec2, levels: u32) -> Image {
             format: FORMAT,
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::RENDER_ATTACHMENT | TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
         asset_usage: bevy::asset::RenderAssetUsages::RENDER_WORLD,
         ..default()

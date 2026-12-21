@@ -189,6 +189,7 @@ pub fn to_image(raster: Raster, srgb: bool, image_settings: &ImageLoaderSettings
             format,
             usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
             view_formats: &[],
+            texture_binding_view_dimension: None,
         },
         sampler: image_settings.sampler.clone(),
         texture_view_descriptor: None,

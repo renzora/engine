@@ -151,7 +151,7 @@ struct GpuMemory {
     allocations: usize,
     /// The labels holding the most memory, summed per label, largest first.
     largest: Vec<(String, u64)>,
-    /// Live GPU objects by kind, from wgpu's resource registry.
+    /// Live GPU objects by kind, from the device's internal counters.
     objects: Vec<(&'static str, usize)>,
 }
 
@@ -195,16 +195,12 @@ fn summarise<'a>(allocated: u64, reserved: u64, allocations: impl Iterator<Item 
 /// it is part of. Off it, a frame pays only the allocator's lock while the
 /// list is copied, once a second, and only while recording.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn watch_gpu_memory(
-    device: bevy::prelude::Res<bevy::render::renderer::RenderDevice>,
-    instance: Option<bevy::prelude::Res<bevy::render::renderer::RenderInstance>>,
-) {
+pub(crate) fn watch_gpu_memory(device: bevy::prelude::Res<bevy::render::renderer::RenderDevice>) {
     use bevy::ecs::change_detection::DetectChanges;
     if !device.is_changed() {
         return;
     }
     let device = device.wgpu_device().clone();
-    let instance = instance.map(|i| (**i).clone());
     let report: Report = Box::new(move || {
         device.generate_allocator_report().map(|r| {
             let mut gpu = summarise(
@@ -216,17 +212,23 @@ pub(crate) fn watch_gpu_memory(
             // submit's resource tracker to the device's whole range of
             // texture and buffer indices, not to what the pass uses: each
             // live texture and buffer costs every pass a little CPU on the
-            // render thread, and the editor holds thousands.
-            if let Some(hub) = instance.as_ref().and_then(|i| i.generate_report()).map(|r| r.hub) {
-                gpu.objects = vec![
-                    ("textures", hub.textures.num_kept_from_user),
-                    ("texture views", hub.texture_views.num_kept_from_user),
-                    ("buffers", hub.buffers.num_kept_from_user),
-                    ("bind groups", hub.bind_groups.num_kept_from_user),
-                    ("samplers", hub.samplers.num_kept_from_user),
-                    ("render pipelines", hub.render_pipelines.num_kept_from_user),
-                ];
-            }
+            // render thread, and the editor holds thousands. wgpu 31 dropped
+            // the instance's registry report; the device's counters (its
+            // `counters` feature, turned on in this crate's manifest) count
+            // the same objects as the backend holds them.
+            let hal: wgpu::InternalCounters = device.get_internal_counters();
+            let hal = hal.hal;
+            gpu.objects = [
+                ("textures", hal.textures.read()),
+                ("texture views", hal.texture_views.read()),
+                ("buffers", hal.buffers.read()),
+                ("bind groups", hal.bind_groups.read()),
+                ("samplers", hal.samplers.read()),
+                ("render pipelines", hal.render_pipelines.read()),
+            ]
+            .into_iter()
+            .map(|(kind, count)| (kind, count.max(0) as usize))
+            .collect();
             gpu
         })
     });

@@ -490,6 +490,7 @@ fn sync_world_ui_canvases(
                     | TextureUsages::COPY_DST
                     | TextureUsages::RENDER_ATTACHMENT,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
             // No CPU copy: only the GPU draws into or samples a render
             // target, and wgpu zero-fills one created without data.

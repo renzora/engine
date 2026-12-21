@@ -14,7 +14,7 @@
 
 use bevy::ecs::reflect::ReflectComponent;
 use bevy::ecs::world::FilteredEntityRef;
-use bevy::gltf::{Gltf, GltfNode};
+use bevy::gltf::Gltf;
 use bevy::prelude::*;
 use renzora_scene_api::{DefaultCamera, SceneCamera};
 use renzora_scene_api::FollowNode;
@@ -87,9 +87,8 @@ fn imported_cameras(world: &World, handle: &Handle<Gltf>) -> Vec<ImportedCamera>
     let Some(gltf) = world.resource::<Assets<Gltf>>().get(handle) else {
         return Vec::new();
     };
-    let nodes = world.resource::<Assets<GltfNode>>();
     let mut out = Vec::new();
-    for node in gltf.nodes.iter().filter_map(|h| nodes.get(h)) {
+    for node in &gltf.nodes {
         let Some(extras) = node.extras.as_ref() else {
             continue;
         };

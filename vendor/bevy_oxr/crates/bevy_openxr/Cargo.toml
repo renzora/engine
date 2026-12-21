@@ -53,14 +53,14 @@ bevy_window = { path = "../../../../bevy/crates/bevy_window", default-features =
 bevy_mod_xr = { path = "../bevy_xr", version = "0.5.0" }
 openxr = "0.21.1"
 thiserror = "2.0.3"
-# Must match bevy 0.20's wgpu (30.x): `raw_vulkan_init` hands raw wgpu objects
+# Must match bevy 0.20's wgpu (31.x): `raw_vulkan_init` hands raw wgpu objects
 # to bevy's RenderDevice/RenderQueue, so a version skew makes them distinct types.
-wgpu = "30"
-wgpu-hal = "30"
+wgpu = "31"
+wgpu-hal = "31"
 ash = { version = "0.38", optional = true }
 
 [target.'cfg(target_family = "unix")'.dependencies]
-wgpu = { version = "30", features = ["vulkan-portability"] }
+wgpu = { version = "31", features = ["vulkan-portability"] }
 
 [target.'cfg(target_family = "windows")'.dependencies]
 openxr = { version = "0.21.1", features = ["mint", "loaded"] }

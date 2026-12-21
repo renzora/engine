@@ -19,8 +19,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// The DLSS SDK release `dlss_wgpu` 6 is built against.
-const REQUIRED: (u16, u16, u16) = (310, 9, 1);
+/// The DLSS SDK release `dlss_wgpu` 7 is built against.
+const REQUIRED: (u16, u16, u16) = (310, 9, 16);
 
 /// The DLSS SDK to build against, or `None` with the reason printed.
 pub fn detect() -> Option<PathBuf> {

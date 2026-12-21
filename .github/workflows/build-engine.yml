@@ -703,7 +703,7 @@ jobs:
             linux-x64)   libs=lib/Linux_x86_64 ;;
           esac
           dlss="$RUNNER_TEMP/DLSS"
-          git clone -q --depth 1 --branch v310.9.1 --filter=blob:none --sparse \
+          git clone -q --depth 1 --branch v310.9.16 --filter=blob:none --sparse \
             https://github.com/NVIDIA/DLSS.git "$dlss"
           git -C "$dlss" sparse-checkout set include "$libs"
           # Khronos's headers on both platforms. Linux used libvulkan-dev's, but

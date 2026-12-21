@@ -225,6 +225,7 @@ fn prepare(
                     format: HDR_FORMAT,
                     usage: TextureUsages::RENDER_ATTACHMENT | TextureUsages::TEXTURE_BINDING,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 });
                 snapshots.0.insert(
                     index,

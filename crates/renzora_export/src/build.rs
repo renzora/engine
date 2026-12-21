@@ -218,8 +218,8 @@ pub fn dlss_files(platform: Platform) -> &'static [&'static str] {
     match platform {
         Platform::WindowsX64 => &["nvngx_dlss.dll", "nvngx_dlssd.dll", "DLSS_LICENSE.txt"],
         Platform::LinuxX64 => &[
-            "libnvidia-ngx-dlss.so.310.9.1",
-            "libnvidia-ngx-dlssd.so.310.9.1",
+            "libnvidia-ngx-dlss.so.310.9.16",
+            "libnvidia-ngx-dlssd.so.310.9.16",
             "DLSS_LICENSE.txt",
         ],
         _ => &[],

@@ -78,6 +78,8 @@ unsafe impl GraphicsExt for openxr::Vulkan {
                     usage: TextureUses::COLOR_TARGET | TextureUses::COPY_DST,
                     memory_flags: wgpu_hal::MemoryFlags::empty(),
                     view_formats: vec![],
+                    // wgpu 31: inferred from the dimension and layer count.
+                    texture_binding_view_dimension: None,
                 },
                 None,
                 // wgpu-hal 29: the swapchain image's memory is owned by OpenXR,
@@ -101,10 +103,13 @@ unsafe impl GraphicsExt for openxr::Vulkan {
                     format,
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_DST,
                     view_formats: &[],
+                    texture_binding_view_dimension: None,
                 },
                 // wgpu 30: the runtime hands out a fresh swapchain image each
                 // frame, so its old contents are never read.
                 TextureUses::UNINITIALIZED,
+                // wgpu 31: and for the same reason they are not valid contents.
+                false,
             )
         };
         Ok(texture)
@@ -380,6 +385,11 @@ fn init_from_instance_and_dev(
             instance_flags,
             MemoryBudgetThresholds::default(),
             has_nv_optimus,
+            // wgpu 31: the DXGI swapchain kinds are new and need Win32
+            // external-memory extensions this instance does not request; the
+            // headset presents through OpenXR anyway.
+            wgpu::VulkanSwapchainKind::Native,
+            None,
             None,
         )?
     };
@@ -452,6 +462,7 @@ fn init_from_instance_and_dev(
                 memory_hints: wgpu::MemoryHints::Performance,
                 trace: wgpu::Trace::Off,
                 experimental_features: ExperimentalFeatures::enabled(),
+                default_queue: wgpu::QueueDescriptor { label: None },
             },
         )
     }?;

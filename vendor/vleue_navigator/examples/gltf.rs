@@ -1,7 +1,7 @@
 use bevy::{
     asset::{LoadState, uuid_handle},
     color::palettes,
-    gltf::{Gltf, GltfMesh},
+    gltf::Gltf,
     light::NotShadowCaster,
     math::Vec3Swizzles,
     prelude::*,
@@ -148,7 +148,6 @@ fn setup_scene(
     mut commands: Commands,
     gltf: Res<GltfHandle>,
     gltfs: Res<Assets<Gltf>>,
-    gltf_meshes: Res<Assets<GltfMesh>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
     mut navmeshes: ResMut<Assets<NavMesh>>,
@@ -157,7 +156,7 @@ fn setup_scene(
     material.perceptual_roughness = 1.0;
     let ground_material = materials.add(material);
     if let Some(gltf) = gltfs.get(gltf.id()) {
-        let mesh = gltf_meshes.get(&gltf.named_meshes["obstacles"]).unwrap();
+        let mesh = &gltf.meshes[gltf.named_meshes["obstacles"]];
         let mut material: StandardMaterial = Color::Srgba(palettes::css::GRAY).into();
         material.perceptual_roughness = 1.0;
         commands.spawn((
@@ -165,7 +164,7 @@ fn setup_scene(
             MeshMaterial3d(materials.add(material)),
         ));
 
-        let mesh = gltf_meshes.get(&gltf.named_meshes["plane"]).unwrap();
+        let mesh = &gltf.meshes[gltf.named_meshes["plane"]];
         commands.spawn((
             Mesh3d(mesh.primitives[0].mesh.clone()),
             MeshMaterial3d(ground_material.clone()),
@@ -208,13 +207,7 @@ fn setup_scene(
         {
             let navmesh = vleue_navigator::NavMesh::from_bevy_mesh(
                 meshes
-                    .get(
-                        &gltf_meshes
-                            .get(&gltf.named_meshes["navmesh"])
-                            .unwrap()
-                            .primitives[0]
-                            .mesh,
-                    )
+                    .get(&gltf.meshes[gltf.named_meshes["navmesh"]].primitives[0].mesh)
                     .unwrap(),
             )
             .unwrap();

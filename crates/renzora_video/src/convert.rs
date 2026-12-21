@@ -139,6 +139,7 @@ impl PlaneTextures {
                 format,
                 usage: TextureUsages::TEXTURE_BINDING | TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
         };
         let luma = plane("video_luma", TextureFormat::R8Unorm, size);

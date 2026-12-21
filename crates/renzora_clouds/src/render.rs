@@ -200,6 +200,7 @@ impl FromWorld for CloudSkyPipelines {
                 format: TextureFormat::Depth32Float,
                 usage: TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             })
             .create_view(&TextureViewDescriptor::default());
         let composite_layout = BindGroupLayoutDescriptor::new(
@@ -441,6 +442,7 @@ fn prepare_cloud_sky(
                 format: TextureFormat::Rgba16Float,
                 usage: TextureUsages::STORAGE_BINDING | TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             },
         );
 

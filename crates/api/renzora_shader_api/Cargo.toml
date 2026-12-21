@@ -14,7 +14,7 @@ description = "Shader text tools: WGSL parsing and validation, and shader text i
 bevy = { workspace = true }
 # `wgsl.rs` parses and validates self-contained shaders here so no other crate
 # re-rolls it. `termcolor` for the same reason `renzora` pins it.
-naga = { version = "30", features = ["termcolor", "wgsl-in"] }
+naga = { version = "31", features = ["termcolor", "wgsl-in"] }
 # Translates pre-0.20 (naga_oil) shader text to WESL in `shader_source`. In the
 # contract because native plugins build shaders at runtime too. A leaf with no
 # dependencies of its own.

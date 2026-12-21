@@ -30,8 +30,8 @@ import package::realtime::debug_layout::{
     SLOT_REFERENCE_ERROR, SLOT_REFERENCE_PIXELS, SLOT_REJECTED,
 };
 import package::scene::brdf::{evaluate_brdf, evaluate_and_sample_brdf, brdf_pdf, F_AB};
-import package::scene::sampling::{sample_random_light, random_emissive_light_pdf, power_heuristic, sample_environment_map_light};
-import package::scene::bindings::{trace_ray, resolve_ray_hit_full, ResolvedRayHitFull, RAY_T_MIN, RAY_T_MAX, MIRROR_ROUGHNESS_THRESHOLD};
+import package::scene::sampling::{sample_random_light, area_to_solid_angle_pdf, emissive_light_area_pdf, power_heuristic, sample_environment_map_light};
+import package::scene::bindings::{light_sources, trace_ray, resolve_ray_hit_full, ResolvedRayHitFull, RAY_T_MIN, RAY_T_MAX, MIRROR_ROUGHNESS_THRESHOLD};
 
 enable wgpu_ray_query;
 
@@ -369,7 +369,11 @@ fn reference_trace(@builtin(global_invocation_id) global_id: vec3<u32>) {
             // it did before Solari had mipmaps: a cone width of 0.
             ray_hit = resolve_ray_hit_full(ray, -ray_direction, 0.0);
             let NdotV = max(dot(ray_hit.world_normal, -ray_direction), 0.0001);
-            let p_light = random_emissive_light_pdf(ray_hit, ray.t, NdotV);
+            // `sample_random_light` picks from every light, directional ones
+            // included, so the emissive hit's pdf counts all of them too
+            // (not `local_light_count`, which the realtime paths use).
+            let area_pdf = emissive_light_area_pdf(ray_hit, arrayLength(&light_sources));
+            let p_light = area_to_solid_angle_pdf(area_pdf, ray.t, NdotV);
             if dot(ray_hit.world_normal, -ray_direction) > 0.0 {
                 radiance += power_heuristic(p_bounce, p_light) * throughput * ray_hit.material.emissive;
             }

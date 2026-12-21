@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-21 12:43
+- chore(bevy): updated to the latest Bevy, which brings wgpu 31
+- chore(dlss): DLSS now uses NVIDIA's SDK release 310.9.16; the editor's **Install DLSS** button fetches the matching libraries
+
 ## 2026-12-21 11:44
 - fix(import): a model imported inside the project, or installed from the marketplace, keeps its animations as `.anim` clips
 
