@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-21 11:32
+- fix(animation): imported characters animate again; their `.anim` clips had stopped loading
+
 ## 2026-12-16 11:19
 - fix(physics): shapes a script spawns during Simulate no longer get the editor's default static collider
 - fix(scripting): component names with generic arguments read whole (`MeshMaterial3d<StandardMaterial>`) in reflection and script lookups

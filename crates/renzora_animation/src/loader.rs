@@ -59,17 +59,25 @@ impl AssetLoader for AnimClipLoader {
     type Settings = ();
     type Error = AnimLoadError;
 
+    /// The `AnimationClip` is the root asset; the same file's property tracks,
+    /// markers and raw bone keys go alongside it as `#property`. One loader per
+    /// extension is all Bevy supports now (see [`crate::PropertyClip`]).
     async fn load(
         &self,
         reader: &mut dyn Reader,
         _settings: &Self::Settings,
-        _load_context: &mut LoadContext<'_>,
+        load_context: &mut LoadContext<'_>,
     ) -> Result<Self::Asset, Self::Error> {
         let mut bytes = Vec::new();
         reader.read_to_end(&mut bytes).await?;
 
         let anim_clip: AnimClip = ron::de::from_bytes(&bytes)?;
-        Ok(to_animation_clip(&anim_clip))
+        let clip = to_animation_clip(&anim_clip);
+        load_context.add_labeled_asset(
+            crate::property_playback::PROPERTY_CLIP_LABEL,
+            crate::property_playback::PropertyClip::from_anim(anim_clip),
+        );
+        Ok(clip)
     }
 
     fn extensions(&self) -> &[&str] {

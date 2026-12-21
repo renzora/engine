@@ -55,7 +55,7 @@ pub fn rehydrate_animators(
                 let handle: Handle<AnimationClip> = asset_server.load(&slot.path);
                 state.clip_handles.insert(slot.name.clone(), handle);
                 let prop_handle = asset_server
-                    .load::<crate::property_playback::PropertyClip>(&slot.path);
+                    .load::<crate::property_playback::PropertyClip>(crate::property_clip_path(&slot.path));
                 state.prop_clip_handles.insert(slot.name.clone(), prop_handle);
             }
             if let Some(skel) = slot.skeleton_path() {
@@ -112,7 +112,7 @@ pub fn rehydrate_animators(
             }
             if !state.prop_clip_handles.contains_key(&slot.name) {
                 let prop_handle = asset_server
-                    .load::<crate::property_playback::PropertyClip>(&slot.path);
+                    .load::<crate::property_playback::PropertyClip>(crate::property_clip_path(&slot.path));
                 state.prop_clip_handles.insert(slot.name.clone(), prop_handle);
             }
         }

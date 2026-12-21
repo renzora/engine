@@ -9,25 +9,29 @@
 //! exact same code path animates fields in the editor preview and the exported
 //! runtime.
 
-use bevy::asset::io::Reader;
-use bevy::asset::{AssetLoader, LoadContext};
 use bevy::ecs::system::SystemState;
 use bevy::prelude::*;
 
 use renzora_animation_api::{sample_property_track, AnimMarker, PropertyTrack, TrackValue};
 
 use crate::component::{AnimatorComponent, AnimatorState};
-use crate::loader::AnimLoadError;
 
 // ============================================================================
 // PropertyClip asset + loader
 // ============================================================================
 
 /// The property-animation half of a `.anim` file, loaded as its own asset so it
-/// is available in the exported runtime (Bevy's `AnimClipLoader` discards
-/// everything but skeletal bone curves). Loaded with an explicit
-/// `asset_server.load::<PropertyClip>(path)` so it never collides with the
-/// `Handle<AnimationClip>` loader that shares the `.anim` extension.
+/// is available in the exported runtime (Bevy's `AnimationClip` keeps only the
+/// skeletal bone curves).
+///
+/// It is a labeled sub-asset of the `.anim`, `walk.anim#property` (see
+/// [`property_clip_path`]), written by [`AnimClipLoader`](crate::AnimClipLoader)
+/// in the same load. It used to have a loader of its own on the same
+/// extension, picked apart from the clip's by the asset type asked for. Bevy
+/// main stopped choosing loaders by type: with two loaders on one extension it
+/// uses the last registered for every load, so each `Handle<AnimationClip>`
+/// got a `PropertyClip` back and stayed `Loading` forever, and no imported
+/// character animated.
 #[derive(Asset, TypePath, Debug, Clone, Default)]
 pub struct PropertyClip {
     pub duration: f32,
@@ -39,35 +43,26 @@ pub struct PropertyClip {
     pub skeletal: Option<std::sync::Arc<renzora_animation_api::AnimClip>>,
 }
 
-#[derive(Default, TypePath)]
-pub struct PropertyClipLoader;
+/// The label a `.anim`'s [`PropertyClip`] is stored under.
+pub const PROPERTY_CLIP_LABEL: &str = "property";
 
-impl AssetLoader for PropertyClipLoader {
-    type Asset = PropertyClip;
-    type Settings = ();
-    type Error = AnimLoadError;
+/// The asset path of a `.anim`'s [`PropertyClip`]: `walk.anim#property`.
+pub fn property_clip_path(anim_path: &str) -> String {
+    format!("{anim_path}#{PROPERTY_CLIP_LABEL}")
+}
 
-    async fn load(
-        &self,
-        reader: &mut dyn Reader,
-        _settings: &Self::Settings,
-        _load_context: &mut LoadContext<'_>,
-    ) -> Result<Self::Asset, Self::Error> {
-        let mut bytes = Vec::new();
-        reader.read_to_end(&mut bytes).await?;
-        let mut anim: renzora_animation_api::AnimClip = ron::de::from_bytes(&bytes)?;
+impl PropertyClip {
+    /// Split a parsed `.anim` into its property half, keeping the rest as the
+    /// raw bone keys.
+    pub fn from_anim(mut anim: renzora_animation_api::AnimClip) -> Self {
         let tracks = std::mem::take(&mut anim.property_tracks);
         let markers = std::mem::take(&mut anim.markers);
-        Ok(PropertyClip {
+        PropertyClip {
             duration: anim.duration,
             tracks,
             markers,
             skeletal: Some(std::sync::Arc::new(anim)),
-        })
-    }
-
-    fn extensions(&self) -> &[&str] {
-        &["anim"]
+        }
     }
 }
 

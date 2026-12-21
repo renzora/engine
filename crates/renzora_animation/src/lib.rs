@@ -40,7 +40,7 @@ pub use component::{AnimClipSlot, AnimatorComponent, AnimatorState};
 pub use discovery::discover_animation_clips;
 pub use layers::{AnimationLayer, LayerBlendMode};
 pub use loader::{to_animation_clip, AnimClipLoader};
-pub use property_playback::{PropertyClip, PropertyClipLoader};
+pub use property_playback::{property_clip_path, PropertyClip, PROPERTY_CLIP_LABEL};
 pub use read_state::AnimatorReadState;
 pub use retarget::{capture_rest_pose, SkeletonLoader, SourceSkeleton};
 pub use root_motion::{RootMotion, RootMotionMode};
@@ -114,7 +114,6 @@ impl Plugin for AnimationPlugin {
             .init_asset::<PropertyClip>()
             .init_asset::<SourceSkeleton>()
             .init_asset_loader::<AnimClipLoader>()
-            .init_asset_loader::<PropertyClipLoader>()
             .init_asset_loader::<SkeletonLoader>()
             .init_asset_loader::<sm_loader::AnimSmLoader>()
             .init_resource::<AnimationCommandQueue>()
