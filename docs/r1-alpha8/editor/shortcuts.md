@@ -111,11 +111,12 @@ While grabbing, rotating or scaling with the mouse: `X`, `Y` or `Z` locks to an 
 
 ## In the Code Editor
 
-These keys are fixed: they cannot be changed in Settings yet.
+Go to line can be changed in Settings. The other keys are fixed for now.
 
 | Action | Shortcut |
 |---|---|
 | Save | `Ctrl+S` |
+| Go to line | `Ctrl+G` |
 | Undo | `Ctrl+Z` |
 | Redo | `Ctrl+Y` or `Ctrl+Shift+Z` |
 | Select all | `Ctrl+A` |
@@ -126,7 +127,7 @@ These keys are fixed: they cannot be changed in Settings yet.
 | Duplicate line up / down | `Alt+Shift+Up` / `Alt+Shift+Down` |
 | Bigger / smaller / reset text | `Ctrl+=` / `Ctrl+-` / `Ctrl+0` |
 
-The Shortcuts page also lists a Code Editor group. The code editor does not read those bindings yet; the table above is what it uses.
+The Shortcuts page also lists a Code Editor group. Of those, the code editor reads only **Go to Line** so far; the table above is what it uses for the rest.
 
 ## Undo and the History panel
 

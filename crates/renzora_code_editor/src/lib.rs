@@ -1,4 +1,5 @@
 pub mod highlight;
+mod dialogs;
 mod editor;
 mod moves;
 mod problems;
@@ -523,6 +524,7 @@ impl Plugin for CodeEditorPlugin {
         // Bevy-native (ember) code-editor panels for the bevy_ui shell. All
         // bind directly to the shared `CodeEditorState` resource.
         editor::register(app);
+        dialogs::register(app);
         problems::register(app);
     }
 }

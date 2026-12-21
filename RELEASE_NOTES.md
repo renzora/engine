@@ -1,5 +1,16 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-21 21:53
+- fix(code-editor): Backspace in a line's indent removes a whole tab instead of one space
+
+## 2026-12-21 21:09
+- feat(code-editor): `Ctrl+G` jumps to a line, and the shortcut can be changed in Settings
+- feat(code-editor): each open file keeps its own undo history, cursor, scroll and folds when you switch tabs
+- fix(code-editor): closing a tab with unsaved changes asks before discarding them
+- fix(code-editor): clicking a row in the Problems panel goes to its line, opening the file if it is closed
+- fix(code-editor): clicking a file tab puts the keyboard in that file
+- fix(code-editor): editing a file keeps its final line break and its Windows line endings
+
 ## 2026-12-21 12:43
 - chore(bevy): updated to the latest Bevy, which brings wgpu 31
 - chore(dlss): DLSS now uses NVIDIA's SDK release 310.9.16; the editor's **Install DLSS** button fetches the matching libraries

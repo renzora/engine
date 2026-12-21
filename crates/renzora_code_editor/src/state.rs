@@ -51,11 +51,8 @@ pub struct CodeEditorState {
     pub find_use_regex: bool,
     pub find_focus_requested: bool,
 
-    // Go-to-line dialog
-    pub goto_line_open: bool,
-    pub goto_line_buffer: String,
-    pub goto_line_focus_requested: bool,
-    /// 1-based line number to scroll to on the next frame.
+    /// 1-based line to put the caret on in the active file. Set by Go to Line
+    /// and the Problems panel; taken by the editor widget's binding.
     pub pending_goto_line: Option<usize>,
 
     // Autocomplete popup
@@ -77,10 +74,6 @@ pub struct CodeEditorState {
 
     /// Consumed on the next frame to jump the scroll area to this y offset.
     pub pending_scroll_offset: Option<f32>,
-
-    /// Index of a tab the user clicked X on while it had unsaved changes.
-    /// Drives the save-or-discard confirmation modal.
-    pub close_confirm_tab: Option<usize>,
 
     /// Strip trailing spaces/tabs from each line on save.
     pub trim_trailing_whitespace_on_save: bool,
@@ -130,9 +123,6 @@ impl Default for CodeEditorState {
             find_whole_word: false,
             find_use_regex: false,
             find_focus_requested: false,
-            goto_line_open: false,
-            goto_line_buffer: String::new(),
-            goto_line_focus_requested: false,
             pending_goto_line: None,
             autocomplete_open: false,
             autocomplete_filter: String::new(),
@@ -143,7 +133,6 @@ impl Default for CodeEditorState {
             show_minimap: true,
             show_whitespace: false,
             pending_scroll_offset: None,
-            close_confirm_tab: None,
             trim_trailing_whitespace_on_save: true,
             auto_close_pairs: true,
             diff_open: false,

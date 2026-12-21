@@ -7,6 +7,8 @@ edition = "2021"
 renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_project_api = { path = "../api/renzora_project_api" }
 renzora_lang_api = { path = "../api/renzora_lang_api" }
+# `KeyBindings`: the rebindable Go to Line shortcut.
+renzora_shell_api = { path = "../api/renzora_shell_api" }
 renzora_ui = { path = "../renzora_ui" }
 renzora_editor_framework = { path = "../renzora_editor_framework" }
 bevy = { workspace = true }

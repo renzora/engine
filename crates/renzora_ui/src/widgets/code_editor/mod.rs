@@ -51,9 +51,10 @@ mod history;
 pub(crate) mod highlight;
 mod layout;
 mod minimap;
+mod parked;
 mod systems;
 
-pub use binding::{bind_code, rewrite_code_lines, CodeBindingSpec};
+pub use binding::{bind_code, blur_code_editors, focus_code_editor, rewrite_code_lines, CodeBindingSpec};
 
 use history::History;
 
@@ -104,6 +105,15 @@ pub(crate) struct Metrics {
     pub pad: f32,
 }
 
+/// The pass that gives an editor typing focus when it is clicked and takes it
+/// away on a click anywhere else.
+///
+/// A host whose own control hands focus to the editor (a file tab, an error row)
+/// runs after this. Its click is outside the editor, so running before would
+/// have the focus taken straight back in the same frame.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CodeEditorPointer;
+
 /// Registers the code-editor systems.
 pub(crate) struct CodeEditorPlugin;
 
@@ -148,7 +158,7 @@ impl Plugin for CodeEditorPlugin {
                     // Fold-chevron clicks before the text click handler so a
                     // chevron press doesn't also move the caret.
                     systems::code_fold_click,
-                    systems::code_pointer,
+                    systems::code_pointer.in_set(CodeEditorPointer),
                     systems::code_theme_watch,
                     systems::code_render,
                     // After the render so it sees this frame's scroll.
@@ -266,6 +276,16 @@ pub(crate) struct CodeEditor {
     content_dirty: bool,
     /// Identity of the currently loaded document; a change triggers a reload.
     last_key: Option<u64>,
+    /// The caret, scroll, folds and undo history of documents shown earlier,
+    /// put back when one of them is shown again (see [`parked`]).
+    parked: Vec<parked::ParkedView>,
+    /// The document came in with Windows line endings, so it goes back out with
+    /// them. The buffer itself holds bare lines either way.
+    crlf: bool,
+    /// Scroll the caret into the middle of the view once the viewport has been
+    /// measured. A jump can arrive with the document it lands in, before the
+    /// row count or wrap width for it is known.
+    reveal: bool,
     /// Host-injected per-line highlighter; falls back to the built-in Rust-ish
     /// tokenizer when `None`.
     highlighter: Option<Highlighter>,
@@ -660,6 +680,9 @@ pub fn code_editor(commands: &mut Commands, text: &str) -> Entity {
         dirty: true,
         content_dirty: false,
         last_key: None,
+        parked: Vec::new(),
+        crlf: false,
+        reveal: false,
         highlighter: None,
         last_click: None,
         rendered: Vec::new(),
@@ -723,6 +746,9 @@ pub(crate) fn code_editor_for_test(text: &str) -> CodeEditor {
         dirty: true,
         content_dirty: false,
         last_key: None,
+        parked: Vec::new(),
+        crlf: false,
+        reveal: false,
         highlighter: None,
         last_click: None,
         rendered: Vec::new(),

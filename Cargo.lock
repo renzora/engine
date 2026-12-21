@@ -6921,6 +6921,7 @@ dependencies = [
  "renzora_scene_api",
  "renzora_scripting",
  "renzora_scripting_api",
+ "renzora_shell_api",
  "renzora_ui",
 ]
 

@@ -12,7 +12,9 @@ To learn how scripts work, see [Rust scripts](/docs/r1-alpha8/gameplay/rust-scri
 - Right-click a file and choose **Open in Code Editor**.
 - Drag a file from the Assets panel onto the Code Editor.
 
-Each open file gets a tab along the top. A dot on a tab means it has unsaved changes. Press `Ctrl+S` to save.
+Each open file gets a tab along the top. A dot on a tab means it has unsaved changes. Press `Ctrl+S` to save. Closing a tab with unsaved changes asks whether to save them first.
+
+Each open file keeps its own undo history, cursor, scroll position and folds, so you can switch tabs and carry on where you left off.
 
 ### Following the selection
 
@@ -35,6 +37,7 @@ The editor helps as you type:
 - **Colours** for Rust, shaders (`.wgsl`, `.wesl`, `.glsl`), `.toml`, `.json`, `.html`, `.sql`, shell scripts and Renzora scenes (`.bsn`).
 - **Brackets and quotes close themselves** when you type the opening one.
 - **New lines keep their indent**.
+- **Tab** indents by four spaces, and **Backspace** in the indent takes a whole tab back.
 - **Folding**: click the arrow beside a block's first line to hide it.
 - **Typing in other languages** through your system's input method works, including Chinese, Japanese and Korean.
 
@@ -42,6 +45,7 @@ The editor takes your typing only after you click in it. Click anywhere else, su
 
 | To | Press |
 |---|---|
+| Go to a line | `Ctrl+G` |
 | Comment or uncomment lines | `Ctrl+/` |
 | Delete the line | `Ctrl+Shift+K` |
 | Move the line up or down | `Alt+Up` / `Alt+Down` |

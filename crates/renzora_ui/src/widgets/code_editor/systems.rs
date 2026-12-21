@@ -164,6 +164,13 @@ pub(crate) fn code_measure(
                 ed.wrap_cols = cols;
                 ed.dirty = true;
             }
+            // Last, so a jump is placed by this frame's row count and wrap
+            // width. A viewport with no height (behind another tab, or just
+            // spawned) keeps the jump until it has one.
+            if ed.reveal && size.y >= ed.line_h {
+                ed.reveal = false;
+                edit::reveal(&mut ed);
+            }
         }
     }
 }

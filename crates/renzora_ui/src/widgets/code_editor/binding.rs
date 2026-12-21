@@ -3,7 +3,8 @@
 //! supplies four closures and ember shuttles text in/out of the buffer:
 //!
 //! - `doc_key` identifies the visible document. When it changes, ember reloads
-//!   the buffer from `load`, resets the cursor, and rebuilds the highlighter.
+//!   the buffer from `load` and rebuilds the highlighter. A document shown
+//!   before gets its cursor, scroll, folds and undo history back.
 //! - `load` returns the current document's full text.
 //! - `store` writes the edited buffer back (called the frame after an edit).
 //! - `make_highlighter` builds the per-language highlighter for the current doc.
@@ -14,7 +15,7 @@
 
 use bevy::prelude::*;
 
-use super::{CodeEditor, Highlighter};
+use super::{parked, CodeEditor, Highlighter};
 use crate::reactive::Rx;
 
 /// The host-supplied closures driving one bound [`CodeEditor`]. See the module
@@ -39,6 +40,10 @@ pub struct CodeBindingSpec {
     /// The active document's line-comment token (`"//"`, `"--"`, `"#"`, …) for
     /// the Ctrl+/ toggle. `None` disables comment toggling.
     pub line_comment: Option<Box<dyn Fn(&Rx) -> Option<String> + Send + Sync>>,
+    /// Takes a pending jump: the 1-based line to put the caret on, handed over
+    /// once. Asked every sync, after the document has been loaded, so a host can
+    /// switch document and jump within it in one step.
+    pub take_goto_line: Option<Box<dyn Fn(&mut World) -> Option<usize> + Send + Sync>>,
 }
 
 #[derive(Component)]
@@ -75,6 +80,9 @@ pub fn rewrite_code_lines(world: &mut World, edit: &dyn Fn(&str) -> Option<Strin
             }
         }
         ed.history.rewrite_lines(edit);
+        for view in &mut ed.parked {
+            view.rewrite_lines(edit);
+        }
         if !changed {
             continue;
         }
@@ -88,12 +96,47 @@ pub fn rewrite_code_lines(world: &mut World, edit: &dyn Fn(&str) -> Option<Strin
     }
 }
 
-fn split(text: String) -> Vec<String> {
-    if text.is_empty() {
-        vec![String::new()]
-    } else {
-        text.lines().map(|s| s.to_string()).collect()
+/// Take typing focus from every code editor, returning the one that had it so
+/// it can be handed back with [`focus_code_editor`].
+///
+/// For a dialog opened from the keyboard. A click on a dialog already takes
+/// focus from the editor under it, but with no click the editor would go on
+/// typing whatever is entered in the dialog's own field.
+pub fn blur_code_editors(world: &mut World) -> Option<Entity> {
+    let mut had = None;
+    for (e, mut ed) in world.query::<(Entity, &mut CodeEditor)>().iter_mut(world) {
+        if ed.focused {
+            ed.focused = false;
+            had = Some(e);
+        }
     }
+    had
+}
+
+/// Give one code editor typing focus, taking it from any other. Does nothing if
+/// the editor is gone.
+pub fn focus_code_editor(world: &mut World, editor: Entity) {
+    if world.get::<CodeEditor>(editor).is_none() {
+        return;
+    }
+    for (e, mut ed) in world.query::<(Entity, &mut CodeEditor)>().iter_mut(world) {
+        let focus = e == editor;
+        if ed.focused != focus {
+            ed.focused = focus;
+        }
+    }
+}
+
+/// Split a document into lines, keeping a final line break as an empty last
+/// line so [`join`] can write it back. `str::lines` drops it, which removed the
+/// line break at the end of every file the editor touched.
+fn split(text: &str) -> Vec<String> {
+    text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l).to_string()).collect()
+}
+
+/// The buffer as the host stores it, in the line endings it came in with.
+fn join(ed: &CodeEditor) -> String {
+    ed.text.join(if ed.crlf { "\r\n" } else { "\n" })
 }
 
 pub(crate) fn code_sync(world: &mut World) {
@@ -115,7 +158,9 @@ pub(crate) fn code_sync(world: &mut World) {
             let text = (spec.load)(&Rx::new(&*world));
             let hl = (spec.make_highlighter)(&Rx::new(&*world));
             if let Some(mut ed) = world.get_mut::<CodeEditor>(e) {
-                ed.text = split(text);
+                parked::park(&mut ed);
+                ed.text = split(&text);
+                ed.crlf = text.contains("\r\n");
                 ed.cursor_line = 0;
                 ed.cursor_col = 0;
                 ed.anchor_line = 0;
@@ -127,16 +172,26 @@ pub(crate) fn code_sync(world: &mut World) {
                 ed.dirty = true;
                 ed.highlighter = Some(hl);
                 // A different document starts with a clean history and no folds
-                // (fold anchors are line indices into the previous buffer).
+                // (fold anchors are line indices into the previous buffer),
+                // unless it was open before and its own were kept.
                 ed.reset_view_state();
+                parked::unpark(&mut ed, key);
             }
         } else if world.get::<CodeEditor>(e).is_some_and(|c| c.content_dirty) {
             // Same document, edited since last sync: push the buffer back.
-            let joined = world.get::<CodeEditor>(e).map(|c| c.text.join("\n")).unwrap_or_default();
+            let joined = world.get::<CodeEditor>(e).map(join).unwrap_or_default();
             (spec.store)(world, &joined);
             if let Some(mut ed) = world.get_mut::<CodeEditor>(e) {
                 ed.content_dirty = false;
             }
+        }
+
+        if let Some(line) = spec.take_goto_line.as_ref().and_then(|take| take(world)) {
+            if let Some(mut ed) = world.get_mut::<CodeEditor>(e) {
+                super::edit::goto_line(&mut ed, line.saturating_sub(1));
+            }
+            // You jumped there to work on it, so the next key belongs to it.
+            focus_code_editor(world, e);
         }
 
         // Push the host's live font size (zoom). `code_metrics` picks up the
@@ -197,6 +252,120 @@ mod tests {
 
     fn rename(line: &str) -> Option<String> {
         line.contains("\"a.mp3\"").then(|| line.replace("\"a.mp3\"", "\"sfx/a.mp3\""))
+    }
+
+    /// A host with several documents, one of them showing.
+    #[derive(Resource)]
+    struct Docs {
+        active: usize,
+        files: Vec<String>,
+        goto: Option<usize>,
+    }
+
+    fn host(files: &[&str]) -> (World, Entity) {
+        let mut world = World::new();
+        world.insert_resource(Docs {
+            active: 0,
+            files: files.iter().map(|f| f.to_string()).collect(),
+            goto: None,
+        });
+        let spec = CodeBindingSpec {
+            doc_key: Box::new(|w| w.get_resource::<Docs>().unwrap().active as u64),
+            load: Box::new(|w| {
+                let docs = w.get_resource::<Docs>().unwrap();
+                docs.files[docs.active].clone()
+            }),
+            store: Box::new(|w, text| {
+                let mut docs = w.resource_mut::<Docs>();
+                let active = docs.active;
+                docs.files[active] = text.to_string();
+            }),
+            make_highlighter: Box::new(|_| Box::new(|_, st| (Vec::new(), st))),
+            font_size: None,
+            word_wrap: None,
+            show_whitespace: None,
+            show_minimap: None,
+            auto_close: None,
+            line_comment: None,
+            take_goto_line: Some(Box::new(|w| w.resource_mut::<Docs>().goto.take())),
+        };
+        let e = world.spawn((mk(""), CodeBinding(spec))).id();
+        code_sync(&mut world);
+        (world, e)
+    }
+
+    fn show(world: &mut World, doc: usize) {
+        world.resource_mut::<Docs>().active = doc;
+        code_sync(world);
+    }
+
+    fn paste(world: &mut World, e: Entity, text: &str) {
+        super::super::edit::paste(&mut world.get_mut::<CodeEditor>(e).unwrap(), text);
+        code_sync(world);
+    }
+
+    #[test]
+    fn an_edit_keeps_the_final_line_break() {
+        let (mut world, e) = host(&["a\nb\n"]);
+        paste(&mut world, e, "x");
+        assert_eq!(world.resource::<Docs>().files[0], "xa\nb\n");
+    }
+
+    #[test]
+    fn an_edit_adds_no_final_line_break() {
+        let (mut world, e) = host(&["a\nb"]);
+        paste(&mut world, e, "x");
+        assert_eq!(world.resource::<Docs>().files[0], "xa\nb");
+    }
+
+    #[test]
+    fn an_edit_keeps_windows_line_endings() {
+        let (mut world, e) = host(&["a\r\nb\r\n"]);
+        paste(&mut world, e, "x");
+        assert_eq!(world.resource::<Docs>().files[0], "xa\r\nb\r\n");
+    }
+
+    #[test]
+    fn a_document_shown_again_keeps_its_place_and_its_undo() {
+        let (mut world, e) = host(&["one\ntwo\nthree", "other"]);
+        super::super::edit::goto_line(&mut world.get_mut::<CodeEditor>(e).unwrap(), 2);
+        paste(&mut world, e, "x");
+
+        show(&mut world, 1);
+        let ed = world.get::<CodeEditor>(e).unwrap();
+        assert_eq!((ed.cursor_line, ed.cursor_col), (0, 0), "a new document starts at the top");
+        super::super::edit::undo(&mut world.get_mut::<CodeEditor>(e).unwrap());
+        assert_eq!(world.get::<CodeEditor>(e).unwrap().text, ["other"], "undo must not cross documents");
+
+        show(&mut world, 0);
+        let mut ed = world.get_mut::<CodeEditor>(e).unwrap();
+        assert_eq!((ed.cursor_line, ed.cursor_col), (2, 1));
+        super::super::edit::undo(&mut ed);
+        assert_eq!(ed.text, ["one", "two", "three"]);
+    }
+
+    #[test]
+    fn a_document_changed_while_away_starts_fresh() {
+        let (mut world, e) = host(&["one", "other"]);
+        paste(&mut world, e, "x");
+        show(&mut world, 1);
+        world.resource_mut::<Docs>().files[0] = "rewritten".into();
+        show(&mut world, 0);
+
+        let mut ed = world.get_mut::<CodeEditor>(e).unwrap();
+        super::super::edit::undo(&mut ed);
+        assert_eq!(ed.text, ["rewritten"]);
+    }
+
+    #[test]
+    fn a_jump_lands_in_the_document_switched_to() {
+        let (mut world, e) = host(&["one", "a\nb\nc"]);
+        world.resource_mut::<Docs>().goto = Some(3);
+        show(&mut world, 1);
+        let ed = world.get::<CodeEditor>(e).unwrap();
+        assert_eq!(ed.cursor_line, 2);
+        assert!(ed.focused);
+        assert!(world.resource::<Docs>().goto.is_none(), "a jump happens once");
     }
 
     #[test]

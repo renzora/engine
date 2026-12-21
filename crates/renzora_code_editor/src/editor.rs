@@ -27,7 +27,9 @@ use renzora_ui::reactive::Rx;
 use renzora_ui::reactive::tracked::{bind_display, bind_text, keyed_list};
 use renzora_ui::theme::*;
 use renzora_ui::UiInteraction;
-use renzora_ui::widgets::{bind_code, code_editor, CodeBindingSpec, CodeToken, Highlighter};
+use renzora_ui::widgets::{
+    bind_code, code_editor, focus_code_editor, CodeBindingSpec, CodeEditorPointer, CodeToken, Highlighter,
+};
 
 use renzora_scripting_api::{CodeSyntax, CodeSyntaxes};
 
@@ -39,9 +41,13 @@ use crate::state::CodeEditorState;
 #[derive(Component)]
 struct CodeContentRoot;
 
-/// Text/code extensions accepted by drop-to-open. Mirrors the asset browser's
-/// code-editor-backed kinds.
-const CODE_EXTENSIONS: &[&str] = &[
+/// The panel's text editor widget.
+#[derive(Component)]
+struct CodeBody;
+
+/// Text/code extensions accepted by drop-to-open and by a click in the Problems
+/// panel. Mirrors the asset browser's code-editor-backed kinds.
+pub(crate) const CODE_EXTENSIONS: &[&str] = &[
     "lua", "rs", "py", "js", "ts", "wgsl", "wesl", "glsl", "vert", "frag", "json", "toml", "yaml", "yml", "ron", "txt", "md", "html", "htm", "css", "bsn",
 ];
 
@@ -57,7 +63,8 @@ pub fn register(app: &mut App) {
     app.register_panel_content("code_editor", false, build)
         .systems(
         Update,
-        (tab_click, tab_close_click, save_shortcut, code_drop).run_if(in_state(SplashState::Editor)),
+        (tab_click.after(CodeEditorPointer), tab_close_click, save_shortcut, code_drop)
+            .run_if(in_state(SplashState::Editor)),
     );
 }
 
@@ -107,6 +114,7 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             n.border_radius = BorderRadius::ZERO;
         }
     });
+    commands.entity(editor).insert(CodeBody);
     bind_code(commands, editor, binding_spec());
 
     let note = commands
@@ -207,6 +215,13 @@ fn binding_spec() -> CodeBindingSpec {
         })),
         // The active file's language decides the Ctrl+/ comment token.
         line_comment: Some(Box::new(|w: &Rx| active_syntax(w).line_comment().map(str::to_string))),
+        // Looked at before it is taken: this runs every frame, and a mutable
+        // borrow alone would mark the state changed and wake everything that
+        // follows it.
+        take_goto_line: Some(Box::new(|w: &mut World| {
+            w.get_resource::<CodeEditorState>()?.pending_goto_line?;
+            w.resource_mut::<CodeEditorState>().pending_goto_line.take()
+        })),
     }
 }
 
@@ -343,20 +358,48 @@ fn tab_chip(commands: &mut Commands, fonts: &EmberFonts, idx: usize, name: &str,
 // Systems
 // ---------------------------------------------------------------------------
 
-fn tab_click(q: Query<(&UiInteraction, &CodeTab), Changed<UiInteraction>>, state: Option<ResMut<CodeEditorState>>) {
+/// Show a tab's file and give it the keyboard. Without the focus, Ctrl+Z right
+/// after switching tabs went to the scene and undid something there.
+fn tab_click(
+    q: Query<(&UiInteraction, &CodeTab), Changed<UiInteraction>>,
+    editors: Query<Entity, With<CodeBody>>,
+    state: Option<ResMut<CodeEditorState>>,
+    mut commands: Commands,
+) {
     let Some(mut state) = state else { return };
     for (interaction, tab) in &q {
         if *interaction == UiInteraction::Pressed {
             state.active_tab = Some(tab.0);
+            if let Some(editor) = editors.iter().next() {
+                commands.queue(move |w: &mut World| focus_code_editor(w, editor));
+            }
         }
     }
 }
 
-fn tab_close_click(q: Query<(&UiInteraction, &CodeTabClose), Changed<UiInteraction>>, state: Option<ResMut<CodeEditorState>>) {
+/// Close a tab, asking first if its changes are not on disk: a closed tab takes
+/// its text and its undo history with it, so there is no way back.
+fn tab_close_click(
+    q: Query<(&UiInteraction, &CodeTabClose), Changed<UiInteraction>>,
+    state: Option<ResMut<CodeEditorState>>,
+    fonts: Option<Res<EmberFonts>>,
+    mut commands: Commands,
+) {
     let Some(mut state) = state else { return };
     for (interaction, tab) in &q {
-        if *interaction == UiInteraction::Pressed {
-            state.close_tab(tab.0);
+        if *interaction != UiInteraction::Pressed {
+            continue;
+        }
+        let unsaved = state.open_files.get(tab.0).filter(|f| f.is_modified).map(|f| (f.path.clone(), f.name.clone()));
+        match (unsaved, &fonts) {
+            (Some((path, name)), Some(fonts)) => {
+                // Show the file being asked about.
+                state.active_tab = Some(tab.0);
+                crate::dialogs::spawn_close_prompt(&mut commands, fonts, path, &name);
+            }
+            // No fonts, no prompt: keep the tab rather than drop the changes.
+            (Some(_), None) => {}
+            (None, _) => state.close_tab(tab.0),
         }
     }
 }

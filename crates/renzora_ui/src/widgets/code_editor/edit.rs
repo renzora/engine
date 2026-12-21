@@ -581,6 +581,19 @@ fn backspace(ed: &mut CodeEditor) {
     if ed.cursor_col > 0 {
         let line = ed.cursor_line;
         let mut cs = chars(ed, line);
+        // Tab types spaces, so in a line's indent one press takes back what one
+        // Tab put in: the spaces down to the previous tab stop. Past the indent
+        // a space is a character like any other, and goes one at a time.
+        if cs[..ed.cursor_col].iter().all(|c| c.is_whitespace()) {
+            let stop = (ed.cursor_col - 1) / TAB_WIDTH * TAB_WIDTH;
+            let spaces = cs[stop..ed.cursor_col].iter().rev().take_while(|c| **c == ' ').count();
+            if spaces > 1 {
+                cs.drain(ed.cursor_col - spaces..ed.cursor_col);
+                ed.text[line] = cs.into_iter().collect();
+                ed.cursor_col -= spaces;
+                return;
+            }
+        }
         // Delete an empty auto-close pair in one press: `(|)` → ``.
         let left = cs[ed.cursor_col - 1];
         let right = cs.get(ed.cursor_col).copied();
@@ -1071,6 +1084,32 @@ pub(crate) fn is_folded(ed: &CodeEditor, line: usize) -> bool {
 // Keep the caret on-screen (in visual rows)
 // ---------------------------------------------------------------------------
 
+/// Put the caret at the start of buffer line `line` (0-based, clamped to the
+/// file), opening any fold that hides it. The view follows in [`reveal`].
+pub(crate) fn goto_line(ed: &mut CodeEditor, line: usize) {
+    let line = line.min(ed.text.len().saturating_sub(1));
+    ed.folds.retain(|f| !(line > f.start && line <= f.end));
+    ed.cursor_line = line;
+    ed.cursor_col = 0;
+    ed.anchor_line = line;
+    ed.anchor_col = 0;
+    ed.goal_col = None;
+    ed.history.seal();
+    ed.reveal = true;
+    ed.dirty = true;
+}
+
+/// Centre the caret if it is out of view, so a jump lands with the code around
+/// it showing. Already on screen, the view stays where it is.
+pub(crate) fn reveal(ed: &mut CodeEditor) {
+    let rows = ed.rows();
+    let row = layout::row_of(&rows, ed.cursor_line, ed.cursor_col);
+    if row < ed.scroll || row >= ed.scroll + ed.visible {
+        ed.scroll = row.saturating_sub(ed.visible / 2).min(ed.max_scroll(rows.len()));
+        ed.dirty = true;
+    }
+}
+
 pub(crate) fn ensure_visible(ed: &mut CodeEditor) {
     if ed.visible == 0 {
         return;
@@ -1097,6 +1136,29 @@ mod tests {
     use crate::widgets::code_editor::code_editor_for_test as mk;
 
     #[test]
+    fn a_jump_opens_the_fold_and_centres_the_line() {
+        let body: String = (0..99).map(|i| format!("\n    line{i}")).collect();
+        let mut ed = mk(&format!("fn a() {{{body}"));
+        ed.visible = 10;
+        toggle_fold(&mut ed, 0);
+        assert!(is_folded(&ed, 0));
+
+        goto_line(&mut ed, 50);
+        reveal(&mut ed);
+        assert!(!is_folded(&ed, 0));
+        assert_eq!((ed.cursor_line, ed.scroll), (50, 45));
+
+        // Still on screen: the view does not move.
+        goto_line(&mut ed, 47);
+        reveal(&mut ed);
+        assert_eq!((ed.cursor_line, ed.scroll), (47, 45));
+
+        // Past the end lands on the last line.
+        goto_line(&mut ed, 5000);
+        assert_eq!(ed.cursor_line, 99);
+    }
+
+    #[test]
     fn auto_close_inserts_pair_between() {
         let mut ed = mk("");
         ed.auto_close = true;
@@ -1113,6 +1175,39 @@ mod tests {
         type_char(&mut ed, ')');
         assert_eq!(ed.text[0], "()");
         assert_eq!(ed.cursor_col, 2);
+    }
+
+    #[test]
+    fn backspace_takes_back_a_tab() {
+        let press = |ed: &mut CodeEditor, key: Key| edit(ed, &key, false, false);
+        let mut ed = mk("");
+        press(&mut ed, Key::Tab);
+        press(&mut ed, Key::Tab);
+        press(&mut ed, Key::Backspace);
+        assert_eq!((ed.text[0].as_str(), ed.cursor_col), ("    ", 4));
+        press(&mut ed, Key::Backspace);
+        assert_eq!((ed.text[0].as_str(), ed.cursor_col), ("", 0));
+
+        // Off a tab stop, back to the one before; the text after stays.
+        let mut ed = mk("      x");
+        ed.cursor_col = 6;
+        ed.anchor_col = 6;
+        press(&mut ed, Key::Backspace);
+        assert_eq!((ed.text[0].as_str(), ed.cursor_col), ("    x", 4));
+
+        // After text, one space at a time.
+        let mut ed = mk("a       ");
+        ed.cursor_col = 8;
+        ed.anchor_col = 8;
+        press(&mut ed, Key::Backspace);
+        assert_eq!((ed.text[0].as_str(), ed.cursor_col), ("a      ", 7));
+
+        // A real tab character is one character.
+        let mut ed = mk("\t\tx");
+        ed.cursor_col = 2;
+        ed.anchor_col = 2;
+        press(&mut ed, Key::Backspace);
+        assert_eq!((ed.text[0].as_str(), ed.cursor_col), ("\tx", 1));
     }
 
     #[test]
