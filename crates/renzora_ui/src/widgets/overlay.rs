@@ -110,6 +110,9 @@ pub fn overlay_val_parts(
             BLOCK,
             Overlay,
             ModalSurface,
+            // `overlay_dismiss` asks this whether the press landed on the
+            // backdrop itself or on something stacked over it.
+            UiCursor::default(),
             Name::new("overlay"),
         ))
         .id();
@@ -249,11 +252,21 @@ fn close_button_rest() -> Color {
 /// what is drawn on top, so what the user sees in front is what closes. An
 /// overlay that never set one keeps `overlay_val`'s default, and overlays
 /// sharing the top index close together — they are siblings, not a stack.
+///
+/// Not everything stacked on an overlay is itself an [`Overlay`]: the
+/// marketplace's item popup, its image lightbox and an open dropdown menu are
+/// not. They cover the card, so "the mouse is not over a card" was true for
+/// every click inside them, and pressing the item popup's X closed the whole
+/// Marketplace. So a click counts as outside only when it landed on the
+/// overlay's own backdrop, and Escape is left to whatever covers the overlay
+/// under the mouse. Both read [`UiCursor`], which was settled in `PreUpdate`:
+/// looking for the covering surface here would race with its own close system
+/// despawning it earlier in the same frame.
 pub(crate) fn overlay_dismiss(
     mouse: Res<ButtonInput<MouseButton>>,
     keys: Res<ButtonInput<KeyCode>>,
     closes: Query<&UiInteraction, (Changed<UiInteraction>, With<OverlayClose>)>,
-    overlays: Query<(Entity, Option<&GlobalZIndex>), With<Overlay>>,
+    overlays: Query<(Entity, Option<&GlobalZIndex>, Option<&UiCursor>), With<Overlay>>,
     cards: Query<&UiCursor, With<OverlayCard>>,
     mut commands: Commands,
 ) {
@@ -262,17 +275,30 @@ pub(crate) fn overlay_dismiss(
     }
     let esc = keys.just_pressed(KeyCode::Escape);
     let x = closes.iter().any(|i| *i == UiInteraction::Pressed);
-    let click_outside =
-        mouse.just_pressed(MouseButton::Left) && !cards.iter().any(|r| r.cursor_over);
-    if !(esc || x || click_outside) {
+    let click = mouse.just_pressed(MouseButton::Left);
+    if !(esc || x || click) {
         return;
     }
     let top = overlays
         .iter()
-        .map(|(_, z)| z.map(|z| z.0).unwrap_or(0))
+        .map(|(_, z, _)| z.map(|z| z.0).unwrap_or(0))
         .max()
         .unwrap_or(0);
-    for (entity, z) in &overlays {
+    let backdrops = || {
+        overlays
+            .iter()
+            .filter(|(_, z, _)| z.map(|z| z.0).unwrap_or(0) == top)
+            .filter_map(|(_, _, cursor)| cursor)
+    };
+    // The backdrop fills the window, so the mouse being in the window but not
+    // over it means something above it is in the way.
+    let on_backdrop = backdrops().any(|c| c.cursor_over);
+    let covered = !on_backdrop && backdrops().any(|c| c.normalized.is_some());
+    let click_outside = click && on_backdrop && !cards.iter().any(|r| r.cursor_over);
+    if !(x || click_outside || (esc && !covered)) {
+        return;
+    }
+    for (entity, z, _) in &overlays {
         if z.map(|z| z.0).unwrap_or(0) == top {
             commands.entity(entity).despawn();
         }
@@ -443,6 +469,48 @@ mod dismiss_tests {
         world.insert_resource(ButtonInput::<MouseButton>::default());
         world.run_system_once(overlay_dismiss).unwrap();
         assert!(world.get_entity(only).is_ok());
+    }
+
+    /// An overlay and its card, with the mouse in the window and over whichever
+    /// of the two are said to be hit.
+    fn overlay_under_mouse(world: &mut World, on_backdrop: bool, on_card: bool) -> Entity {
+        let at = |cursor_over| UiCursor { cursor_over, normalized: Some(Vec2::ZERO) };
+        world.spawn((OverlayCard, at(on_card)));
+        world.spawn((Overlay, GlobalZIndex(9400), at(on_backdrop))).id()
+    }
+
+    fn click(world: &mut World) {
+        let mut mouse = ButtonInput::<MouseButton>::default();
+        mouse.press(MouseButton::Left);
+        world.insert_resource(mouse);
+        world.insert_resource(ButtonInput::<KeyCode>::default());
+        world.run_system_once(overlay_dismiss).unwrap();
+    }
+
+    #[test]
+    fn a_click_on_the_backdrop_closes_and_one_on_the_card_does_not() {
+        let mut world = World::new();
+        // Over the card is over the backdrop too: the card is inside it.
+        let store = overlay_under_mouse(&mut world, true, true);
+        click(&mut world);
+        assert!(world.get_entity(store).is_ok(), "a click on the card keeps it open");
+
+        let mut world = World::new();
+        let store = overlay_under_mouse(&mut world, true, false);
+        click(&mut world);
+        assert!(world.get_entity(store).is_err(), "a click beside the card closes it");
+    }
+
+    /// The bug: the marketplace's item popup is not an `Overlay`, and pressing
+    /// its X closed the store it was opened from.
+    #[test]
+    fn a_click_or_escape_in_something_stacked_above_leaves_the_overlay_open() {
+        let mut world = World::new();
+        let store = overlay_under_mouse(&mut world, false, false);
+        click(&mut world);
+        assert!(world.get_entity(store).is_ok(), "the click belongs to the popup");
+        press_escape(&mut world);
+        assert!(world.get_entity(store).is_ok(), "so does Escape");
     }
 
     /// A modal or floating surface is editor chrome: it carries

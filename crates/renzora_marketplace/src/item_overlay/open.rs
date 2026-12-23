@@ -306,6 +306,9 @@ fn build_header(commands: &mut Commands, fonts: &EmberFonts, _asset: &AssetSumma
                 Color::srgba(0.0, 0.0, 0.0, 0.72),
             ),
             UiInteraction::default(),
+            // Without it the press also reached the preview image underneath,
+            // which opened the full-size lightbox as the popup closed.
+            BLOCK,
             ItemCloseBtn,
             Name::new("item-overlay-close"),
         ))
