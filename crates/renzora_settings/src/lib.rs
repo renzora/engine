@@ -96,6 +96,7 @@ impl Plugin for SettingsPlugin {
                 sidebar::settings_plugin_click,
                 sidebar::filter_sidebar,
                 tabs::plugins::plugin_toggle_click,
+                tabs::plugins::plugin_action_click,
                 tabs::plugins::open_plugins_folder_click,
                 tabs::plugins::open_plugin_updates_click,
                 tabs::plugins::plugin_delete_click,

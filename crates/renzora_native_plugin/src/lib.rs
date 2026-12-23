@@ -203,16 +203,32 @@ pub struct Installed {
 /// the code signature, so anything the user installs lives in Application
 /// Support instead.
 ///
-/// Deduplicated by id with the writable root winning, matching the precedence
-/// the loader applies, so an export ships the same plugin the editor is running.
-/// Compared against [`expected_stamp`] of `root`, which is also what the loader
-/// compares against.
-pub fn installed_for(root: &Path, lib_ext: &str) -> Installed {
+/// `project` is the open project, whose own plugins come first. Reading a
+/// plugin's scope maps its library, so an untrusted project plugin is left out
+/// as firmly as the loader leaves it out.
+///
+/// Deduplicated by id with the project winning, then the writable root, matching
+/// the precedence the loader applies, so an export ships the same plugin the
+/// editor is running. Compared against [`expected_stamp`] of `root`, which is
+/// also what the loader compares against.
+pub fn installed_for(root: &Path, project: Option<&Path>, lib_ext: &str) -> Installed {
     let expected = expected_stamp(root);
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut out = Installed::default();
-    for dir in renzora_plugin_build::install::plugin_dirs(root) {
-        let found = installed(&dir, lib_ext, expected.as_deref());
+    let mut dirs = renzora_plugin_build::install::plugin_dirs(root);
+    #[cfg(not(target_arch = "wasm32"))]
+    let untrusted: Vec<String> = match project {
+        Some(project) => {
+            dirs.insert(0, renzora_plugin_build::project::plugins_dir(project));
+            renzora_plugin_build::project::untrusted_in(project).iter().map(|p| name_of(p)).collect()
+        }
+        None => Vec::new(),
+    };
+    #[cfg(target_arch = "wasm32")]
+    let untrusted: Vec<String> = Vec::new();
+    for (i, dir) in dirs.into_iter().enumerate() {
+        let skip: &[String] = if project.is_some() && i == 0 { &untrusted } else { &[] };
+        let found = installed_except(&dir, lib_ext, expected.as_deref(), skip);
         for plugin in found.plugins {
             if seen.insert(plugin.id.clone()) {
                 out.plugins.push(plugin);
@@ -253,6 +269,16 @@ pub fn installed_for(root: &Path, lib_ext: &str) -> Installed {
 /// a library that cannot be read or has no constructor — it is not ours — as
 /// one that failed to map always was.
 pub fn installed(plugins_dir: &Path, lib_ext: &str, expected: Option<&str>) -> Installed {
+    installed_except(plugins_dir, lib_ext, expected, &[])
+}
+
+/// [`installed`], never opening the plugins named in `skip`.
+fn installed_except(
+    plugins_dir: &Path,
+    lib_ext: &str,
+    expected: Option<&str>,
+    skip: &[String],
+) -> Installed {
     let Ok(entries) = std::fs::read_dir(plugins_dir) else {
         return Installed::default();
     };
@@ -265,7 +291,10 @@ pub fn installed(plugins_dir: &Path, lib_ext: &str, expected: Option<&str>) -> I
         let Some(id) = dir.file_name().and_then(|n| n.to_str()).map(str::to_string) else {
             continue;
         };
-        let lib = dir.join("build").join(format!("{}.{lib_ext}", id.replace('-', "_")));
+        if skip.contains(&id) {
+            continue;
+        }
+        let lib = build_dir(&dir, expected).join(format!("{}.{lib_ext}", id.replace('-', "_")));
         if !lib.is_file() {
             continue;
         }
@@ -431,11 +460,36 @@ impl Plugin for NativePluginLoader {
         // nothing here is waiting on the answer.
         let sweep = renzora_native_build::install::plugins_write_dir(&root);
         std::thread::spawn(move || {
-            renzora_native_build::install::sweep_retired_plugins(&sweep)
+            renzora_native_build::install::sweep_retired_plugins(&sweep);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                if let Some(project) = renzora_plugin_build::project::session_project() {
+                    renzora_native_build::install::sweep_retired_plugins(
+                        &renzora_plugin_build::project::plugins_dir(&project),
+                    );
+                }
+                renzora_plugin_build::project::sweep();
+            }
         });
 
-        // Both roots — the writable one and, inside a macOS bundle, the plugins
-        // that shipped with the editor. `plugin_entries` settles precedence.
+        // A project's plugins the user has not agreed to run. Said rather than
+        // skipped in silence, because the project was made with them and may
+        // look broken without them. This is also all that `--project` on a
+        // command line gets: there is nobody to ask, so the answer is no.
+        if !no_plugins() {
+            for dir in session_project_plugins().1 {
+                let name = name_of(&dir);
+                let why = "is part of this project and has not been trusted, so it was not run. \
+                           Trust it in Settings > Plugins, then restart.";
+                warn!("[plugin] {name} {why}");
+                renzora_log_api::console_warn("Plugin", format!("{name} {why}"));
+                renzora_platform_api::record_project_plugin(app.world_mut(), name, PluginState::Untrusted);
+            }
+        }
+
+        // The project's own, then both install roots: the writable one and,
+        // inside a macOS bundle, the plugins that shipped with the editor.
+        // `plugin_entries` settles precedence.
         let entries = plugin_entries(&root);
         if entries.is_empty() {
             return;
@@ -463,9 +517,8 @@ impl Plugin for NativePluginLoader {
 
         // Read once, off disk, because this runs during `App` assembly: there
         // is no settings resource yet, and there will not be one until long
-        // after every plugin has been installed. See `session_disabled_plugins`
-        // for why a game reads nothing.
-        let disabled = session_disabled_plugins(in_editor, renzora_project_api::load_disabled_plugins);
+        // after every plugin has been installed. See `Disabled`.
+        let disabled = Disabled::for_session(in_editor);
 
         let mut libraries = Vec::new();
 
@@ -483,7 +536,9 @@ impl Plugin for NativePluginLoader {
         // turn it back on short of hand-editing `settings.toml`.
         for entry in &entries {
             let name = name_of(entry);
-            let artefact = artefact_in(entry);
+            let artefact = artefact_in(entry, expected.as_deref());
+            let project = in_project(entry);
+            let record = |app: &mut App, name: &str, state| record(app, name, project, state);
 
             // A directory is only a plugin if it says so in source or has
             // something built in it. `plugin_entries` returns every non-dot
@@ -498,7 +553,7 @@ impl Plugin for NativePluginLoader {
             // no `Library::new`, no static initializers. Turning a plugin off to
             // find out whether it is the one breaking your editor should not
             // leave it half-running.
-            if disabled.iter().any(|d| d == &name) {
+            if disabled.contains(entry) {
                 info!("[plugin] {name} is disabled — Settings → Editor → Plugins");
                 record(app, &name, PluginState::Disabled);
                 continue;
@@ -587,6 +642,39 @@ pub(crate) fn session_disabled_plugins(
     }
 }
 
+/// The plugins switched off for this session, from the two places that can say
+/// so.
+///
+/// Whether an installed plugin loads is the user's own preference, so it is in
+/// their settings and a game never reads it ([`session_disabled_plugins`]).
+/// Whether a project's plugin loads is part of the project, so it is in
+/// `project.toml`, and the game honours it as the editor does: a plugin the
+/// author switched off must not come back when they press Play.
+pub(crate) struct Disabled {
+    pub(crate) installed: Vec<String>,
+    project: Vec<String>,
+}
+
+impl Disabled {
+    pub(crate) fn for_session(in_editor: bool) -> Self {
+        #[cfg(not(target_arch = "wasm32"))]
+        let project = renzora_plugin_build::project::session_project()
+            .map(|root| renzora_project_api::project_disabled_plugins(&root))
+            .unwrap_or_default();
+        #[cfg(target_arch = "wasm32")]
+        let project = Vec::new();
+        Self {
+            installed: session_disabled_plugins(in_editor, renzora_project_api::load_disabled_plugins),
+            project,
+        }
+    }
+
+    pub(crate) fn contains(&self, dir: &Path) -> bool {
+        let list = if in_project(dir) { &self.project } else { &self.installed };
+        list.contains(&name_of(dir))
+    }
+}
+
 /// Keeps every loaded image mapped for the life of the process.
 ///
 /// `ManuallyDrop` is load-bearing, not defensive — a resource is dropped when
@@ -604,8 +692,12 @@ pub struct LoadedNativePlugins {
 /// directory a plugin, and did it load?" is this loader's question — a second
 /// implementation in the UI would list a different set the first time either
 /// side's rules changed.
-fn record(app: &mut App, name: &str, state: PluginState) {
-    renzora_platform_api::record_plugin(app.world_mut(), name, state);
+fn record(app: &mut App, name: &str, project: bool, state: PluginState) {
+    if project {
+        renzora_platform_api::record_project_plugin(app.world_mut(), name, state);
+    } else {
+        renzora_platform_api::record_plugin(app.world_mut(), name, state);
+    }
 }
 
 /// A constructed plugin and the image it came from, which must outlive it.
@@ -693,7 +785,12 @@ struct Layout {
 /// costing a compile per launch.
 fn layout(dir: &Path, sdk: Option<&Sdk>, expected: Option<&str>) -> Layout {
     let name = name_of(dir);
-    let build = dir.join("build");
+    let build = build_dir(dir, expected);
+    // A project plugin's build directory is named after its source, so a library
+    // in it was built from exactly what is there now. Its file times must not be
+    // compared as well: a checkout gives every file a new one, and that would
+    // rebuild a library the running editor has open.
+    let edited_since = |file: &Path| !in_project(dir) && source_newer_than(dir, file);
     let ext = sdk
         .map(|s| s.manifest().lib_ext.clone())
         .unwrap_or_else(default_lib_ext);
@@ -718,7 +815,7 @@ fn layout(dir: &Path, sdk: Option<&Sdk>, expected: Option<&str>) -> Layout {
                 .is_ok_and(|bytes| image_abi(&bytes) != ImageAbi::Stamped(want.to_string())),
             _ => false,
         };
-    let wants_build = stale || !lib_path.is_file() || source_newer_than(dir, &lib_path);
+    let wants_build = stale || !lib_path.is_file() || edited_since(&lib_path);
 
     // Does the recorded failure still describe what we would build right now?
     let failed_against = std::fs::read_to_string(&fail_path).ok();
@@ -726,7 +823,7 @@ fn layout(dir: &Path, sdk: Option<&Sdk>, expected: Option<&str>) -> Layout {
         && match (expected, failed_against.as_deref()) {
             // Same SDK, and nothing edited since the attempt: it would fail
             // identically, so don't spend the compile finding that out.
-            (Some(want), Some(have)) => want == have && !source_newer_than(dir, &fail_path),
+            (Some(want), Some(have)) => want == have && !edited_since(&fail_path),
             // No SDK, so nothing about the engine can change the outcome: the
             // record stands until the source is edited.
             //
@@ -734,7 +831,7 @@ fn layout(dir: &Path, sdk: Option<&Sdk>, expected: Option<&str>) -> Layout {
             // does not compile is retried on every launch, and since a pending
             // build is what makes `prebuild::needed()` true and `main` restarts
             // after running it, that is the endless setup window again.
-            (None, Some(_)) => !source_newer_than(dir, &fail_path),
+            (None, Some(_)) => !edited_since(&fail_path),
             _ => false,
         };
 
@@ -757,6 +854,23 @@ fn output_locked(out: &str) -> bool {
             || out.contains("being used by another process"))
 }
 
+/// Compile a plugin into its build directory, creating that first.
+fn compile(
+    sdk: &Sdk,
+    dir: &Path,
+    lib_path: &Path,
+    on_line: &mut dyn FnMut(&str),
+) -> Result<String, BuildError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let paths = renzora_plugin_build::project::build_paths(dir, Some(&sdk.stamp()));
+        renzora_plugin_build::project::prepare(dir, &paths)?;
+        sdk.compile_in(dir, lib_path, &paths.deps, on_line)
+    }
+    #[cfg(target_arch = "wasm32")]
+    sdk.compile_with(dir, lib_path, on_line)
+}
+
 fn load_one(
     dir: &Path,
     sdk: Option<&Sdk>,
@@ -769,7 +883,6 @@ fn load_one(
         return Ok(Outcome::NotAPlugin);
     }
     let name = name_of(dir);
-    let build = dir.join("build");
     let Layout {
         lib_path,
         stamp_path,
@@ -826,9 +939,8 @@ fn load_one(
             }
             .to_string());
         };
-        std::fs::create_dir_all(&build).map_err(|e| e.to_string())?;
         info!("compiling plugin '{name}' for this engine build");
-        let stamp = sdk.compile(dir, &lib_path).map_err(|e| {
+        let stamp = compile(sdk, dir, &lib_path, &mut |_| {}).map_err(|e| {
             // Record the failure before returning, against the SDK stamp it was
             // attempted with. Without this the next launch retries identically;
             // see `layout` for why that loops rather than merely wasting time.
@@ -1146,12 +1258,14 @@ pub fn shipped_engine_stamp(root: &Path) -> Option<String> {
     (!stamp.is_empty()).then(|| stamp.to_string())
 }
 
-/// The library a built plugin leaves in its directory: `<dir>/build/<id>.<ext>`.
+/// The library a built plugin leaves in its build directory: `<build>/<id>.<ext>`.
 ///
-/// `None` when the plugin has never been built, or its build failed.
-pub fn artefact_in(dir: &Path) -> Option<PathBuf> {
+/// `None` when the plugin has never been built, or its build failed. For a
+/// project's plugin that means for this source and this engine build, which is
+/// why `expected` is needed to find it.
+pub fn artefact_in(dir: &Path, expected: Option<&str>) -> Option<PathBuf> {
     let id = dir.file_name()?.to_str()?;
-    let lib = dir.join("build").join(format!(
+    let lib = build_dir(dir, expected).join(format!(
         "{}.{}",
         id.replace('-', "_"),
         std::env::consts::DLL_EXTENSION
@@ -1159,40 +1273,16 @@ pub fn artefact_in(dir: &Path) -> Option<PathBuf> {
     lib.is_file().then_some(lib)
 }
 
-/// Is this directory a plugin's source — one this crate can compile?
-///
-/// Source alone is not enough, because `plugins/` holds more than source: a
-/// prebuilt plugin shipped inside a game arrives as a directory with nothing in
-/// it but its `build/`.
-///
-/// `crate-type = ["dylib"]` is the test because it already IS what makes a
-/// directory compilable here, rather than a convention layered on top: the
-/// driver hands it `--crate-type dylib`, `--extern bevy` and
-/// `-C prefer-dynamic`, and anything shaped differently fails. A failing build
-/// is what makes `prebuild::needed()` true, so getting this wrong means the
-/// editor shows the setup window, builds nothing, and restarts.
-///
-/// A directory with no `Cargo.toml` answers false and is handled a step later:
-/// if it holds a built library it is a shipped-game plugin, and if it holds
-/// neither it is not a plugin at all.
-pub fn is_native_source(dir: &Path) -> bool {
-    if !dir.join("src").join("lib.rs").is_file() {
-        return false;
-    }
-    let Ok(text) = std::fs::read_to_string(dir.join("Cargo.toml")) else {
-        return false;
-    };
-    text.lines()
-        .filter(|l| l.trim_start().starts_with("crate-type"))
-        .any(|l| l.contains("\"dylib\""))
-}
+pub use renzora_plugin_build::is_native_source;
 
-/// Entries of `dir`, in a stable order.
+/// Every plugin directory this process may load, deduplicated by name.
 ///
-/// Sorted because load order decides plugin-build order in the `App`, and a
-/// directory iteration order that varies between machines would make a
-/// misbehaving plugin reproduce for one person and not another.
-/// Every plugin directory visible to this install, deduplicated by name.
+/// The open project's own plugins come first, so a game that ships a version of
+/// a plugin gets that version whatever the user has installed for themselves.
+/// Only the ones the user has agreed to run: an untrusted one is left out here,
+/// which is the one place the pre-boot build and the loader both ask, so it is
+/// neither compiled nor opened. It does not hide an installed plugin of the same
+/// name either. See `renzora_plugin_build::project`.
 ///
 /// An install can have two plugin roots — see
 /// [`renzora_plugin_build::install::plugin_dirs`]. Inside a macOS `.app` the
@@ -1210,11 +1300,15 @@ pub(crate) fn plugin_entries(root: &Path) -> Vec<PathBuf> {
     // engine alone (`cargo renzora bench --no-plugins`) or for ruling a plugin
     // out of a problem. Here, so the pre-boot build and the loader both see
     // nothing and neither compiles nor loads anything.
-    if std::env::args().any(|a| a == "--no-plugins") {
+    if no_plugins() {
         return Vec::new();
     }
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut out = Vec::new();
+    for entry in session_project_plugins().0 {
+        seen.insert(name_of(&entry));
+        out.push(entry);
+    }
     for dir in renzora_plugin_build::install::plugin_dirs(root) {
         for entry in read_dir_sorted(&dir) {
             if !entry.is_dir() {
@@ -1234,6 +1328,59 @@ pub(crate) fn plugin_entries(root: &Path) -> Vec<PathBuf> {
     out
 }
 
+fn no_plugins() -> bool {
+    std::env::args().any(|a| a == "--no-plugins")
+}
+
+/// The plugins of the project this process was started for: the ones the user
+/// trusts, and the ones they have not been asked about (or that changed since).
+#[cfg(not(target_arch = "wasm32"))]
+fn session_project_plugins() -> (Vec<PathBuf>, Vec<PathBuf>) {
+    use renzora_plugin_build::project;
+    let Some(root) = project::session_project() else {
+        return Default::default();
+    };
+    let untrusted = project::untrusted_in(&root);
+    let trusted = project::plugins_in(&root).into_iter().filter(|p| !untrusted.contains(p)).collect();
+    (trusted, untrusted)
+}
+
+/// A browser loads no native plugins, a project's included.
+#[cfg(target_arch = "wasm32")]
+fn session_project_plugins() -> (Vec<PathBuf>, Vec<PathBuf>) {
+    Default::default()
+}
+
+/// Whether a plugin directory is a project's, rather than installed beside the
+/// editor.
+fn in_project(dir: &Path) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return renzora_plugin_build::project::project_of(dir).is_some();
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = dir;
+        false
+    }
+}
+
+/// Where a plugin's library is, or would be, for the engine build `expected`
+/// names. Beside the source for an installed plugin; in the user's build cache
+/// for a project's.
+fn build_dir(dir: &Path, expected: Option<&str>) -> PathBuf {
+    #[cfg(not(target_arch = "wasm32"))]
+    return renzora_plugin_build::project::build_paths(dir, expected).out;
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = expected;
+        dir.join("build")
+    }
+}
+
+/// Entries of `dir`, in a stable order.
+///
+/// Sorted because load order decides plugin-build order in the `App`, and a
+/// directory iteration order that varies between machines would make a
+/// misbehaving plugin reproduce for one person and not another.
 fn read_dir_sorted(dir: &Path) -> Vec<PathBuf> {
     let mut v: Vec<_> = std::fs::read_dir(dir)
         .into_iter()
@@ -1648,7 +1795,7 @@ mod tests {
 
         // The engine's own view, with a shipped stamp and no SDK: same answer.
         std::fs::write(plugins.join(ENGINE_STAMP_FILE), "stamp-a\n").unwrap();
-        assert_eq!(installed_for(&root, &default_lib_ext()).foreign.len(), 2);
+        assert_eq!(installed_for(&root, None, &default_lib_ext()).foreign.len(), 2);
 
         let _ = std::fs::remove_dir_all(&root);
     }

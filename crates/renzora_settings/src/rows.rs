@@ -10,7 +10,7 @@ use bevy::prelude::*;
 use renzora_ui::font::{ui_font, EmberFonts};
 use renzora_ui::reactive::tracked::bind_2way;
 use renzora_ui::reactive::Rx;
-use renzora_ui::widgets::{drag_value, dropdown, toggle_switch, DragRange};
+use renzora_ui::widgets::{drag_value, dropdown, slider_ranged, toggle_switch, DragRange};
 
 /// Width of the control slot on the right of a [`settings_row`].
 ///
@@ -163,6 +163,24 @@ where
     let sw = toggle_switch(commands, init);
     bind_2way(commands, sw, get, set);
     sw
+}
+
+/// A slider over `min..=max`, for a value judged by eye instead of by number.
+pub(crate) fn ctl_slider<G, S>(
+    commands: &mut Commands,
+    init: f32,
+    min: f32,
+    max: f32,
+    get: G,
+    set: S,
+) -> Entity
+where
+    G: Fn(&Rx) -> f32 + Send + Sync + 'static,
+    S: Fn(&mut World, &f32) + Send + Sync + 'static,
+{
+    let s = slider_ranged(commands, init, min, max);
+    bind_2way(commands, s, get, set);
+    s
 }
 
 #[allow(clippy::too_many_arguments)]

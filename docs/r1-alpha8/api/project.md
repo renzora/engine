@@ -272,6 +272,7 @@ fn press_play(mut play: ResMut<PlayModeState>) {
 | `renzora::HostServer` | resource | Present in a listen server (`--host`), which renders normally and runs client and server together |
 | `renzora::DevMode` | resource | `bool`: live mirror of the editor's developer-mode toggle. `renzora::load_dev_mode()` reads the saved value before the app exists |
 | `renzora::ScriptBuilds` | resource | Scripts still to compile or load: `pending`, `scanned`, `building` (file names), `done` / `total`. Play waits for it to clear, and a game stays covered until its scripts land |
+| `renzora::PluginBuilds` | resource | Project plugins the code editor is compiling, by name: `building` (Play waits for it to empty) and `ready` (rebuilt since the editor started, loaded when it restarts) |
 | `renzora::ThumbnailRendering` | resource | `bool`, default `true`: whether the editor renders model and material thumbnails |
 | `renzora::ViewportRenderTarget` | resource | `image: Option<Handle<Image>>`: the image the game camera renders into in the editor; `None` renders to the window |
 | `renzora::LiveLinkEndpoint` | resource | `port` and `token` of the editor's live link, passed to the game Play starts |
@@ -373,6 +374,7 @@ fn claim_keyboard(mut focus: ResMut<InputFocusState>) {
 | `renzora::RequestOpenProject` | resource | Open a project through a file dialog |
 | `renzora::RequestOpenProjectPath` | resource | Open the project at this path now, no dialog and no unsaved-changes prompt |
 | `renzora::RequestSwitchProject` | resource | Switch to the project at this path the way File > Recent Projects does, unsaved-changes prompt included. **The one a plugin should use** |
+| `renzora::RequestEditorRestart` | resource | Restart the editor and come back to the open project, with the unsaved-changes prompt. For a change that only takes effect at startup |
 | `renzora::RecentProjects` | resource | `Vec<PathBuf>`, most recent first. Empty in a build with no launcher |
 
 ```rust
@@ -581,7 +583,8 @@ The engine's own preferences have typed readers and writers. Each `save_*` rewri
 | `renzora::load_update_channel`, `renzora::save_update_channel` | fn | `"auto"` (default: follow the build's own channel), `"stable"` or `"nightly"` |
 | `renzora::load_skipped_update`, `renzora::save_skipped_update` | fn | The one release tag the user chose to skip |
 | `renzora::load_plugin_update_reminders`, `renzora::save_plugin_update_reminders` | fn | Whether to mention plugin updates unprompted (default on) |
-| `renzora::load_disabled_plugins`, `renzora::save_disabled_plugins` | fn | Plugin ids the user turned off. On the web the save returns an `Unsupported` error |
+| `renzora::load_disabled_plugins`, `renzora::save_disabled_plugins` | fn | Plugin ids the user turned off, among those installed for all projects. On the web the save returns an `Unsupported` error |
+| `renzora::project_disabled_plugins(project)` | fn | Plugin ids a project turns off among its own (`disabled_plugins` in its `project.toml`), read straight from the file |
 | `renzora::load_autosave`, `renzora::save_autosave` | fn | An `AutoSaveSettings` |
 | `renzora::AutoSaveSettings` | resource | `enabled` (default `true`), `interval_secs` (default 300, read back clamped to 10..3600) |
 | `renzora::load_stats_refresh`, `renzora::save_stats_refresh` | fn | A `StatsRefreshSettings` |

@@ -276,13 +276,24 @@ fn main() {
     // the run that finished: an interrupted build leaves `needed()` true, so
     // relaunching would open the same window again — which is what pressing ×
     // during a build used to do, over and over.
+    //
+    // A game started by the editor's Play builds without the window, because
+    // the window ends in a restart and the editor is holding on to this very
+    // process: it would report the game as closed while a new one, which Stop
+    // could no longer reach, opened in its place. The window is unneeded there
+    // anyway. All there can be to build is a project plugin edited a moment ago.
     #[cfg(all(not(target_arch = "wasm32"), feature = "dynamic_linking"))]
     if renzora_runtime::renzora_native_plugin::prebuild::needed() {
-        match setup_ui::run() {
-            setup_ui::Outcome::Finished => {
-                renzora_runtime::renzora_native_plugin::prebuild::restart()
+        let has = |flag: &str| std::env::args().any(|a| a == flag);
+        if has("--no-editor") && has("--project") {
+            build_plugins_headless();
+        } else {
+            match setup_ui::run() {
+                setup_ui::Outcome::Finished => {
+                    renzora_runtime::renzora_native_plugin::prebuild::restart()
+                }
+                setup_ui::Outcome::Cancelled => return,
             }
-            setup_ui::Outcome::Cancelled => return,
         }
     }
 

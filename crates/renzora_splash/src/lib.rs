@@ -5,6 +5,8 @@ pub mod launcher;
 pub mod loading;
 mod loading_ui;
 pub mod project;
+#[cfg(not(target_arch = "wasm32"))]
+mod project_plugins;
 mod loading_screen;
 pub mod releases;
 mod waves;
@@ -128,8 +130,6 @@ impl Plugin for SplashPlugin {
 fn handle_request_open_project(
     mut commands: Commands,
     request: Option<Res<renzora_project_api::RequestOpenProject>>,
-    mut app_config: ResMut<AppConfig>,
-    mut next_state: ResMut<NextState<SplashState>>,
 ) {
     if request.is_none() {
         return;
@@ -157,12 +157,23 @@ fn handle_request_open_project(
         }
     };
 
-    app_config.add_recent_project(project.path.clone());
-    let _ = app_config.save();
-    commands.insert_resource(project);
-    commands.insert_resource(PendingProjectReopen);
-    next_state.set(SplashState::Splash);
-    info!("Opening project...");
+    commands.queue(move |world: &mut World| switch_project(world, project));
+}
+
+/// Swap the open project for another from inside the editor.
+///
+/// Queued by both handlers rather than run in them, because settling the new
+/// project's plugins needs the whole world (see [`project_plugins::admit`]).
+/// Backing out of that question leaves the editor where it was.
+#[cfg(not(target_arch = "wasm32"))]
+fn switch_project(world: &mut World, project: CurrentProject) {
+    if !project_plugins::admit(world, &project.path) {
+        return;
+    }
+    info!("Opening project {}", project.path.display());
+    world.insert_resource(project);
+    world.insert_resource(PendingProjectReopen);
+    world.resource_mut::<NextState<SplashState>>().set(SplashState::Splash);
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -188,8 +199,6 @@ fn handle_request_open_project(
 fn handle_request_open_project_path(
     mut commands: Commands,
     request: Option<Res<renzora_project_api::RequestOpenProjectPath>>,
-    mut app_config: ResMut<AppConfig>,
-    mut next_state: ResMut<NextState<SplashState>>,
 ) {
     let Some(request) = request else { return };
     let root = request.0.clone();
@@ -208,12 +217,7 @@ fn handle_request_open_project_path(
         }
     };
 
-    app_config.add_recent_project(project.path.clone());
-    let _ = app_config.save();
-    commands.insert_resource(project);
-    commands.insert_resource(PendingProjectReopen);
-    next_state.set(SplashState::Splash);
-    info!("Opening recent project {}", root.display());
+    commands.queue(move |world: &mut World| switch_project(world, project));
 }
 
 /// Web: a recents entry is a folder *name*, and reopening it goes back through
@@ -265,10 +269,15 @@ fn apply_project_arg(mut commands: Commands) {
     let project_toml = path.join("project.toml");
     match project::open_project(&project_toml) {
         Ok(project) => {
+            renzora_shell_api::set_restart_project(Some(&project.path));
             commands.insert_resource(project);
             commands.insert_resource(PendingProjectReopen);
         }
-        Err(e) => error!("[splash] Failed to open --project: {}", e),
+        Err(e) => {
+            // Or every later restart would try, and fail, to open it again.
+            renzora_shell_api::set_restart_project(None);
+            error!("[splash] Failed to open --project: {}", e);
+        }
     }
 }
 

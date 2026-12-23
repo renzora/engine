@@ -22,6 +22,10 @@ rfd = "0.15"
 # Save the ember Theme's per-widget style sections to themes/*.toml.
 toml = "0.8"
 
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Trusting a project's plugin, and moving one between the project and the editor.
+renzora_plugin_build = { path = "../renzora_plugin_build" }
+
 [lints]
 workspace = true
 

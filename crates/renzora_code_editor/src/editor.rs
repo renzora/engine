@@ -222,7 +222,35 @@ fn binding_spec() -> CodeBindingSpec {
             w.get_resource::<CodeEditorState>()?.pending_goto_line?;
             w.resource_mut::<CodeEditorState>().pending_goto_line.take()
         })),
+        line_errors: Some(Box::new(rust_errors)),
     }
+}
+
+/// What the compiler said about the open Rust file, a script or part of a
+/// plugin. Only Rust: a shader's problems carry the line in the generated
+/// shader, which is not the one on screen.
+fn rust_errors(w: &Rx) -> Vec<(usize, String)> {
+    use renzora_diagnostics_api::content_problems::{ContentProblems, ProblemSeverity};
+    let Some(problems) = w.get_resource::<ContentProblems>().filter(|p| !p.is_empty()) else { return Vec::new() };
+    let Some(file) = w.get_resource::<CodeEditorState>().and_then(active_file) else { return Vec::new() };
+    if file.path.extension().is_none_or(|e| e != "rs") {
+        return Vec::new();
+    }
+    let Some(path) = w.get_resource::<renzora_project_api::CurrentProject>().and_then(|p| p.make_relative(&file.path))
+    else {
+        return Vec::new();
+    };
+    problems
+        .get(&path)
+        .iter()
+        .filter(|p| p.severity == ProblemSeverity::Error)
+        .filter_map(|p| {
+            // Without the code in front: `error[E0425]: cannot find value`.
+            let first = p.message.lines().next()?;
+            let said = first.strip_prefix("error").and_then(|l| l.split_once(": ")).map_or(first, |(_, said)| said);
+            Some((p.line?, said.to_string()))
+        })
+        .collect()
 }
 
 /// How the active file is coloured: by a syntax a plugin registered, or by one

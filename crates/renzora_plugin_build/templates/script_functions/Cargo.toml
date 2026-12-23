@@ -1,0 +1,21 @@
+# The editor compiles this plugin itself, against the engine it is running. The
+# `bevy` and `renzora` entries are only read by your IDE and by Bevy's derive
+# macros, which look for `bevy` by name.
+#
+# Do not run `cargo build` here: it would build a second Bevy. Press Build in the
+# code editor instead.
+[workspace]
+
+[package]
+name = "my_plugin"
+version = "0.1.0"
+edition = "2021"
+description = ""
+
+[lib]
+crate-type = ["dylib"]
+
+[dependencies]
+bevy = { git = "https://github.com/renzora/engine" }
+renzora = { git = "https://github.com/renzora/engine", package = "renzora_sdk", features = ["editor"] }
+# Crates from crates.io go here, one per line. They may not depend on Bevy.

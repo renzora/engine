@@ -46,6 +46,9 @@ workspace = true
 # `plugin_install::open_install_dialog` says so there instead of picking a file.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = "0.15"
+# Copying a plugin into a `plugins/` folder and trusting it: File > Install
+# Plugin and File > New Plugin.
+renzora_plugin_build = { path = "../renzora_plugin_build" }
 
 # The window's native handle, to colour the Windows title bar to match the top
 # bar (see `title_bar_colour`). The same version `renzora_viewport` uses.

@@ -15,6 +15,7 @@
 
 use bevy::prelude::*;
 
+use super::errors::LineErrors;
 use super::{parked, CodeEditor, Highlighter};
 use crate::reactive::Rx;
 
@@ -44,6 +45,9 @@ pub struct CodeBindingSpec {
     /// once. Asked every sync, after the document has been loaded, so a host can
     /// switch document and jump within it in one step.
     pub take_goto_line: Option<Box<dyn Fn(&mut World) -> Option<usize> + Send + Sync>>,
+    /// The lines of the active document that have an error, 1-based, with what
+    /// to write after each. `None` marks nothing.
+    pub line_errors: Option<Box<dyn Fn(&Rx) -> Vec<(usize, String)> + Send + Sync>>,
 }
 
 #[derive(Component)]
@@ -211,7 +215,14 @@ pub(crate) fn code_sync(world: &mut World) {
         let mini = spec.show_minimap.as_ref().map(|f| f(&Rx::new(&*world)));
         let ac = spec.auto_close.as_ref().map(|f| f(&Rx::new(&*world)));
         let comment = spec.line_comment.as_ref().map(|f| f(&Rx::new(&*world)));
+        let errors = spec.line_errors.as_ref().map(|f| f(&Rx::new(&*world))).unwrap_or_default();
         if let Some(mut ed) = world.get_mut::<CodeEditor>(e) {
+            // Placed again for another document as well as for other errors: two
+            // files can have the same error on the same line.
+            if ed.errors.reported != errors || ed.errors.document != Some(key) {
+                ed.errors = LineErrors::new(errors, key, &ed.text);
+                ed.dirty = true;
+            }
             if let Some(w) = wrap {
                 if ed.wrap != w {
                     ed.wrap = w;
@@ -288,6 +299,7 @@ mod tests {
             auto_close: None,
             line_comment: None,
             take_goto_line: Some(Box::new(|w| w.resource_mut::<Docs>().goto.take())),
+            line_errors: None,
         };
         let e = world.spawn((mk(""), CodeBinding(spec))).id();
         code_sync(&mut world);

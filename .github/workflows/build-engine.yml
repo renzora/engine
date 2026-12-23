@@ -998,6 +998,25 @@ jobs:
             --summary "$GITHUB_STEP_SUMMARY" \
             "${emit[@]}"
 
+      # The templates File > New Plugin copies. `--strict`, so one that no longer
+      # compiles is a red step, but still not one that drops a whole platform out
+      # of the release, for the reason given above.
+      - name: Check the New Plugin templates still build
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          out="dist/${{ matrix.dist_dir }}"
+          if [ ! -f "$out/sdk/manifest.json" ]; then
+            echo "::warning::no staged SDK at $out/sdk, skipping the template check"
+            exit 0
+          fi
+          cargo run -q --profile "${RENZORA_PROFILE:-dist}" \
+            -p renzora_plugin_build --example check_plugins -- \
+            --sdk "$out/sdk" \
+            --plugins crates/renzora_plugin_build/templates \
+            --strict
+
       - name: Upload the prebuilt plugins
         if: needs.setup.outputs.publish != 'none'
         uses: actions/upload-artifact@v4

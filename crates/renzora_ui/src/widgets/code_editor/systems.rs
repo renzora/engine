@@ -633,6 +633,7 @@ pub(crate) fn code_render(
             current: rgba(sp.current_line),
             selection: rgba(sp.selection),
             bracket: rgba(sp.bracket_match),
+            error: rgb(close_red()),
         };
         // Shared inputs (zoom, theme, viewport width): a change here invalidates
         // every row at once, so they're folded into one value each row's hash
@@ -642,6 +643,7 @@ pub(crate) fn code_render(
         let selection = has_selection(&ed).then(|| sel_range(&ed));
         let bracket = if selection.is_none() { bracket_match(&ed) } else { None };
         let show_ws = ed.show_whitespace;
+        let errors = ed.errors.on(&ed.text);
 
         let mut plans: Vec<RowRender> = Vec::with_capacity(end - start);
         for row in &rows[start..end] {
@@ -714,8 +716,15 @@ pub(crate) fn code_render(
                 guides,
                 selection: sel_rect,
                 brackets,
+                error: errors.iter().find(|(line, _)| *line == row.line).map(|(_, message)| {
+                    // On the line's last row when it wraps, after the text.
+                    let ends = row.end_col >= char_len(&ed.text, row.line);
+                    if ends { message.to_string() } else { String::new() }
+                }),
             });
         }
+
+        drop(errors);
 
         // ---- Reconcile against what's already on screen.
         // Tail first: rows that scrolled out of existence.
@@ -837,6 +846,7 @@ struct RowColors {
     current: Color,
     selection: Color,
     bracket: Color,
+    error: Color,
 }
 
 /// Everything one visual row draws. Hashed by [`RowRender::sig`] so an unchanged
@@ -859,6 +869,8 @@ struct RowRender {
     selection: Option<(f32, f32)>,
     /// x offsets of matching-bracket cells landing on this row.
     brackets: Vec<f32>,
+    /// This row's line has an error, and what to write after it.
+    error: Option<String>,
 }
 
 fn hash_f32(f: f32, h: &mut DefaultHasher) {
@@ -880,7 +892,7 @@ fn render_epoch(m: Metrics, c: &RowColors, view_w: f32, show_ws: bool) -> u64 {
     for f in [m.font_size, m.gutter_size, m.line_h, m.caret_h, m.char_w, m.wide_w, m.gutter_w, m.pad, view_w] {
         hash_f32(f, &mut h);
     }
-    for col in [c.normal, c.line_number, c.fold, c.guide, c.current, c.selection, c.bracket] {
+    for col in [c.normal, c.line_number, c.fold, c.guide, c.current, c.selection, c.bracket, c.error] {
         hash_color(col, &mut h);
     }
     show_ws.hash(&mut h);
@@ -893,6 +905,7 @@ impl RowRender {
         epoch.hash(&mut h);
         (self.number, self.line, self.foldable, self.folded, self.fold_badge).hash(&mut h);
         self.whitespace.hash(&mut h);
+        self.error.hash(&mut h);
         (self.current_line, self.selection.is_some()).hash(&mut h);
         hash_f32(self.current_w, &mut h);
         for (text, color) in &self.spans {
@@ -955,6 +968,9 @@ fn row_children(
     if r.current_line {
         kids.push(overlay(commands, 0.0, r.current_w, colors.current, "code-current-line"));
     }
+    if r.error.is_some() {
+        kids.push(overlay(commands, 0.0, r.current_w, colors.error.with_alpha(0.12), "code-error-line"));
+    }
     for x in &r.guides {
         kids.push(overlay(commands, *x, 1.0, colors.guide, "code-indent-guide"));
     }
@@ -1010,8 +1026,9 @@ fn row_children(
         },))
         .id();
     if let Some(num) = r.number {
+        let color = if r.error.is_some() { colors.error } else { colors.line_number };
         let t = commands
-            .spawn((Text::new(format!("{num}")), mono(&fonts.mono, m.gutter_size), TextColor(colors.line_number)))
+            .spawn((Text::new(format!("{num}")), mono(&fonts.mono, m.gutter_size), TextColor(color)))
             .id();
         commands.entity(number_box).add_child(t);
     }
@@ -1067,6 +1084,21 @@ fn row_children(
     }
     commands.entity(line_text).add_children(&span_ents);
     kids.extend([gutter, line_text]);
+    if let Some(message) = r.error.as_ref().filter(|m| !m.is_empty()) {
+        kids.push(
+            commands
+                .spawn((
+                    Text::new(message.clone()),
+                    mono(&fonts.mono, m.gutter_size),
+                    TextColor(colors.error.with_alpha(0.85)),
+                    TextLayout::no_wrap(),
+                    Node { margin: UiRect::left(Val::Px(m.char_w * 3.0)), ..default() },
+                    PASS_THROUGH,
+                    Name::new("code-error-text"),
+                ))
+                .id(),
+        );
+    }
     kids
 }
 

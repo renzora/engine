@@ -157,25 +157,47 @@ pub(super) fn build_plugins_tab(commands: &mut Commands, fonts: &EmberFonts, p: 
     //
     // Resolved once here rather than in a binding: it depends only on the
     // selected platform, and the tab is rebuilt when that changes.
-    let blocked = crate::docker::rust_triple(p)
-        .map(|triple| {
-            crate::build::unsupported_plugins_for(&crate::build::plugin_source_roots(), triple)
-        })
-        .unwrap_or_default();
-    if !blocked.is_empty() {
-        let note = txt(
-            commands,
-            fonts,
-            &format!(
-                "{} {}",
-                renzora_lang_api::t("export.plugins.unsupported_target"),
-                blocked.join(", ")
-            ),
-            11.0,
-            AMBER,
-        );
-        commands.entity(body).add_child(note);
-    }
+    let blocked_note = txt(commands, fonts, "", 11.0, AMBER);
+    commands.entity(body).add_child(blocked_note);
+    commands.queue(move |world: &mut World| {
+        let project = world.get_resource::<renzora_project_api::CurrentProject>().map(|p| p.path.clone());
+        let blocked = crate::docker::rust_triple(p)
+            .map(|triple| {
+                let roots = crate::build::plugin_source_roots(project.as_deref());
+                crate::build::unsupported_plugins_for(&roots, triple)
+            })
+            .unwrap_or_default();
+        if blocked.is_empty() {
+            world.entity_mut(blocked_note).despawn();
+        } else if let Some(mut text) = world.get_mut::<Text>(blocked_note) {
+            text.0 = format!("{} {}", renzora_lang_api::t("export.plugins.unsupported_target"), blocked.join(", "));
+        }
+    });
+
+    // Ticked plugins that are installed for this user rather than kept in the
+    // project. They ship fine from here; it is the next person to clone the
+    // project who gets a game that is missing them, with nothing to say why.
+    let not_in_project = |w: &renzora_ui::reactive::Rx| -> Vec<String> {
+        let (Some(state), Some(project)) = (
+            w.get_resource::<ExportOverlayState>(),
+            w.get_resource::<renzora_project_api::CurrentProject>(),
+        ) else {
+            return Vec::new();
+        };
+        let own = renzora_platform_api::project_plugins_dir(&project.path);
+        state
+            .available_plugins
+            .iter()
+            .filter(|p| state.selected_plugins.contains(&p.id) && !own.join(&p.id).is_dir())
+            .map(|p| p.id.clone())
+            .collect()
+    };
+    let personal_note = txt(commands, fonts, "", 11.0, AMBER);
+    bind_display(commands, personal_note, move |w| !not_in_project(w).is_empty());
+    renzora_ui::reactive::tracked::bind_text(commands, personal_note, move |w| {
+        renzora_lang_api::t_args("export.plugins.not_in_project", &[("names", &not_in_project(w).join(", "))])
+    });
+    commands.entity(body).add_child(personal_note);
 
     // Filled by a command that can read the world (the plugin list is stable
     // after the scan).

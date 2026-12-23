@@ -264,10 +264,19 @@ fn scan_plugins(world: &mut World) {
         // Every plugin root — on macOS the user's installs are outside the
         // bundle, and a picker that could not see them would offer no way to
         // ship them.
-        plugins = renzora_native_plugin::installed_for(&editor_dir, lib_ext)
+        let project = world.get_resource::<renzora_project_api::CurrentProject>();
+        // Switched off in the project, so not on offer: the export would leave
+        // it out whatever was ticked.
+        let off = |id: &str| {
+            project.is_some_and(|p| {
+                p.config.disabled_plugins.iter().any(|d| d == id)
+                    && renzora_platform_api::project_plugins_dir(&p.path).join(id).is_dir()
+            })
+        };
+        plugins = renzora_native_plugin::installed_for(&editor_dir, project.map(|p| p.path.as_path()), lib_ext)
             .plugins
             .into_iter()
-            .filter(|p| p.scope == renzora_platform_api::NativePluginScope::Runtime)
+            .filter(|p| p.scope == renzora_platform_api::NativePluginScope::Runtime && !off(&p.id))
             .collect();
         plugins.sort_by(|a, b| a.id.cmp(&b.id));
     }

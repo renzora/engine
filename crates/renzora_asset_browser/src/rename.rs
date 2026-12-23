@@ -186,7 +186,7 @@ fn finish_rename(world: &mut World, old: &Path, new_name: &str) {
     if dest == old || dest.exists() {
         return;
     }
-    if std::fs::rename(old, &dest).is_err() {
+    if renzora_plugin_build::project::carrying(old, &dest, || std::fs::rename(old, &dest)).is_err() {
         return;
     }
     crate::emit_asset_path_change(world, old, &dest, is_dir);

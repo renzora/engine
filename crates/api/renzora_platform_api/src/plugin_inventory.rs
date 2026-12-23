@@ -39,6 +39,9 @@ pub enum PluginState {
     Loaded,
     /// Turned off by the user; the loader did not open the file at all.
     Disabled,
+    /// Part of the open project, and the user has not agreed to run it (or it
+    /// changed since they did). Neither compiled nor opened.
+    Untrusted,
     /// The loader declined it for a reason of its own — wrong scope for this
     /// process, no shared engine image to bind to, never built.
     /// Carries the reason, phrased for a person.
@@ -67,6 +70,10 @@ pub struct PluginEntry {
     /// disagree about which plugin was turned off.
     pub id: String,
     pub state: PluginState,
+    /// Whether this is the open project's own plugin, from its `plugins/`
+    /// folder, rather than one installed for all projects. The two may share an
+    /// id: the project's is the one that loads, unless it is untrusted.
+    pub project: bool,
 }
 
 /// Every plugin this process found, in the order the loaders reached them.
@@ -76,12 +83,25 @@ pub struct PluginInventory {
 }
 
 impl PluginInventory {
-    /// Record one plugin. Replaces any existing entry with the same id and kind,
-    /// so a loader that re-scans does not double up.
+    /// Record one plugin installed for all projects. Replaces any existing entry
+    /// with the same id and kind, so a loader that re-scans does not double up.
     pub fn record(&mut self, id: impl Into<String>, state: PluginState) {
-        let id = id.into();
-        self.entries.retain(|e| e.id != id);
-        self.entries.push(PluginEntry { id, state });
+        self.record_as(id.into(), state, false);
+    }
+
+    /// [`record`](Self::record), for one of the open project's own plugins.
+    pub fn record_project(&mut self, id: impl Into<String>, state: PluginState) {
+        self.record_as(id.into(), state, true);
+    }
+
+    fn record_as(&mut self, id: String, state: PluginState, project: bool) {
+        self.remove(&id, project);
+        self.entries.push(PluginEntry { id, state, project });
+    }
+
+    /// Forget one plugin, as after deleting it.
+    pub fn remove(&mut self, id: &str, project: bool) {
+        self.entries.retain(|e| e.id != id || e.project != project);
     }
 
     /// Entries sorted for display: by name, case-insensitively.
@@ -137,6 +157,21 @@ pub fn record_plugin(world: &mut World, id: impl Into<String>, state: PluginStat
     world
         .get_resource_or_insert_with(PluginInventory::default)
         .record(id, state);
+}
+
+/// [`record_plugin`], for one of the open project's own plugins.
+pub fn record_project_plugin(world: &mut World, id: impl Into<String>, state: PluginState) {
+    world
+        .get_resource_or_insert_with(PluginInventory::default)
+        .record_project(id, state);
+}
+
+/// Where the open project keeps its own plugins: `<project>/plugins`.
+///
+/// Not created: a project without plugins has no such folder, and a tool that
+/// adds the first one makes it.
+pub fn project_plugins_dir(project: &std::path::Path) -> std::path::PathBuf {
+    project.join("plugins")
 }
 
 /// Artwork filenames a plugin may ship, in the order they are tried.
@@ -206,6 +241,17 @@ fn thumbnail_in(dirs: &[std::path::PathBuf], id: &str) -> Option<std::path::Path
         }
     }
     first
+}
+
+/// [`plugin_thumbnail_path`] for one of a project's own plugins.
+pub fn project_plugin_thumbnail_path(project: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return thumbnail_in(&[project_plugins_dir(project)], id);
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (project, id);
+        None
+    }
 }
 
 /// No install directory to search in a browser tab.
@@ -338,6 +384,19 @@ pub fn delete_plugin(id: &str) -> Result<(), String> {
     renzora_native_build::install::retire_plugin_dir(&writable, id)
         .map(|_| ())
         .map_err(|e| format!("could not delete `{id}`: {e}"))
+}
+
+/// [`delete_plugin`] for one of a project's own plugins.
+///
+/// A plain delete, with no retiring: what a running editor has open is the
+/// library in the user's build cache, not anything in the project.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn delete_project_plugin(project: &std::path::Path, id: &str) -> Result<(), String> {
+    let dir = removable_plugin_dir(&project_plugins_dir(project), id)?;
+    if !dir.is_dir() {
+        return Err(format!("`{id}` is not in this project"));
+    }
+    std::fs::remove_dir_all(&dir).map_err(|e| format!("could not delete `{id}`: {e}"))
 }
 
 /// Resolve `<writable>/<id>`, refusing an id that is not a plain directory name.

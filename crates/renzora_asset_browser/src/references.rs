@@ -99,7 +99,7 @@ pub(crate) fn rewrite_project_references(
         let Some(updated) = ev.rewrite_text(&text) else {
             continue;
         };
-        if let Err(e) = std::fs::write(&path, &updated) {
+        if let Err(e) = renzora_plugin_build::project::editing(&path, || std::fs::write(&path, &updated)) {
             warn!("[asset-move] could not update {}: {e}", path.display());
             failed.push(format!("{} ({e})", project.make_asset_relative(&path)));
             continue;

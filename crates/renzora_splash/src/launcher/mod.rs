@@ -322,6 +322,13 @@ fn build_shell(commands: &mut Commands, fonts: &EmberFonts, tabs: &[sections::Ra
 // ── Entering a project ───────────────────────────────────────────────────────
 
 pub(crate) fn enter_project(world: &mut World, project: crate::project::CurrentProject) {
+    // Asks about the project's own plugins, and may relaunch instead of
+    // returning. Records the project in recents, so only the web does that here.
+    #[cfg(not(target_arch = "wasm32"))]
+    if !crate::project_plugins::admit(world, &project.path) {
+        return;
+    }
+    #[cfg(target_arch = "wasm32")]
     if let Some(mut cfg) = world.get_resource_mut::<crate::config::AppConfig>() {
         cfg.add_recent_project(project.path.clone());
         let _ = cfg.save();
@@ -377,9 +384,8 @@ fn collect_web_project_pick(mut commands: Commands) {
                 // same cache. If a very early read ever beats the write, it
                 // shows as a missing main.bsn on first entry and is fixed by
                 // awaiting these before entering.
-                // No `plugins/`: nothing reads a project's own plugins folder,
-                // and the web has no plugin loading at all. See the native
-                // `create_project`.
+                // No `plugins/`: the folder appears with a project's first
+                // plugin, and the web loads none at all.
                 renzora_webfs::spawn_write_text(
                     root.join("scenes").join("main.bsn"),
                     "// renzora interim bsn v1\n".to_string(),

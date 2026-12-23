@@ -292,7 +292,54 @@ extern "system" {
     fn TerminateProcess(process: *mut core::ffi::c_void, exit_code: u32) -> i32;
 }
 
-/// Relaunch this executable with the same arguments and exit.
+/// The project a relaunch reopens; see [`set_restart_project`].
+#[cfg(not(target_arch = "wasm32"))]
+static RESTART_PROJECT: std::sync::Mutex<Option<Option<std::path::PathBuf>>> = std::sync::Mutex::new(None);
+
+/// Say which project [`restart_process`] should come back to: the one that is
+/// open now, or `None` for the start screen.
+///
+/// The arguments this process was started with cannot answer that. A project
+/// opened from the start screen is not among them, so a restart to load a plugin
+/// used to drop the user back at the project list; and one named there may since
+/// have been closed.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_restart_project(project: Option<&std::path::Path>) {
+    if let Ok(mut slot) = RESTART_PROJECT.lock() {
+        *slot = Some(project.map(std::path::Path::to_path_buf));
+    }
+}
+
+/// The arguments a relaunch passes on: this process's own, with `--project`
+/// replaced when something has said which project that should be.
+#[cfg(not(target_arch = "wasm32"))]
+fn restart_args(
+    current: impl Iterator<Item = String>,
+    project: Option<Option<std::path::PathBuf>>,
+) -> Vec<std::ffi::OsString> {
+    // Not the `renzora://` link the editor was opened with: it has been shown,
+    // and a restart (after installing that very plugin, usually) opening it
+    // again would be a page nobody asked for. The same test as
+    // `renzora_platform_api::app_link::is_link`, which this layer does not
+    // depend on.
+    let mut args = current.filter(|a| !a.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("renzora:")));
+    let mut out: Vec<std::ffi::OsString> = Vec::new();
+    while let Some(arg) = args.next() {
+        if arg == "--project" && project.is_some() {
+            args.next();
+            continue;
+        }
+        out.push(arg.into());
+    }
+    if let Some(Some(project)) = project {
+        out.push("--project".into());
+        out.push(project.into());
+    }
+    out
+}
+
+/// Relaunch this executable with the same arguments and exit, coming back to the
+/// project set with [`set_restart_project`].
 ///
 /// Here in the contract crate because more than one thing needs it and none of
 /// them should own it: first-run setup restarts after building plugins, and
@@ -320,15 +367,8 @@ pub fn restart_process() -> ! {
         .map(std::path::PathBuf::from)
         .or_else(|| std::env::current_exe().ok());
     if let Some(exe) = exe {
-        // Not the `renzora://` link the editor was opened with: it has been
-        // shown, and a restart (after installing that very plugin, usually)
-        // opening it again would be a page nobody asked for. The same test as
-        // `renzora_platform_api::app_link::is_link`, which this layer does not
-        // depend on.
-        let args: Vec<String> = std::env::args()
-            .skip(1)
-            .filter(|a| !a.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("renzora:")))
-            .collect();
+        let project = RESTART_PROJECT.lock().ok().and_then(|slot| slot.clone());
+        let args = restart_args(std::env::args().skip(1), project);
         let _ = std::process::Command::new(exe).args(args).spawn();
     }
     exit_now(0)
@@ -447,5 +487,30 @@ impl NativePanelExt for App {
             ids.0.insert(id.to_string());
         }
         self
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod restart_tests {
+    use super::restart_args;
+
+    fn args(current: &[&str], project: Option<Option<&str>>) -> Vec<String> {
+        restart_args(current.iter().map(|a| a.to_string()), project.map(|p| p.map(Into::into)))
+            .into_iter()
+            .map(|a| a.into_string().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_restart_comes_back_to_the_open_project() {
+        assert_eq!(args(&["--xr", "--project", "a"], Some(Some("b"))), ["--xr", "--project", "b"]);
+        assert_eq!(args(&["--xr"], Some(Some("b"))), ["--xr", "--project", "b"]);
+        assert_eq!(args(&["--project", "a", "--xr"], Some(None)), ["--xr"], "back to the start screen");
+        assert_eq!(args(&["--project", "a"], None), ["--project", "a"], "nothing said which");
+    }
+
+    #[test]
+    fn the_link_it_was_opened_with_is_not_followed_again() {
+        assert_eq!(args(&["Renzora://plugin/1", "--xr"], None), ["--xr"]);
     }
 }

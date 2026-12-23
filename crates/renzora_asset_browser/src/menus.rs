@@ -42,7 +42,7 @@ pub(crate) fn create_asset_click(
         let ok = if kind.is_folder() {
             std::fs::create_dir_all(&path).is_ok()
         } else {
-            std::fs::write(&path, kind.content(boilerplate)).is_ok()
+            renzora_plugin_build::project::editing(&path, || std::fs::write(&path, kind.content(boilerplate))).is_ok()
         };
         if ok {
             // Force the rescan rather than waiting on the half-second throttle:

@@ -45,7 +45,7 @@ The Export window shows the tag as the template's version, `local` for a `dist/`
 
 ### Plugins for another platform
 
-`plugins_dir_for(platform)` decides which `plugins/` a copy-mode export ships from. A template that brought its own `plugins/` is used for its platform; otherwise the editor's own folder is used. That fallback is right for the host platform and wrong for any other: a Windows editor's `plugins/` holds `.dll` files a Linux game cannot open. Native plugins are built from source on the machine that installs them (see [Native Plugins](/docs/r1-alpha8/extending/native-plugins)), so for a cross-platform export with plugins, use the lean mode, which compiles them in.
+`plugins_dir_for(platform)` decides which `plugins/` a copy-mode export ships from. A template that brought its own `plugins/` is used for its platform; otherwise the project's plugins are used (their libraries from the build cache), then the editor's own folder. That fallback is right for the host platform and wrong for any other: a Windows editor's `plugins/` holds `.dll` files a Linux game cannot open. Native plugins are built from source on the machine that installs them (see [Native Plugins](/docs/r1-alpha8/extending/native-plugins)), so for a cross-platform export with plugins, use the lean mode, which compiles them in.
 
 ## Downloading
 

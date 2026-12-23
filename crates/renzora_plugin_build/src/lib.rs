@@ -74,6 +74,27 @@ pub mod unpack;
 /// installs one. See the module doc.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod prebuilt;
+/// Plugins that belong to a project: where they are built, and whether the user
+/// has agreed to run them. Desktop-only, like everything that builds a plugin.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod project;
+/// The same calls where nothing builds a plugin, so code that edits files does
+/// not have to know which platform it is on.
+#[cfg(target_arch = "wasm32")]
+pub mod project {
+    use std::path::Path;
+
+    pub fn editing<T>(_file: &Path, change: impl FnOnce() -> T) -> T {
+        change()
+    }
+
+    pub fn carrying<T>(_from: &Path, _to: &Path, change: impl FnOnce() -> T) -> T {
+        change()
+    }
+}
+/// What File > New Plugin starts from.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod templates;
 pub use toolchain::Toolchain;
 #[cfg(not(target_arch = "wasm32"))]
 pub use unpack::SdkState;
@@ -336,7 +357,22 @@ impl Sdk {
         out: &Path,
         on_line: &mut dyn FnMut(&str),
     ) -> Result<String, Error> {
-        let result = self.compile_inner(dir, out, on_line);
+        self.compile_in(dir, out, out.parent().unwrap_or(dir), on_line)
+    }
+
+    /// [`compile_with`](Self::compile_with), keeping the plugin's compiled
+    /// third-party dependencies in `deps` rather than beside the library.
+    ///
+    /// A project plugin's library goes to a new folder after every edit (see
+    /// [`project`]), and its dependencies must not be compiled again for each.
+    pub fn compile_in(
+        &self,
+        dir: &Path,
+        out: &Path,
+        deps: &Path,
+        on_line: &mut dyn FnMut(&str),
+    ) -> Result<String, Error> {
+        let result = self.compile_inner(dir, out, deps, on_line);
         // Every way a build can fail passes through here, which is the whole
         // reason the recording happens at this level rather than in the three
         // callers: each of them reports a failure somewhere that does not last
@@ -355,6 +391,7 @@ impl Sdk {
         &self,
         dir: &Path,
         out: &Path,
+        deps: &Path,
         on_line: &mut dyn FnMut(&str),
     ) -> Result<String, Error> {
         // Resolved to an absolute path, not spawned as bare `rustc`. A clean
@@ -399,9 +436,9 @@ impl Sdk {
             dependency: &dependency,
             native: &native,
             plugin_dir: &manifest,
-            // The plugin's own `build/` directory, which is where the
-            // third-party dependency crate is synthesized.
-            build_dir: out.parent().unwrap_or(dir),
+            // Where the third-party dependency crate is synthesized: the
+            // plugin's own `build/`, or its shared folder in the build cache.
+            build_dir: deps,
             src: &src,
             out,
             abi: &stamp,
@@ -481,6 +518,34 @@ impl Sdk {
         native_build::rustc::fixup_install_names(out);
         Ok(stamp)
     }
+}
+
+/// Is this directory a plugin's source: one this crate can compile?
+///
+/// Source alone is not enough, because `plugins/` holds more than source: a
+/// prebuilt plugin shipped inside a game arrives as a directory with nothing in
+/// it but its `build/`.
+///
+/// `crate-type = ["dylib"]` is the test because it already IS what makes a
+/// directory compilable here, rather than a convention layered on top: the
+/// driver hands it `--crate-type dylib`, `--extern bevy` and
+/// `-C prefer-dynamic`, and anything shaped differently fails. A failing build
+/// is what makes `prebuild::needed()` true, so getting this wrong means the
+/// editor shows the setup window, builds nothing, and restarts.
+///
+/// A directory with no `Cargo.toml` answers false and is handled a step later:
+/// if it holds a built library it is a shipped-game plugin, and if it holds
+/// neither it is not a plugin at all.
+pub fn is_native_source(dir: &Path) -> bool {
+    if !dir.join("src").join("lib.rs").is_file() {
+        return false;
+    }
+    let Ok(text) = std::fs::read_to_string(dir.join("Cargo.toml")) else {
+        return false;
+    };
+    text.lines()
+        .filter(|l| l.trim_start().starts_with("crate-type"))
+        .any(|l| l.contains("\"dylib\""))
 }
 
 /// A crate name for the plugin, from its directory.

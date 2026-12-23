@@ -4,9 +4,9 @@ How a [native plugin](/docs/r1-alpha8/extending/native-plugins) goes from a fold
 
 ## 1. Develop it
 
-1. Create a directory under the editor's `plugins/` folder, with a `Cargo.toml` (`crate-type = ["dylib"]`) and a `src/lib.rs` ending in `renzora::plugin!(MyPlugin)` or `renzora::plugin!(MyPlugin, Runtime)`.
-2. Launch the editor. It compiles the plugin against its own SDK and loads it. Edit `src/` and relaunch: the plugin rebuilds whenever its source or the engine changes.
-3. A failed build is written to `plugins/<name>/build/build.log` and named under **Settings > Editor > Plugins**. Never run `cargo build` in the plugin's folder; see [Native Plugins](/docs/r1-alpha8/extending/native-plugins#never-run-cargo-build-in-a-plugin-directory).
+1. **File > New Plugin** writes one into the open project's `plugins/` folder from a template. By hand, it is a directory there with a `Cargo.toml` (`crate-type = ["dylib"]`) and a `src/lib.rs` ending in `renzora::plugin!(MyPlugin)` or `renzora::plugin!(MyPlugin, Runtime)`.
+2. Edit it in the Code Editor and save, or press **Build Plugin**. Play uses the new build at once; **Restart to Load** brings it into the editor.
+3. What the compiler said is in the **Problems** panel, and a plugin that failed is named under **Settings > Editor > Plugins**. Never run `cargo build` in the plugin's folder; see [Native Plugins](/docs/r1-alpha8/extending/native-plugins#never-run-cargo-build-in-a-plugin-directory).
 
 ## 2. Describe it
 

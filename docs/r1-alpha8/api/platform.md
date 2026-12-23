@@ -76,9 +76,13 @@ The native plugin loader reports what it found to `PluginInventory`, so a panel 
 
 | Name | Kind | What it is |
 |---|---|---|
-| `renzora::PluginInventory` | resource | `entries: Vec<PluginEntry>` in the order the loader reached them. `record(id, state)`, `sorted()` (by name, case-insensitive) |
-| `renzora::PluginEntry` | struct | `id` (the plugin's folder name under `plugins/`, the same on every platform) and `state` |
-| `renzora::PluginState` | enum | `Loaded`, `Disabled`, `Skipped(reason)`, `Failed(error)`. `is_active()` is true only for `Loaded` |
+| `renzora::PluginInventory` | resource | `entries: Vec<PluginEntry>` in the order the loader reached them. `record(id, state)`, `record_project(id, state)`, `remove(id, project)`, `sorted()` (by name, case-insensitive) |
+| `renzora::PluginEntry` | struct | `id` (the plugin's folder name under `plugins/`, the same on every platform), `state`, and `project` (one of the open project's own, rather than installed for all projects) |
+| `renzora::record_project_plugin` | fn | `record_plugin` for one of the open project's own |
+| `renzora::project_plugins_dir` | fn | `<project>/plugins`; not created |
+| `renzora::project_plugin_thumbnail_path` | fn | `plugin_thumbnail_path` for one of a project's own plugins; `None` when it has no artwork |
+| `renzora::delete_project_plugin` | fn | `delete_project_plugin(project, id) -> Result<(), String>`: deletes the plugin's folder from the project. Not on the web |
+| `renzora::PluginState` | enum | `Loaded`, `Disabled`, `Untrusted` (in the project, and the user has not agreed to run it), `Skipped(reason)`, `Failed(error)`. `is_active()` is true only for `Loaded` |
 | `renzora::record_plugin` | fn | `record_plugin(&mut World, id, state)`, creating the inventory if it is missing |
 | `renzora::DisabledPlugins` | resource | `Vec<String>`: the editable copy of the saved disable list. `contains(id)`, `set_enabled(id, on) -> bool` (whether it changed). Save it with `renzora::save_disabled_plugins` |
 | `renzora::plugin_dir` | fn | Where plugin `id` lives, searching every plugin root, nearest first. Not on the web |

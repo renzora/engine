@@ -51,6 +51,7 @@ Click **Import** in the toolbar, or right-click empty space in the panel. Under 
 | Rust Script | A new script (see [Rust scripts](/docs/r1-alpha8/gameplay/rust-scripts)) |
 | UI Template | A UI markup file for game UI |
 | Scene | An empty `.bsn` scene |
+| Plugin | A plugin in the project's `plugins/` folder, from a template (see [Native Plugins](/docs/r1-alpha8/extending/native-plugins#making-one)) |
 
 Other parts of the editor add their own entries here, such as a Sprite Material, a Particle Effect and terrain graph presets. **New Folder** makes a folder.
 

@@ -33,18 +33,43 @@ pub struct InstalledPlugin {
     pub slug: String,
     /// The version recorded at install time.
     pub version: String,
+    /// In the open project, rather than installed for all of them.
+    pub project: bool,
+}
+
+impl InstalledPlugin {
+    /// The `plugins/` folder it is in, which is where an update has to go.
+    pub fn plugins_dir(&self) -> PathBuf {
+        self.path.parent().map(Path::to_path_buf).unwrap_or_default()
+    }
 }
 
 /// Every marketplace-installed plugin found beside the editor.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn scan() -> Vec<InstalledPlugin> {
+    crate::install::engine_plugins_dir().map(|dir| scan_in(&dir)).unwrap_or_default()
+}
+
+/// The open project's marketplace plugins, then those installed for all
+/// projects. A plugin in both places is listed twice, the project's first,
+/// because that is the copy that loads.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn scan_with_project(project: Option<&Path>) -> Vec<InstalledPlugin> {
+    let mut out = project
+        .map(|p| scan_in(&renzora_platform_api::project_plugins_dir(p)))
+        .unwrap_or_default();
+    out.iter_mut().for_each(|p| p.project = true);
+    out.extend(scan());
+    out
+}
+
+/// Every marketplace plugin in one `plugins/` folder.
 ///
 /// Only ones with a sidecar are listed: a plugin the user built into `plugins/`
 /// themselves is not ours to track, update, or count as a clash.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn scan() -> Vec<InstalledPlugin> {
-    let Ok(dir) = crate::install::engine_plugins_dir() else {
-        return Vec::new();
-    };
-    let Ok(entries) = std::fs::read_dir(&dir) else {
+fn scan_in(dir: &Path) -> Vec<InstalledPlugin> {
+    let Ok(entries) = std::fs::read_dir(dir) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -62,6 +87,7 @@ pub fn scan() -> Vec<InstalledPlugin> {
             name: meta.name,
             slug: meta.slug,
             version: meta.version,
+            project: false,
         });
     }
     out.sort_by(|a, b| a.dir_name.cmp(&b.dir_name));
@@ -76,14 +102,14 @@ pub fn read_sidecar(dir: &Path) -> Option<PluginSidecar> {
     (!meta.asset_id.is_empty()).then_some(meta)
 }
 
-/// The installed entry for `asset_id`, if that asset is installed.
+/// The installed entry for `asset_id`, the project's own copy first.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn find_by_asset(asset_id: &str) -> Option<InstalledPlugin> {
-    scan().into_iter().find(|p| p.asset_id == asset_id)
+pub fn find_by_asset(project: Option<&Path>, asset_id: &str) -> Option<InstalledPlugin> {
+    scan_with_project(project).into_iter().find(|p| p.asset_id == asset_id)
 }
 
 /// Where a plugin from `asset_id` whose crate is called `crate_name` should be
-/// installed.
+/// installed, in the `plugins/` folder `dir`.
 ///
 /// * the same asset again → its existing directory, so this is an update
 /// * a free name → that name
@@ -93,8 +119,8 @@ pub fn find_by_asset(asset_id: &str) -> Option<InstalledPlugin> {
 /// the same asset, which is the difference between "Installed" and "Updated" in
 /// the message the user reads.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn destination_for(asset_id: &str, crate_name: &str) -> (String, bool) {
-    let installed = scan();
+pub fn destination_for(dir: &Path, asset_id: &str, crate_name: &str) -> (String, bool) {
+    let installed = scan_in(dir);
     if let Some(existing) = installed.iter().find(|p| p.asset_id == asset_id) {
         return (existing.dir_name.clone(), true);
     }
@@ -102,9 +128,7 @@ pub fn destination_for(asset_id: &str, crate_name: &str) -> (String, bool) {
     let taken = |name: &str| -> bool {
         // Taken by anything on disk, sidecar or not: a directory that is not
         // ours is still a directory we must not write over.
-        crate::install::engine_plugins_dir()
-            .map(|d| d.join(name).exists())
-            .unwrap_or(false)
+        dir.join(name).exists()
     };
 
     if !taken(crate_name) {

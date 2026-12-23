@@ -5,10 +5,10 @@
 //! background thread and extracts/writes into the chosen folder; a result notice
 //! reports success.
 //!
-//! **Plugins are the exception.** A plugin only works from the engine's
-//! `plugins/` directory — it is dlopen'd from there at startup — so there is no
-//! choice to offer and no tree to show. Their modal states the destination
-//! instead, and the finished notice offers the restart that actually loads it.
+//! **Plugins are the exception.** A plugin only works from a `plugins/` folder,
+//! so there is no tree to show, just one question: the project's, which is the
+//! default, or the editor's, where it loads in every project. The finished
+//! notice offers the restart that actually loads it.
 //!
 //! Gating (sign-in / paid ownership) happens at the card before this opens — by
 //! the time we get here the asset is known to be installable, either through the
@@ -51,6 +51,8 @@ pub(crate) struct PendingInstall {
     /// The "Build from source" checkbox, on a plugin install where this engine
     /// can take prebuilts at all.
     from_source_box: Option<Entity>,
+    /// The "Use in all projects" checkbox, on a plugin install.
+    all_projects_box: Option<Entity>,
 }
 
 /// What an install worker publishes as it goes, read by the status-bar item.
@@ -280,8 +282,8 @@ pub(crate) fn open(world: &mut World, asset: AssetSummary) {
     // Default destination = the category's conventional subfolder. Create it up
     // front so it shows in the tree even on a fresh project.
     let default_dest = root.join(install::install_dir_for_category(&asset.category));
-    // Only for the picker's benefit — neither a plugin nor a starter lands in
-    // the project, so don't create a folder there that nothing will ever use.
+    // Only for the picker's benefit. A plugin has none, and may be going to the
+    // editor's folder, which would leave an empty one here.
     if !install::is_plugin_category(&asset.category) {
         let _ = std::fs::create_dir_all(&default_dest);
     }
@@ -342,16 +344,17 @@ pub(crate) fn open(world: &mut World, asset: AssetSummary) {
     commands.entity(details).add_children(&rows);
     commands.entity(header).add_children(&[thumb, details]);
 
-    // A plugin has exactly one valid home, so it gets a statement rather than a
+    // A plugin goes to one of two places, so it gets a checkbox rather than a
     // picker; everything else gets the tree.
     let mut kids = vec![header];
     let mut picker = Entity::PLACEHOLDER;
     let mut from_source_box = None;
+    let mut all_projects_box = None;
+    let existing = is_plugin.then(|| crate::installed::find_by_asset(Some(&root), &asset.id)).flatten();
     if is_plugin {
         // Already installed? Say so, and say what pressing the button will do —
         // reinstalling the same asset replaces it in place rather than adding a
         // second copy.
-        let existing = crate::installed::find_by_asset(&asset.id);
         match &existing {
             Some(p) if p.version == asset.version => {
                 kids.push(info_row(&mut commands, &fonts, "Installed", &format!("v{} as '{}'", p.version, p.dir_name)));
@@ -376,42 +379,47 @@ pub(crate) fn open(world: &mut World, asset: AssetSummary) {
                 ));
             }
             None => {
-                kids.push(info_row(&mut commands, &fonts, "Installs into", "plugins/"));
                 kids.push(paragraph(
                     &mut commands,
                     &fonts,
-                    "Plugins load from the engine's plugins folder at startup, so this \
-                     one installs there. Plugins are native code with full editor \
-                     privileges — only install ones from sources you trust.",
+                    "It is added to this project's plugins folder, so everyone who opens \
+                     the project gets it too. Plugins are native code and can do anything \
+                     you can: only install ones from sources you trust.",
                     rgb(text_muted()),
                 ));
             }
         }
+        // An update replaces the folder. For a plugin in the project that can
+        // hold work: changing one to suit the game is what having the source
+        // there is for.
+        if existing
+            .as_ref()
+            .is_some_and(|p| p.project && !renzora_native_plugin::prebuilt_fetch::source_is_unmodified(&p.path))
+        {
+            kids.push(paragraph(
+                &mut commands,
+                &fonts,
+                "This project's copy has been changed since it was installed. Installing \
+                 again replaces those changes.",
+                rgb(renzora_platform_api::PLUGIN_UPDATE_AMBER),
+            ));
+        }
+        // Starts where the plugin already is, so an update does not quietly
+        // turn into a second copy.
+        let all_projects = existing.as_ref().is_some_and(|p| !p.project);
+        let (row, check) = check_row(&mut commands, &fonts, "Use in all projects", all_projects);
+        kids.push(row);
+        all_projects_box = Some(check);
         // Offered only where a prebuilt could be used: an official build that
         // trusts a signing key. A source build of the engine always compiles,
         // so the choice would be a box that does nothing.
         if renzora_plugin_build::prebuilt::prebuilts_supported() {
-            let row = commands
-                .spawn(Node {
-                    flex_direction: FlexDirection::Row,
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(8.0),
-                    margin: UiRect::top(Val::Px(4.0)),
-                    ..default()
-                })
-                .id();
-            let check = renzora_ui::widgets::checkbox(&mut commands, false);
-            let label = commands
-                .spawn((
-                    Text::new(
-                        "Build from source instead of downloading the prebuilt for this \
-                         engine build",
-                    ),
-                    ui_font(&fonts.ui, 12.0),
-                    TextColor(rgb(text_primary())),
-                ))
-                .id();
-            commands.entity(row).add_children(&[check, label]);
+            let (row, check) = check_row(
+                &mut commands,
+                &fonts,
+                "Build from source instead of downloading the prebuilt for this engine build",
+                false,
+            );
             kids.push(row);
             from_source_box = Some(check);
         }
@@ -448,9 +456,9 @@ pub(crate) fn open(world: &mut World, asset: AssetSummary) {
     // "Install".
     let label = if !is_plugin {
         "Download"
-    } else if crate::installed::find_by_asset(&asset.id).is_some_and(|p| p.version != asset.version) {
+    } else if existing.as_ref().is_some_and(|p| p.version != asset.version) {
         "Update"
-    } else if crate::installed::find_by_asset(&asset.id).is_some() {
+    } else if existing.is_some() {
         "Reinstall"
     } else {
         "Install"
@@ -520,7 +528,7 @@ pub(crate) fn open(world: &mut World, asset: AssetSummary) {
     // A previous install's state would otherwise decide which face this new
     // overlay opens on.
     world.remove_resource::<OverlayInstall>();
-    world.insert_resource(PendingInstall { asset, overlay, default_dest, session, from_source_box });
+    world.insert_resource(PendingInstall { asset, overlay, default_dest, session, from_source_box, all_projects_box });
 }
 
 /// Confirm / cancel the install.
@@ -547,20 +555,30 @@ fn install_buttons(
     }
     let Some(pending) = pending else { return };
     let asset = pending.asset.clone();
+    let ticked = |check: Option<Entity>| check.and_then(|e| checks.get(e).ok()).is_some_and(|b| b.0);
     // A plugin shows no picker, so `FolderPick` still holds whatever the last
-    // non-plugin install chose — take the category's own directory instead of
-    // that stale path.
-    let dest = if install::is_plugin_category(&pending.asset.category) {
+    // non-plugin install chose. Its category's own directory is the project's
+    // `plugins/`.
+    let dest = if !install::is_plugin_category(&pending.asset.category) {
+        pick.path().map(Path::to_path_buf).unwrap_or_else(|| pending.default_dest.clone())
+    } else if ticked(pending.all_projects_box) {
+        #[cfg(not(target_arch = "wasm32"))]
+        match install::engine_plugins_dir() {
+            Ok(dir) => dir,
+            Err(e) => {
+                renzora_log_api::console_error("Marketplace", e);
+                return;
+            }
+        }
+        // Never installs anything; the download itself is refused there.
+        #[cfg(target_arch = "wasm32")]
         pending.default_dest.clone()
     } else {
-        pick.path().map(Path::to_path_buf).unwrap_or_else(|| pending.default_dest.clone())
+        pending.default_dest.clone()
     };
     let session = pending.session.as_ref().map(clone_session);
     let overlay = pending.overlay;
-    let from_source = pending
-        .from_source_box
-        .and_then(|e| checks.get(e).ok())
-        .is_some_and(|b| b.0);
+    let from_source = ticked(pending.from_source_box);
     commands.remove_resource::<PendingInstall>();
 
     let (tx, rx) = unbounded();
@@ -686,9 +704,12 @@ fn poll_install_result(
 }
 
 /// "Restart Editor" on the install notice.
-fn restart_button(q: Query<&UiInteraction, (With<InstallRestartBtn>, Changed<UiInteraction>)>) {
+fn restart_button(
+    q: Query<&UiInteraction, (With<InstallRestartBtn>, Changed<UiInteraction>)>,
+    mut commands: Commands,
+) {
     if q.iter().any(|i| *i == UiInteraction::Pressed) {
-        renzora_shell_api::restart_process();
+        commands.insert_resource(renzora_project_api::RequestEditorRestart);
     }
 }
 
@@ -793,10 +814,6 @@ pub(crate) fn run_install(
     };
     shared.phase.store(Phase::Writing as u8, Ordering::Relaxed);
 
-    // A plugin is a source tree, not an asset file. It goes to the engine's own
-    // `plugins/` directory under its crate name, where `prebuild` compiles it on
-    // the next launch — `dest` (a project folder) is not somewhere anything
-    // would ever look for it.
     // A starter template is a whole project, so it lands in the chosen folder as
     // one rather than as an asset inside the open project. Everything else in
     // the store is a *part* of a project; this is the one category that is a
@@ -813,27 +830,12 @@ pub(crate) fn run_install(
         ));
     }
 
+    // A plugin is a source tree, not an asset file. `dest` is the project's
+    // `plugins/` or the editor's, whichever the overlay settled on, and the
+    // plugin gets its own folder in there under its crate name.
     if install::is_plugin_category(&asset.category) {
-        let done = install::install_plugin_source(&asset.id, &bytes)?;
-        // The sidecar ties the installed source back to its listing, and it is
-        // also what marks this directory as marketplace-owned: `xtask`'s
-        // `prune_orphans` deletes any staged plugin directory without one, since
-        // that is how it recognises a leftover copy of a repo plugin. Failing
-        // the install is better than leaving a plugin the next `cargo renzora`
-        // would silently delete.
-        let meta = install::PluginSidecar {
-            asset_id: asset.id.clone(),
-            name: asset.name.clone(),
-            slug: asset.slug.clone(),
-            version: asset.version.clone(),
-            category: asset.category.clone(),
-            crate_name: done.dir_name.clone(),
-            ..Default::default()
-        };
-        if let Err(e) = install::write_plugin_sidecar(&done.path, &meta) {
-            let _ = std::fs::remove_dir_all(&done.path);
-            return Err(format!("Could not finish installing '{}': {e}", done.dir_name));
-        }
+        let done = install::install_plugin_source(dest, &asset.id, &bytes)?;
+        install::record_plugin_install(&done, asset)?;
         shared.phase.store(Phase::Building as u8, Ordering::Relaxed);
         let from_source = shared.from_source.load(Ordering::Relaxed);
         let built = install::finish_plugin_install(token, &asset.id, &done.path, from_source, &mut on_bytes)
@@ -1032,6 +1034,25 @@ fn drive_install_bar(
 }
 
 // ── Small UI helpers (mirror `plugin_install`) ────────────────────────────────
+
+/// A checkbox with its label beside it. Returns `(row, checkbox)`.
+fn check_row(commands: &mut Commands, fonts: &EmberFonts, text: &str, on: bool) -> (Entity, Entity) {
+    let row = commands
+        .spawn(Node {
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(8.0),
+            margin: UiRect::top(Val::Px(4.0)),
+            ..default()
+        })
+        .id();
+    let check = renzora_ui::widgets::checkbox(commands, on);
+    let label = commands
+        .spawn((Text::new(text), ui_font(&fonts.ui, 12.0), TextColor(rgb(text_primary()))))
+        .id();
+    commands.entity(row).add_children(&[check, label]);
+    (row, check)
+}
 
 /// The asset's artwork, square, for the left of the header.
 ///

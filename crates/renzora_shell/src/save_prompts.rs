@@ -431,6 +431,8 @@ pub(crate) enum ProjectSwitch {
     Pick,
     /// File > Recent Projects > one of them.
     Recent(std::path::PathBuf),
+    /// Back to this same project in a new editor, to pick up a plugin.
+    Restart,
 }
 
 impl ProjectSwitch {
@@ -440,6 +442,15 @@ impl ProjectSwitch {
         match self {
             ProjectSwitch::New => "Save & New Project",
             ProjectSwitch::Pick | ProjectSwitch::Recent(_) => "Save & Open",
+            ProjectSwitch::Restart => "Save & Restart",
+        }
+    }
+
+    /// How the question ends: "Save before ...?"
+    fn doing(&self) -> &'static str {
+        match self {
+            ProjectSwitch::Restart => "restarting",
+            _ => "switching projects",
         }
     }
 
@@ -449,13 +460,33 @@ impl ProjectSwitch {
     fn perform(self, commands: &mut Commands) {
         match self {
             ProjectSwitch::New => {
-                commands.queue(|w: &mut World| renzora_editor_framework::handle_new_project(w));
+                commands.queue(|w: &mut World| {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        renzora_shell_api::set_restart_project(None);
+                        // The project's own plugins cannot be unloaded, so the
+                        // start screen has to be a new editor without them.
+                        let has_its_plugins = w
+                            .get_resource::<renzora_platform_api::PluginInventory>()
+                            .is_some_and(|i| i.entries.iter().any(|e| e.project && e.state.is_active()));
+                        if has_its_plugins {
+                            renzora_shell_api::restart_process();
+                        }
+                    }
+                    renzora_editor_framework::handle_new_project(w)
+                });
             }
             ProjectSwitch::Pick => {
                 commands.queue(|w: &mut World| renzora_editor_framework::handle_open_project(w));
             }
             ProjectSwitch::Recent(path) => {
                 commands.insert_resource(renzora_project_api::RequestOpenProjectPath(path));
+            }
+            ProjectSwitch::Restart => {
+                #[cfg(not(target_arch = "wasm32"))]
+                commands.queue(|_: &mut World| {
+                    renzora_shell_api::restart_process();
+                });
             }
         }
     }
@@ -490,10 +521,13 @@ pub(crate) struct SwitchPromptCancel;
 ///
 /// [`renzora_project_api::RequestSwitchProject`] is the same request made from outside the
 /// shell (the MCP plugin reopening a project to time its load), and is treated
-/// exactly as File > Recent Projects, so it gets the same prompt.
+/// exactly as File > Recent Projects, so it gets the same prompt. So is
+/// [`renzora_project_api::RequestEditorRestart`], which leaves the project only
+/// to come straight back to it.
 pub(crate) fn process_project_switch_request(
     req: Option<Res<ProjectSwitchRequest>>,
     external: Option<Res<renzora_project_api::RequestSwitchProject>>,
+    restart: Option<Res<renzora_project_api::RequestEditorRestart>>,
     tabs: Option<Res<renzora_shell_api::DocumentTabState>>,
     fonts: Option<Res<EmberFonts>>,
     open: Query<(), With<SwitchPromptRoot>>,
@@ -503,16 +537,17 @@ pub(crate) fn process_project_switch_request(
     if !open.is_empty() {
         return;
     }
-    let switch = match (req, external) {
-        (Some(req), _) => {
-            commands.remove_resource::<ProjectSwitchRequest>();
-            req.0.clone()
-        }
-        (None, Some(external)) => {
-            commands.remove_resource::<renzora_project_api::RequestSwitchProject>();
-            ProjectSwitch::Recent(external.0.clone())
-        }
-        (None, None) => return,
+    let switch = if let Some(req) = req {
+        commands.remove_resource::<ProjectSwitchRequest>();
+        req.0.clone()
+    } else if let Some(external) = external {
+        commands.remove_resource::<renzora_project_api::RequestSwitchProject>();
+        ProjectSwitch::Recent(external.0.clone())
+    } else if restart.is_some() {
+        commands.remove_resource::<renzora_project_api::RequestEditorRestart>();
+        ProjectSwitch::Restart
+    } else {
+        return;
     };
 
     let dirty = tabs.as_ref().is_some_and(|t| any_unsaved(t));
@@ -537,10 +572,11 @@ fn spawn_switch_prompt(
     switch: ProjectSwitch,
     count: usize,
 ) {
+    let doing = switch.doing();
     let body = if count == 1 {
-        "You have unsaved changes. Save before switching projects?".to_string()
+        format!("You have unsaved changes. Save before {doing}?")
     } else {
-        format!("You have unsaved changes in {count} documents. Save before switching projects?")
+        format!("You have unsaved changes in {count} documents. Save before {doing}?")
     };
     let label = switch.confirm_label();
     let (root, cancel, discard, save) = spawn_prompt(commands, fonts, body, label);

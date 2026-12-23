@@ -18,6 +18,13 @@ log = "0.4"
 renzora_scripting = { path = "../renzora_scripting" }
 # `CodeSyntax`: the syntax a language plugin registers for its files.
 renzora_scripting_api = { path = "../api/renzora_scripting_api" }
+renzora_log_api = { path = "../api/renzora_log_api" }
+# Saving a file of a project plugin without the plugin losing the user's trust.
+renzora_plugin_build = { path = "../renzora_plugin_build" }
+
+# The Build button. A browser has no compiler to run.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+renzora_native_plugin = { path = "../renzora_native_plugin" }
 
 [lints]
 workspace = true

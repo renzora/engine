@@ -2,6 +2,8 @@ pub mod highlight;
 mod dialogs;
 mod editor;
 mod moves;
+#[cfg(not(target_arch = "wasm32"))]
+mod plugin_build;
 mod problems;
 pub mod state;
 
@@ -280,6 +282,11 @@ pub(crate) fn build_code_editor_toolbar(
     commands
         .entity(row)
         .add_children(&[zoom_out, size_label, size, zoom_in, mini_label, mini, ws_label, ws, wrap_label, wrap, compile]);
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let buttons = plugin_build::toolbar_buttons(commands, fonts);
+        commands.entity(row).add_children(&buttons);
+    }
     row
 }
 
@@ -525,6 +532,8 @@ impl Plugin for CodeEditorPlugin {
         // bind directly to the shared `CodeEditorState` resource.
         editor::register(app);
         dialogs::register(app);
+        #[cfg(not(target_arch = "wasm32"))]
+        plugin_build::register(app);
         problems::register(app);
     }
 }
@@ -638,7 +647,7 @@ fn sync_asset_filter_for_scripting(
     let desired: Option<Vec<String>> = if is_scripting {
         Some(
             [
-                "lua", "wgsl", "wesl", "glsl", "json", "ron", "toml", "txt", "md",
+                "lua", "rs", "wgsl", "wesl", "glsl", "json", "ron", "toml", "txt", "md",
             ]
             .iter()
             .map(|s| s.to_string())

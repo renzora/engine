@@ -91,6 +91,15 @@ pub struct RequestOpenProjectPath(pub std::path::PathBuf);
 #[derive(Resource)]
 pub struct RequestSwitchProject(pub std::path::PathBuf);
 
+/// Request: restart the editor and come back to the open project, for a change
+/// that only takes effect at startup (a plugin installed, built or switched off).
+///
+/// Unsaved scenes get the same prompt closing the window gives them, which is
+/// why this exists beside `renzora_shell_api::restart_process`: that one is gone
+/// before anything could be saved.
+#[derive(Resource)]
+pub struct RequestEditorRestart;
+
 /// The recently-opened project roots, most recent first.
 ///
 /// Mirrored out of the launcher's `AppConfig` by the splash plugin, which owns

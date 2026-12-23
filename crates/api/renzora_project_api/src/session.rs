@@ -161,6 +161,18 @@ pub struct ScriptBuilds {
     pub total: u32,
 }
 
+/// Resource: the project plugins the code editor is compiling, by name.
+///
+/// Play waits for `building` to empty, for the reason it waits for
+/// [`ScriptBuilds`]. The game then loads the new builds, being a process of its
+/// own; the editor loads a plugin only as it starts, so the ones it has rebuilt
+/// since are in `ready` until it is restarted.
+#[derive(Resource, Clone, Default, Debug, PartialEq, Eq)]
+pub struct PluginBuilds {
+    pub building: Vec<String>,
+    pub ready: Vec<String>,
+}
+
 /// Resource: request a scene load from scripts.
 /// The runtime system drains this each frame.
 #[derive(Resource, Default)]

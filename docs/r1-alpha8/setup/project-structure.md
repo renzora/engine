@@ -54,7 +54,7 @@ members = [
 exclude = [
     "bevy",
     "vendor/bevy_oxr",
-    "vendor/dlss_wgpu",
+    "vendor/egui-wgpu",
     "vendor/vleue_navigator",
 ]
 ```
@@ -174,7 +174,7 @@ A plugin meant to be installed rather than shipped with the engine does not belo
 | `renzora-companion` | the editor's companion process (see [Companion](/docs/r1-alpha8/editor-dev/companion)) |
 | `renzora-update` | the update sidecar |
 | `sdk/` | the plugin SDK, cut from this build |
-| `plugins/` | installed native plugins. The build never writes here; the marketplace and users do |
+| `plugins/` | native plugins installed for all projects. The build never writes here; the marketplace and users do |
 
 Platform folders are named `<os>-<arch>`: `windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`, `macos-x64`, `macos-arm64`, plus `web-wasm32` for the web build.
 

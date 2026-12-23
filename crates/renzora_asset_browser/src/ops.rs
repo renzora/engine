@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 
 use renzora_editor_framework::EditorCommands;
+use renzora_plugin_build::project::{carrying, editing};
 use renzora_ui::reactive::Rx;
 use renzora_ui::UiInteraction;
 
@@ -85,7 +86,9 @@ fn create_named(world: &mut World, filename: String, is_folder: bool, content: S
     let ok = if is_folder {
         std::fs::create_dir_all(&path).is_ok()
     } else {
-        std::fs::write(&path, content).is_ok()
+        // `editing` and `carrying`, here and wherever the browser changes files:
+        // a plugin the user works on in the editor stays trusted.
+        editing(&path, || std::fs::write(&path, content)).is_ok()
     };
     if ok {
         // A new *folder* goes straight into its rename; a new file does not.
@@ -126,11 +129,13 @@ pub(crate) fn toggle_favorite(world: &mut World, path: &Path) {
 }
 
 pub(crate) fn delete_asset(world: &mut World, path: &Path) {
-    let _ = if path.is_dir() {
-        std::fs::remove_dir_all(path)
-    } else {
-        std::fs::remove_file(path)
-    };
+    let _ = editing(path, || {
+        if path.is_dir() {
+            std::fs::remove_dir_all(path)
+        } else {
+            std::fs::remove_file(path)
+        }
+    });
     if let Some(mut s) = world.get_resource_mut::<NativeAssets>() {
         s.listing_dirty = true;
         s.selection.remove(path);
@@ -153,11 +158,13 @@ pub(crate) fn duplicate_asset(path: &Path) {
         .unwrap_or_default();
     let is_dir = path.is_dir();
     let dest = unique_path(parent, &format!("{stem} copy{ext}"), is_dir);
-    if is_dir {
-        let _ = copy_dir_recursive(path, &dest);
-    } else {
-        let _ = std::fs::copy(path, &dest);
-    }
+    carrying(path, &dest, || {
+        if is_dir {
+            let _ = copy_dir_recursive(path, &dest);
+        } else {
+            let _ = std::fs::copy(path, &dest);
+        }
+    });
 }
 
 fn copy_dir_recursive(src: &Path, dest: &Path) -> std::io::Result<()> {
@@ -428,11 +435,13 @@ pub(crate) fn paste_from_clipboard(
             continue;
         }
         let target = unique_path(&dest, name, is_dir);
-        let ok = if is_dir {
-            copy_dir_recursive(source, &target).is_ok()
-        } else {
-            std::fs::copy(source, &target).is_ok()
-        };
+        let ok = carrying(source, &target, || {
+            if is_dir {
+                copy_dir_recursive(source, &target).is_ok()
+            } else {
+                std::fs::copy(source, &target).is_ok()
+            }
+        });
         if ok {
             pasted += 1;
         }

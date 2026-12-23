@@ -56,6 +56,7 @@ pub enum MenuCommand {
     /// `renzora_project_api::ImportPick`.
     ImportFiles,
     ImportFolder,
+    NewPlugin,
     InstallPlugin,
 
     // ── Edit ────────────────────────────────────────────────────────────────
@@ -122,6 +123,11 @@ impl MenuCommand {
             Self::SaveAs => world.insert_resource(SaveAsSceneRequested),
             Self::ImportFiles => world.insert_resource(ImportRequested(ImportPick::Files)),
             Self::ImportFolder => world.insert_resource(ImportRequested(ImportPick::Folder)),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::NewPlugin => crate::new_plugin::request(world),
+            // Answered with the same "not on the web" notice.
+            #[cfg(target_arch = "wasm32")]
+            Self::NewPlugin => crate::plugin_install::open_install_dialog(world),
             Self::InstallPlugin => crate::plugin_install::open_install_dialog(world),
 
             // ── Edit ────────────────────────────────────────────────────────

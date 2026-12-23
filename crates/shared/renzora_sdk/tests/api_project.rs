@@ -36,7 +36,7 @@ use renzora::{game_running, not_in_play_mode, PlayModeCamera, PlayModeState, Pla
 // Process kind.
 use renzora::{
     DedicatedServer, DevMode, EditorSession, GameInput, GameLink, HostServer, LiveLinkEndpoint,
-    ScriptBuilds, ThumbnailRendering, ViewportRenderTarget,
+    PluginBuilds, ScriptBuilds, ThumbnailRendering, ViewportRenderTarget,
 };
 
 // Editor requests.
@@ -57,7 +57,7 @@ use renzora::{
 
 // Launcher.
 use renzora::{
-    RecentProjects, RequestOpenProject, RequestOpenProjectPath, RequestSwitchProject, SplashEffects,
+    RecentProjects, RequestEditorRestart, RequestOpenProject, RequestOpenProjectPath, RequestSwitchProject, SplashEffects,
     SplashEffectsSetting, SplashState,
 };
 
@@ -101,7 +101,7 @@ use renzora::{
     load_autosave, load_console_log_limit, load_dev_mode, load_disabled_plugins,
     load_inspector_component_order, load_language, load_plugin_update_reminders,
     load_renderer_backend, load_skipped_update, load_stats_refresh, load_ui_toolbar_order,
-    load_update_channel, reset_editor_settings_prefs, save_autosave, save_disabled_plugins,
+    load_update_channel, project_disabled_plugins, reset_editor_settings_prefs, save_autosave, save_disabled_plugins,
     save_inspector_component_order, save_language, save_plugin_update_reminders,
     save_skipped_update, save_stats_refresh, save_ui_toolbar_order, save_update_channel,
     stat_refresh_throttle, AutoSaveSettings, ProjectEditorState, StatsRefreshSettings,

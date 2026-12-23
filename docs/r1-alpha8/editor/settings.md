@@ -55,7 +55,7 @@ These are saved with your project and shape the game you export.
 | Fonts | **UI Font**, **Code Font** and **Font Size** (10 to 24) |
 | Language | The editor's language |
 | Display | **UI Scale** (75% to 300%) and **Scroll Speed** |
-| Hierarchy | **Parent Stacking** (keep parents pinned while you scroll) and **Toggle on Click** (clicking a row opens its branch) |
+| Hierarchy | **Parent Stacking** (keep parents pinned while you scroll), **Toggle on Click** (clicking a row opens its branch) and **Indent Spacing** (how far rows are indented) |
 | Inspector | **Default Expand** and **Rail Sweep** (see [Inspector](/docs/r1-alpha8/editor/inspector#settings-that-change-the-inspector)) |
 | General | **Boilerplate** in new files, and what happens **After Dragging From The Bottom Panel** |
 
@@ -84,7 +84,7 @@ These are your own preferences, kept on your computer rather than in the project
 | General | **Developer** (Dev Mode, Console Log Limit), **Import** (Drop Import, Render Thumbnails), and **Scenes** (what to do when a scene is changed outside the editor) |
 | Renderer | **Graphics Backend** (needs a restart), **Launcher Effects** (Auto, Full or Reduced), and **Throttle When Unfocused** (slow the editor down while you are in another app) |
 | Auto-Save | Turn auto-save on or off, and how often it saves (300 seconds by default) |
-| Plugins | Which installed plugins load. Changes take effect after a restart. |
+| Plugins | Which plugins load, in two groups: **This Project**, whose switches are saved with the project, and **All Projects**, whose switches are yours. Each card can move its plugin to the other group, and **Trust** runs a project plugin you had not agreed to. When the project's scripts need a language plugin, such as Lua, that only you have, **Add to project** copies it in. Changes take effect after a restart. |
 | Viewport | **Grid** (Show Grid, Show Subgrid, Axis Gizmo, 2D grid colour, 2D cursor coordinates) and **Labels** (names over objects, where to show them, their size, colour and how far away they fade) |
 | Camera | Move speed, look, orbit, pan and zoom sensitivity, Invert Y, and more |
 | Gizmos | What the viewport draws: colliders, bounding boxes, skeletons, lights, cameras, how see-through a gizmo is while dragging, and whether the gizmo sits at an object's base |

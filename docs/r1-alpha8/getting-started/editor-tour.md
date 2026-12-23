@@ -51,7 +51,7 @@ Your account is at the top. Below it are four rows that open submenus when you h
 
 | Menu | What is in it |
 |---|---|
-| **File** | New Project, Open Project, Recent Projects, New Scene, Open Scene, Save, Save As, Import Files, Import Folder, Install Plugin |
+| **File** | New Project, Open Project, Recent Projects, New Scene, Open Scene, Save, Save As, Import Files, Import Folder, New Plugin, Install Plugin |
 | **Edit** | Undo, Redo |
 | **View** | Zoom In, Zoom Out, Reset Zoom, Fit All, Isolation Mode, Reset Layout, Reset Workspace, Reset Global Docks, Reset to Defaults |
 | **Help** | Documentation, YouTube, Discord, GitHub, Check for Updates, About Renzora Engine |

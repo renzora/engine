@@ -74,9 +74,9 @@ A paid asset you have not bought yet asks you to sign in or buy it first.
 
 ### Plugins
 
-Plugins add features to the editor itself, so they are not installed into a project. They always go into the engine's own plugins folder, and the install window says so instead of showing a folder tree. A plugin is prepared while you keep working and loads the **next time the editor starts**; the finished notice offers **Restart Editor**.
+A plugin goes into the open project's `plugins/` folder, so it travels with the game and anyone who opens the project has it. Tick **Use in all projects** to install it beside the editor instead, for a tool you want everywhere. With no project open it always goes there. A plugin is prepared while you keep working and loads the **next time the editor starts**; the finished notice offers **Restart Editor**.
 
-Plugins run as part of the editor with full access to it, so only install ones from creators you trust.
+Plugins run as part of the editor with full access to it, so only install ones from creators you trust. For the same reason Renzora asks before it runs the plugins of a project it has not seen on your computer before.
 
 You can also install plugins before opening a project, from the **Plugins** page of the [Project Launcher](/docs/r1-alpha8/getting-started/project-launcher), where the restart is right next to the install.
 

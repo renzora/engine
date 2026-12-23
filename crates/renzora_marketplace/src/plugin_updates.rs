@@ -36,6 +36,7 @@ struct Found {
     slug: String,
     installed_version: String,
     state: UpdateState,
+    project: bool,
 }
 
 #[derive(Resource, Default)]
@@ -73,13 +74,14 @@ pub(crate) fn register(app: &mut App) {
 fn start_check(
     mut state: ResMut<PluginUpdateCheck>,
     mut updates: ResMut<renzora_platform_api::PluginUpdates>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
 ) {
     if state.started {
         return;
     }
     state.started = true;
 
-    let installed = installed::scan();
+    let installed = installed::scan_with_project(project.as_ref().map(|p| p.path.as_path()));
     updates.installed = installed
         .iter()
         .map(|p| renzora_platform_api::InstalledPluginAsset {
@@ -130,6 +132,7 @@ fn start_check(
                     slug: found.slug.clone(),
                     installed_version: p.version.clone(),
                     state,
+                    project: p.project,
                 })
             })
             .collect();
@@ -179,6 +182,7 @@ fn poll_check(
                 available_version,
                 needs_newer_engine,
                 requires_engine,
+                project: f.project,
             }
         })
         .collect();
@@ -224,7 +228,8 @@ fn poll_check(
 /// that is the one thing this cannot work out from the entry it is retiring.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn record_install(world: &mut World) {
-    let installed = installed::scan();
+    let project = world.get_resource::<renzora_project_api::CurrentProject>().map(|p| p.path.clone());
+    let installed = installed::scan_with_project(project.as_deref());
     let Some(mut updates) = world.get_resource_mut::<renzora_platform_api::PluginUpdates>() else {
         return;
     };
@@ -243,7 +248,7 @@ pub(crate) fn record_install(world: &mut World) {
     updates.entries.retain(|u| {
         installed
             .iter()
-            .find(|p| p.asset_id == u.asset_id)
+            .find(|p| p.asset_id == u.asset_id && p.project == u.project)
             .is_none_or(|p| p.version.trim() != u.available_version.trim())
     });
 }

@@ -141,6 +141,6 @@ pub use serde_json;
 // The launcher / loading / editor phase and the open-project requests live in
 // `renzora_project_api` now; re-exported at the root paths they always had.
 pub use renzora_project_api::{
-    RecentProjects, RequestOpenProject, RequestOpenProjectPath, RequestSwitchProject,
-    SplashEffects, SplashEffectsSetting, SplashState,
+    RecentProjects, RequestEditorRestart, RequestOpenProject, RequestOpenProjectPath,
+    RequestSwitchProject, SplashEffects, SplashEffectsSetting, SplashState,
 };

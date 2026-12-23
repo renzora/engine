@@ -45,6 +45,8 @@ mod panel_sets;
 mod panels;
 mod play_controls;
 mod play_focus;
+#[cfg(not(target_arch = "wasm32"))]
+mod new_plugin;
 mod plugin_install;
 mod ribbon;
 mod save_prompts;
@@ -297,6 +299,8 @@ impl Plugin for ShellPlugin {
         // Drains commands raised off-schedule — the native menu bar delivers its
         // clicks on a channel, with no system running at the moment of the click.
         menu_command::register(app);
+        #[cfg(not(target_arch = "wasm32"))]
+        new_plugin::register(app);
         #[cfg(target_os = "macos")]
         native_menu::register(app);
         app.init_resource::<ThemeMenuOpen>();
@@ -397,7 +401,8 @@ impl Plugin for ShellPlugin {
                 (
                     process_project_switch_request.run_if(
                         resource_exists::<save_prompts::ProjectSwitchRequest>
-                            .or_else(resource_exists::<renzora_project_api::RequestSwitchProject>),
+                            .or_else(resource_exists::<renzora_project_api::RequestSwitchProject>)
+                            .or_else(resource_exists::<renzora_project_api::RequestEditorRestart>),
                     ),
                     switch_prompt_buttons.in_set(UiInteractionReactions),
                     pending_switch_after_save

@@ -1399,7 +1399,11 @@ pub fn scan_project(root: &Path, extra: &[String]) -> ProjectScan {
                     .file_name()
                     .and_then(|n| n.to_str())
                     .is_some_and(|n| n.starts_with('.'));
-                if !dot {
+                // Nor a project's own plugins. They are compiled into the game
+                // or beside it, so their source is not content to offer in the
+                // Files tab, and an editor tool's code naming a component must
+                // not decide what the game is built with.
+                if !dot && !renzora_plugin_build::is_native_source(&path) {
                     if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
                         scan.dirs.insert(name.to_ascii_lowercase());
                     }

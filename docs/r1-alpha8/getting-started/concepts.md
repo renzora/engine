@@ -19,7 +19,7 @@ my_first_game/
     └── main.bsn
 ```
 
-More folders appear as you add things: `scripts/` when you make a script, `materials/` when you make a material, and whatever folders you import art into.
+More folders appear as you add things: `scripts/` when you make a script, `materials/` when you make a material, `plugins/` when you make or install a plugin, and whatever folders you import art into.
 
 Because a project is only a folder, you can back it up, zip it, or put it in version control like any other folder.
 

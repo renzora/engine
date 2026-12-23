@@ -31,10 +31,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use renzora_plugin_build::project::TrustStore;
 use renzora_plugin_build::unpack::{self, SdkState};
 use renzora_plugin_build::Sdk;
 
-use crate::{exe_dir, is_native_source, layout, name_of};
+use crate::{exe_dir, in_project, is_native_source, layout, name_of, Disabled};
 
 /// The editor image's file name, as `renzora_runtime::editor_image` loads it.
 fn editor_image_name() -> &'static str {
@@ -47,23 +48,19 @@ fn editor_image_name() -> &'static str {
     }
 }
 
-/// The plugins the user switched off, when this install is an editor; none
-/// when it is a shipped game.
+/// The plugins switched off for this session.
 ///
-/// The same rule the loader applies through
-/// [`session_disabled_plugins`](crate::session_disabled_plugins): the list is
-/// an editor preference, so a game builds and loads every plugin it shipped
-/// with. Skipping one here while the loader still wants it would leave it
-/// unbuilt and reported as such, which is the old bug by another route.
+/// The same rule the loader applies, through the same [`Disabled`]: skipping one
+/// here while the loader still wants it would leave it unbuilt and reported as
+/// such, which is the old bug by another route.
 ///
 /// This runs before the `App` exists, so there is no `EditorSession` to ask.
 /// The image beside the executable is the same evidence `main` uses to decide
 /// the session (`renzora_runtime::editor_image::present`), asked the same way:
 /// one `is_file`. The name is repeated here rather than imported because that
 /// crate depends on this one.
-fn disabled_plugins(root: &Path) -> Vec<String> {
-    let in_editor = root.join(editor_image_name()).is_file();
-    crate::session_disabled_plugins(in_editor, renzora_project_api::load_disabled_plugins)
+fn disabled_plugins(root: &Path) -> Disabled {
+    Disabled::for_session(root.join(editor_image_name()).is_file())
 }
 
 /// Where setup has got to, for a progress bar to draw.
@@ -218,7 +215,7 @@ pub fn needed() -> bool {
     let sdk = Sdk::load(crate::sdk_dir(&root)).ok();
     let native_stamp = sdk.as_ref().map(|s| s.stamp());
     for p in crate::plugin_entries(&root) {
-        if disabled.iter().any(|d| d == &name_of(&p)) {
+        if disabled.contains(&p) {
             continue;
         }
         if is_native_source(&p) {
@@ -304,8 +301,14 @@ pub fn run(report: &mut impl FnMut(Progress)) -> Prepared {
 /// Every nightly is a new build stamp, so the first launch after an update finds
 /// every installed plugin stale. Compiling them all needs the SDK and Rust;
 /// downloading the binary CI built for this exact build needs neither. Only
-/// marketplace plugins (those with a sidecar naming their listing) in the
-/// writable plugins directory are candidates; anything else compiles as before.
+/// marketplace plugins (those with a sidecar naming their listing) are
+/// candidates, in the writable plugins directory or in the project; anything
+/// else compiles as before.
+///
+/// A project's plugin has one more condition: its source must still be what the
+/// marketplace sent ([`prebuilt_fetch::source_is_unmodified`]). A project is
+/// where people change a plugin to suit their game, and replacing their version
+/// with the published binary would silently undo that.
 fn stale_marketplace_plugins(root: &Path) -> Vec<(PathBuf, String)> {
     if !renzora_plugin_build::prebuilt::prebuilts_supported() {
         return Vec::new();
@@ -318,8 +321,11 @@ fn stale_marketplace_plugins(root: &Path) -> Vec<(PathBuf, String)> {
     let disabled = disabled_plugins(root);
     crate::plugin_entries(root)
         .into_iter()
-        .filter(|p| p.parent() == Some(writable.as_path()))
-        .filter(|p| !disabled.iter().any(|d| d == &name_of(p)))
+        .filter(|p| {
+            p.parent() == Some(writable.as_path())
+                || (in_project(p) && crate::prebuilt_fetch::source_is_unmodified(p))
+        })
+        .filter(|p| !disabled.contains(p))
         .filter(|p| is_native_source(p))
         .filter(|p| !tried_for(p, &stamp))
         .filter(|p| layout(p, sdk.as_ref(), Some(&stamp)).needs_build)
@@ -337,11 +343,12 @@ fn stale_marketplace_plugins(root: &Path) -> Vec<(PathBuf, String)> {
 const TRIED_FILE: &str = "prebuilt-tried.txt";
 
 fn tried_for(plugin: &Path, stamp: &str) -> bool {
-    std::fs::read_to_string(plugin.join("build").join(TRIED_FILE)).is_ok_and(|s| s.trim() == stamp)
+    std::fs::read_to_string(crate::build_dir(plugin, Some(stamp)).join(TRIED_FILE))
+        .is_ok_and(|s| s.trim() == stamp)
 }
 
 fn mark_tried(plugin: &Path, stamp: &str) {
-    let build = plugin.join("build");
+    let build = crate::build_dir(plugin, Some(stamp));
     let _ = std::fs::create_dir_all(&build);
     let _ = std::fs::write(build.join(TRIED_FILE), stamp);
 }
@@ -385,7 +392,9 @@ fn refresh_prebuilts(root: &Path, report: &mut impl FnMut(Progress)) -> usize {
 /// already-built to the very check that decided it was stale.
 fn mirror_for_build(plugin: &Path, writable: &Path) -> Result<PathBuf, String> {
     // Already in the writable root — the common case, and every case off macOS.
-    if plugin.parent() == Some(writable) {
+    // A project's plugin is compiled into the user's cache, so nothing is
+    // written where it sits either.
+    if plugin.parent() == Some(writable) || in_project(plugin) {
         return Ok(plugin.to_path_buf());
     }
     let dest = writable.join(name_of(plugin));
@@ -427,7 +436,7 @@ fn build_stale(root: &Path, report: &mut impl FnMut(Progress)) -> usize {
     let disabled = disabled_plugins(root);
     let mut pending: Vec<PathBuf> = Vec::new();
     for p in crate::plugin_entries(root) {
-        if disabled.iter().any(|d| d == &name_of(&p)) {
+        if disabled.contains(&p) {
             continue;
         }
         if is_native_source(&p)
@@ -579,10 +588,6 @@ fn build_one(
         };
         let expected = native_stamp.clone().unwrap_or_default();
         let l = layout(plugin, sdk.as_ref(), native_stamp.as_deref());
-        if let Err(e) = std::fs::create_dir_all(plugin.join("build")) {
-            report(Progress::Failed(format!("{name}: {e}")));
-            return;
-        }
         let mut on_line = |line: &str| {
             // Blank lines are separators in rustc/cargo output, not status. Left
             // in, they render as a bare "name:" with nothing after it, which
@@ -597,11 +602,8 @@ fn build_one(
                 line: line.to_string(),
             });
         };
-        let outcome = sdk
-            .as_ref()
-            .expect("a plugin is only pushed as pending when the SDK loaded")
-            .compile_with(plugin, &l.lib_path, &mut on_line)
-            .map_err(|e| e.to_string());
+        let sdk = sdk.as_ref().expect("a plugin is only pushed as pending when the SDK loaded");
+        let outcome = crate::compile(sdk, plugin, &l.lib_path, &mut on_line).map_err(|e| e.to_string());
         match outcome {
             Ok(stamp) => match std::fs::write(&l.stamp_path, &stamp) {
                 Ok(()) => {
@@ -639,8 +641,11 @@ fn build_one(
 pub enum InstalledBuild {
     /// Compiled; it loads on the next start.
     Built,
-    /// Nothing to do here: no SDK yet, the plugin is disabled, or it is already
-    /// current. The launch-time pass covers those.
+    /// The library for this source is already there, or this source is known
+    /// not to compile (see [`rebuild`]).
+    Current,
+    /// Not built here: no SDK yet, the plugin is disabled, or its source changed
+    /// while it compiled. The launch-time pass covers those.
     Deferred,
     /// The compiler is not installed. Not a failure of the plugin: it builds on
     /// the first launch after Rust is, which the splash offers to install.
@@ -665,19 +670,30 @@ pub fn build_installed(
 ) -> Result<InstalledBuild, String> {
     let Some(root) = exe_dir() else { return Ok(InstalledBuild::Deferred) };
     let Ok(sdk) = Sdk::load(crate::sdk_dir(&root)) else { return Ok(InstalledBuild::Deferred) };
-    if !is_native_source(plugin) || disabled_plugins(&root).iter().any(|d| *d == name_of(plugin)) {
+    if !is_native_source(plugin) || disabled_plugins(&root).contains(plugin) {
         return Ok(InstalledBuild::Deferred);
+    }
+    // Compiling runs a plugin's build scripts and macros, so it waits for the
+    // same agreement loading does.
+    if in_project(plugin) && !TrustStore::load().is_trusted(plugin) {
+        return Err("it has changed outside the editor and has to be trusted again: Settings > Plugins".into());
     }
     let stamp = sdk.stamp();
     let l = layout(plugin, Some(&sdk), Some(&stamp));
     if !l.needs_build {
-        return Ok(InstalledBuild::Deferred);
+        return Ok(InstalledBuild::Current);
     }
     if sdk.toolchain().rustc().is_none() {
         return Ok(InstalledBuild::NeedsRust);
     }
-    std::fs::create_dir_all(plugin.join("build")).map_err(|e| e.to_string())?;
-    match sdk.compile_with(plugin, &l.lib_path, on_line) {
+    match crate::compile(&sdk, plugin, &l.lib_path, on_line) {
+        // A project plugin's build folder is named after its source. If that was
+        // saved again while rustc read it, this library may hold the new code
+        // under the old name, and undoing the edit would then load it.
+        Ok(_) if layout(plugin, Some(&sdk), Some(&stamp)).lib_path != l.lib_path => {
+            let _ = std::fs::remove_file(&l.lib_path);
+            Ok(InstalledBuild::Deferred)
+        }
         Ok(built) => {
             std::fs::write(&l.stamp_path, &built).map_err(|e| format!("writing stamp: {e}"))?;
             let _ = std::fs::remove_file(&l.fail_path);
@@ -695,6 +711,15 @@ pub fn build_installed(
             Err(e)
         }
     }
+}
+
+/// [`build_installed`] for the Build button: compiles source that already failed
+/// once, because whoever asked wants to see the errors again.
+pub fn rebuild(plugin: &Path, on_line: &mut dyn FnMut(&str)) -> Result<InstalledBuild, String> {
+    if let Some(sdk) = exe_dir().and_then(|root| Sdk::load(crate::sdk_dir(&root)).ok()) {
+        let _ = std::fs::remove_file(layout(plugin, Some(&sdk), Some(&sdk.stamp())).fail_path);
+    }
+    build_installed(plugin, on_line)
 }
 
 /// Relaunch this executable with the same arguments and exit.
@@ -793,7 +818,7 @@ mod mirror_tests {
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         assert!(!root.join(editor_image_name()).exists());
-        assert!(disabled_plugins(&root).is_empty());
+        assert!(disabled_plugins(&root).installed.is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 }

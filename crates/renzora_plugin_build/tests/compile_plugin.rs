@@ -84,3 +84,30 @@ fn compiles_a_plugin_against_the_staged_sdk() {
 
     let _ = std::fs::remove_dir_all(&tmp);
 }
+
+/// The templates compile as they are, which CI checks. This is that they still
+/// do under another name, and a hyphen is the awkward one: it cannot be in the
+/// crate name, the panel id or the function a script calls.
+#[test]
+fn a_new_plugin_from_any_template_compiles() {
+    let Some(root) = staged_sdk() else {
+        eprintln!("no staged SDK, run `cargo renzora dist` to exercise this test");
+        return;
+    };
+    let sdk = Sdk::load(&root).expect("load manifest");
+    if sdk.check_toolchain().is_err() {
+        eprintln!("the SDK needs another rustc, skipping");
+        return;
+    }
+    let tmp = std::env::temp_dir().join(format!("renzora_new_plugin_test_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&tmp);
+    for (i, template) in renzora_plugin_build::templates::TEMPLATES.iter().enumerate() {
+        let plugins = tmp.join(i.to_string());
+        let dir = renzora_plugin_build::templates::create(&plugins, "deep-sea", template).unwrap();
+        let out = plugins.join(format!("deep_sea.{}", sdk.manifest().lib_ext));
+        if let Err(e) = sdk.compile(&dir, &out) {
+            panic!("{} does not compile:\n{e}", template.label);
+        }
+    }
+    let _ = std::fs::remove_dir_all(&tmp);
+}

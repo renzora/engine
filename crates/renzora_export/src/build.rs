@@ -170,17 +170,34 @@ fn runtime_feature(platform: Platform) -> &'static str {
 /// says so in one line among a hundred compiler lines, and ships every plugin as
 /// a loose file — producing a "lean" build that is not lean and a single binary
 /// that is not single.
-pub fn plugin_source_roots() -> Vec<PathBuf> {
+///
+/// The project's own plugins come before all of those, as they do in the editor.
+/// A caller walking these must pass each folder through [`may_build`].
+pub fn plugin_source_roots(project: Option<&Path>) -> Vec<PathBuf> {
     // Every root, nearest first. On macOS a marketplace plugin lives in
     // Application Support because the bundled directory is sealed by the app's
     // code signature — looking only beside the editor would find the plugins
     // that shipped with it and none of the ones the user chose.
-    editor_dir()
+    let installed = editor_dir()
         .map(|d| renzora_plugin_build::install::plugin_dirs(&d))
-        .unwrap_or_default()
+        .unwrap_or_default();
+    project
+        .map(renzora_plugin_build::project::plugins_dir)
         .into_iter()
+        .chain(installed)
         .filter(|d| d.is_dir())
         .collect()
+}
+
+/// Whether an export may compile the plugin source in this folder.
+///
+/// False only for a project's plugin the user has not agreed to run. The editor
+/// skipped it, so an installed plugin of the same name is what they have been
+/// using and what the export has to find instead; and compiling one runs its
+/// build scripts, which is what was not agreed to.
+fn may_build(plugin_dir: &Path) -> bool {
+    use renzora_plugin_build::project;
+    project::project_of(plugin_dir).is_none() || project::TrustStore::load().is_trusted(plugin_dir)
 }
 
 /// The directory holding the editor's DATA: `plugins/`, `resources/` and the
@@ -486,7 +503,7 @@ pub fn build_lean(
     // since they moved to the marketplace. Empty is not an error here: the plan
     // this stages was resolved from the same root, so an empty root produced an
     // empty plan and there is nothing to stage.
-    let mut plugins_roots = plugin_source_roots();
+    let mut plugins_roots = plugin_source_roots(Some(project_dir));
     if plugins_roots.is_empty() {
         plugins_roots.push(workspace_dir.join("plugins"));
     }
@@ -1593,7 +1610,7 @@ pub fn resolve_static_plugins(
     for plugins_root in plugins_roots {
     if let Ok(entries) = std::fs::read_dir(plugins_root) {
         for entry in entries.flatten() {
-            if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) || !may_build(&entry.path()) {
                 continue;
             }
             let dir = entry.file_name().to_string_lossy().into_owned();
@@ -1721,7 +1738,7 @@ pub fn unsupported_plugins_for(plugins_roots: &[PathBuf], triple: &str) -> Vec<S
         .iter()
         .flat_map(|r| std::fs::read_dir(r).into_iter().flatten().flatten())
     {
-        if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+        if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) || !may_build(&entry.path()) {
             continue;
         }
         if !seen.insert(entry.file_name().to_string_lossy().into_owned()) {
@@ -1810,7 +1827,7 @@ fn stage_static_plugins(
         // The root that actually holds it, searched in the same order
         // `resolve_static_plugins` used — otherwise a plan built from the user's
         // copy could stage the bundled one's source.
-        let Some(src) = plugins_roots.iter().map(|r| r.join(&p.dir)).find(|d| d.is_dir()) else {
+        let Some(src) = plugins_roots.iter().map(|r| r.join(&p.dir)).find(|d| d.is_dir() && may_build(d)) else {
             return Err(format!("plugin source for {} is no longer on disk", p.dir));
         };
         let dest = copy_root.join("plugins").join(&p.dir);
@@ -2028,6 +2045,7 @@ fn copy_dir(from: &Path, to: &Path) -> Result<usize, String> {
 /// host-shaped.
 pub fn stage_runtime_native_plugins(
     editor_dir: &Path,
+    project_dir: &Path,
     output_dir: &Path,
     lib_ext: &str,
     // What the exporter's plugin picker has ticked. `None` means the picker
@@ -2045,7 +2063,15 @@ pub fn stage_runtime_native_plugins(
     // off because the user turned it off, and an export is the last moment that
     // choice can still be honoured — after this it is in a player's hands with
     // no switch at all.
-    let disabled = renzora_project_api::load_disabled_plugins();
+    // A project's own plugins are switched off in its `project.toml` instead.
+    let project_plugins: Vec<String> = renzora_plugin_build::project::plugins_in(project_dir)
+        .iter()
+        .filter(|dir| may_build(dir))
+        .filter_map(|dir| Some(dir.file_name()?.to_str()?.to_string()))
+        .collect();
+    let mut disabled = renzora_project_api::load_disabled_plugins();
+    disabled.retain(|id| !project_plugins.contains(id));
+    disabled.extend(renzora_project_api::project_disabled_plugins(project_dir));
 
     // The build this editor is, so the game can refuse a plugin built for any
     // other — it has no SDK of its own to ask. The same answer the loader and
@@ -2054,7 +2080,25 @@ pub fn stage_runtime_native_plugins(
     // and the game is left as it was: loading what it finds on trust.
     let engine_stamp = renzora_native_plugin::expected_stamp(editor_dir);
 
-    let installed = renzora_native_plugin::installed_for(editor_dir, lib_ext);
+    let installed = renzora_native_plugin::installed_for(editor_dir, Some(project_dir), lib_ext);
+
+    // A project plugin with no library for its current source: edited since the
+    // last build, or that build failed. The picker cannot list one, so without
+    // this the game would quietly come out missing a piece of itself.
+    let unbuilt: Vec<&str> = project_plugins
+        .iter()
+        .filter(|id| !disabled.contains(id))
+        .filter(|id| !installed.plugins.iter().any(|p| p.id == **id))
+        .filter(|id| !installed.foreign.iter().any(|p| p.id == **id))
+        .map(String::as_str)
+        .collect();
+    if !unbuilt.is_empty() {
+        progress(format!(
+            "WARN: this project's plugin(s) {} have no finished build and were not shipped. Build \
+             them in the code editor and export again.",
+            unbuilt.join(", ")
+        ));
+    }
     // Built for another engine than the one being shipped, by their own record,
     // and never mapped to learn more. The game would refuse one at startup
     // anyway; saying so here puts the message in front of the person who can

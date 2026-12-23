@@ -133,10 +133,33 @@ const MAX_PREBUILT: u32 = 256 * 1024 * 1024;
 /// the sidecar is written by `toml::to_string_pretty` from a struct, so the key
 /// is always a plain `asset_id = "…"` line.
 pub fn sidecar_asset_id(plugin_dir: &Path) -> Option<String> {
-    let text = std::fs::read_to_string(plugin_dir.join("plugin.toml")).ok()?;
+    sidecar_value(plugin_dir, "asset_id")
+}
+
+/// The file the marketplace writes beside a plugin's source.
+pub const SIDECAR: &str = "plugin.toml";
+
+/// The hash of a plugin's source as the marketplace delivered it, for the
+/// sidecar's `source_sha256`. Taken without the sidecar, which carries it.
+pub fn source_hash(plugin_dir: &Path) -> Option<String> {
+    renzora_plugin_build::project::digest_without(plugin_dir, &[SIDECAR]).ok()
+}
+
+/// Whether a plugin's source is still exactly what the marketplace delivered.
+///
+/// Asked on a machine that may never have installed it: a cloned project brings
+/// the plugin and its sidecar along, and this is what lets that machine download
+/// the published binary instead of needing Rust. A sidecar without the hash
+/// (written before it was recorded) counts as modified, which costs a compile.
+pub fn source_is_unmodified(plugin_dir: &Path) -> bool {
+    sidecar_value(plugin_dir, "source_sha256").is_some_and(|then| source_hash(plugin_dir) == Some(then))
+}
+
+fn sidecar_value(plugin_dir: &Path, wanted: &str) -> Option<String> {
+    let text = std::fs::read_to_string(plugin_dir.join(SIDECAR)).ok()?;
     text.lines().find_map(|line| {
         let (key, value) = line.split_once('=')?;
-        (key.trim() == "asset_id")
+        (key.trim() == wanted)
             .then(|| value.trim().trim_matches('"').to_string())
             .filter(|v| !v.is_empty())
     })
@@ -185,8 +208,10 @@ fn write_library(plugin_dir: &Path, bytes: &[u8], stamp: &str) -> Result<(), Str
         .file_name()
         .and_then(|n| n.to_str())
         .ok_or("the plugin directory has no name")?;
-    let build = plugin_dir.join("build");
-    std::fs::create_dir_all(&build).map_err(|e| format!("creating {} ({e})", build.display()))?;
+    let paths = renzora_plugin_build::project::build_paths(plugin_dir, Some(stamp));
+    renzora_plugin_build::project::prepare(plugin_dir, &paths)
+        .map_err(|e| format!("creating {} ({e})", paths.out.display()))?;
+    let build = paths.out;
     let library = build.join(format!("{}.{}", dir_name.replace('-', "_"), std::env::consts::DLL_EXTENSION));
     let partial = build.join(".prebuilt-incoming");
     std::fs::write(&partial, bytes).map_err(|e| format!("writing the library ({e})"))?;

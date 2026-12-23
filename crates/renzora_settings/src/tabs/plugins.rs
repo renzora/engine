@@ -133,29 +133,158 @@ pub(crate) fn plugins_section(
     let summary = update_summary_row(commands, fonts);
     commands.entity(body).add_child(summary);
 
-    // "Where is that folder?" is a real question, not a convenience. On macOS
-    // the writable plugins root is under `~/Library/Application Support`, and
-    // `~/Library` carries the `hidden` flag — so the directory the empty-state
-    // hint tells people to drop a plugin into is one Finder will not show them.
-    // A button is the only answer that works on every platform without the
-    // panel explaining a different path for each.
-    let open_row = commands
+    // The project's own first: they are the ones that go wherever the game goes,
+    // and the ones that win when a plugin is in both places.
+    let own = plugin_group(commands, fonts, true);
+    renzora_ui::reactive::tracked::bind_display(commands, own, |w| {
+        w.get_resource::<renzora_project_api::CurrentProject>().is_some()
+    });
+    let all = plugin_group(commands, fonts, false);
+    let languages = commands
         .spawn(Node {
             width: Val::Percent(100.0),
-            flex_direction: FlexDirection::Row,
-            padding: UiRect::horizontal(Val::Px(8.0)),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(6.0),
             ..default()
         })
         .id();
+    commands.entity(body).add_children(&[languages, own, all]);
+    #[cfg(not(target_arch = "wasm32"))]
+    commands.queue(move |world: &mut World| offer_language_plugins(world, languages));
+}
+
+/// Offer to put a scripting language's plugin into a project whose scripts need
+/// it, when it is only installed for this user.
+///
+/// Everything works here without it, which is what makes it worth saying: the
+/// first to notice would be the next person to open the project, whose scripts
+/// do nothing.
+///
+/// Looked up once, as the page opens. It reads the project's `scripts/` folder,
+/// which a reactive binding would do again and again.
+#[cfg(not(target_arch = "wasm32"))]
+fn offer_language_plugins(world: &mut World, list: Entity) {
+    let Ok(root) = project_root(world) else {
+        return;
+    };
+    let mut used = std::collections::HashSet::new();
+    script_extensions_in(&root.join("scripts"), &mut used);
+    let wanted: Vec<(String, String)> = renzora_project_api::plugin_exports()
+        .into_iter()
+        .filter(|plugin| in_all_projects_only(world.get_resource(), &plugin.plugin))
+        .filter_map(|plugin| {
+            let ext = plugin.script_extensions.iter().find(|ext| used.contains(*ext))?.clone();
+            Some((plugin.plugin, ext))
+        })
+        .collect();
+    let Some(fonts) = world.get_resource::<EmberFonts>().cloned() else {
+        return;
+    };
+    let mut commands = world.commands();
+    // The page may have been closed between asking for this and now.
+    if commands.get_entity(list).is_err() {
+        return;
+    }
+    for (id, ext) in wanted {
+        let text = commands
+            .spawn((
+                Text::new(tr("settings.plugin.language_not_in_project").replace("{ext}", &ext).replace("{id}", &id)),
+                ui_font(&fonts.ui, 11.5),
+                TextColor(rgb(warn_amber())),
+                Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), ..default() },
+            ))
+            .id();
+        let add = renzora_ui::widgets::icon_label_button(
+            &mut commands,
+            &fonts,
+            "arrow-line-up",
+            &tr("settings.plugin.add_to_project"),
+        );
+        commands.entity(add).insert((
+            PluginAction { key: PluginKey { id: id.clone(), project: false }, action: Action::Add },
+            BLOCK,
+        ));
+        let row = commands
+            .spawn(Node {
+                width: Val::Percent(100.0),
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(8.0),
+                padding: UiRect::axes(Val::Px(8.0), Val::Px(6.0)),
+                ..default()
+            })
+            .id();
+        renzora_ui::reactive::tracked::bind_display(&mut commands, row, move |w| {
+            in_all_projects_only(w.get_resource(), &id)
+        });
+        commands.entity(row).add_children(&[text, add]);
+        commands.entity(list).add_child(row);
+    }
+    world.flush();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn in_all_projects_only(inventory: Option<&renzora_platform_api::PluginInventory>, id: &str) -> bool {
+    inventory.is_some_and(|inventory| {
+        let has = |project| inventory.entries.iter().any(|e| e.project == project && e.id == id);
+        has(false) && !has(true)
+    })
+}
+
+/// The extensions of the files under `dir`, lowercase.
+#[cfg(not(target_arch = "wasm32"))]
+fn script_extensions_in(dir: &std::path::Path, found: &mut std::collections::HashSet<String>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        // `file_type` does not follow links, so one pointing back up cannot
+        // send this round in circles.
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            script_extensions_in(&entry.path(), found);
+        } else if let Some(ext) = entry.path().extension() {
+            found.insert(ext.to_string_lossy().to_lowercase());
+        }
+    }
+}
+
+/// One of the two lists: the open project's plugins, or those installed for all
+/// projects. A heading, a button that shows the folder, and the cards.
+fn plugin_group(commands: &mut Commands, fonts: &EmberFonts, project: bool) -> Entity {
+    let group = commands
+        .spawn(Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Column,
+            ..default()
+        })
+        .id();
+    let head = commands
+        .spawn(Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Row,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(10.0),
+            padding: UiRect::new(Val::Px(8.0), Val::Px(8.0), Val::Px(10.0), Val::Px(0.0)),
+            ..default()
+        })
+        .id();
+    let title = commands
+        .spawn((
+            Text::new(tr(if project { "settings.plugin.this_project" } else { "settings.plugin.all_projects" })),
+            ui_font(&fonts.ui, 12.0),
+            TextColor(rgb(text_primary())),
+        ))
+        .id();
+    // "Where is that folder?" is a real question, not a convenience. On macOS
+    // the writable plugins root is under `~/Library/Application Support`, and
+    // `~/Library` carries the `hidden` flag, so the directory the empty-state
+    // hint tells people to drop a plugin into is one Finder will not show them.
+    // A button is the only answer that works on every platform without the
+    // panel explaining a different path for each.
     let open = renzora_ui::widgets::icon_label_button(
         commands,
         fonts,
         "folder-open",
         &tr("settings.plugin.open_folder"),
     );
-    commands.entity(open).insert((OpenPluginsFolder, BLOCK));
-    commands.entity(open_row).add_child(open);
-    commands.entity(body).add_child(open_row);
+    commands.entity(open).insert((OpenPluginsFolder { project }, BLOCK));
+    commands.entity(head).add_children(&[title, open]);
 
     // The grid itself. `keyed_list` spawns each card straight into this
     // container, so the wrapping lives here rather than in the card builder.
@@ -177,8 +306,9 @@ pub(crate) fn plugins_section(
             Name::new("plugin-grid"),
         ))
         .id();
-    renzora_ui::reactive::tracked::keyed_list(commands, grid, plugin_cards);
-    commands.entity(body).add_child(grid);
+    renzora_ui::reactive::tracked::keyed_list(commands, grid, move |rx| plugin_cards(rx, project));
+    commands.entity(group).add_children(&[head, grid]);
+    group
 }
 
 /// The amber line above the grid: how many installed plugins are out of date,
@@ -265,8 +395,16 @@ fn update_summary_row(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
 /// it — the builder runs later, with only `Commands`.
 #[derive(Clone)]
 struct PluginCard {
-    id: String,
+    key: PluginKey,
     enabled: bool,
+    /// The project's, and the user has not agreed to run it: it gets a Trust
+    /// button where the others have a switch.
+    untrusted: bool,
+    /// Whether it can go to the other list, which it cannot when that already
+    /// has a plugin of the same name.
+    movable: bool,
+    /// Its artwork, or a path that does not exist, which draws a glyph.
+    art: std::path::PathBuf,
     status: String,
     /// Whether `status` describes something wrong, which decides its colour.
     problem: bool,
@@ -284,7 +422,15 @@ struct PluginCard {
     removable: bool,
 }
 
-fn plugin_cards(rx: &Rx) -> renzora_ui::reactive::KeyedSnapshot {
+/// Which plugin a control is for. The name alone does not say: the project and
+/// the editor may each have one called the same.
+#[derive(Clone, PartialEq, Eq)]
+struct PluginKey {
+    id: String,
+    project: bool,
+}
+
+fn plugin_cards(rx: &Rx, project: bool) -> renzora_ui::reactive::KeyedSnapshot {
     use renzora_ui::reactive::KeyedSnapshot;
 
     let empty = || KeyedSnapshot {
@@ -301,12 +447,21 @@ fn plugin_cards(rx: &Rx) -> renzora_ui::reactive::KeyedSnapshot {
     // repaints when the check comes back rather than at the next unrelated
     // change to the inventory.
     let updates = rx.get_resource::<renzora_platform_api::PluginUpdates>();
+    // Same again: a project's plugins keep their switches in its `project.toml`.
+    let current = rx.get_resource::<renzora_project_api::CurrentProject>();
+    let in_other = |id: &str| inventory.entries.iter().any(|e| e.project != project && e.id == id);
 
     let cards: Vec<PluginCard> = inventory
         .sorted()
         .into_iter()
+        .filter(|e| e.project == project)
         .map(|e| {
-            let enabled = !disabled.map(|d| d.contains(&e.id)).unwrap_or(false);
+            let off = match (project, current) {
+                (true, Some(p)) => p.config.disabled_plugins.contains(&e.id),
+                (true, None) => false,
+                (false, _) => disabled.is_some_and(|d| d.contains(&e.id)),
+            };
+            let enabled = !off;
             let (status, problem) = match &e.state {
                 // Both halves matter: "Active" is this launch, the switch is
                 // intent for the next one. A plugin that is running but toggled
@@ -317,6 +472,7 @@ fn plugin_cards(rx: &Rx) -> renzora_ui::reactive::KeyedSnapshot {
                     (tr("settings.plugin.on_restart"), false)
                 }
                 renzora_platform_api::PluginState::Disabled => (tr("settings.plugin.disabled"), false),
+                renzora_platform_api::PluginState::Untrusted => (tr("settings.plugin.untrusted"), true),
                 renzora_platform_api::PluginState::Skipped(why) => (why.clone(), false),
                 // A compile error is dozens of lines of rustc output; the whole
                 // thing is in the Console, and a card eight pixels tall gets the
@@ -328,21 +484,35 @@ fn plugin_cards(rx: &Rx) -> renzora_ui::reactive::KeyedSnapshot {
             // Asked here rather than in the card builder, which has no world —
             // and answered by the same rule `delete_plugin` enforces, so a
             // button is never offered for something that would be refused.
-            let removable = renzora_platform_api::plugin_is_removable(&e.id);
+            let removable = project || renzora_platform_api::plugin_is_removable(&e.id);
             // Suppressed on a plugin that failed to build: that card's one line
             // has to carry the compile error, which is the thing standing between
             // the user and a working plugin. An update it cannot build either is
             // not the news.
             let update = (!problem)
-                .then(|| updates.and_then(|u| u.for_plugin(&e.id)))
+                .then(|| updates.and_then(|u| u.entries.iter().find(|u| u.id == e.id && u.project == project)))
                 .flatten()
                 .map(|u| (u.available_version.clone(), u.needs_newer_engine));
-            PluginCard { id: e.id.clone(), enabled, status, problem, update, removable }
+            let art = match (project, current) {
+                (true, Some(p)) => renzora_platform_api::project_plugin_thumbnail_path(&p.path, &e.id),
+                _ => renzora_platform_api::plugin_thumbnail_path(&e.id),
+            };
+            PluginCard {
+                key: PluginKey { id: e.id.clone(), project },
+                enabled,
+                untrusted: e.state == renzora_platform_api::PluginState::Untrusted,
+                movable: removable && current.is_some() && !in_other(&e.id),
+                art: art.unwrap_or_default(),
+                status,
+                problem,
+                update,
+                removable,
+            }
         })
         .collect();
 
     if cards.is_empty() {
-        let none = tr("settings.hint.no_installed_plugins");
+        let none = tr(if project { "settings.hint.no_project_plugins" } else { "settings.hint.no_installed_plugins" });
         return KeyedSnapshot {
             items: vec![(0, 0)],
             build: Box::new(move |c: &mut Commands, f: &EmberFonts, _| {
@@ -362,10 +532,16 @@ fn plugin_cards(rx: &Rx) -> renzora_ui::reactive::KeyedSnapshot {
         .iter()
         .map(|c| {
             (
-                hash_str(&c.id),
+                hash_str(&c.key.id),
                 hash_str(&format!(
-                    "{}{}{}{:?}",
-                    c.enabled, c.status, c.removable, c.update
+                    "{}{}{}{}{}{:?}{}",
+                    c.enabled,
+                    c.untrusted,
+                    c.movable,
+                    c.status,
+                    c.removable,
+                    c.update,
+                    c.art.display()
                 )),
             )
         })
@@ -430,7 +606,7 @@ fn plugin_card(commands: &mut Commands, fonts: &EmberFonts, card: &PluginCard) -
     let thumb = renzora_ui::widgets::file_image_tile(
         commands,
         fonts,
-        renzora_platform_api::plugin_thumbnail_path(&card.id).unwrap_or_default(),
+        card.art.clone(),
         "puzzle-piece",
         placeholder(),
         10.0,
@@ -502,19 +678,31 @@ fn plugin_card(commands: &mut Commands, fonts: &EmberFonts, card: &PluginCard) -
     // That is not hypothetical: the first version of this panel disabled 70 of
     // 74 installed plugins by itself. A marker read on a real press transition
     // has one write path and no loop.
-    let sw = toggle_switch(commands, card.enabled);
-    commands.entity(sw).insert((
-        PluginToggle { id: card.id.clone() },
-        // The switch must swallow its own press rather than let it pass through
-        // to whatever is behind it, for the same reason.
-        BLOCK,
-    ));
+    let sw = if card.untrusted {
+        // Whether it is on means nothing until it is allowed to run at all.
+        let trust = renzora_ui::widgets::icon_label_button(commands, fonts, "shield-check", &tr("settings.plugin.trust"));
+        commands.entity(trust).insert((
+            PluginAction { key: card.key.clone(), action: Action::Trust },
+            renzora_ui::widgets::HoverTooltip(tr("settings.plugin.trust_tip")),
+            BLOCK,
+        ));
+        trust
+    } else {
+        let sw = toggle_switch(commands, card.enabled);
+        commands.entity(sw).insert((
+            PluginToggle { key: card.key.clone() },
+            // The switch must swallow its own press rather than let it pass
+            // through to whatever is behind it, for the same reason.
+            BLOCK,
+        ));
+        sw
+    };
 
     // `width: 100%` as well as `no_wrap`: a no-wrap text node sizes itself to its
     // content, so there is nothing for `clip` to clip against without one.
     let name = commands
         .spawn((
-            Text::new(card.id.clone()),
+            Text::new(card.key.id.clone()),
             ui_font(&fonts.ui, 12.0),
             TextColor(rgb(text_primary())),
             bevy::text::TextLayout::no_wrap(),
@@ -539,10 +727,24 @@ fn plugin_card(commands: &mut Commands, fonts: &EmberFonts, card: &PluginCard) -
     // macOS bundle gets no button, and a switch that shifted sideways to fill the
     // gap would make the grid read as two different kinds of card.
     let mut children = vec![spacer];
+    if card.movable {
+        let (icon, tip) = if card.key.project {
+            ("arrow-line-down", "settings.plugin.move_to_all")
+        } else {
+            ("arrow-line-up", "settings.plugin.move_to_project")
+        };
+        let mv = renzora_ui::widgets::icon_button(commands, fonts, icon);
+        commands.entity(mv).insert((
+            PluginAction { key: card.key.clone(), action: Action::Move },
+            renzora_ui::widgets::HoverTooltip(tr(tip)),
+            BLOCK,
+        ));
+        children.push(mv);
+    }
     if card.removable {
         let del = renzora_ui::widgets::icon_button(commands, fonts, "trash");
         commands.entity(del).insert((
-            PluginDelete { id: card.id.clone() },
+            PluginDelete { key: card.key.clone() },
             // Same reason as the switch: a press that passes through to whatever
             // is behind it is indistinguishable from one aimed at this button,
             // and this one deletes a directory.
@@ -585,18 +787,37 @@ fn plugin_card(commands: &mut Commands, fonts: &EmberFonts, card: &PluginCard) -
 /// Marks a plugin card's switch with the plugin it controls.
 #[derive(Component)]
 pub(crate) struct PluginToggle {
-    id: String,
+    key: PluginKey,
 }
 
 /// Marks a card's delete button with the plugin it would remove.
 #[derive(Component)]
 pub(crate) struct PluginDelete {
-    id: String,
+    key: PluginKey,
 }
 
-/// Marks the section's "open the plugins folder" button.
+/// Marks a card's Trust or Move button.
 #[derive(Component)]
-pub(crate) struct OpenPluginsFolder;
+pub(crate) struct PluginAction {
+    key: PluginKey,
+    action: Action,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Trust,
+    /// Between the project and the editor, whichever it is not in.
+    Move,
+    /// Into the project, keeping the one for all projects: other projects may
+    /// use the language too.
+    Add,
+}
+
+/// Marks a group's "open the plugins folder" button.
+#[derive(Component)]
+pub(crate) struct OpenPluginsFolder {
+    project: bool,
+}
 
 /// Marks the update summary's button into the marketplace's Updates view.
 #[derive(Component)]
@@ -622,7 +843,7 @@ pub(crate) fn open_plugin_updates_click(
 /// The two buttons on the confirmation dialog, and the plugin they answer for.
 #[derive(Component)]
 pub(crate) struct PluginDeleteConfirm {
-    id: String,
+    key: PluginKey,
     /// Whether this is the button that goes through with it.
     confirm: bool,
 }
@@ -632,16 +853,187 @@ pub(crate) struct PluginDeleteConfirm {
 /// Fires on a press rather than a press-and-release: unlike the toggle and the
 /// delete button, the worst a spurious one can do is open a window.
 pub(crate) fn open_plugins_folder_click(
-    q: Query<&UiInteraction, (With<OpenPluginsFolder>, Changed<UiInteraction>)>,
+    q: Query<(&UiInteraction, &OpenPluginsFolder), Changed<UiInteraction>>,
+    project: Option<Res<renzora_project_api::CurrentProject>>,
 ) {
-    if !q.iter().any(|i| *i == UiInteraction::Pressed) {
+    let Some((_, button)) = q.iter().find(|(i, _)| **i == UiInteraction::Pressed) else {
         return;
-    }
+    };
     #[cfg(not(target_arch = "wasm32"))]
-    match renzora_platform_api::plugins_dir() {
-        Some(dir) => renzora_platform_api::reveal_in_explorer(&dir),
-        None => warn!("[plugins] could not work out where the plugins folder is"),
+    {
+        let dir = if button.project {
+            // Made on the way, as the editor's own is: a file manager sent to a
+            // folder that is not there shows an error instead.
+            project.map(|p| renzora_platform_api::project_plugins_dir(&p.path)).inspect(|dir| {
+                let _ = std::fs::create_dir_all(dir);
+            })
+        } else {
+            renzora_platform_api::plugins_dir()
+        };
+        match dir {
+            Some(dir) => renzora_platform_api::reveal_in_explorer(&dir),
+            None => warn!("[plugins] could not work out where the plugins folder is"),
+        }
     }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (button.project, project);
+}
+
+/// The Trust and Move buttons.
+///
+/// Press **and** release, like the switch beside them and for the same reason:
+/// one of these lets code run and the other moves a folder.
+pub(crate) fn plugin_action_click(
+    changed: Query<(Entity, &UiInteraction, &PluginAction), Changed<UiInteraction>>,
+    mut armed: Local<Option<Entity>>,
+    mut commands: Commands,
+) {
+    for (entity, interaction, button) in &changed {
+        match interaction {
+            UiInteraction::Pressed => *armed = Some(entity),
+            UiInteraction::Hovered if *armed == Some(entity) => {
+                *armed = None;
+                let (key, action) = (button.key.clone(), button.action);
+                #[cfg(not(target_arch = "wasm32"))]
+                commands.queue(move |world: &mut World| {
+                    let done = match action {
+                        Action::Trust => trust_plugin(world, &key),
+                        Action::Move => move_plugin(world, &key),
+                        Action::Add => add_to_project(world, &key.id),
+                    };
+                    if let Err(e) = done {
+                        renzora_log_api::console_error("Plugins", format!("{}: {e}", key.id));
+                    }
+                });
+                #[cfg(target_arch = "wasm32")]
+                let _ = (key, action, &mut commands);
+            }
+            _ => {
+                if *armed == Some(entity) {
+                    *armed = None;
+                }
+            }
+        }
+    }
+}
+
+/// Agree to run one of the project's plugins, as its source is now.
+#[cfg(not(target_arch = "wasm32"))]
+fn trust_plugin(world: &mut World, key: &PluginKey) -> Result<(), String> {
+    let root = project_root(world)?;
+    let dir = renzora_platform_api::project_plugins_dir(&root).join(&key.id);
+    renzora_plugin_build::project::trust(&dir).map_err(|e| e.to_string())?;
+    // Off now and on at the next start, which is what `Disabled` with the switch
+    // on says.
+    renzora_platform_api::record_project_plugin(world, key.id.clone(), renzora_platform_api::PluginState::Disabled);
+    Ok(())
+}
+
+/// Copy a plugin installed for all projects into the open one.
+#[cfg(not(target_arch = "wasm32"))]
+fn add_to_project(world: &mut World, id: &str) -> Result<(), String> {
+    use renzora_plugin_build::project;
+
+    let from = renzora_platform_api::plugin_dir(id).ok_or("its folder could not be found")?;
+    let to = renzora_platform_api::project_plugins_dir(&project_root(world)?).join(id);
+    project::copy_source(&from, &to, false).map_err(|e| e.to_string())?;
+    project::trust(&to).map_err(|e| e.to_string())?;
+    // The one for all projects goes on running until the next start.
+    renzora_platform_api::record_project_plugin(world, id, renzora_platform_api::PluginState::Disabled);
+    Ok(())
+}
+
+/// Move a plugin from the project to the editor's own folder, or back.
+#[cfg(not(target_arch = "wasm32"))]
+fn move_plugin(world: &mut World, key: &PluginKey) -> Result<(), String> {
+    use renzora_plugin_build::project;
+
+    let root = project_root(world)?;
+    let own = renzora_platform_api::project_plugins_dir(&root).join(&key.id);
+    let shared = renzora_platform_api::plugins_dir().ok_or("the editor's plugins folder could not be found")?.join(&key.id);
+    let (from, to) = if key.project { (own, shared) } else { (shared, own) };
+
+    // Asked before the copy. Moving a plugin is not agreeing to run it, and out
+    // of the project nothing would ask again.
+    let trusted = !key.project || project::TrustStore::load().is_trusted(&from);
+    if !trusted {
+        return Err("trust this plugin before moving it out of the project".into());
+    }
+    project::copy_source(&from, &to, false).map_err(|e| e.to_string())?;
+    project::trust(&to).map_err(|e| e.to_string())?;
+    // The copy is complete and in place, so a failure here leaves two plugins
+    // rather than none.
+    if key.project {
+        renzora_platform_api::delete_project_plugin(&root, &key.id)?;
+    } else {
+        renzora_platform_api::delete_plugin(&key.id)?;
+    }
+
+    // It keeps its switch and its state: the code running is the same code.
+    let off = set_enabled(world, key, true);
+    if off {
+        set_enabled(world, &PluginKey { id: key.id.clone(), project: !key.project }, false);
+    }
+    if let Some(mut inventory) = world.get_resource_mut::<renzora_platform_api::PluginInventory>() {
+        for entry in &mut inventory.entries {
+            if entry.id == key.id && entry.project == key.project {
+                entry.project = !key.project;
+            }
+        }
+    }
+    if let Some(mut updates) = world.get_resource_mut::<renzora_platform_api::PluginUpdates>() {
+        for update in &mut updates.entries {
+            if update.id == key.id && update.project == key.project {
+                update.project = !key.project;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn project_root(world: &World) -> Result<std::path::PathBuf, String> {
+    world
+        .get_resource::<renzora_project_api::CurrentProject>()
+        .map(|p| p.path.clone())
+        .ok_or_else(|| "no project is open".to_string())
+}
+
+/// Switch a plugin on or off and save it: in `project.toml` for one of the
+/// project's, so everyone who opens the project agrees, and in the user's own
+/// settings otherwise. Returns whether that changed anything.
+///
+/// Saved immediately rather than when the page closes. The whole point of the
+/// switch is what happens at the NEXT launch, and an editor that crashed before a
+/// deferred save would silently discard the one instruction the user gave it.
+fn set_enabled(world: &mut World, key: &PluginKey, on: bool) -> bool {
+    if key.project {
+        let Some(mut project) = world.get_resource_mut::<renzora_project_api::CurrentProject>() else {
+            return false;
+        };
+        if project.config.disabled_plugins.contains(&key.id) != on {
+            return false;
+        }
+        if on {
+            project.config.disabled_plugins.retain(|id| *id != key.id);
+        } else {
+            project.config.disabled_plugins.push(key.id.clone());
+        }
+        if let Err(e) = project.save_config() {
+            warn!("[plugins] could not save project.toml: {e}");
+        }
+        return true;
+    }
+    let Some(mut disabled) = world.get_resource_mut::<renzora_platform_api::DisabledPlugins>() else {
+        return false;
+    };
+    if !disabled.set_enabled(&key.id, on) {
+        return false;
+    }
+    if let Err(e) = renzora_project_api::save_disabled_plugins(&disabled.0) {
+        warn!("[plugins] could not save the disabled-plugin list: {e}");
+    }
+    true
 }
 
 /// Ask before deleting a plugin.
@@ -678,7 +1070,7 @@ pub(crate) fn plugin_delete_click(
                     // Names the plugin and says what deleting does and does not
                     // do — it frees the disk now and changes what the next
                     // launch loads, but the running code cannot be withdrawn.
-                    tr("settings.plugin.delete_body").replace("{id}", &del.id),
+                    tr("settings.plugin.delete_body").replace("{id}", &del.key.id),
                     380.0,
                     190.0,
                     &[&tr("common.cancel"), &tr("settings.plugin.delete_confirm")],
@@ -688,7 +1080,7 @@ pub(crate) fn plugin_delete_click(
                 // backdrop and the × all cancel, so the safe answer needs no aim.
                 for (i, b) in buttons.iter().enumerate() {
                     commands.entity(*b).insert(PluginDeleteConfirm {
-                        id: del.id.clone(),
+                        key: del.key.clone(),
                         confirm: i + 1 == buttons.len(),
                     });
                 }
@@ -710,8 +1102,6 @@ pub(crate) fn plugin_delete_click(
 pub(crate) fn plugin_delete_confirm_click(
     q: Query<(&UiInteraction, &PluginDeleteConfirm), Changed<UiInteraction>>,
     overlays: Query<Entity, With<renzora_ui::widgets::Overlay>>,
-    mut inventory: Option<ResMut<renzora_platform_api::PluginInventory>>,
-    mut disabled: Option<ResMut<renzora_platform_api::DisabledPlugins>>,
     mut commands: Commands,
 ) {
     for (interaction, answer) in &q {
@@ -719,7 +1109,8 @@ pub(crate) fn plugin_delete_confirm_click(
             continue;
         }
         if answer.confirm {
-            delete_one(answer, inventory.as_deref_mut(), disabled.as_deref_mut());
+            let key = answer.key.clone();
+            commands.queue(move |world: &mut World| delete_one(world, &key));
         }
         // Either way the dialog is done with. Despawning every overlay matches
         // what `overlay_dismiss` does for Escape and the backdrop — this is the
@@ -731,13 +1122,13 @@ pub(crate) fn plugin_delete_confirm_click(
 }
 
 /// The delete itself, lifted out so the click system stays about the click.
-fn delete_one(
-    answer: &PluginDeleteConfirm,
-    inventory: Option<&mut renzora_platform_api::PluginInventory>,
-    disabled: Option<&mut renzora_platform_api::DisabledPlugins>,
-) {
+fn delete_one(world: &mut World, key: &PluginKey) {
     #[cfg(not(target_arch = "wasm32"))]
-    if let Err(e) = renzora_platform_api::delete_plugin(&answer.id) {
+    if let Err(e) = if key.project {
+        project_root(world).and_then(|root| renzora_platform_api::delete_project_plugin(&root, &key.id))
+    } else {
+        renzora_platform_api::delete_plugin(&key.id)
+    } {
         // Left in the inventory on failure, so the card stays and the user can
         // see the plugin is still there rather than watching it vanish from a
         // list while its directory sits on disk.
@@ -746,19 +1137,13 @@ fn delete_one(
     }
     // Drop the card. The grid is a reactive list over this resource, so removing
     // the entry is what makes the card go away — there is no separate refresh.
-    if let Some(inventory) = inventory {
-        inventory.entries.retain(|e| e.id != answer.id);
+    if let Some(mut inventory) = world.get_resource_mut::<renzora_platform_api::PluginInventory>() {
+        inventory.remove(&key.id, key.project);
     }
     // And forget any disable preference for it, so a plugin reinstalled later
     // under the same name does not come back mysteriously switched off.
-    if let Some(disabled) = disabled {
-        if disabled.set_enabled(&answer.id, true) {
-            if let Err(e) = renzora_project_api::save_disabled_plugins(&disabled.0) {
-                warn!("[plugins] could not save the disabled-plugin list: {e}");
-            }
-        }
-    }
-    info!("[plugins] deleted `{}`; it stops loading at the next launch", answer.id);
+    set_enabled(world, key, true);
+    info!("[plugins] deleted `{}`; it stops loading at the next launch", key.id);
 }
 
 /// Flip a plugin on or off, and persist it.
@@ -783,7 +1168,7 @@ fn delete_one(
 pub(crate) fn plugin_toggle_click(
     changed: Query<(Entity, &UiInteraction, &PluginToggle), Changed<UiInteraction>>,
     mut armed: Local<Option<Entity>>,
-    mut disabled: Option<ResMut<renzora_platform_api::DisabledPlugins>>,
+    mut commands: Commands,
 ) {
     for (entity, interaction, toggle) in &changed {
         match interaction {
@@ -792,23 +1177,16 @@ pub(crate) fn plugin_toggle_click(
             // Released while still over the switch it was pressed on — a click.
             UiInteraction::Hovered if *armed == Some(entity) => {
                 *armed = None;
-                let Some(disabled) = disabled.as_mut() else {
-                    continue;
-                };
                 // The switch's own `switch_interact` has already flipped the
-                // visual, so reading `Bound` here would race it. The resource is
-                // the single source of truth and the card rebuilds from it.
-                let enable = disabled.contains(&toggle.id);
-                if !disabled.set_enabled(&toggle.id, enable) {
-                    continue;
-                }
-                // Persisted immediately rather than when the overlay closes. The
-                // whole point of this switch is what happens at the NEXT launch,
-                // and an editor that crashed before a deferred save would
-                // silently discard the one instruction the user gave it.
-                if let Err(e) = renzora_project_api::save_disabled_plugins(&disabled.0) {
-                    warn!("[plugins] could not save the disabled-plugin list: {e}");
-                }
+                // visual, so reading `Bound` here would race it. What is saved
+                // is the single source of truth and the card rebuilds from it:
+                // on if that was off, and off otherwise.
+                let key = toggle.key.clone();
+                commands.queue(move |world: &mut World| {
+                    if !set_enabled(world, &key, true) {
+                        set_enabled(world, &key, false);
+                    }
+                });
             }
             // Left the switch, or released elsewhere. Disarm rather than carry
             // the press to whatever the pointer lands on next.

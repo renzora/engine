@@ -29,7 +29,8 @@ The shell items and the editor events are flat at the root (`renzora::RenzoraShe
 | `renzora::ShellReadyStatus` | resource | `label: Option<String>`, `color`: replaces the status bar's "Ready" text while `label` is `Some` |
 | `renzora::EDITOR_OS_FRAME` | constant | Whether the editor window uses the operating system's title bar and frame |
 | `renzora::exit_now(code)` | function | Leave the process immediately, skipping exit handlers (flushes stdout and stderr first). Not on the web. `RENZORA_FULL_TEARDOWN=1` restores a normal exit |
-| `renzora::restart_process()` | function | Relaunch this executable with the same arguments, then `exit_now(0)`. Not on the web |
+| `renzora::restart_process()` | function | Relaunch this executable with the same arguments, then `exit_now(0)`. It asks nobody about unsaved work; insert `renzora::RequestEditorRestart` for that. Not on the web |
+| `renzora::set_restart_project(project)` | function | Which project `restart_process` comes back to (`None` for the start screen). The launcher sets it as projects open and close. Not on the web |
 
 ```rust
 use renzora::{RenzoraShellExt, ShellActionInvoked, ShellActionItem, ShellStatusAlign, ShellStatusItem, ShellStatusSegment};

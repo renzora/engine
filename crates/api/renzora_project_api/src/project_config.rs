@@ -773,6 +773,21 @@ pub fn save_ui_toolbar_order(_order: &[String]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The project's own plugins that `project.toml` switches off, read straight
+/// from the file.
+///
+/// For the plugin loader, which runs while the `App` is being built and so has
+/// no [`CurrentProject`](crate::CurrentProject) to ask. A file that does not
+/// parse switches nothing off; opening the project reports the error.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn project_disabled_plugins(project: &Path) -> Vec<String> {
+    std::fs::read_to_string(project.join("project.toml"))
+        .ok()
+        .and_then(|text| toml::from_str::<ProjectConfig>(&text).ok())
+        .map(|config| config.disabled_plugins)
+        .unwrap_or_default()
+}
+
 /// Plugins the user has turned off, by id (the plugin's directory name).
 ///
 /// Read by the loader before it opens anything. Empty by default, so an editor
@@ -1448,6 +1463,13 @@ pub struct ProjectConfig {
     /// `"scenes/loader.ron"`). Empty by default; nothing happens if unset.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub autoload: Vec<String>,
+    /// The project's own plugins (`<project>/plugins/<name>/`) that are switched
+    /// off, by folder name. In the project rather than the user's settings,
+    /// because which of a game's plugins run is part of the game: everyone who
+    /// opens it, and the game itself, should agree. Plugins installed for all
+    /// projects are the user's, and theirs is [`load_disabled_plugins`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_plugins: Vec<String>,
     #[serde(default)]
     pub window: WindowConfig,
     /// Game render-resolution config. Independent of `window` — the
@@ -1533,6 +1555,7 @@ impl Default for ProjectConfig {
             editor_open_tabs: Vec::new(),
             icon: None,
             autoload: Vec::new(),
+            disabled_plugins: Vec::new(),
             window: WindowConfig::default(),
             viewport: ViewportConfig::default(),
             rendering_2d: Rendering2dConfig::default(),
@@ -1758,6 +1781,7 @@ mod tests {
             ui_theme: None,
             default_language: None,
             autoload: vec!["scenes/loader.ron".into()],
+            disabled_plugins: vec!["weather".into()],
             window: WindowConfig {
                 width: 1920,
                 height: 1080,

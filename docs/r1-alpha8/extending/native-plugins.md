@@ -32,16 +32,58 @@ The last line is the only Renzora-specific thing in it.
 
 | | Native plugin | [In-workspace plugin](/docs/r1-alpha8/extending/plugins) |
 |---|---|---|
-| Lives in | `<exe dir>/plugins/<name>/` | `crates/renzora_<name>/` |
+| Lives in | `<project>/plugins/<name>/`, or `<exe dir>/plugins/<name>/` for all projects | `crates/renzora_<name>/` |
 | Crate type | `dylib`, built from source on install | `rlib`, compiled into the binary |
 | Needs an engine checkout | no | yes |
 | Declared by | `renzora::plugin!` in source | a `[[package.metadata.renzora.plugin]]` table |
 
 A native plugin is something a user installs (usually from the Marketplace). An engine feature is a crate in the workspace. If what you are writing should ship with the engine, it is not a native plugin.
 
+## Making one
+
+**File > New Plugin** (also **Plugin** in the Assets panel's create menu) asks for a name and a starting point, writes `<project>/plugins/<name>/` and opens it in the Code Editor.
+
+| Template | What it starts you with |
+|---|---|
+| Empty | A plugin that logs that it loaded |
+| Component and system | A saved component with an Inspector section, and the system that acts on it |
+| Editor panel | A panel with a live label and a button; an `Editor` plugin, so never in the game |
+| Rendering | A full-screen effect: settings in the Inspector, a WESL shader, and the code between them |
+| Script functions | A function scripts can call, in every scripting language |
+
+The templates are ordinary plugins in `crates/renzora_plugin_build/templates/`, and CI compiles each against the SDK it has just staged.
+
+In the Code Editor, **Build Plugin** compiles the plugin the open file belongs to. Saving does the same in the background unless **Settings > Scripting > Build Plugins on Save** is off. Errors appear on their lines and in the **Problems** panel. The next Play uses the new build, and waits for one under way; the editor loads plugins only as it starts, so it offers **Restart to Load**.
+
+## Where it lives
+
+| | In the project | For all projects |
+|---|---|---|
+| Folder | `<project>/plugins/<name>/` | `<exe dir>/plugins/<name>/` |
+| Loads | when that project is open, and in its game | whatever is open |
+| Shared with | whoever has the project: commit it with the game | nobody, it is your own tool |
+| Built into | a cache on your computer | its own `build/` folder |
+| Switched off in | the project's `project.toml` | your own settings |
+
+The project is the default. The Marketplace and **File > Install Plugin** have a **Use in all projects** box for the other, and **Settings > Editor > Plugins** lists both and moves a plugin between them. When a plugin of one name is in both, the project's copy is the one that loads.
+
+A project holds a plugin's **source and nothing built from it**. Builds go to a per-user cache (`%LOCALAPPDATA%\renzora` on Windows, `~/Library/Caches/renzora` on macOS, `~/.cache/renzora` on Linux), in a folder named after a hash of the source and the engine build. Deleting the cache costs a rebuild. The rules are in `renzora_plugin_build::project`.
+
+### Trust
+
+A native plugin can do anything the user can, and projects get downloaded. So opening a project whose plugins you have not agreed to asks first, before any of them is compiled: compiling runs build scripts and macros. Answering **No** opens the project without them; **Settings > Editor > Plugins** has a **Trust** button to change your mind.
+
+The answer is kept in `~/.renzora/trusted_plugins.json`, never in the project, as a hash of each plugin's source. A plugin that changes outside the editor, as after a `git pull`, asks again. One you make, install or edit in the editor stays trusted.
+
+A project named on the command line (`--project`) is not asked about, since there may be nobody to answer: its untrusted plugins are skipped.
+
+### Opening a project
+
+Plugins join the app while it is being built, which is before the launcher. So opening a project that has plugins of its own starts the editor again for that project (`--project <path>`), and so does leaving it for another. A project without any opens as it always has.
+
 ## Layout
 
-A plugin is a **directory** under `plugins/`, named by its id:
+A plugin is a **directory** under `plugins/`, named by its id. One installed for all projects:
 
 ```text
 <exe dir>/
@@ -56,7 +98,7 @@ A plugin is a **directory** under `plugins/`, named by its id:
       build/deps/                                its third-party crates, if any
 ```
 
-A directory counts as a plugin source when it holds `src/lib.rs` and a `Cargo.toml` whose `crate-type` line names `"dylib"`. Submodules work as in any crate. The library is `build/<id with - as _>.<ext>`.
+A directory counts as a plugin source when it holds `src/lib.rs` and a `Cargo.toml` whose `crate-type` line names `"dylib"`. Submodules work as in any crate. The library is `build/<id with - as _>.<ext>`. In a project there is only the source, and what is under `build/` here is in the cache instead.
 
 On macOS the plugins installed by a user live in Application Support rather than inside the `.app`, because writing into a signed bundle invalidates its signature. The loader reads both roots, and a plugin installed by the user takes precedence over one of the same name shipped in the bundle.
 
@@ -155,7 +197,7 @@ The stamp lives in two places:
 - `build/stamp.txt`, compared cheaply to decide whether to rebuild.
 - **Inside the library**, as the ABI record `plugin!` writes. This is the one that counts. The loader finds it with a byte search of the file **before** mapping the image, the same way it finds the constructor symbol, because an image built for another engine is unsafe the moment its initialisers run. A library whose record names another build, or has none, is never mapped.
 
-A plugin is rebuilt when the stamp is absent or stale, when the library's own record disagrees, when the library is missing, or when any source file is newer than the library. Update the engine and every installed plugin quietly rebuilds against it; edit `src/` and the next launch rebuilds it. That second rule is the whole development loop for someone working from a downloaded editor with no repository.
+A plugin is rebuilt when the stamp is absent or stale, when the library's own record disagrees, when the library is missing, or when any source file is newer than the library. (A project plugin's build folder is named after its source, so file times are not consulted there.) Update the engine and every installed plugin quietly rebuilds against it; edit `src/` and the next launch rebuilds it. That second rule is the whole development loop for someone working from a downloaded editor with no repository.
 
 A build that fails writes `build/failed.txt` holding the stamp it failed against, and is not retried while that still describes the inputs: a moved engine or an edited source retries. Without it a broken plugin would reopen the setup pass on every launch. The compiler's output is appended to `build/build.log` (rotated to `build.log.old` past 1 MB). `RENZORA_BUILD_LOG` set to a path collects every log into that file; set to `off`, `0` or `false` it switches logging off.
 
@@ -163,9 +205,9 @@ On macOS the driver rewrites each plugin's install names to `@rpath` after linki
 
 ## Loading
 
-`crates/renzora_native_plugin` (`NativePluginLoader`) makes one pass over the plugin roots during `App` assembly. For each plugin directory it:
+`crates/renzora_native_plugin` (`NativePluginLoader`) makes one pass over the plugin roots during `App` assembly, the open project's first. For each plugin directory it:
 
-1. Skips it if the user disabled it (editor only, see below), before touching anything.
+1. Skips it if it is disabled (see below), or in a project and not trusted, before touching anything.
 2. Records it as skipped, with the reason, if nothing is built or the build has no shared images.
 3. Reads the library's bytes: no `renzora_native_plugin_ctor` means it is not a plugin, skipped silently; a foreign stamp means it is refused.
 4. Maps the image, reads the scope, declines an `Editor` plugin outside the editor, calls the constructor and adds the plugin.
@@ -179,6 +221,8 @@ Every outcome is recorded for **Settings > Editor > Plugins**, which lists what 
 The switches in **Settings > Editor > Plugins** are stored in `~/.renzora/settings.toml` under `[app] disabled_plugins`, keyed by directory name, and take effect at the next launch: Bevy cannot withdraw what a plugin already added to the `App`. A disabled plugin costs nothing, not even a rebuild check.
 
 The list is an editor preference, so only the editor reads it. A shipped game loads every plugin it was shipped with.
+
+A plugin in the project is switched off in the project instead, under `disabled_plugins` in `project.toml`, so it is off for everyone who opens it.
 
 ## What a plugin can reach
 
@@ -221,6 +265,8 @@ struct Instance {
 A plugin with no third-party dependencies never invokes cargo at all, so its build is offline and takes about a second. Dependencies are the one step that needs a network.
 
 ## Shipping with an exported game
+
+An export takes the project's own plugins first, then the ones installed for all projects. When the game relies on one of the latter, the Plugins tab says so, because anyone else who opens the project is missing it.
 
 A copy-based export ships a `Runtime` plugin's library beside the game, with the shared images it was compiled against, and writes `plugins/engine-stamp.txt` so the game knows its own build and can refuse a foreign library without an SDK. Only the library ships, never `src/`. A lean single-binary export compiles the plugin's source into the binary instead.
 

@@ -543,11 +543,11 @@ pub use renzora_plugin_build::script::build_to_path;
 /// **Declared, not merely `.rs`.** The marker is `renzora::script!`, which every
 /// script must call to export an entry point at all.
 ///
-/// Not for native plugins — those live in `<editor>/plugins/`, never inside a
-/// project. The reason is the lean export: it compiles every file this returns
-/// *into the game binary*, so one `.rs` that is not a script — a helper module, a
-/// vendored snippet, anything a user happens to keep — fails the entire export
-/// build rather than being skipped. A copy-based export degrades more gently
+/// It keeps the project's own plugins (`<project>/plugins/`) out, whose files
+/// are Rust and not scripts. It matters most to the lean export, which compiles
+/// every file this returns *into the game binary*, so one `.rs` that is not a
+/// script (a helper module, a vendored snippet, anything a user happens to keep)
+/// fails the entire export build rather than being skipped. A copy-based export degrades more gently
 /// (that file simply has no library) but still reports a script that was never
 /// one. Requiring the declaration keeps both failures off files their author
 /// never called a script.

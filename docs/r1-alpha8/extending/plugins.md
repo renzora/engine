@@ -7,7 +7,7 @@ There are exactly two kinds of plugin, and the question that separates them is w
 | | Crate type | Built | Ships in |
 |---|---|---|---|
 | **In-workspace** (this page) | `rlib` under `crates/` | with the engine, statically linked | the engine binary |
-| **Native** ([Native Plugins](/docs/r1-alpha8/extending/native-plugins)) | `dylib` in `<exe dir>/plugins/<name>/` | on the machine that installs it, against the staged SDK | the editor, as source |
+| **Native** ([Native Plugins](/docs/r1-alpha8/extending/native-plugins)) | `dylib` in `<project>/plugins/<name>/`, or `<exe dir>/plugins/<name>/` for all projects | on the machine that uses it, against the staged SDK | the project or the editor, as source |
 
 Something that ships with the engine is a crate here. Something standalone, that a user chooses to install, is a native plugin. There is no third kind.
 

@@ -1,13 +1,39 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-23 22:37
+- fix(marketplace): closing an item, or clicking anything in it, no longer closes the Marketplace too
+
+## 2026-12-23 22:24
+- fix(plugin): a plugin that uses the same macro library as the engine builds again, including JavaScript
+
 ## 2026-12-23 11:06
 - fix(2d): clicking a transparent part of a sprite selects it when there is nothing else under the cursor
+
+## 2026-12-22 06:40
+- fix(runtime): a game that pauses itself on its title screen no longer keeps its scene and menu hidden
+
+## 2026-12-22 00:43
+- feat(plugin): plugins live in the project's `plugins/` folder by default, or beside the editor for all projects
+- feat(plugin): opening a project asks before running plugins you have not trusted
+- feat(plugin): **File > New Plugin** makes a plugin in the project from one of five templates
+- feat(plugin): Settings > Editor > Plugins lists the project's plugins apart from yours and moves a plugin between the two
+- feat(plugin): Settings > Editor > Plugins offers to add a scripting language's plugin to a project whose scripts need it
+- feat(code-editor): **Build Plugin** compiles the open plugin, as does saving, and Play uses the new build
+- feat(code-editor): errors in Rust files are marked on their lines
+- feat(marketplace): **Use in all projects** chooses where a plugin is installed
+- feat(export): the project's plugins ship with the game, and a note names any the project is missing
+
+## 2026-12-21 22:02
+- chore(companion): the companion window uses wgpu 31, the same version as the engine
 
 ## 2026-12-21 21:53
 - fix(code-editor): Backspace in a line's indent removes a whole tab instead of one space
 
 ## 2026-12-21 21:25
 - fix(companion): a Rust script build no longer waits for a free worker behind thumbnail renders
+
+## 2026-12-21 21:13
+- feat(hierarchy): rows sit closer to the left edge, and an **Indent Spacing** slider in Settings adjusts the indent
 
 ## 2026-12-21 21:09
 - feat(code-editor): `Ctrl+G` jumps to a line, and the shortcut can be changed in Settings

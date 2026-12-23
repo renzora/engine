@@ -108,6 +108,9 @@ pub struct CodeEditorState {
     /// reloads the instant you Ctrl+S a `.html`. (`save_file` is a plain
     /// method with no ECS access, so it can't trigger the reload itself.)
     pub recently_saved: Vec<PathBuf>,
+    /// The same, for `plugin_build`, which compiles the plugin a saved file is
+    /// in. Its own list, because each reader empties the one it reads.
+    pub saved_for_build: Vec<PathBuf>,
 }
 
 impl Default for CodeEditorState {
@@ -142,6 +145,7 @@ impl Default for CodeEditorState {
             mono_font: MonoFont::default(),
             last_cursor_visible_reset: None,
             recently_saved: Vec::new(),
+            saved_for_build: Vec::new(),
         }
     }
 }
@@ -423,7 +427,7 @@ end
                 file.content = cleaned;
             }
         }
-        let saved = match std::fs::write(&file.path, &file.content) {
+        let saved = match write(file) {
             Ok(_) => {
                 file.is_modified = false;
                 log::info!("Saved: {}", file.path.display());
@@ -437,6 +441,7 @@ end
         // Outside the `file` borrow so we can touch another field of `self`.
         // Let a system react to the save (e.g. hot-reload UI templates).
         if let Some(path) = saved {
+            self.saved_for_build.push(path.clone());
             self.recently_saved.push(path);
         }
     }
@@ -501,9 +506,10 @@ end
                 continue;
             }
             restore_all_folds(file);
-            match std::fs::write(&file.path, &file.content) {
+            match write(file) {
                 Ok(_) => {
                     file.is_modified = false;
+                    self.saved_for_build.push(file.path.clone());
                     saved += 1;
                 }
                 Err(e) => log::error!("Failed to save {}: {}", file.path.display(), e),
@@ -513,6 +519,12 @@ end
             log::info!("Saved {} modified file(s)", saved);
         }
     }
+}
+
+/// Write an open file to disk. A plugin edited here was edited by the user, so
+/// it stays trusted.
+fn write(file: &OpenFile) -> std::io::Result<()> {
+    renzora_plugin_build::project::editing(&file.path, || std::fs::write(&file.path, &file.content))
 }
 
 /// Restore every active fold back into `file.content`. Folds are replayed in

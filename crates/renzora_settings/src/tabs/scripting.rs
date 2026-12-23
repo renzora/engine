@@ -60,4 +60,11 @@ pub(crate) fn tab_scripting(commands: &mut Commands, fonts: &EmberFonts, col: En
         |w, &v| w.resource_mut::<EditorSettings>().code_word_wrap = v,
     );
     settings_row(commands, fonts, body, 4, &renzora_lang_api::t_or("settings.row.word_wrap", "Word Wrap"), t);
+    let t = ctl_toggle(
+        commands, true,
+        |w| w.resource::<EditorSettings>().code_build_plugins_on_save,
+        |w, &v| w.resource_mut::<EditorSettings>().code_build_plugins_on_save = v,
+    );
+    let label = renzora_lang_api::t_or("settings.row.build_plugins_on_save", "Build Plugins on Save");
+    settings_row(commands, fonts, body, 5, &label, t);
 }

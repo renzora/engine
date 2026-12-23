@@ -919,6 +919,7 @@ fn build_menu_items(
             tinted(commands, fonts, "file", &renzora_lang_api::t("assets.import_files"), hue::OPEN, |w| MenuCommand::ImportFiles.run(w)),
             tinted(commands, fonts, "folder-open", &renzora_lang_api::t("assets.import_folder"), hue::FOLDER, |w| MenuCommand::ImportFolder.run(w)),
             menu_sep(commands),
+            tinted(commands, fonts, "plugs", &renzora_lang_api::t_or("menu.file.new_plugin", "New Plugin…"), hue::CREATE, |w| MenuCommand::NewPlugin.run(w)),
             tinted(commands, fonts, "plug", &renzora_lang_api::t_or("menu.file.install_plugin", "Install Plugin…"), hue::MARKET, |w| MenuCommand::InstallPlugin.run(w)),
         ],
         TopMenuKind::Edit => vec![

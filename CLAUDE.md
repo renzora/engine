@@ -234,7 +234,7 @@ engine or installed beside it.
 | | Crate type | Compiled | Ships in |
 |---|---|---|---|
 | **In-workspace** | `rlib` + plugin table in `crates/` | with the engine, statically | the engine binary |
-| **Native** | `dylib` in `<exe dir>/plugins/<name>/` | on the installing machine, against the staged SDK | the editor, as source |
+| **Native** | `dylib` in `<project>/plugins/<name>/` (the default), or `<exe dir>/plugins/<name>/` for all projects | on the machine that uses it, against the staged SDK | the project or the editor, as source |
 
 An in-workspace plugin is an engine feature; a native plugin is something a user
 installs. A native plugin reaches a shipped **game** two ways: copied beside the
@@ -331,8 +331,25 @@ load. It has to be: cargo derives a `-C metadata` filename hash from the build
 move when `crates/shared/renzora` changed — and Rust mangles symbols from a crate's
 stable id rather than its contents, so nothing downstream caught it either.
 
-Never run `cargo build` inside an installed native plugin's directory. The
-editor's `plugins/` is outside the workspace, so cargo resolves it a fresh Bevy
+**A plugin in a project** (`renzora_plugin_build::project`) differs in three
+ways, and each is a rule. The project holds source only: builds go to a per-user
+cache, in a folder named after a hash of the source and the engine build, so
+never write a build into a project. Nothing in it is compiled or loaded until
+the user has trusted that exact source; the answer lives in
+`~/.renzora/trusted_plugins.json`, never in the project, and `--project` must not
+skip the check. And editor code that changes a file which may be in a plugin
+goes through `project::editing` (or `carrying`, for a move or copy), or the
+user's own edit makes their plugin untrusted. Plugins load during `App`
+assembly, so opening a project that has any restarts the editor with
+`--project`.
+
+File > New Plugin copies a folder of `crates/renzora_plugin_build/templates/`.
+Each is a plugin that compiles as it stands. After changing one, run
+`cargo check-plugins --sdk dist/<platform>/sdk --plugins
+crates/renzora_plugin_build/templates --strict`.
+
+Never run `cargo build` inside a native plugin's directory. Its `plugins/`
+folder is outside the workspace, so cargo resolves it a fresh Bevy
 from crates.io; the result builds, loads, and corrupts the World.
 
 A native plugin's third-party dependencies are ordinary crates it compiles
@@ -792,7 +809,8 @@ Several may be registered, and two languages coexist in one project. See
 | `xtask/src/sync.rs` | The plugin generator (`cargo renzora sync`); `manifest_plugins` reads every crate's `[[package.metadata.renzora.plugin]]` tables |
 | `crates/api/renzora_platform_api/src/native_plugin.rs` | `plugin!` + `NativePluginScope` and the native plugin ABI record (`NATIVE_PLUGIN_ABI_MARKER`, `NATIVE_PLUGIN_ABI_RECORD_LEN`, `native_plugin_abi_record`); re-exported so `renzora::plugin!` works |
 | `crates/renzora_runtime/src/plugins.rs`, `crates/renzora_editor/src/plugins.rs` | **Generated + committed.** The static plugin lists the generator writes from the manifest tables; CI fails if regenerating them diffs |
-| `crates/renzora_native_plugin/` | The plugin loader: one pass over `plugins/<name>/`, rebuilding stale ones and `ManuallyDrop`ping every image. `prebuild.rs` compiles before the `App` exists |
+| `crates/renzora_plugin_build/src/project.rs`, `src/templates.rs` | Plugins that belong to a project (trust, build cache) and the New Plugin templates |
+| `crates/renzora_native_plugin/` | The plugin loader: one pass over `plugins/<name>/`, the project's before the editor's, rebuilding stale ones and `ManuallyDrop`ping every image. `prebuild.rs` compiles before the `App` exists |
 | `crates/renzora_plugin_build/` | The compiler driver — reads `sdk/manifest.json` and invokes `rustc` directly. Shared by the loader and by xtask |
 | `crates/shared/renzora_dylib/` | The shared **contract and UI** image (ember is embedded under its `ui` feature). Holds no code of its own; it exists so the process-global statics in `renzora` / `renzora_ui` are singular |
 | `crates/renzora_rust_script/` | `.rs` scripts — a native plugin per script, dispatched per entity with `&mut World` |

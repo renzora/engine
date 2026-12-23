@@ -81,6 +81,7 @@ fn command_id(cmd: &MenuCommand) -> String {
         SaveAs => "renzora.save_as",
         ImportFiles => "renzora.import_files",
         ImportFolder => "renzora.import_folder",
+        NewPlugin => "renzora.new_plugin",
         InstallPlugin => "renzora.install_plugin",
         Undo => "renzora.undo",
         Redo => "renzora.redo",
@@ -123,6 +124,7 @@ const ALL: &[MenuCommand] = {
         SaveAs,
         ImportFiles,
         ImportFolder,
+        NewPlugin,
         InstallPlugin,
         Undo,
         Redo,
@@ -278,6 +280,7 @@ fn build_menu(world: &mut World) {
             &item(MenuCommand::ImportFiles, renzora_lang_api::t("assets.import_files")),
             &item(MenuCommand::ImportFolder, renzora_lang_api::t("assets.import_folder")),
             &PredefinedMenuItem::separator(),
+            &item(MenuCommand::NewPlugin, renzora_lang_api::t_or("menu.file.new_plugin", "New Plugin…")),
             &item(MenuCommand::InstallPlugin, renzora_lang_api::t_or("menu.file.install_plugin", "Install Plugin…")),
         ],
     );

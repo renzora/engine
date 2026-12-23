@@ -106,9 +106,9 @@ There are exactly two kinds of plugin:
 | Kind | Lives in | Crate type | Compiled | Ships in |
 |---|---|---|---|---|
 | **In-workspace** | `crates/` | `rlib` with a plugin table | with the engine, statically | the engine binary |
-| **Native** | `<exe dir>/plugins/<name>/` | `dylib` | on the installing machine, against the staged SDK | the editor, as source |
+| **Native** | `<project>/plugins/<name>/`, or `<exe dir>/plugins/<name>/` for all projects | `dylib` | on the machine that uses it, against the staged SDK | the project or the editor, as source |
 
-An in-workspace plugin is an engine feature. A native plugin is something a user installs from the [Marketplace](/docs/r1-alpha8/marketplace/marketplace) or drops in by hand. There is no third kind: something that ships with the engine is a crate in `crates/`, and the engine checkout has no `plugins/` folder.
+An in-workspace plugin is an engine feature. A native plugin is something a user makes with **File > New Plugin** or installs from the [Marketplace](/docs/r1-alpha8/marketplace/marketplace). There is no third kind: something that ships with the engine is a crate in `crates/`, and the engine checkout has no `plugins/` folder.
 
 ### In-workspace plugins: a generated list
 
@@ -147,7 +147,7 @@ For a normal launch, `main` assembles the app in this order:
 2. `renzora_runtime::add_engine_plugins`: the `EditorSession` marker, then the foundation (`RuntimePlugin`, `InputPlugin`, `ScriptingPlugin`, `PhysicsPlugin`, plus viewport stretch and render scale in a game), then the generated `Runtime` list.
 3. The server plugins, for `--server` and `--host`.
 4. The editor image's generated `Editor` list, in an editor session.
-5. Native plugins from `plugins/`, so their systems land where a statically linked plugin's would.
+5. Native plugins, the open project's and then the editor's, so their systems land where a statically linked plugin's would.
 
 Ordering between plugins should almost always use Bevy's system sets rather than `priority`.
 
@@ -167,7 +167,7 @@ A native plugin may use ordinary third-party crates, but never a crate built on 
 
 ## One Bevy, from this repository
 
-Bevy is `bevy/`, a git subtree of Bevy's `main` that only the maintainer updates or patches. Every third-party crate built on Bevy lives in `vendor/` and points at `bevy/` by path. Nothing built on Bevy may come from crates.io, because Cargo would build a second Bevy beside ours and two Bevys in one program corrupt the `World`. crates.io supplies everything that is not built on Bevy (serde, wgpu, glam and so on).
+Bevy is `bevy/`, a git subtree of Bevy's `main` that only the maintainer updates or patches. Every third-party crate built on Bevy lives in `vendor/` and points at `bevy/` by path. Nothing built on Bevy may come from crates.io, because Cargo would build a second Bevy beside ours and two Bevys in one program corrupt the `World`. crates.io supplies everything that is not built on Bevy (serde, wgpu, glam and so on), with one exception: `vendor/egui-wgpu` is a copy moved to the wgpu version Bevy uses, so that the companion's window does not compile a second wgpu. It goes when an egui release catches up.
 
 `cargo renzora check-bevy` enforces this before every build and in CI, reading `cargo tree` and naming the crate that pulled a registry Bevy in. A failure means a dependency needs vendoring, not that the check needs loosening.
 

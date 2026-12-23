@@ -275,7 +275,7 @@ fn move_assets(world: &mut World, sources: &[PathBuf], target: &Path) {
             continue;
         }
         let is_dir = source.is_dir();
-        if std::fs::rename(source, &dest).is_ok() {
+        if renzora_plugin_build::project::carrying(source, &dest, || std::fs::rename(source, &dest)).is_ok() {
             moved += 1;
             crate::emit_asset_path_change(world, source, &dest, is_dir);
         }

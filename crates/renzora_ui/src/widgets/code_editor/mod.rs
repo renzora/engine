@@ -47,6 +47,7 @@ use crate::UiInteraction;
 mod binding;
 mod edit;
 mod folding;
+mod errors;
 mod history;
 pub(crate) mod highlight;
 mod layout;
@@ -289,6 +290,8 @@ pub(crate) struct CodeEditor {
     /// Host-injected per-line highlighter; falls back to the built-in Rust-ish
     /// tokenizer when `None`.
     highlighter: Option<Highlighter>,
+    /// The errors to mark on their lines (host-driven).
+    errors: errors::LineErrors,
     /// Multi-click tracking (double = word, triple = line select). `(time,
     /// line, col, count)`.
     last_click: Option<(f32, usize, usize, u8)>,
@@ -684,6 +687,7 @@ pub fn code_editor(commands: &mut Commands, text: &str) -> Entity {
         crlf: false,
         reveal: false,
         highlighter: None,
+        errors: errors::LineErrors::default(),
         last_click: None,
         rendered: Vec::new(),
         body,
@@ -750,6 +754,7 @@ pub(crate) fn code_editor_for_test(text: &str) -> CodeEditor {
         crlf: false,
         reveal: false,
         highlighter: None,
+        errors: errors::LineErrors::default(),
         last_click: None,
         rendered: Vec::new(),
         body: Entity::PLACEHOLDER,

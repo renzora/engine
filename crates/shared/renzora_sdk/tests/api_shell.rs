@@ -24,7 +24,7 @@ use renzora::{
 use renzora::core::RenzoraShellExt as _;
 use renzora::shell;
 #[cfg(not(target_arch = "wasm32"))]
-use renzora::{exit_now, restart_process};
+use renzora::{exit_now, restart_process, set_restart_project};
 
 // Editor events.
 use renzora::{

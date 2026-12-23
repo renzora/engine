@@ -112,7 +112,7 @@ Turn a feature back on if your game reaches it in a way a scan cannot see. In th
 
 ## Step 5: the Plugins tab
 
-If you have installed plugins from the [Marketplace](/docs/r1-alpha8/marketplace/marketplace), this tab chooses which ones go with the game. Plugins your project uses are ticked for you.
+If you have made plugins or installed some from the [Marketplace](/docs/r1-alpha8/marketplace/marketplace), this tab chooses which ones go with the game. Plugins your project uses are ticked for you. A note names any the game uses that are installed for all your projects but not in this one: the game ships fine, but someone else opening the project would be missing them. **Settings > Editor > Plugins** can move them in.
 
 | Linking | What you ship |
 |---|---|

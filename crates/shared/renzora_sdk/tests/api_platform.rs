@@ -27,8 +27,8 @@ use renzora::{
 
 // Plugins on disk.
 use renzora::{
-    delete_plugin, plugin_dir, plugin_is_removable, plugin_thumbnail_path, plugins_dir, record_plugin,
-    reveal_in_explorer, save_disabled_plugins, DisabledPlugins, PluginEntry, PluginInventory, PluginState,
+    delete_plugin, delete_project_plugin, plugin_dir, plugin_is_removable, plugin_thumbnail_path, plugins_dir,
+    project_plugin_thumbnail_path, project_plugins_dir, record_plugin, record_project_plugin, reveal_in_explorer, save_disabled_plugins, DisabledPlugins, PluginEntry, PluginInventory, PluginState,
 };
 
 // Plugin updates.

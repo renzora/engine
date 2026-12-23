@@ -98,16 +98,23 @@ pub fn handle_play_mode_transitions(world: &mut World) {
         return;
     }
 
-    // Never start the game ahead of its scripts. The request is put back, so
-    // this runs again next frame and the game starts the frame the last build
-    // lands; Stop (any request while waiting is not Play) cancels it.
-    if world
+    // Never start the game ahead of its scripts and plugins. The request is put
+    // back, so this runs again next frame and the game starts the frame the last
+    // build lands; Stop (any request while waiting is not Play) cancels it.
+    let scripts = world
         .get_resource::<renzora_project_api::ScriptBuilds>()
-        .is_some_and(|b| b.pending)
-    {
+        .is_some_and(|b| b.pending);
+    let plugins = world
+        .get_resource::<renzora_project_api::PluginBuilds>()
+        .is_some_and(|b| !b.building.is_empty());
+    if scripts || plugins {
         if !world.contains_resource::<WaitingForScripts>() {
             world.insert_resource(WaitingForScripts);
-            console_info("PlayMode", "Waiting for scripts to finish compiling before starting the game");
+            let what = if scripts { "scripts" } else { "plugins" };
+            console_info(
+                "PlayMode",
+                format!("Waiting for {what} to finish compiling before starting the game"),
+            );
         }
         if let Some(mut play_mode) = world.get_resource_mut::<PlayModeState>() {
             play_mode.request_play = true;

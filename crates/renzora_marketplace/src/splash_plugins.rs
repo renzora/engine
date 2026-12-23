@@ -1224,25 +1224,9 @@ fn run_install(session: Option<&AuthSession>, asset: &AssetSummary) -> Result<St
         return Err("Sign in to install this plugin".into());
     };
 
-    let done = install::install_plugin_source(&asset.id, &bytes)?;
-    // The sidecar ties the installed source back to its listing, and it is also
-    // what marks this directory as marketplace-owned: `xtask`'s `prune_orphans`
-    // deletes any staged plugin directory without one, since that is how it
-    // recognises a leftover copy of a repo plugin. Failing the install is better
-    // than leaving a plugin the next `cargo renzora` would silently delete.
-    let meta = install::PluginSidecar {
-        asset_id: asset.id.clone(),
-        name: asset.name.clone(),
-        slug: asset.slug.clone(),
-        version: asset.version.clone(),
-        category: asset.category.clone(),
-        crate_name: done.dir_name.clone(),
-        ..Default::default()
-    };
-    if let Err(e) = install::write_plugin_sidecar(&done.path, &meta) {
-        let _ = std::fs::remove_dir_all(&done.path);
-        return Err(format!("Could not finish installing '{}': {e}", done.dir_name));
-    }
+    // For all projects: on the start screen there is none open to put it in.
+    let done = install::install_plugin_source(&install::engine_plugins_dir()?, &asset.id, &bytes)?;
+    install::record_plugin_install(&done, asset)?;
     // Ready now, so opening a project afterwards does not stop in the setup
     // window to compile it: the prebuilt for this engine build where there is
     // one, a build from source otherwise.

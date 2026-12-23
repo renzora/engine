@@ -23,6 +23,9 @@ renzora_shader_api = { path = "../api/renzora_shader_api" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rfd = "0.15"
+# Which plugins a project brings and whether the user trusts them, asked before
+# the project opens (see `project_plugins`).
+renzora_plugin_build = { path = "../renzora_plugin_build" }
 dirs = "6"
 # Decodes the full-size backdrop picture behind the Projects page. ember's
 # file-image cache keeps everything at tile size, which would blur it.

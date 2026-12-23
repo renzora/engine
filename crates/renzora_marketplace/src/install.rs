@@ -262,6 +262,10 @@ pub struct PluginSidecar {
     /// ABI-frozen per release, so this is a matrix, not one URL. Empty for now.
     #[serde(default)]
     pub dylib_urls: std::collections::BTreeMap<String, String>,
+    /// The source as it was delivered, so a later look can tell whether the
+    /// user has changed it: see `prebuilt_fetch::source_is_unmodified`.
+    #[serde(default)]
+    pub source_sha256: String,
 }
 
 /// Write a [`PluginSidecar`] next to an installed plugin. `installed` is the
@@ -535,10 +539,8 @@ pub fn is_plugin_category(category: &str) -> bool {
 
 /// Where a plugin's source has to land: the install's **writable** plugin root.
 ///
-/// Not the project's `plugins/` folder. `renzora_native_plugin::prebuild` scans
-/// the engine's plugin roots and compiles what it finds there, and
-/// `NativePluginLoader` loads from the same place — a plugin installed anywhere
-/// else is never seen by either.
+/// For a plugin that loads in all projects. One that belongs to the open
+/// project goes in that project's `plugins/` instead.
 ///
 /// Not `<root>/plugins` either, though that is what it resolves to on Windows
 /// and Linux. Inside a macOS `.app` that path is sealed by the bundle's code
@@ -636,6 +638,40 @@ pub struct PluginInstall {
     pub renamed_from: Option<String>,
 }
 
+/// Record what was just installed: the sidecar beside the source, and, for a
+/// plugin that went into a project, that the user trusts it. They asked for this
+/// plugin by name, which is the same agreement opening a project asks for.
+///
+/// The sidecar ties the installed source back to its listing, and it is also
+/// what marks the directory as marketplace-owned: `xtask`'s `prune_orphans`
+/// deletes any staged plugin directory without one, since that is how it
+/// recognises a leftover copy of a repo plugin. So failing removes the install
+/// rather than leaving one the next `cargo renzora` would silently delete.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn record_plugin_install(
+    done: &PluginInstall,
+    asset: &crate::auth::marketplace::AssetSummary,
+) -> Result<(), String> {
+    let meta = PluginSidecar {
+        asset_id: asset.id.clone(),
+        name: asset.name.clone(),
+        slug: asset.slug.clone(),
+        version: asset.version.clone(),
+        category: asset.category.clone(),
+        crate_name: done.dir_name.clone(),
+        source_sha256: renzora_native_plugin::prebuilt_fetch::source_hash(&done.path).unwrap_or_default(),
+        ..Default::default()
+    };
+    write_plugin_sidecar(&done.path, &meta)
+        // After the sidecar, which is part of what is trusted. Does nothing
+        // for a plugin outside a project.
+        .and_then(|_| renzora_plugin_build::project::trust(&done.path).map_err(|e| e.to_string()))
+        .map_err(|e| {
+            let _ = std::fs::remove_dir_all(&done.path);
+            format!("Could not finish installing '{}': {e}", done.dir_name)
+        })
+}
+
 /// Compile a plugin [`install_plugin_source`] just wrote, and say how it went
 /// in a sentence for the install's result message.
 ///
@@ -648,7 +684,7 @@ pub struct PluginInstall {
 pub fn build_installed_plugin(path: &Path) -> Result<&'static str, String> {
     use renzora_native_plugin::prebuild::InstalledBuild;
     match renzora_native_plugin::prebuild::build_installed(path, &mut |_| {}) {
-        Ok(InstalledBuild::Built) => Ok(" It loads when the editor restarts."),
+        Ok(InstalledBuild::Built | InstalledBuild::Current) => Ok(" It loads when the editor restarts."),
         // No SDK yet, or disabled: the launch-time pass builds it, as before.
         Ok(InstalledBuild::Deferred) => Ok(" It is built on the next start."),
         // Not a failure: the install itself worked, and the plugin builds on
@@ -699,8 +735,9 @@ pub fn finish_plugin_install(
     })
 }
 
-/// Install a plugin by extracting its source into `<install root>/plugins/`,
-/// ready for [`build_installed_plugin`] to compile.
+/// Install a plugin by extracting its source into `plugins`, which is either the
+/// open project's folder or the editor's ([`engine_plugins_dir`]), ready for
+/// [`build_installed_plugin`] to compile.
 ///
 /// The directory name is what the plugin compiles as —
 /// `renzora_plugin_build::crate_name` reads it back off the directory, and
@@ -716,13 +753,12 @@ pub fn finish_plugin_install(
 /// cannot be deleted while it is mapped into this process. See the comment on
 /// the swap itself, and [`sweep_retired_plugins`].
 #[cfg(not(target_arch = "wasm32"))]
-pub fn install_plugin_source(asset_id: &str, data: &[u8]) -> Result<PluginInstall, String> {
+pub fn install_plugin_source(plugins: &Path, asset_id: &str, data: &[u8]) -> Result<PluginInstall, String> {
     use std::io::Read;
 
     let (crate_name, prefix) = plugin_crate_and_prefix(data)?;
-    let (dir_name, updated) = crate::installed::destination_for(asset_id, &crate_name);
+    let (dir_name, updated) = crate::installed::destination_for(plugins, asset_id, &crate_name);
     let renamed_from = (dir_name != crate_name).then(|| crate_name.clone());
-    let plugins = engine_plugins_dir()?;
     let dest = plugins.join(&dir_name);
 
     // Extract to a staging directory and swap, so a failure part-way through
@@ -802,7 +838,7 @@ pub fn install_plugin_source(asset_id: &str, data: &[u8]) -> Result<PluginInstal
         ));
     }
 
-    swap_in_plugin(&plugins, &staging, &dest, &dir_name)?;
+    swap_in_plugin(plugins, &staging, &dest, &dir_name)?;
     Ok(PluginInstall { path: dest, dir_name, updated, renamed_from })
 }
 

@@ -1638,7 +1638,7 @@ pub(crate) fn export_worker(
             // and the checkout has none. Passing the wrong root produced a
             // no_source line per plugin and a "lean" build that shipped every
             // one of them as a loose file.
-            let mut plugins_roots = crate::build::plugin_source_roots();
+            let mut plugins_roots = crate::build::plugin_source_roots(Some(&project.path));
             if plugins_roots.is_empty() {
                 plugins_roots.push(engine_dir.join("plugins"));
             }
@@ -1832,13 +1832,14 @@ pub(crate) fn export_worker(
             }
             // Same trade for plugins: a `Runtime`-scope one belongs in the game,
             // and the library the editor built is the thing that ships. Read
-            // from the editor's own `plugins/`, not the project's — a plugin
-            // extends the engine, not one game.
+            // from the user's build cache for the project's own plugins, and
+            // from the editor's `plugins/` for the rest.
             if let Some(editor_dir) = crate::build::editor_dir() {
                 let native_selection: std::collections::HashSet<String> =
                     selected_plugins.iter().map(|p| p.id.clone()).collect();
                 if let Err(e) = crate::build::stage_runtime_native_plugins(
                     &editor_dir,
+                    &project.path,
                     &output_dir,
                     lib_ext,
                     Some(&native_selection),

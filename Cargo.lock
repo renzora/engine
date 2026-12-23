@@ -3110,8 +3110,6 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.37.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0309cbe1febed48af5b974e4bcc424b35e9664863a4d402697147b57a488c864"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -3123,7 +3121,7 @@ dependencies = [
  "thiserror 2.0.18",
  "type-map",
  "web-time",
- "wgpu 30.0.1",
+ "wgpu 31.0.1",
  "winit",
 ]
 
@@ -5089,7 +5087,6 @@ dependencies = [
  "num-traits",
  "once_cell",
  "rustc-hash 1.1.0",
- "spirv",
  "thiserror 2.0.18",
  "unicode-ident",
 ]
@@ -6706,6 +6703,7 @@ dependencies = [
  "renzora_lang_api",
  "renzora_log_api",
  "renzora_platform_api",
+ "renzora_plugin_build",
  "renzora_project_api",
  "renzora_rmip",
  "renzora_scene_api",
@@ -6917,6 +6915,9 @@ dependencies = [
  "renzora_diagnostics_api",
  "renzora_editor_framework",
  "renzora_lang_api",
+ "renzora_log_api",
+ "renzora_native_plugin",
+ "renzora_plugin_build",
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_scripting",
@@ -8421,6 +8422,7 @@ dependencies = [
  "renzora_log_api",
  "renzora_physics_api",
  "renzora_platform_api",
+ "renzora_plugin_build",
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_theme",
@@ -8538,6 +8540,7 @@ dependencies = [
  "renzora_native_build",
  "renzora_net_api",
  "renzora_platform_api",
+ "renzora_plugin_build",
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_shell_api",
@@ -8630,6 +8633,7 @@ dependencies = [
  "renzora_lang_api",
  "renzora_net_api",
  "renzora_platform_api",
+ "renzora_plugin_build",
  "renzora_project_api",
  "renzora_scene_api",
  "renzora_shader_api",
@@ -11209,8 +11213,6 @@ dependencies = [
  "hashbrown 0.17.1",
  "js-sys",
  "log",
- "naga 30.0.1",
- "parking_lot",
  "portable-atomic",
  "profiling",
  "raw-window-handle",
@@ -11280,9 +11282,6 @@ dependencies = [
  "rustc-hash 1.1.0",
  "smallvec",
  "thiserror 2.0.18",
- "wgpu-core-deps-apple 30.0.1",
- "wgpu-core-deps-emscripten 30.0.1",
- "wgpu-core-deps-wasm 30.0.1",
  "wgpu-core-deps-windows-linux-android",
  "wgpu-hal 30.0.1",
  "wgpu-naga-bridge 30.0.1",
@@ -11314,10 +11313,10 @@ dependencies = [
  "scopeguard",
  "smallvec",
  "thiserror 2.0.18",
- "wgpu-core-deps-apple 31.0.1",
- "wgpu-core-deps-emscripten 31.0.1",
+ "wgpu-core-deps-apple",
+ "wgpu-core-deps-emscripten",
  "wgpu-core-deps-linux-android-bsd",
- "wgpu-core-deps-wasm 31.0.1",
+ "wgpu-core-deps-wasm",
  "wgpu-core-deps-windows",
  "wgpu-hal 31.0.1",
  "wgpu-naga-bridge 31.0.1",
@@ -11327,29 +11326,11 @@ dependencies = [
 
 [[package]]
 name = "wgpu-core-deps-apple"
-version = "30.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "061f3d319a40d39d00b1ecc2c33b89fe21d4e6fe01859df3500a3a8ecccd6b68"
-dependencies = [
- "wgpu-hal 30.0.1",
-]
-
-[[package]]
-name = "wgpu-core-deps-apple"
 version = "31.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a7e39e024e1959e515a4f8d25a9b5210e0dc241d9fba1db8d1dd627dfa3f5b58"
 dependencies = [
  "wgpu-hal 31.0.1",
-]
-
-[[package]]
-name = "wgpu-core-deps-emscripten"
-version = "30.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d98b86cf4abf524a902dd35f18ca6a3f08fc2ae9847c8f10b48e30491b1f0b86"
-dependencies = [
- "wgpu-hal 30.0.1",
 ]
 
 [[package]]
@@ -11368,15 +11349,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6678f1b473c26671bcf09fe0e751e56e99a474292e5db391d4fbd459840c520b"
 dependencies = [
  "wgpu-hal 31.0.1",
-]
-
-[[package]]
-name = "wgpu-core-deps-wasm"
-version = "30.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d260ca2ca8adc654f513a869bf3cac0b47f5b8d3f87803d6942015f8de597aae"
-dependencies = [
- "wgpu-hal 30.0.1",
 ]
 
 [[package]]
@@ -11412,54 +11384,22 @@ version = "30.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6b7fb58561a792bc237628ba0792e332de418fefe145f13b5ed8201e6d52f58"
 dependencies = [
- "android_system_properties",
- "arrayvec",
- "ash",
- "bit-set 0.10.0",
  "bitflags 2.13.2",
- "block2 0.6.2",
- "bytemuck",
  "cfg-if",
  "cfg_aliases",
- "glow 0.17.0",
- "glutin_wgl_sys",
- "gpu-allocator",
  "hashbrown 0.17.1",
- "js-sys",
- "khronos-egl",
- "libc",
  "libloading 0.8.9",
  "log",
  "naga 30.0.1",
  "naga-types 30.0.1",
- "ndk-sys",
- "objc2 0.6.5",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation 0.3.2",
- "objc2-metal 0.3.2",
- "objc2-quartz-core 0.3.2",
- "once_cell",
- "ordered-float",
- "parking_lot",
  "portable-atomic",
  "portable-atomic-util",
- "profiling",
- "range-alloc",
  "raw-window-handle",
- "raw-window-metal",
  "renderdoc-sys",
- "smallvec",
  "static_assertions",
  "thiserror 2.0.18",
- "wasm-bindgen",
- "wayland-sys",
- "web-sys",
  "wgpu-naga-bridge 30.0.1",
  "wgpu-types 30.0.1",
- "windows",
- "windows-core",
- "windows-result",
 ]
 
 [[package]]

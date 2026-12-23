@@ -227,7 +227,11 @@ pub fn tick_asset_load_progress(
     #[cfg(feature = "gltf")]
     pending: Query<&MeshInstanceData, With<scene_io::PendingMeshInstanceRehydrate>>,
     vfs: Option<Res<Vfs>>,
-    time: Res<Time>,
+    // Real time, not the game's clock: files keep arriving while a game is
+    // paused, and a title screen or splash that pauses the game as the scene
+    // loads would otherwise stop the quiet spell from ever passing, leaving
+    // the level and the menu itself hidden.
+    time: Res<Time<Real>>,
     mut progress: ResMut<AssetLoadProgress>,
     mut settling: SceneSettling,
     mut hold: Local<LoadHold>,
@@ -477,6 +481,21 @@ mod tests {
             app.update();
         }
         assert!(!holding(&app), "released once the work is done and things are quiet");
+    }
+
+    /// A game that pauses itself on its title screen still finishes loading:
+    /// the hold hides the scene and that screen until it ends.
+    #[test]
+    fn a_paused_game_still_finishes_loading() {
+        let mut app = app();
+        app.world_mut().resource_mut::<Time<Virtual>>().pause();
+        load_scene(&mut app);
+        app.update();
+        assert!(app.world().resource::<renzora_platform_api::SceneLoadWork>().holding());
+        for _ in 0..10 {
+            app.update();
+        }
+        assert!(!app.world().resource::<renzora_platform_api::SceneLoadWork>().holding());
     }
 
     /// Work reported mid-game, terrain streaming in as the player drives,

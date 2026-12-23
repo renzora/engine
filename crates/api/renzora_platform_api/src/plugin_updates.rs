@@ -45,6 +45,9 @@ pub struct PluginUpdate {
     /// Empty is a real answer from an older marketplace, which is why this is
     /// not what [`needs_newer_engine`](Self::needs_newer_engine) is derived from.
     pub requires_engine: String,
+    /// Which copy it is about: the open project's own, or the one installed for
+    /// all projects. Matches [`PluginEntry::project`](super::PluginEntry::project).
+    pub project: bool,
 }
 
 /// A marketplace plugin found on disk, whether or not it has an update.

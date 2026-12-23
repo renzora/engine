@@ -29,6 +29,8 @@ When you select an object, the Code Editor shows that object's scripts and UI te
 | Whitespace | Show spaces and tabs as faint marks |
 | Word Wrap | Wrap long lines to the panel's width instead of scrolling sideways |
 | Compile | Shown for shader files: save and rebuild the shader straight away |
+| Build Plugin | Shown for files of a plugin in your project: save and compile the plugin |
+| Restart to Load | Shown once a plugin has been built: save everything and restart the editor, back in this project, with the new version |
 
 ## Writing code
 
@@ -58,9 +60,11 @@ The full list is on the [Shortcuts](/docs/r1-alpha8/editor/shortcuts#in-the-code
 
 Saving a Rust script rebuilds it in the background, so you can keep working. If you press Play while a script is still building, Play waits for it, and the status bar shows **Compiling** with the file's name.
 
+Saving a file of a plugin in your project's `plugins/` folder rebuilds that plugin the same way, and Play waits for it too. The game uses the new version at once; the editor needs **Restart to Load**. To make a plugin, use **File > New Plugin** (see [Native Plugins](/docs/r1-alpha8/extending/native-plugins#making-one)).
+
 ## Problems
 
-The **Problems** panel lists errors in your scripts. Click a row to jump to the file and line. In the Scripting workspace it sits under the Hierarchy, beside the Console.
+An error in a Rust file is marked in red on its line, with the message beside it. The **Problems** panel lists every error in your scripts and plugins. Click a row to jump to the file and line. In the Scripting workspace it sits under the Hierarchy, beside the Console.
 
 ## Code Editor settings
 
@@ -73,5 +77,6 @@ Under **Settings > Scripting**, in the **Code Editor** section:
 | Minimap | Show the minimap |
 | Whitespace markers | Show spaces and tabs |
 | Word Wrap | Wrap long lines |
+| Build Plugins on Save | Compile a plugin in the background when you save one of its files |
 
 The fonts are set under **Settings > Appearance > Interface** (**Code Font**), and the code colours are part of the theme (**Syntax Tokens**, see [Settings](/docs/r1-alpha8/editor/settings#theme)).
