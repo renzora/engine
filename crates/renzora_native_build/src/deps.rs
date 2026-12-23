@@ -489,6 +489,15 @@ fn third_party_lines(text: &str) -> Result<Vec<(String, String)>, String> {
 /// its old lock held, and `tracy-client` went on building against 0.28.0, whose
 /// API it no longer matches. An unchanged list keeps its lock, so a rebuild
 /// resolves nothing and needs no network.
+///
+/// The `build-override` profile is there to be DIFFERENT from the engine's, and
+/// its value means nothing else. Cargo names a compiled crate from its version,
+/// features and profile, and macro crates get the same default profile in every
+/// project. So a macro crate the engine also uses, at the same version, came out
+/// with the same id as the SDK's copy but different contents, and rustc will not
+/// load both: the plugin failed with `can't find crate for ...`, naming whichever
+/// library it tried second. JavaScript broke this way when a Bevy update brought
+/// `pastey` 0.2.3 into the engine, which `boa_engine` uses too.
 fn write_manifest(dir: &Path, deps: &[(String, String)]) -> Result<(), String> {
     let body: String = deps.iter().map(|(_, line)| format!("{line}\n")).collect();
     let manifest = format!(
@@ -503,6 +512,8 @@ fn write_manifest(dir: &Path, deps: &[(String, String)]) -> Result<(), String> {
          [lib]\n\
          path = \"lib.rs\"\n\
          crate-type = [\"rlib\"]\n\n\
+         [profile.release.build-override]\n\
+         codegen-units = 255\n\n\
          [dependencies]\n{body}"
     );
     let path = dir.join("Cargo.toml");
