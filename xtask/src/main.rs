@@ -1144,6 +1144,9 @@ const LINUX_PROBES: &[&str] = &[
     "fontconfig",
 ];
 
+/// Whether `tool` runs here. Unix only, like its callers: the Linux preflight
+/// and the Nix shell, which macOS has too.
+#[cfg(unix)]
 fn have_bin(tool: &str) -> bool {
     Command::new(tool)
         .arg("--version")
