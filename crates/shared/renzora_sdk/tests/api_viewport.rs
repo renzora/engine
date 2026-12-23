@@ -52,7 +52,9 @@ use renzora::viewport_types::{
 use renzora::viewport_types::{AXIS_NEG_X, AXIS_NEG_Y, AXIS_NEG_Z, AXIS_X, AXIS_Y, AXIS_Z};
 
 // Sprite picking and outlines.
-use renzora::viewport_types::sprite_pick::{is_pixel_art, native_size, sprite_alpha_at, sprite_hit, sprite_size};
+use renzora::viewport_types::sprite_pick::{
+    is_pixel_art, native_size, sprite_alpha_at, sprite_box_hit, sprite_hit, sprite_size,
+};
 use renzora::viewport_types::outline::{
     image_outline, outline_loops, IsoCube, SpriteOutlines, Traced, MAX_TRACED_PIXELS, OPAQUE,
 };

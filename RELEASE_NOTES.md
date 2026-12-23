@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-23 11:06
+- fix(2d): clicking a transparent part of a sprite selects it when there is nothing else under the cursor
+
 ## 2026-12-21 21:53
 - fix(code-editor): Backspace in a line's indent removes a whole tab instead of one space
 

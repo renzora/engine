@@ -52,6 +52,8 @@ pub(crate) fn cursor_to_world_2d(world: &mut World, screen_pos: Vec2, vp_rect: R
 /// drop lands on the sprite a click there would select. It once tested only
 /// sprites with a `custom_size`, which skipped every sprite sized by its own
 /// image and sent a shader dropped on a crate to the floor tile behind it.
+/// Unlike a click, a drop never falls back to a sprite's transparent part: an
+/// image dropped inside an outline should be placed there, not replace it.
 ///
 /// `skip_tiles` leaves painted tilemap tiles out. On a painted level there is
 /// a floor tile under every point, so a caller that only wants a hand-placed

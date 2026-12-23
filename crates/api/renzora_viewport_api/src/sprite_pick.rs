@@ -81,25 +81,41 @@ pub fn sprite_alpha_at(sprite: &Sprite, images: &Assets<Image>, local: Vec2, spr
     image.get_color_at(px, py).ok().map(|c| c.alpha())
 }
 
-/// Whether `point` (2D world space) lands on the sprite: inside its box in its
-/// own rotated frame, and not on a fully transparent pixel, so clicking the
-/// empty corner of a round sprite reaches whatever is behind it. While the
-/// image loads, the box alone decides, so a sprite is never unclickable.
-pub fn sprite_hit(sprite: &Sprite, transform: &GlobalTransform, images: &Assets<Image>, point: Vec2) -> bool {
-    let Some(size) = sprite_size(sprite, images) else {
-        return false;
-    };
+/// `point` (2D world space) in the sprite's own rotated frame, with the
+/// sprite's size, when it is inside the sprite's box. `None` outside it.
+fn point_in_box(
+    sprite: &Sprite,
+    transform: &GlobalTransform,
+    images: &Assets<Image>,
+    point: Vec2,
+) -> Option<(Vec2, Vec2)> {
+    let size = sprite_size(sprite, images)?;
     if size.x <= 0.0 || size.y <= 0.0 {
-        return false;
+        return None;
     }
     // 2D scenes rotate only about z, so the euler z is exact for them.
     let angle = transform.rotation().to_euler(EulerRot::XYZ).2;
     let local = Rot2::radians(-angle) * (point - transform.translation().truncate());
     let half = size * 0.5;
-    if local.x.abs() > half.x || local.y.abs() > half.y {
-        return false;
-    }
-    sprite_alpha_at(sprite, images, local, size).is_none_or(|alpha| alpha > 0.0)
+    (local.x.abs() <= half.x && local.y.abs() <= half.y).then_some((local, size))
+}
+
+/// Whether `point` (2D world space) lands on the sprite: inside its box in its
+/// own rotated frame, and not on a fully transparent pixel, so clicking the
+/// empty corner of a round sprite reaches whatever is behind it. While the
+/// image loads, the box alone decides, so a sprite is never unclickable.
+pub fn sprite_hit(sprite: &Sprite, transform: &GlobalTransform, images: &Assets<Image>, point: Vec2) -> bool {
+    point_in_box(sprite, transform, images, point).is_some_and(|(local, size)| {
+        sprite_alpha_at(sprite, images, local, size).is_none_or(|alpha| alpha > 0.0)
+    })
+}
+
+/// Whether `point` (2D world space) is inside the sprite's rotated box,
+/// transparent pixels included. A click falls back to this when
+/// [`sprite_hit`] finds nothing at all, so a thin outline can be selected by
+/// its empty middle.
+pub fn sprite_box_hit(sprite: &Sprite, transform: &GlobalTransform, images: &Assets<Image>, point: Vec2) -> bool {
+    point_in_box(sprite, transform, images, point).is_some()
 }
 
 #[cfg(test)]
@@ -146,6 +162,23 @@ mod tests {
         // The left column is clear: x = -7.9 relative to the centre.
         assert!(!sprite_hit(&sprite, &at(0.0, 0.0), &images, Vec2::new(-7.9, 0.0)));
         assert!(sprite_hit(&sprite, &at(0.0, 0.0), &images, Vec2::new(-6.5, 0.0)));
+    }
+
+    /// The box counts the clear pixels `sprite_hit` lets through, turns with
+    /// the sprite, and still ends at its edge.
+    #[test]
+    fn a_transparent_pixel_is_inside_the_box() {
+        let mut images = Assets::<Image>::default();
+        let sprite = Sprite::from_image(image(&mut images, 16, 24));
+        let gt = at(0.0, 0.0);
+        assert!(!sprite_hit(&sprite, &gt, &images, Vec2::new(-7.9, 0.0)));
+        assert!(sprite_box_hit(&sprite, &gt, &images, Vec2::new(-7.9, 0.0)));
+        assert!(!sprite_box_hit(&sprite, &gt, &images, Vec2::new(-8.1, 0.0)));
+        // A quarter turn swaps the 16 and 24 pixel sides.
+        let turned =
+            GlobalTransform::from(Transform::from_rotation(Quat::from_rotation_z(std::f32::consts::FRAC_PI_2)));
+        assert!(sprite_box_hit(&sprite, &turned, &images, Vec2::new(11.0, 0.0)));
+        assert!(!sprite_box_hit(&sprite, &turned, &images, Vec2::new(0.0, 11.0)));
     }
 
     #[test]

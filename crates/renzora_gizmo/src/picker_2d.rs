@@ -943,17 +943,25 @@ pub fn pick_2d_system(
     // The frontmost hit wins, by the same order the renderer draws in: the
     // hierarchy order (`DrawOrder2d`) for scene content, Z for anything without.
     let mut best: Option<(Entity, f32, Vec2)> = None;
+    // The frontmost sprite whose box holds the cursor but whose pixel there is
+    // transparent. Used only when nothing else is hit, below.
+    let mut see_through: Option<(Entity, f32, Vec2)> = None;
     for (entity, sprite, gt, draw) in &sprites {
         // A locked entity, or one inside a locked parent, is not clickable:
         // the click passes through to whatever is drawn behind it.
         if resolver.is_locked(entity) {
             continue;
         }
-        if !renzora_viewport_api::sprite_pick::sprite_hit(sprite, gt, &images, cursor_world) {
-            continue;
-        }
         let pos = gt.translation();
         let front = draw.map_or(pos.z, |d| d.0);
+        if !renzora_viewport_api::sprite_pick::sprite_hit(sprite, gt, &images, cursor_world) {
+            if see_through.is_none_or(|(_, f, _)| front > f)
+                && renzora_viewport_api::sprite_pick::sprite_box_hit(sprite, gt, &images, cursor_world)
+            {
+                see_through = Some((entity, front, pos.truncate()));
+            }
+            continue;
+        }
         match best {
             None => best = Some((entity, front, pos.truncate())),
             Some((_, f, _)) if front > f => best = Some((entity, front, pos.truncate())),
@@ -1005,6 +1013,12 @@ pub fn pick_2d_system(
             best = Some((entity, front, pos.truncate()));
         }
     }
+
+    // Nothing solid under the cursor: take the sprite whose empty part was
+    // clicked. Letting the click through is only useful when there is
+    // something behind to reach; otherwise an outline could be selected only
+    // by hitting its thin line.
+    let best = best.or(see_through);
 
     // The lasso is a tool, not a gesture that needs empty space: on a painted
     // level every point is a floor tile, so "drag from empty space" never

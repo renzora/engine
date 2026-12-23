@@ -200,6 +200,7 @@ Two modules for the 2D view: hit-testing a sprite the way it is drawn, and traci
 | Name | Kind | What it is |
 |---|---|---|
 | `renzora::viewport_types::sprite_pick::sprite_hit` | function | Whether a 2D world point lands on a sprite: inside its rotated box and not on a fully transparent pixel. While the image loads, the box alone decides |
+| `renzora::viewport_types::sprite_pick::sprite_box_hit` | function | Whether a 2D world point is inside a sprite's rotated box, transparent pixels included. A click uses it when `sprite_hit` finds nothing |
 | `renzora::viewport_types::sprite_pick::sprite_size` | function | The drawn size: `custom_size`, else the `rect`, else the image size. `None` while loading |
 | `renzora::viewport_types::sprite_pick::native_size` | function | The picture's size in pixels (`rect` or the whole image) |
 | `renzora::viewport_types::sprite_pick::sprite_alpha_at` | function | The alpha at a local point, honouring flips and `rect` |
