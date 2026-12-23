@@ -6,6 +6,9 @@
 ## 2026-12-21 21:53
 - fix(code-editor): Backspace in a line's indent removes a whole tab instead of one space
 
+## 2026-12-21 21:25
+- fix(companion): a Rust script build no longer waits for a free worker behind thumbnail renders
+
 ## 2026-12-21 21:09
 - feat(code-editor): `Ctrl+G` jumps to a line, and the shortcut can be changed in Settings
 - feat(code-editor): each open file keeps its own undo history, cursor, scroll and folds when you switch tabs

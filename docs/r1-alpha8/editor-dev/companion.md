@@ -83,7 +83,7 @@ Each module's `KINDS` constant is kept beside the `match` that handles it. A kin
 
 ### Scheduling
 
-- Three worker threads (`WORKERS`) run jobs.
+- Three worker threads (`WORKERS`) run jobs. Thumbnails handed to the render worker are counted separately, at most three at once (`RENDER_SLOTS`), so a thumbnail backlog never keeps a script build or an import waiting.
 - While a profile is recording, every job waits, so the profile measures only the game. Jobs that render also wait while the editor is in Play (`EditorState::playing`). The Jobs screen says what each job is waiting for, and Run anyway starts one regardless.
 - With the editor's thumbnail rendering turned off (`EditorState::thumbnails == false`), the companion drops its render-ahead backlog, fails thumbnail jobs, and stops its render worker.
 - The companion also renders thumbnails ahead of time for the project it is watching. Those jobs carry ids with `OWN_JOB` (bit 62) set, so they never collide with the editor's; remote submissions from a thread (below) use bit 63.
