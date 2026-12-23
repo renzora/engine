@@ -1255,7 +1255,7 @@ fn find_elf_sibling<'a>(
 /// catches `ld-2.28.so`).
 fn library_stem(name: &str) -> &str {
     let rest = name.strip_prefix("lib").unwrap_or(name);
-    let end = rest.find(|c: char| c == '.' || c == '-').unwrap_or(rest.len());
+    let end = rest.find(['.', '-']).unwrap_or(rest.len());
     &rest[..end]
 }
 
