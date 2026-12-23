@@ -33,7 +33,9 @@ notify = "8"
 # The window. wgpu rather than glow: glow's glutin context-negotiation fails on
 # Wayland/NixOS ("no glutin configs matching ... ConfigTemplate"), where wgpu's
 # Vulkan backend works. Not built on Bevy, so it comes from crates.io like any
-# plain crate.
+# plain crate. Its `egui-wgpu` is the copy in `vendor/`, on Bevy's wgpu version
+# (see `[patch.crates-io]` in the root manifest), and that patch only applies to
+# 0.37: a newer eframe here needs the copy updated or removed with it.
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "wgpu", "wayland", "x11"] }
 
 # Naming the game's sampled call stacks from its PDBs (`src/symbols.rs`):

@@ -44,6 +44,7 @@ members = [
 exclude = [
     "bevy",
     "vendor/bevy_oxr",
+    "vendor/egui-wgpu",
     "vendor/vleue_navigator",
 ]
 # Physics is Renzora Physics (`crates/renzora_physics`, module `engine`), the engine's
@@ -55,6 +56,13 @@ exclude = [
 # (The old egui-based `disabled/renzora_vr_editor` was deleted — the VR editor
 # is being rebuilt from scratch on the ember/bevy_ui shell. Park any future
 # not-yet-compiling crates under `disabled/`, outside the `crates/*` glob.)
+
+# The companion's window is egui, whose releases still use wgpu 30 while Bevy is
+# on 31, so a build compiled wgpu twice. This copy is moved to 31 and nothing
+# else. Not built on Bevy: it is in `vendor/` only until an egui release catches
+# up, and then this entry and the folder go.
+[patch.crates-io]
+egui-wgpu = { path = "vendor/egui-wgpu" }
 
 # Every crate inherits these via `[lints] workspace = true`, so this table must
 # exist even when empty. It previously carried an `unexpected_cfgs` allow for

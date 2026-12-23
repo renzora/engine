@@ -139,7 +139,7 @@ A job the worker cannot do fails, and the editor renders that thumbnail itself, 
 
 ## The window
 
-The window is the same executable started with `--window`, as a child process, when the spanner asks for it, and it exits when closed. It is a process of its own because a GL driver stays loaded until its process exits: a window drawn inside the companion left about 90 MB behind, while a child gives all of it back. It is drawn with egui (the companion has no Bevy, so ember is not available to it).
+The window is the same executable started with `--window`, as a child process, when the spanner asks for it, and it exits when closed. It is a process of its own because a GL driver stays loaded until its process exits: a window drawn inside the companion left about 90 MB behind, while a child gives all of it back. It is drawn with egui (the companion has no Bevy, so ember is not available to it), on the same wgpu version as the engine: `vendor/egui-wgpu` replaces the published crate for that. Moving `eframe` to a newer version means updating that copy, or removing it once egui uses the engine's wgpu.
 
 It has six screens: **Profiler**, **Render**, **Debug**, **Jobs**, **Cache** and **Games**.
 
