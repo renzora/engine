@@ -290,6 +290,9 @@ pub struct EditorSettings {
     /// to fold a branch, so clicking through a deep model doesn't unfold every
     /// row you touch.
     pub hierarchy_toggle_on_click: bool,
+    /// Width in pixels of the hierarchy's caret column, which is also how far
+    /// each level is indented. Read it through [`Self::hierarchy_indent_px`].
+    pub hierarchy_indent: f32,
     /// Which component sections start expanded when the inspector is built for a
     /// newly selected entity.
     pub inspector_expand_default: InspectorExpandDefault,
@@ -311,6 +314,8 @@ pub struct EditorSettings {
     pub code_show_whitespace: bool,
     /// Soft-wrap long lines in the code editor instead of scrolling horizontally.
     pub code_word_wrap: bool,
+    /// Compile a project plugin in the background when one of its files is saved.
+    pub code_build_plugins_on_save: bool,
     /// "Open in Code Editor" behaviour: `false` adds a Code Editor panel to the
     /// current dock layout; `true` switches to the dedicated "Scripting" layout.
     pub code_open_switch_layout: bool,
@@ -335,6 +340,22 @@ pub struct EditorSettings {
 }
 
 impl EditorSettings {
+    /// Smallest hierarchy indent: the caret glyph is 12px wide and would be
+    /// clipped by anything narrower.
+    pub const HIERARCHY_INDENT_MIN: f32 = 12.0;
+    pub const HIERARCHY_INDENT_MAX: f32 = 28.0;
+
+    /// The hierarchy indent in whole pixels, within the slider's range.
+    ///
+    /// Rounded here and not in the slider's setter, so the thumb follows the
+    /// pointer smoothly while the rows only rebuild when the pixel changes. The
+    /// clamp covers a hand-edited settings file.
+    pub fn hierarchy_indent_px(&self) -> f32 {
+        self.hierarchy_indent
+            .clamp(Self::HIERARCHY_INDENT_MIN, Self::HIERARCHY_INDENT_MAX)
+            .round()
+    }
+
     /// What the editor boots with: the settings as last saved, with the shipped
     /// values for anything absent.
     ///
@@ -398,6 +419,7 @@ impl Default for EditorSettings {
             new_file_boilerplate: true,
             hierarchy_parent_stacking: true,
             hierarchy_toggle_on_click: true,
+            hierarchy_indent: 14.0,
             inspector_expand_default: InspectorExpandDefault::default(),
             show_settings: false,
             plugins_dir: "plugins".to_string(),
@@ -406,6 +428,7 @@ impl Default for EditorSettings {
             code_show_minimap: true,
             code_show_whitespace: false,
             code_word_wrap: false,
+            code_build_plugins_on_save: true,
             code_open_switch_layout: false,
             bottom_panel_reopen_after_drag: true,
             console_log_limit: renzora_log_api::DEFAULT_MAX_LOG_ENTRIES,

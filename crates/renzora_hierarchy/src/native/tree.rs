@@ -52,6 +52,7 @@ fn flatten(
     nodes: &[EntityNode],
     expanded: &HashSet<Entity>,
     renaming: Option<Entity>,
+    indent: f32,
     parent_lines: &mut Vec<bool>,
     // The ancestor entity at each depth (parallel to `parent_lines`), so each
     // row's connector lines know which parent they belong to — used by the drag
@@ -83,6 +84,7 @@ fn flatten(
             has_material: node.has_material,
             is_emitting: node.is_emitting,
             depth: parent_lines.len(),
+            indent,
             is_last,
             parent_lines: parent_lines.clone(),
             ancestors: lineage.clone(),
@@ -93,7 +95,7 @@ fn flatten(
         if has_children && is_expanded {
             parent_lines.push(!is_last);
             lineage.push(node.entity);
-            flatten(&node.children, expanded, renaming, parent_lines, lineage, out);
+            flatten(&node.children, expanded, renaming, indent, parent_lines, lineage, out);
             lineage.pop();
             parent_lines.pop();
         }
@@ -111,7 +113,8 @@ fn collect_entities(nodes: &[crate::state::EntityNode], out: &mut HashSet<Entity
 
 /// Rebuild [`HierFlatCache`] when (and only when) the flatten inputs change.
 /// Runs every frame but early-returns in O(1) unless the tree cache version,
-/// expansion set, filter, search, or rename target changed since last run.
+/// expansion set, filter, search, rename target, or indent changed since last run.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn update_flatten_cache(
     mut flat: ResMut<HierFlatCache>,
     cache: Res<HierarchyTreeCache>,
@@ -119,10 +122,16 @@ pub(crate) fn update_flatten_cache(
     filter: Res<super::filter::HierFilter>,
     search: Res<super::filter::HierSearch>,
     rename: Res<super::rename::HierRename>,
+    settings: Res<renzora_editor_framework::EditorSettings>,
     mut inited: Local<bool>,
     mut last_ver: Local<u64>,
+    mut last_indent: Local<f32>,
 ) {
+    // Compared by value: the settings resource changes for every other
+    // preference too, and none of those need the tree flattened again.
+    let indent = settings.hierarchy_indent_px();
     let dirty = !*inited
+        || indent != *last_indent
         || cache.version != *last_ver
         || expanded.is_changed()
         || filter.is_changed()
@@ -133,6 +142,7 @@ pub(crate) fn update_flatten_cache(
     }
     *inited = true;
     *last_ver = cache.version;
+    *last_indent = indent;
 
     // Active filters: the funnel's component-type set + the search box's name
     // text. Either prunes the tree (and search force-expands so matches show).
@@ -169,7 +179,7 @@ pub(crate) fn update_flatten_cache(
     {
         let mut parent_lines = Vec::new();
         let mut lineage = Vec::new();
-        flatten(nodes, exp_ref, renaming, &mut parent_lines, &mut lineage, &mut rows);
+        flatten(nodes, exp_ref, renaming, indent, &mut parent_lines, &mut lineage, &mut rows);
     }
     // A row's hash is its own content only. Rows used to fold in their odd/even
     // parity for the stripe, so adding or removing one entity rebuilt every row

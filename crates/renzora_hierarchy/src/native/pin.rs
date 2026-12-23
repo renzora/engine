@@ -28,7 +28,7 @@ use crate::cache::HierarchyTreeCache;
 use crate::state::EntityNode;
 
 use super::components::HierPinClick;
-use super::row::{BASE_X, INDENT, ROW_H};
+use super::row::{content_x, ICON_GAP, ROW_H};
 use super::tree::HierFlatCache;
 use super::{HierExpanded, HierRevealPending, HierScrollContent};
 
@@ -112,6 +112,7 @@ pub(crate) fn hierarchy_parent_stack(
     scroll_pos: Query<&ScrollPosition>,
     children_q: Query<&Children>,
     mut node_q: Query<&mut Node>,
+    mut last_indent: Local<f32>,
 ) {
     let Some(mut stack) = stack else {
         return;
@@ -155,10 +156,12 @@ pub(crate) fn hierarchy_parent_stack(
     };
 
     let new_entities: Vec<Entity> = pinned.iter().map(|p| p.entity).collect();
-    if new_entities == stack.current {
-        return; // unchanged — leave the existing header rows in place
+    let indent = settings.hierarchy_indent_px();
+    if new_entities == stack.current && indent == *last_indent {
+        return; // unchanged: leave the existing header rows in place
     }
     stack.current = new_entities;
+    *last_indent = indent;
 
     // Clear old header rows (despawn is recursive in Bevy 0.18).
     if let Ok(kids) = children_q.get(stack.container) {
@@ -180,7 +183,7 @@ pub(crate) fn hierarchy_parent_stack(
 
     let mut rows: Vec<Entity> = pinned
         .iter()
-        .map(|p| build_pinned_row(&mut commands, &fonts, p))
+        .map(|p| build_pinned_row(&mut commands, &fonts, p, indent))
         .collect();
     // A 1px divider under the stack to separate it from the scrolling content.
     rows.push(
@@ -201,8 +204,12 @@ pub(crate) fn hierarchy_parent_stack(
 
 /// Build one compact pinned header row: opaque background, indent, type icon,
 /// label, and a transparent click layer that selects the ancestor.
-fn build_pinned_row(commands: &mut Commands, fonts: &EmberFonts, p: &PinnedRow) -> Entity {
-    let content_x = BASE_X + p.depth as f32 * INDENT;
+fn build_pinned_row(
+    commands: &mut Commands,
+    fonts: &EmberFonts,
+    p: &PinnedRow,
+    indent: f32,
+) -> Entity {
     // Drawn like a real row (see `row::build_row`): the name in the normal
     // text colour, the label colour as the softened edge line and, on the
     // entity it was set on, the icon.
@@ -273,7 +280,8 @@ fn build_pinned_row(commands: &mut Commands, fonts: &EmberFonts, p: &PinnedRow) 
     let spacer = commands
         .spawn((
             Node {
-                width: Val::Px(content_x + 16.0),
+                // Past the caret column too, so the icon lines up with real rows.
+                width: Val::Px(content_x(p.depth, indent) + indent),
                 height: Val::Px(ROW_H),
                 flex_shrink: 0.0,
                 ..default()
@@ -292,7 +300,7 @@ fn build_pinned_row(commands: &mut Commands, fonts: &EmberFonts, p: &PinnedRow) 
             },
             TextColor(icon_color),
             Node {
-                margin: UiRect::left(Val::Px(6.0)),
+                margin: UiRect::left(Val::Px(ICON_GAP)),
                 ..default()
             },
             Pickable::IGNORE,

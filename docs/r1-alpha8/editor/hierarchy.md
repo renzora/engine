@@ -100,6 +100,8 @@ If you would rather clicking a row did not open its branch, turn off **Settings 
 
 When you scroll down a deep tree, the parents of the top row stay pinned at the top of the panel so you always know where you are (**Settings > Interface > Parent Stacking**).
 
+To make the tree tighter or roomier, drag the **Settings > Interface > Indent Spacing** slider. It sets the width of the arrow column and how far each level is indented, from 12 to 28 pixels (14 by default).
+
 ### Parenting and reordering
 
 Drag a row onto another:

@@ -12,7 +12,7 @@ use renzora_ui::font::EmberFonts;
 use renzora_ui::widgets::section;
 
 use crate::lang::{loc_opt, tr};
-use crate::rows::{ctl_drag, ctl_dropdown, ctl_toggle, note_row, settings_row};
+use crate::rows::{ctl_drag, ctl_dropdown, ctl_slider, ctl_toggle, note_row, settings_row};
 use crate::state::{A_BLUE, A_GREEN, A_PURPLE};
 
 /// The whole Interface page — one sidebar category, six stacked sections. It
@@ -179,6 +179,15 @@ pub(crate) fn tab_interface(
     );
     settings_row(commands, fonts, body, 1, &tr("settings.row.toggle_on_click"), t);
     note_row(commands, fonts, body, &tr("settings.hint.toggle_on_click"));
+    let s = ctl_slider(
+        commands,
+        settings.hierarchy_indent,
+        EditorSettings::HIERARCHY_INDENT_MIN,
+        EditorSettings::HIERARCHY_INDENT_MAX,
+        |w| w.resource::<EditorSettings>().hierarchy_indent,
+        |w, &v| w.resource_mut::<EditorSettings>().hierarchy_indent = v,
+    );
+    settings_row(commands, fonts, body, 2, &tr("settings.row.hierarchy_indent"), s);
 
     let (sec, body) = section(commands, fonts, "sliders", &tr("settings.cat.inspector"), A_PURPLE);
     commands.entity(col).add_child(sec);

@@ -19,19 +19,33 @@ use super::components::{
 };
 use super::drag::HierDrag;
 
-/// Per-level indent: one caret width, so a child's caret sits directly under
-/// its parent's icon and every level has its own column.
+pub(crate) const ROW_H: f32 = 26.0;
+const BASE_X: f32 = 4.0;
+/// Space between the caret column and the type icon. Small, because the caret
+/// glyph is already centred in a column wider than itself: with more, root rows
+/// that have no children looked indented under nothing.
+pub(crate) const ICON_GAP: f32 = 2.0;
+
+/// Where a row at `depth` starts (the left edge of its caret column).
 ///
-/// Briefly zero, with each level instead shaded a little lighter: with no
-/// step, parent and child rows looked the same, and a shade faint enough not to
+/// `indent` is the width of the caret column *and* the step per level, so a
+/// child's caret sits directly under its parent's icon and every level has its
+/// own column whatever the user sets (Settings > Interface > Indent Spacing).
+///
+/// The step was briefly zero, with each level instead shaded a little lighter:
+/// parent and child rows looked the same, and a shade faint enough not to
 /// bring the stripes back was too faint to tell them apart. The indent is the
 /// signal every tree uses; what had made the old one look busy was the guide
 /// lines drawn through it, which stay off.
-pub(crate) const INDENT: f32 = 16.0;
-pub(crate) const ROW_H: f32 = 26.0;
-pub(crate) const BASE_X: f32 = 4.0;
-// Centres a drag line under its level's caret.
-const LINE_OFFSET: f32 = INDENT / 2.0 - 1.0;
+pub(crate) fn content_x(depth: usize, indent: f32) -> f32 {
+    BASE_X + depth as f32 * indent
+}
+
+/// The x of a drag line, centred under the carets at `level`.
+fn line_x(level: usize, indent: f32) -> f32 {
+    content_x(level, indent) + indent / 2.0 - 1.0
+}
+
 const CENTER_Y: f32 = ROW_H / 2.0;
 /// Right-edge zone reserved for the eye + lock toggles (2 × (18 icon + 4 margin)).
 const SUFFIX_W: f32 = 44.0;
@@ -66,6 +80,9 @@ pub(crate) struct RowSnapshot {
     /// vanish with playback.
     pub is_emitting: bool,
     pub depth: usize,
+    /// Caret column width and per-level step, in pixels (see [`content_x`]). In
+    /// the hash, so moving the slider rebuilds the rows.
+    pub indent: f32,
     pub is_last: bool,
     pub parent_lines: Vec<bool>,
     /// Ancestor entity at each depth (parallel to `parent_lines`), so a connector
@@ -90,6 +107,7 @@ impl RowSnapshot {
         let mut h = std::collections::hash_map::DefaultHasher::new();
         self.entity.to_bits().hash(&mut h);
         self.depth.hash(&mut h);
+        self.indent.to_bits().hash(&mut h);
         self.is_last.hash(&mut h);
         self.is_expanded.hash(&mut h);
         self.has_children.hash(&mut h);
@@ -192,8 +210,6 @@ pub(crate) fn build_row(
     fonts: &EmberFonts,
     s: &RowSnapshot,
 ) -> Entity {
-    let content_x = BASE_X + s.depth as f32 * INDENT;
-
     // Rows are flat, coloured or not. A label colour used to fill the row's
     // highlight pill and paint the name: the pill is inset from the row above
     // and below, so a coloured subtree showed as a stack of bands with gaps
@@ -224,7 +240,7 @@ pub(crate) fn build_row(
 
     for (level, &has_more) in s.parent_lines.iter().enumerate() {
         if has_more {
-            let x = BASE_X + level as f32 * INDENT + LINE_OFFSET;
+            let x = line_x(level, s.indent);
             let line = renzora_ui::widgets::tree_vline(commands, x, 0.0, true, 0.0);
             if let Some(&owner) = s.ancestors.get(level) {
                 highlight_line_on_drag(commands, line, owner);
@@ -233,7 +249,7 @@ pub(crate) fn build_row(
         }
     }
     if s.depth > 0 {
-        let x = BASE_X + (s.depth - 1) as f32 * INDENT + LINE_OFFSET;
+        let x = line_x(s.depth - 1, s.indent);
         let vline = renzora_ui::widgets::tree_vline(commands, x, 0.0, !s.is_last, CENTER_Y);
         let hline = renzora_ui::widgets::tree_hline(commands, x, CENTER_Y, 5.0);
         // Both this row's vertical stub and its horizontal tick belong to its
@@ -273,7 +289,7 @@ pub(crate) fn build_row(
         commands
             .spawn((
                 Node {
-                    width: Val::Px(content_x),
+                    width: Val::Px(content_x(s.depth, s.indent)),
                     height: Val::Px(ROW_H),
                     flex_shrink: 0.0,
                     ..default()
@@ -286,7 +302,7 @@ pub(crate) fn build_row(
     // Caret — interactive (toggles expansion) when the row has children.
     let caret = commands
         .spawn(Node {
-            width: Val::Px(16.0),
+            width: Val::Px(s.indent),
             height: Val::Px(ROW_H),
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
@@ -334,7 +350,7 @@ pub(crate) fn build_row(
             },
             TextColor(s.icon_color),
             Node {
-                margin: UiRect::left(Val::Px(6.0)),
+                margin: UiRect::left(Val::Px(ICON_GAP)),
                 ..default()
             },
             Pickable::IGNORE,
