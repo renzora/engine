@@ -229,11 +229,9 @@ This list changes as work lands. See `RELEASE_NOTES.md` for what each nightly ac
 | Feature | Status |
 |---|---|
 | Accessibility (screen readers) for game UI | Next up |
-| IME text entry for Chinese, Japanese and Korean input | Next up |
 | GPU occlusion culling, clustered decals, light cookies and irradiance volumes | Next up |
-| Multiplayer: client prediction, secure handshake, avatar spawning, more transports | In progress |
+| Multiplayer: client prediction, secure handshake, more transports | In progress |
 | Facial rigging and posing | In progress |
-| Code editor: minimap, code folding and undo history | In progress |
 | Shared environment and lighting across multiple viewports | In progress |
 | Unified world environment component | In progress |
 | Translating the remaining editor text | In progress |
@@ -243,11 +241,8 @@ This list changes as work lands. See `RELEASE_NOTES.md` for what each nightly ac
 | Camera rigs with shake, blending and rails | Later |
 | Spline mesh tools for roads, pipes and fences | Later |
 | Vertex and mesh painting | Later |
-| Vehicle physics | Later |
 | Data tables | Later |
 | Lightmap baking | Later |
-| Level streaming for large worlds | Later |
-| In-editor profiler | Later |
 | HDR display output and video capture | Later |
 | Sprite rendering moving to `SpriteMesh` | Bevy 0.21 port |
 | Ambient lights folding into environment-map lights | Bevy 0.21 port |
