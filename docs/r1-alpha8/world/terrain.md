@@ -8,7 +8,7 @@ Terrain is the ground of an outdoor level: hills, valleys, cliffs and riverbeds 
 
 In the Hierarchy, open **Add Entity** and pick **Terrain** (in the General group).
 
-A new terrain is a single flat 64 metre tile, sitting just above the editor grid. It wears the grey blockout grid until you give it a [material](#texturing-the-ground). Grow it from the [chunk map](#the-chunk-map) when you need more ground.
+A new terrain is a single flat 64 metre tile, sitting just above the editor grid. It wears a sand-coloured blockout grid until you give it a [material](#texturing-the-ground). Grow it from the [chunk map](#the-chunk-map) when you need more ground.
 
 ![The Add Entity window, with Terrain in the General group](/docs/r1-alpha8/images/add-entity.png)
 

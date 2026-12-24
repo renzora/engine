@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha8`
 
+## 2026-12-24 00:08
+- feat(terrain): a new terrain is sand-coloured instead of grey
+- fix(terrain): a low sun no longer leaves a blown-out white strip across a new terrain
+
 ## 2026-12-23 22:37
 - fix(marketplace): closing an item, or clicking anything in it, no longer closes the Marketplace too
 

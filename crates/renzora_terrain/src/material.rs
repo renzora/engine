@@ -75,12 +75,16 @@ pub struct TerrainCheckerboardMaterial {
 }
 
 impl Default for TerrainCheckerboardMaterial {
-    /// The Plane shape's grey and the blockout roughness, so a fresh terrain
-    /// reads as the same material as a fresh plane beside it.
+    /// Dry sand, so a fresh terrain reads as ground and grey shapes stand out
+    /// on it.
+    ///
+    /// Rougher than the shapes' 0.4: a terrain runs to the horizon, so at 0.4
+    /// a low sun ahead of the camera laid a blown-out white strip across the
+    /// whole floor, which is the first thing the New Environment starter shows.
     fn default() -> Self {
         Self {
-            tint: Color::srgb(0.35, 0.35, 0.35).into(),
-            properties: Vec4::new(1.0, 0.0, 0.4, 0.0),
+            tint: Color::srgb(0.55, 0.46, 0.33).into(),
+            properties: Vec4::new(1.0, 0.0, 0.8, 0.0),
             grid_color: None,
             grid_normal: None,
         }
