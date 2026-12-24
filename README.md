@@ -80,7 +80,7 @@ hardware.graphics.enable = true;
 
 **Alpine and other musl distros** are not supported directly; run it in a glibc container with <a href="https://distrobox.it" target="_blank" rel="noopener noreferrer">Distrobox</a>.
 
-If a system cannot run Renzora, the editor says what is missing in a dialog instead of failing silently. Every distro, `nix-ld`, immutable distros and troubleshooting: <a href="https://renzora.com/docs/r1-alpha8/getting-started/linux" target="_blank" rel="noopener noreferrer">Installing on Linux</a>.
+If a system cannot run Renzora, the editor says what is missing in a dialog instead of failing silently. Every distro, `nix-ld`, immutable distros and troubleshooting: <a href="https://renzora.com/docs/r1-alpha9/getting-started/linux" target="_blank" rel="noopener noreferrer">Installing on Linux</a>.
 
 ### Building on Linux
 
@@ -165,7 +165,7 @@ renzora init                  # pull the toolchain image for this machine
 renzora build windows macos   # build for other platforms into dist/
 ```
 
-Full walkthrough: <a href="https://renzora.com/docs/r1-alpha8/setup/docker" target="_blank" rel="noopener noreferrer">Installing Docker</a>.
+Full walkthrough: <a href="https://renzora.com/docs/r1-alpha9/setup/docker" target="_blank" rel="noopener noreferrer">Installing Docker</a>.
 
 ## Documentation
 
@@ -255,4 +255,4 @@ Dual-licensed under MIT or Apache 2.0.
 
 - <a href="LICENSE-MIT" target="_blank" rel="noopener noreferrer">MIT License</a>
 - <a href="LICENSE-APACHE" target="_blank" rel="noopener noreferrer">Apache License 2.0</a>
-- <a href="https://github.com/renzora/engine/blob/main/docs/r1-alpha8/contributing/ai-policy.md" target="_blank" rel="noopener noreferrer">AI Policy</a>
+- <a href="https://github.com/renzora/engine/blob/main/docs/r1-alpha9/contributing/ai-policy.md" target="_blank" rel="noopener noreferrer">AI Policy</a>

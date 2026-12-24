@@ -376,11 +376,11 @@ zones need a dedicated profiling build that re-adds `trace_tracy`.
 
 ## 4. Versioning & documentation
 
-- **Current dev version: `r1-alpha8`.** From now on, **only edit
-  `docs/r1-alpha8/`.** `docs/r1-alpha7/` is released and **frozen** (its frozen
-  ABI hash + release commit are recorded in `releases.json` at the repo root) —
-  do not mirror changes into it, nor into the older frozen `docs/r1-alpha6/` and
-  `docs/r1-alpha5/`. Top-level non-versioned `docs/*.md` are still fair game.
+- **Current dev version: `r1-alpha9`.** From now on, **only edit
+  `docs/r1-alpha9/`.** `docs/r1-alpha8/` is released and **frozen** (its frozen
+  ABI hash + release commit are recorded in `releases.json` at the repo root):
+  do not mirror changes into it, nor into the older frozen `docs/r1-alpha7/`,
+  `docs/r1-alpha6/` and `docs/r1-alpha5/`. Top-level non-versioned `docs/*.md` are still fair game.
 - **The next version is opened after its predecessor's tag is pushed, not
   before.** `ENGINE_VERSION` is what the release workflow compares against the
   tag to decide whether it is building a release or a nightly, so the constant
@@ -390,12 +390,12 @@ zones need a dedicated profiling build that re-adds `trace_tracy`.
 - **Always update the docs after adding or changing a feature.** Stale docs are
   treated as a bug. If you ship a feature (new scripting function, new inspector
   field, new plugin capability, new editor panel), update the matching page under
-  `docs/r1-alpha8/` in the same change.
+  `docs/r1-alpha9/` in the same change.
 - Docs are also published at <https://renzora.com/docs>. Pushing `docs/r1-alpha*`
   changes to `main` auto-publishes via `.github/workflows/sync-docs.yml` (rsync
   into the website repo, which redeploys). You do not copy anything by hand.
 
-`docs/r1-alpha8/` sections include: `getting-started`, `setup`, `scripting`,
+`docs/r1-alpha9/` sections include: `getting-started`, `setup`, `scripting`,
 `api`, `editor`, `editor-dev`, `engine-core`, `rendering`, `extending`,
 `exporting`, `packaging`, `multiplayer`, `marketplace`, `platform-api`,
 `contributing`.
@@ -428,7 +428,7 @@ zones need a dedicated profiling build that re-adds `trace_tracy`.
   sections the file is a history of one section per published nightly:
 
 ```markdown
-# Renzora Engine `r1-alpha8`
+# Renzora Engine `r1-alpha9`
 
 ## 2026-09-15 14:32
 - feat(editor): what it does, in the commit-subject voice
@@ -436,7 +436,7 @@ zones need a dedicated profiling build that re-adds `trace_tracy`.
 ## 2026-09-15 11:46
 - fix(plugin): what broke, and what now happens instead
 
-## r1-alpha8-nightly-06sep26
+## r1-alpha9-nightly-06sep26
 - ...
 ```
 
@@ -496,7 +496,7 @@ zones need a dedicated profiling build that re-adds `trace_tracy`.
   `renzora_sdk`.** A layer must never depend on `renzora` or `renzora_sdk` (that
   is a cycle waiting to happen), and any crate holding a static must be
   reachable from `renzora_sdk`, so that
-  `renzora_dylib` embeds it once. See `docs/r1-alpha8/setup/architecture.md`.
+  `renzora_dylib` embeds it once. See `docs/r1-alpha9/setup/architecture.md`.
   `renzora` keeps its name because saved scenes carry it in their type paths.
   A new layer goes in `crates/api/`, named `renzora_<job>_api`, and the members
   glob `crates/api/*` picks it up. A layer's proc-macro crate nests inside it
@@ -544,7 +544,7 @@ zones need a dedicated profiling build that re-adds `trace_tracy`.
 ## 6. Writing plugins
 
 **Before creating or modifying a plugin, ALWAYS research the plugin API first.**
-Read `docs/r1-alpha8/extending/plugins.md` and `xtask/src/sync.rs` (`manifest_plugins`),
+Read `docs/r1-alpha9/extending/plugins.md` and `xtask/src/sync.rs` (`manifest_plugins`),
 and look at an existing in-workspace plugin (`renzora_cloth`, `renzora_oit`)
 as a template. Use `renzora add <name>` to scaffold.
 
@@ -609,7 +609,7 @@ to write Rust is the `&mut World` no command vocabulary can stand in for. Gated
 on play mode exactly like Lua; recompiles on save, off the main thread.
 
 **When writing scripts, refer to the scripting API first**
-(`docs/r1-alpha8/scripting/` + `docs/r1-alpha8/gameplay/rust-scripts.md`). The
+(`docs/r1-alpha9/scripting/` + `docs/r1-alpha9/gameplay/rust-scripts.md`). The
 interpreter itself is not in this repository — see the note on plugins in §3.
 
 **If a script needs a function that doesn't exist yet:**
@@ -640,8 +640,8 @@ interpreter itself is not in this repository — see the note on plugins in §3.
 
    See `renzora_animation`, `renzora_physics`, `renzora_navmesh`,
    `renzora_ragdoll`, `renzora_lang` for real examples.
-4. **Update `docs/r1-alpha8/` for the new function** (see §4). The function
-   list itself, `docs/r1-alpha8/api/script-functions.md`, is generated: give
+4. **Update `docs/r1-alpha9/` for the new function** (see §4). The function
+   list itself, `docs/r1-alpha9/api/script-functions.md`, is generated: give
    the binding a `.doc(...)`, then `cargo renzora dist` and
    `cargo renzora api-docs`. Never edit that page by hand. A name moved or
    added under `renzora::` goes on `api/namespace.md`, whose every path
@@ -658,7 +658,7 @@ reflection `set`/`get`/`set_on`, …) live in the language plugin's
 `renzora_scripting::ScriptBackend`, install it with
 `App::add_script_backend`, and the engine routes to you by file extension.
 Several may be registered, and two languages coexist in one project. See
-`docs/r1-alpha8/extending/script-backends.md`.
+`docs/r1-alpha9/extending/script-backends.md`.
 
 ## 8. Code conventions
 
@@ -792,7 +792,7 @@ Several may be registered, and two languages coexist in one project. See
   same switch that puts the shared images in the build (§3). There is no ABI
   version and no hash to maintain — the stamp is a content hash, and it rebuilds
   rather than negotiates.
-- **Docs are part of "done."** A feature without its `docs/r1-alpha8/` update is
+- **Docs are part of "done."** A feature without its `docs/r1-alpha9/` update is
   unfinished.
 - **Verify before contradicting the user** about working-tree state; check the
   actual files.
@@ -804,7 +804,7 @@ Several may be registered, and two languages coexist in one project. See
 | Path | What it is |
 |---|---|
 | `crates/shared/renzora/` | Bottom layer of the contract (`rlib`): shared types/events/components, editor contract. Being split into `_api` layers |
-| `crates/api/` | The contract layers, every one named `renzora_<job>_api` (log, lang, project, scene, viewport, crash, shell, editor, platform, diagnostics, save, net, audio, scripting, render, material, world, physics, animation, ...). The table is in `docs/r1-alpha8/setup/architecture.md` |
+| `crates/api/` | The contract layers, every one named `renzora_<job>_api` (log, lang, project, scene, viewport, crash, shell, editor, platform, diagnostics, save, net, audio, scripting, render, material, world, physics, animation, ...). The table is in `docs/r1-alpha9/setup/architecture.md` |
 | `crates/shared/renzora_sdk/` | Top of the contract: every layer re-exported as `renzora`, for plugins and scripts only |
 | `xtask/src/sync.rs` | The plugin generator (`cargo renzora sync`); `manifest_plugins` reads every crate's `[[package.metadata.renzora.plugin]]` tables |
 | `crates/api/renzora_platform_api/src/native_plugin.rs` | `plugin!` + `NativePluginScope` and the native plugin ABI record (`NATIVE_PLUGIN_ABI_MARKER`, `NATIVE_PLUGIN_ABI_RECORD_LEN`, `native_plugin_abi_record`); re-exported so `renzora::plugin!` works |
@@ -817,7 +817,7 @@ Several may be registered, and two languages coexist in one project. See
 | `xtask/src/sdk.rs` | Stages the plugin SDK. (`xtask/src/native_plugin.rs` is gone: the first-party plugins left for the marketplace and everything that existed only to build them went with them) |
 | `crates/renzora_plugin_build/examples/check_plugins.rs` | Compiles a directory of native plugins against a staged SDK, the way a user's machine builds an installed one. `cargo check-plugins`; every desktop lane runs it over github.com/renzora/plugins |
 | `crates/renzora_scripting/` | Scripting system: hooks, the `ScriptCommand` vocabulary, context, declarative `ScriptExtension`, and the `ScriptBackend` trait a language plugin implements |
-| `crates/renzora_companion_server/` | **The companion the editor launches by default**: a Bevy-free, egui-based `renzora-companion` binary that runs thumbnails, Rust script builds, the profiler and its render-pass UI. Lightweight (a few MB at rest) and must stay Bevy-free — adding a `bevy` line or a `renzora_*` dependency that pulls one in would quietly weigh a gigabyte again. See `docs/r1-alpha8/editor-dev/companion.md` |
+| `crates/renzora_companion_server/` | **The companion the editor launches by default**: a Bevy-free, egui-based `renzora-companion` binary that runs thumbnails, Rust script builds, the profiler and its render-pass UI. Lightweight (a few MB at rest) and must stay Bevy-free — adding a `bevy` line or a `renzora_*` dependency that pulls one in would quietly weigh a gigabyte again. See `docs/r1-alpha9/editor-dev/companion.md` |
 | `crates/renzora_companion/` | The **engine-side** companion: both the editor's host (`CompanionHostPlugin` — starts the companion, routes jobs) and the legacy `renzora --companion` fallback (the engine in companion mode, with Bevy). The fallback is picked only when `renzora-companion` is missing beside the editor, or `RENZORA_COMPANION_SERVER=0` is set. For new companion panels edit `renzora_companion_server`, not this crate |
 | `crates/renzora_companion_proto` | The protocol both companions speak + shared job argument types. Bevy-free |
 | `bevy/` | **Bevy's own source**, a git subtree of bevyengine/bevy `main`. **Never edit anything in it** (see §8); only the maintainer updates or patches it |
@@ -828,7 +828,7 @@ Several may be registered, and two languages coexist in one project. See
 | `docker/<platform>/Dockerfile` | Per-platform toolchain image, `FROM base` (linux/windows/macos/ios/android/wasm) |
 | `docker/build-all.sh` | In-container build orchestrator (run once per platform container) |
 | `.github/workflows/docker-image.yml` | Publishes base + each <platform> image to GHCR |
-| `docs/r1-alpha8/` | Current docs (edit here); `extending/plugins.md` for the plugin API |
+| `docs/r1-alpha9/` | Current docs (edit here); `extending/plugins.md` for the plugin API |
 | `.github/workflows/test.yml` | CI: container test + clippy gate |
 | `.github/workflows/sync-docs.yml` | Auto-publish docs to renzora.com |
 </content>
