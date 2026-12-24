@@ -1,4 +1,4 @@
-//! Every path and example on docs/r1-alpha8/api/render.md, compiled. A failure here means the page needs the same change.
+//! Every path and example on docs/r1-alpha9/api/render.md, compiled. A failure here means the page needs the same change.
 //!
 //! Default features only. Left out, because they need a renzora_sdk feature
 //! that is off by default: `renzora::postprocess` (postprocess),

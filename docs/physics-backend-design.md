@@ -8,10 +8,10 @@ re-export is gone; the `rapier_physics` plugin covers both worlds. Phase 5
 (Jolt), Problems entries for unclaimed capabilities and engine-side
 interpolation are open.** This is the design for
 making physics a backend behind a contract, the way audio, networking and
-scripting already are (see `docs/r1-alpha8/extending/audio-backends.md`,
-`network-backends.md`, `script-backends.md`). The part that exists is documented
-for users in `docs/r1-alpha8/extending/physics-backends.md`; this file keeps the
-plan and the reasoning, and stays outside `docs/r1-alpha8/` so the unbuilt parts
+scripting already are (see `docs/r1-alpha9/extending/audio-backends.md`,
+`network-backends.md`, `../scripting/script-backends.md`). The part that exists is documented
+for users in `docs/r1-alpha9/extending/physics-backends.md`; this file keeps the
+plan and the reasoning, and stays outside `docs/r1-alpha9/` so the unbuilt parts
 never publish.
 
 ### Where phase 1 differs from the plan below

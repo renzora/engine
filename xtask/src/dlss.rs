@@ -33,7 +33,7 @@ pub fn detect() -> Option<PathBuf> {
     }
     let Some(sdk) = std::env::var_os("DLSS_SDK").map(PathBuf::from) else {
         println!(
-            "[xtask] DLSS: off (DLSS_SDK is not set; see docs/r1-alpha8/rendering/dlss.md). \
+            "[xtask] DLSS: off (DLSS_SDK is not set; see docs/r1-alpha9/rendering/dlss.md). \
              Solari uses its built-in denoiser."
         );
         return None;

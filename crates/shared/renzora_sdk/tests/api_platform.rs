@@ -1,4 +1,4 @@
-//! Every path and example on docs/r1-alpha8/api/platform.md, compiled. A failure here means the page needs the same change.
+//! Every path and example on docs/r1-alpha9/api/platform.md, compiled. A failure here means the page needs the same change.
 //!
 //! The one exception is the `renzora::plugin!(SpinThing, Runtime);` line: outside the
 //! editor's plugin driver the macro deliberately expands to a `compile_error!`, so the

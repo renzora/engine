@@ -27,7 +27,7 @@
 //! that wrote depth: turn toward a mirror and the room behind you is missing,
 //! and particles, glass and anything transparent never appear. A planar
 //! reflection is an ordinary render of the scene, so it has all of those. The
-//! price is that render. See `docs/r1-alpha8/rendering/planar-reflections.md`
+//! price is that render. See `docs/r1-alpha9/rendering/planar-reflections.md`
 //! for the numbers.
 //!
 //! # Cost

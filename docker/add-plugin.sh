@@ -21,7 +21,7 @@ the host binary, wired in by the build generator that reads its add! line.
 
 To create an INSTALLABLE plugin instead — one shipped as source and
 compiled on the machine that installs it — see
-docs/r1-alpha8/extending/native-plugins.md. Those live outside this
+docs/r1-alpha9/extending/native-plugins.md. Those live outside this
 repository entirely.
 EOF
     exit "${1:-0}"

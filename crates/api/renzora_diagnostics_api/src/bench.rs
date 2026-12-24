@@ -4,7 +4,7 @@
 //! editor image, the game) as usual, waits for the project to load and settle,
 //! records a profile for a fixed time, writes it and a screenshot at either
 //! end into `<out>`, and exits. `cargo renzora bench` drives it and reads the
-//! result; see `docs/r1-alpha8/editor-dev/bench.md`.
+//! result; see `docs/r1-alpha9/editor-dev/bench.md`.
 //!
 //! Here, in the contract, because two crates act on it that do not depend on
 //! each other: `renzora_runtime` creates the window, which has to be placed

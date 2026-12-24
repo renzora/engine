@@ -1,4 +1,4 @@
-//! Every path and example on docs/r1-alpha8/api/shell.md, compiled. A failure here means the page needs the same change.
+//! Every path and example on docs/r1-alpha9/api/shell.md, compiled. A failure here means the page needs the same change.
 //!
 //! Default features only, the set a plugin gets:
 //!

@@ -658,7 +658,7 @@ reflection `set`/`get`/`set_on`, …) live in the language plugin's
 `renzora_scripting::ScriptBackend`, install it with
 `App::add_script_backend`, and the engine routes to you by file extension.
 Several may be registered, and two languages coexist in one project. See
-`docs/r1-alpha9/extending/script-backends.md`.
+`docs/r1-alpha9/scripting/script-backends.md`.
 
 ## 8. Code conventions
 

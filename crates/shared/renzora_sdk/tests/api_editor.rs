@@ -1,4 +1,4 @@
-//! Every path and example on docs/r1-alpha8/api/editor.md, compiled. A failure here means the page needs the same change.
+//! Every path and example on docs/r1-alpha9/api/editor.md, compiled. A failure here means the page needs the same change.
 //!
 //! The editor contract is only in `renzora` under its `editor` feature, so run
 //! this with it on:

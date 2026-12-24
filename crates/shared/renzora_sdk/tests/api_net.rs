@@ -1,4 +1,4 @@
-//! Every path and example on docs/r1-alpha8/api/net.md, compiled. A failure here means the page needs the same change.
+//! Every path and example on docs/r1-alpha9/api/net.md, compiled. A failure here means the page needs the same change.
 #![allow(unused_imports, dead_code, unused_variables)]
 use renzora_sdk as renzora;
 
