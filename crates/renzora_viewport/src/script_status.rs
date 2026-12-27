@@ -36,7 +36,10 @@ fn text(builds: &ScriptBuilds) -> String {
     let mut s = match builds.building.as_slice() {
         [] => "Compiling scripts".to_string(),
         [one] => format!("Compiling {one}"),
-        many => format!("Compiling {}", many.join(", ")),
+        [a, b] => format!("Compiling {a}, {b}"),
+        // Opening a project builds every script at once, and naming them all
+        // filled the whole status bar.
+        [first, rest @ ..] => format!("Compiling {first} and {} more", rest.len()),
     };
     if builds.total > 1 {
         s.push_str(&format!("  {} / {}", builds.done, builds.total));
@@ -68,6 +71,13 @@ mod tests {
             total: 3,
         };
         assert_eq!(text(&b), "Compiling enemy.rs, player.rs  1 / 3");
+        let many = ScriptBuilds {
+            building: vec!["a.rs".into(), "b.rs".into(), "c.rs".into()],
+            total: 27,
+            done: 6,
+            ..b.clone()
+        };
+        assert_eq!(text(&many), "Compiling a.rs and 2 more  6 / 27");
         let one = ScriptBuilds { building: vec!["arcane.rs".into()], total: 1, ..b };
         assert_eq!(text(&one), "Compiling arcane.rs");
     }

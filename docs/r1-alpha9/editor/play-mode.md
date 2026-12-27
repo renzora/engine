@@ -25,7 +25,7 @@ You can also start any scene straight from the scene switcher: each scene has it
 
 **Play saves the open scene.** The game is a separate program that reads your scene from disk, so Play saves it first. This happens even with auto-save turned off.
 
-**Scripts are compiled first.** If a Rust script has changed, Play waits for it. The status bar shows **Compiling** and the script's name while it works. If a script has an error, it is listed in the Problems panel (see [Code Editor](/docs/r1-alpha9/editor/code-editor#problems)).
+**Scripts are compiled first.** If a Rust script has changed, Play waits for it. The status bar shows **Compiling** and the script's name while it works, or one name and a count when there are several. If a script has an error, it is listed in the Problems panel (see [Code Editor](/docs/r1-alpha9/editor/code-editor#problems)).
 
 ## Where the game appears
 
