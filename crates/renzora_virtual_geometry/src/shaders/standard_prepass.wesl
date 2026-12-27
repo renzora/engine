@@ -38,6 +38,10 @@ fn fragment(@builtin(position) frag_coord: vec4<f32>) -> prepass_io::FragmentOut
     let flags = pbr_bindings::material.flags;
 @if(!BINDLESS)
     let uv_transform = pbr_bindings::material.uv_transform;
+@if(BINDLESS)
+    let normal_map_scale = pbr_bindings::material_array[material_indices[slot].material].normal_map_scale;
+@if(!BINDLESS)
+    let normal_map_scale = pbr_bindings::material.normal_map_scale;
 
     var out: prepass_io::FragmentOutput;
 
@@ -81,6 +85,7 @@ fn fragment(@builtin(position) frag_coord: vec4<f32>) -> prepass_io::FragmentOut
             double_sided,
             is_logically_front,
             Nt,
+            normal_map_scale,
         );
 }
 }
