@@ -184,8 +184,10 @@ fn extract_windows(
             window.resolution.physical_width().max(1),
             window.resolution.physical_height().max(1),
         );
-        let minimized =
-            window.resolution.physical_width() == 0 || window.resolution.physical_height() == 0;
+        let minimized = window.resolution.physical_width() == 0
+            || window.resolution.physical_height() == 0
+            || handle.is_os_minimized()
+            || handle.is_os_occluded();
 
         let Ok(mut extracted_window) = extracted_windows.get_mut(render_entity) else {
             commands.entity(render_entity).insert((

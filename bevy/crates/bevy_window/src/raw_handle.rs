@@ -117,6 +117,225 @@ impl RawHandleWrapper {
 
         self
     }
+
+    /// Whether the OS reports the window — or the top-level window it is
+    /// embedded in — as minimized.
+    ///
+    /// Unlike the window size, this also catches an embedded child window
+    /// (Renzora's editor Play panel) whose top-level parent is minimized: a
+    /// child window keeps its size when its parent is iconic, but its surface
+    /// still stalls like a minimized window's.
+    #[cfg(target_os = "windows")]
+    pub fn is_os_minimized(&self) -> bool {
+        let RawWindowHandle::Win32(win) = self.window_handle else {
+            return false;
+        };
+        unsafe extern "system" {
+            fn GetAncestor(hwnd: *mut core::ffi::c_void, flags: u32) -> *mut core::ffi::c_void;
+            fn IsIconic(hwnd: *mut core::ffi::c_void) -> i32;
+        }
+        const GA_ROOT: u32 = 2;
+        // SAFETY: read-only queries on a live window handle owned by this process.
+        unsafe {
+            let hwnd = win.hwnd.get() as *mut core::ffi::c_void;
+            let root = GetAncestor(hwnd, GA_ROOT);
+            let target = if root.is_null() { hwnd } else { root };
+            IsIconic(target) != 0
+        }
+    }
+
+    /// Whether the OS reports the window as minimized (always `false`
+    /// outside Windows).
+    #[cfg(not(target_os = "windows"))]
+    pub fn is_os_minimized(&self) -> bool {
+        false
+    }
+
+    /// Whether the window's client area is completely covered by other
+    /// visible windows, or hidden by DWM (cloaked).
+    ///
+    /// A fully occluded swapchain stops handing out images: Vulkan-DXGI's
+    /// `acquire` then blocks for a full second and returns `Timeout` every
+    /// frame, visibly dropping frames. Skipping presentation while covered
+    /// avoids that stall. The window's own visibility is not checked: an
+    /// embedded game starts hidden and must keep presenting until its host
+    /// shows it.
+    #[cfg(target_os = "windows")]
+    pub fn is_os_occluded(&self) -> bool {
+        let RawWindowHandle::Win32(win) = self.window_handle else {
+            return false;
+        };
+
+        #[repr(C)]
+        #[derive(Clone, Copy)]
+        struct Rect {
+            left: i32,
+            top: i32,
+            right: i32,
+            bottom: i32,
+        }
+        #[repr(C)]
+        struct Point {
+            x: i32,
+            y: i32,
+        }
+
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn GetAncestor(hwnd: *mut core::ffi::c_void, flags: u32) -> *mut core::ffi::c_void;
+            fn IsIconic(hwnd: *mut core::ffi::c_void) -> i32;
+            fn IsWindowVisible(hwnd: *mut core::ffi::c_void) -> i32;
+            fn GetClientRect(hwnd: *mut core::ffi::c_void, rect: *mut Rect) -> i32;
+            fn GetWindowRect(hwnd: *mut core::ffi::c_void, rect: *mut Rect) -> i32;
+            fn ClientToScreen(hwnd: *mut core::ffi::c_void, point: *mut Point) -> i32;
+            fn GetTopWindow(hwnd: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+            fn GetWindow(hwnd: *mut core::ffi::c_void, cmd: u32) -> *mut core::ffi::c_void;
+        }
+        #[link(name = "dwmapi")]
+        unsafe extern "system" {
+            fn DwmGetWindowAttribute(
+                hwnd: *mut core::ffi::c_void,
+                attribute: u32,
+                value: *mut core::ffi::c_void,
+                value_size: u32,
+            ) -> i32;
+        }
+        const GA_ROOT: u32 = 2;
+        const GW_HWNDNEXT: u32 = 2;
+        const DWMWA_CLOAKED: u32 = 14;
+
+        fn is_cloaked(hwnd: *mut core::ffi::c_void) -> bool {
+            let mut cloaked: u32 = 0;
+            // SAFETY: `cloaked` is a valid u32 for the documented attribute.
+            unsafe {
+                DwmGetWindowAttribute(
+                    hwnd,
+                    DWMWA_CLOAKED,
+                    &mut cloaked as *mut u32 as *mut core::ffi::c_void,
+                    core::mem::size_of::<u32>() as u32,
+                ) == 0
+                    && cloaked != 0
+            }
+        }
+
+        /// Removes `cut` from every rectangle in `rects`, splitting them as
+        /// needed. A rectangle disappears when fully covered.
+        fn subtract_rect(rects: &mut alloc::vec::Vec<Rect>, cut: Rect) {
+            let mut out = alloc::vec::Vec::with_capacity(rects.len() + 2);
+            for r in rects.drain(..) {
+                if cut.right <= r.left
+                    || cut.left >= r.right
+                    || cut.bottom <= r.top
+                    || cut.top >= r.bottom
+                {
+                    out.push(r);
+                    continue;
+                }
+                if cut.top > r.top {
+                    out.push(Rect { bottom: cut.top, ..r });
+                }
+                if cut.bottom < r.bottom {
+                    out.push(Rect { top: cut.bottom, ..r });
+                }
+                let mid_top = r.top.max(cut.top);
+                let mid_bottom = r.bottom.min(cut.bottom);
+                if mid_bottom > mid_top {
+                    if cut.left > r.left {
+                        out.push(Rect {
+                            right: cut.left,
+                            top: mid_top,
+                            bottom: mid_bottom,
+                            ..r
+                        });
+                    }
+                    if cut.right < r.right {
+                        out.push(Rect {
+                            left: cut.right,
+                            top: mid_top,
+                            bottom: mid_bottom,
+                            ..r
+                        });
+                    }
+                }
+            }
+            *rects = out;
+        }
+
+        // SAFETY: read-only window queries on this process's live window.
+        unsafe {
+            let hwnd = win.hwnd.get() as *mut core::ffi::c_void;
+            let root = GetAncestor(hwnd, GA_ROOT);
+            let root = if root.is_null() { hwnd } else { root };
+            if IsIconic(root) != 0 || is_cloaked(root) {
+                return true;
+            }
+
+            let mut client = Rect {
+                left: 0,
+                top: 0,
+                right: 0,
+                bottom: 0,
+            };
+            if GetClientRect(hwnd, &mut client) == 0 {
+                return false;
+            }
+            if client.right <= client.left || client.bottom <= client.top {
+                return true;
+            }
+            let mut top_left = Point {
+                x: client.left,
+                y: client.top,
+            };
+            let mut bottom_right = Point {
+                x: client.right,
+                y: client.bottom,
+            };
+            ClientToScreen(hwnd, &mut top_left);
+            ClientToScreen(hwnd, &mut bottom_right);
+            let target = Rect {
+                left: top_left.x,
+                top: top_left.y,
+                right: bottom_right.x,
+                bottom: bottom_right.y,
+            };
+
+            // Subtract every visible window above ours in Z-order until our
+            // top-level window is reached. If nothing of the client area
+            // remains, the whole swapchain is occluded.
+            let mut remaining = alloc::vec![target];
+            let mut above = GetTopWindow(core::ptr::null_mut());
+            while !above.is_null() {
+                if above == root {
+                    break;
+                }
+                if IsWindowVisible(above) != 0 && !is_cloaked(above) {
+                    let mut r = Rect {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    };
+                    if GetWindowRect(above, &mut r) != 0
+                        && r.right > r.left
+                        && r.bottom > r.top
+                    {
+                        subtract_rect(&mut remaining, r);
+                        if remaining.is_empty() {
+                            return true;
+                        }
+                    }
+                }
+                above = GetWindow(above, GW_HWNDNEXT);
+            }
+            false
+        }
+    }
+
+    /// Whether the window is occluded (always `false` outside Windows).
+    #[cfg(not(target_os = "windows"))]
+    pub fn is_os_occluded(&self) -> bool {
+        false
+    }
 }
 
 // SAFETY: [`RawHandleWrapper`] is just a normal "raw pointer", which doesn't impl Send/Sync. However the pointer is only
