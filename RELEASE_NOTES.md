@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 15:10
+- fix(render): normal maps show on virtual geometry models again
+- fix(ui): game UI no longer logs a camera render graph warning
+
 ## 2026-12-27 14:39
 - fix(editor): dragging in the colour picker no longer flickers
 
