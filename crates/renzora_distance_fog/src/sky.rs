@@ -28,7 +28,7 @@ use bevy::render::{
     },
     render_resource::{
         binding_types::uniform_buffer, encase::UniformBuffer, BindGroup, BindGroupEntries,
-        BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState, BufferInitDescriptor,
+        BindGroupLayoutDescriptor, BindGroupLayoutEntries, BlendState, Buffer, BufferInitDescriptor,
         BufferUsages, ColorTargetState, ColorWrites, CompareFunction, DepthStencilState,
         FragmentState, MultisampleState, PipelineCache, PrimitiveState, RenderPipelineDescriptor,
         ShaderStages, ShaderType, SpecializedRenderPipeline, SpecializedRenderPipelines,
@@ -44,7 +44,9 @@ use bevy::render::{
 /// of land leaves the sky above it blue.
 pub(crate) const LAYER_DEPTH: f32 = 300.0;
 
-/// What one camera's sky fog looks like, on the camera while its fog is on.
+/// What one camera's fog looks like where Bevy does not draw it, on the camera
+/// while its fog is on: over the sky, and over the surfaces a ray tracer lit
+/// (see [`crate::surfaces`]).
 ///
 /// Unlike `DistanceFog` this is in no shared layout, so it can come and go.
 #[derive(Component, Clone, Copy, Debug, PartialEq, ExtractComponent)]
@@ -61,17 +63,21 @@ pub struct SkyFog {
     pub extinction: Vec3,
     /// Gain of the fog's colour, per metre.
     pub inscattering: Vec3,
+    /// The section's mode, then where Linear fog starts and ends, in metres.
+    /// For surfaces only: the sky has no distance to measure.
+    pub falloff: Vec3,
 }
 
-/// As `sky.wesl` declares it.
+/// As `surfaces.wesl` declares it; `sky.wesl` declares all but the last.
 #[derive(ShaderType)]
-struct SkyFogUniform {
+pub(crate) struct SkyFogUniform {
     ray_from_clip: Mat4,
     color: Vec4,
     glow: Vec4,
     toward_sun: Vec4,
     extinction: Vec4,
     inscattering: Vec4,
+    falloff: Vec4,
 }
 
 pub(crate) fn build(app: &mut App) {
@@ -203,8 +209,12 @@ fn queue_sky_fog(
     }
 }
 
+/// One view's fog on the GPU.
 #[derive(Component)]
-struct SkyFogBindGroup(BindGroup);
+pub(crate) struct SkyFogView {
+    pub uniform: Buffer,
+    bind_group: BindGroup,
+}
 
 fn prepare_sky_fog(
     mut commands: Commands,
@@ -223,6 +233,7 @@ fn prepare_sky_fog(
             toward_sun: fog.toward_sun.extend(0.0),
             extinction: fog.extinction.extend(LAYER_DEPTH),
             inscattering: fog.inscattering.extend(0.0),
+            falloff: fog.falloff.extend(0.0),
         });
         if written.is_err() {
             continue;
@@ -237,7 +248,7 @@ fn prepare_sky_fog(
             &pipeline_cache.get_bind_group_layout(&pipeline.layout),
             &BindGroupEntries::single(buffer.as_entire_binding()),
         );
-        commands.entity(entity).insert(SkyFogBindGroup(bind_group));
+        commands.entity(entity).insert(SkyFogView { uniform: buffer, bind_group });
     }
 }
 
@@ -245,21 +256,21 @@ struct DrawSkyFogCommand;
 
 impl<P: PhaseItem> RenderCommand<P> for DrawSkyFogCommand {
     type Param = ();
-    type ViewQuery = Option<Read<SkyFogBindGroup>>;
+    type ViewQuery = Option<Read<SkyFogView>>;
     type ItemQuery = ();
 
     #[inline]
     fn render<'w>(
         _item: &P,
-        bind_group: ROQueryItem<'w, '_, Self::ViewQuery>,
+        view: ROQueryItem<'w, '_, Self::ViewQuery>,
         _entity: Option<ROQueryItem<'w, '_, Self::ItemQuery>>,
         _param: SystemParamItem<'w, '_, Self::Param>,
         pass: &mut TrackedRenderPass<'w>,
     ) -> RenderCommandResult {
-        let Some(bind_group) = bind_group else {
+        let Some(view) = view else {
             return RenderCommandResult::Skip;
         };
-        pass.set_bind_group(0, &bind_group.0, &[]);
+        pass.set_bind_group(0, &view.bind_group, &[]);
         pass.draw(0..3, 0..1);
         RenderCommandResult::Success
     }

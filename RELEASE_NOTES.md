@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 19:46
+- fix(fog): distance fog covers the scene with Solari on, not only the sky
+
 ## 2026-12-27 19:30
 - fix(editor): a World Environment in a scene without a camera is no longer far too bright
 

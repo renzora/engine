@@ -8,9 +8,11 @@
 //! no-op falloff, never a removal.
 //!
 //! Bevy applies that fog to meshes only. [`sky`] draws the same fog over the
-//! sky.
+//! sky, and [`surfaces`] over the meshes Solari lights, which skip the pass
+//! Bevy would have fogged them in.
 
 mod sky;
+mod surfaces;
 
 use bevy::camera::{visibility::RenderLayers, Exposure};
 use bevy::pbr::{DistanceFog, FogFalloff};
@@ -184,6 +186,12 @@ fn fog_from(section: &FogSection, sun: Option<SunLight>, exposure: f32) -> (Dist
         toward_sun: sun.map_or(Vec3::Y, |s| s.toward),
         extinction,
         inscattering,
+        // An unknown mode is Linear, as in the match above.
+        falloff: Vec3::new(
+            if section.mode <= 3 { section.mode as f32 } else { 0.0 },
+            section.start,
+            section.end,
+        ),
     };
     (fog, sky)
 }
@@ -407,6 +415,7 @@ impl Plugin for DistanceFogPlugin {
         info!("[runtime] DistanceFogPlugin");
         app.register_type::<DistanceFogSettings>();
         sky::build(app);
+        surfaces::build(app);
         // Work comes only from the routing changing, an environment changing
         // or being removed, or what lights the fog changing: a sun moved,
         // dimmed or deleted, or a camera's exposure. The removal gates run
@@ -427,6 +436,7 @@ impl Plugin for DistanceFogPlugin {
 
     fn finish(&self, app: &mut App) {
         sky::finish(app);
+        surfaces::finish(app);
     }
 }
 

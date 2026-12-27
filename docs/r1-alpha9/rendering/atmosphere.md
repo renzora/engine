@@ -349,6 +349,12 @@ while its fog is on), as a layer lying on the ground: solid at the horizon,
 where the land has faded too, and thinnest overhead. Reflections and the
 environment map show the sky without it.
 
+Bevy fogs deferred surfaces in its deferred lighting pass, which a Solari
+camera skips (`SkipDeferredLighting`). The `surface_fog` pass
+(`renzora_distance_fog::surfaces`) draws the same fog over them from the
+prepass depth, right after the opaque pass. Its glow toward the sun is not
+shadowed, because Solari renders no shadow maps.
+
 Bevy's `DistanceFog` occupies a binding in PBR's shared mesh-view bind group,
 so adding or removing it at runtime changes that layout and crashes wgpu.
 `renzora_engine::camera` therefore attaches a `DistanceFog` to cameras at
