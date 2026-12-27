@@ -84,7 +84,7 @@ What should not get `BLOCK`:
 | Numbers | `slider`, `drag_value`, `spin_slider`, `number_stepper`, `knob`, `fader`, `fader_horizontal`, `range`, `xy_pad` |
 | Selection | `dropdown`, `dropdown_compact`, `dropdown_with_icons`, `multi_select`, `tags_input`, `search_list` |
 | Text | `text_input`, `password_input`, `textarea`, `floating_label`, `input_group` |
-| Colour and curves | `color_picker`, the `gradient` and `curve` editors |
+| Colour and curves | `color_editor` and `color_editor_rgba` (the full picker, inline), `inspector::color_field` and `color_field_rgba` (a swatch that opens it), `hsv_picker`, `color_picker` (plain R/G/B sliders), the `gradient` and `curve` editors |
 | Data | `gauge`, `line_chart`, `bar_chart`, `sparkline`, `line_chart_live`, `waveform`, `vu_meter`, `table`, `tree_node`, `timeline_view` |
 | Containers | `card`, `section`, `accordion_section`, `collapsible`, `tabs`, `divider`, `scroll_view`, `scroll_area` |
 | Pickers | `folder_picker`, `folder_new_button`, `font_picker`, `asset_slot` |

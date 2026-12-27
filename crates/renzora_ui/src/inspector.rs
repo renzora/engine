@@ -26,9 +26,10 @@ use crate::UiCursor;
 
 use crate::reactive::Rx;
 use crate::font::{ui_font, EmberFonts};
-use crate::reactive::tracked::{bind_2way, bind_with};
+use crate::reactive::tracked::bind_with;
 use crate::theme::*;
-use crate::widgets::{bind_hsv_picker, hsv_picker, slider, Popup};
+use crate::widgets::colorpicker::editor::{ColorPanel, ColorTarget};
+use crate::widgets::Popup;
 use crate::UiInteraction;
 
 /// Maximum width of the inspector label column. The column is proportional
@@ -337,8 +338,8 @@ pub fn inspector_body(
 /// quantity", at any size and in any theme.
 const SWATCH_RADIUS: f32 = 8.0;
 
-/// A compact color field: a live swatch that opens a proper HSV picker popup
-/// (sat/val square + hue strip), two-way bound to an RGB `[f32; 3]` (0..1) via
+/// A compact color field: a live swatch that opens the full colour editor (HSV
+/// square, hex box, R/G/B fields, eyedropper, recent colours), two-way bound to an RGB `[f32; 3]` (0..1) via
 /// `get`/`set`. Returns a relative wrapper (swatch + popup) to drop into a row.
 /// The popup uses the generic [`Popup`] (click-outside dismiss + auto flip-up).
 pub fn color_field(
@@ -346,7 +347,7 @@ pub fn color_field(
     get: impl Fn(&Rx) -> [f32; 3] + Clone + Send + Sync + 'static,
     set: impl Fn(&mut World, [f32; 3]) + Send + Sync + 'static,
 ) -> Entity {
-    color_field_anchored(commands, get, set, false)
+    color_popup(commands, ColorTarget::rgb(get, set), false)
 }
 
 /// [`color_field`] with a compact square swatch whose picker opens to the
@@ -361,21 +362,24 @@ pub fn color_swatch_field_right(
     get: impl Fn(&Rx) -> [f32; 3] + Clone + Send + Sync + 'static,
     set: impl Fn(&mut World, [f32; 3]) + Send + Sync + 'static,
 ) -> Entity {
-    color_field_anchored(commands, get, set, true)
+    color_popup(commands, ColorTarget::rgb(get, set), true)
 }
 
-/// Shared body of [`color_field`] / [`color_swatch_field_right`]. `compact`
-/// squares the swatch and right-aligns the popup.
-fn color_field_anchored(
+/// RGBA color field: [`color_field`] plus an alpha track. Get/set use straight
+/// (unmultiplied) `[r,g,b,a]`.
+pub fn color_field_rgba(
     commands: &mut Commands,
-    get: impl Fn(&Rx) -> [f32; 3] + Clone + Send + Sync + 'static,
-    set: impl Fn(&mut World, [f32; 3]) + Send + Sync + 'static,
-    compact: bool,
+    get: impl Fn(&Rx) -> [f32; 4] + Clone + Send + Sync + 'static,
+    set: impl Fn(&mut World, [f32; 4]) + Clone + Send + Sync + 'static,
 ) -> Entity {
-    // Seed HSV; bind_hsv_picker re-syncs from the real value next frame.
-    let picker = hsv_picker(commands, 0.0, 0.0, 0.5);
-    bind_hsv_picker(commands, picker, get.clone(), set);
+    color_popup(commands, ColorTarget::rgba(get, set), false)
+}
 
+/// Shared body of the colour fields: the swatch and an empty popup, which
+/// `color_popup_changed` fills with the editor the first time it opens.
+/// `compact` squares the swatch and right-aligns the popup.
+fn color_popup(commands: &mut Commands, target: ColorTarget, compact: bool) -> Entity {
+    let shown = target.clone();
     let panel = commands
         .spawn((
             Node {
@@ -394,10 +398,10 @@ fn color_field_anchored(
             BorderColor::all(rgb(border())),
             GlobalZIndex(700),
             UiCursor::default(),
+            ColorPanel { target, editor: None },
             Name::new("color-panel"),
         ))
         .id();
-    commands.entity(panel).add_child(picker);
 
     let swatch = commands
         .spawn((
@@ -415,9 +419,9 @@ fn color_field_anchored(
             Name::new("color-swatch"),
         ))
         .id();
-    bind_with(commands, swatch, get, |w, e, col: &[f32; 3]| {
+    bind_with(commands, swatch, move |w| shown.read(w), |w, e, col: &[f32; 4]| {
         if let Some(mut bg) = w.get_mut::<BackgroundColor>(e) {
-            bg.0 = Color::srgb(col[0], col[1], col[2]);
+            bg.0 = Color::srgba(col[0], col[1], col[2], col[3]);
         }
     });
 
@@ -429,119 +433,6 @@ fn color_field_anchored(
                 ..default()
             },
             Name::new("color-wrap"),
-        ))
-        .id();
-    commands.entity(wrap).add_children(&[swatch, panel]);
-    wrap
-}
-
-/// RGBA color field — like [`color_field`] plus an alpha track: the HSV picker
-/// drives RGB (preserving alpha) and a slider drives alpha (preserving RGB), so
-/// all four channels are editable. Get/set use straight (unmultiplied) `[r,g,b,a]`.
-pub fn color_field_rgba(
-    commands: &mut Commands,
-    get: impl Fn(&Rx) -> [f32; 4] + Clone + Send + Sync + 'static,
-    set: impl Fn(&mut World, [f32; 4]) + Clone + Send + Sync + 'static,
-) -> Entity {
-    let picker = hsv_picker(commands, 0.0, 0.0, 0.5);
-    // HSV picker drives RGB, preserving the current alpha.
-    {
-        let (g_rgb, g_a, s) = (get.clone(), get.clone(), set.clone());
-        bind_hsv_picker(
-            commands,
-            picker,
-            move |w| {
-                let c = g_rgb(w);
-                [c[0], c[1], c[2]]
-            },
-            move |w, rgb: [f32; 3]| {
-                let a = g_a(&Rx::new(&*w))[3];
-                s(w, [rgb[0], rgb[1], rgb[2], a]);
-            },
-        );
-    }
-
-    // Alpha slider, preserving RGB.
-    let alpha = slider(commands, 1.0);
-    commands.entity(alpha).insert(Node {
-        width: Val::Percent(100.0),
-        height: Val::Px(16.0),
-        position_type: PositionType::Relative,
-        align_items: AlignItems::Center,
-        margin: UiRect::top(Val::Px(6.0)),
-        ..default()
-    });
-    {
-        let (g_a, g_rgb, s) = (get.clone(), get.clone(), set.clone());
-        bind_2way(
-            commands,
-            alpha,
-            move |w| g_a(w)[3],
-            move |w, a: &f32| {
-                // A setter holds `&mut World`; the getter now takes `&Rx`, so
-                // wrap. The dep set is discarded — a setter is not a reaction.
-                let c = g_rgb(&Rx::new(&*w));
-                s(w, [c[0], c[1], c[2], *a]);
-            },
-        );
-    }
-
-    let panel = commands
-        .spawn((
-            Node {
-                position_type: PositionType::Absolute,
-                top: Val::Percent(100.0),
-                left: Val::Px(0.0),
-                margin: UiRect::top(Val::Px(2.0)),
-                padding: UiRect::all(Val::Px(6.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(4.0)),
-                flex_direction: FlexDirection::Column,
-                display: Display::None,
-                ..default()
-            },
-            BackgroundColor(rgb(popup_bg())),
-            BorderColor::all(rgb(border())),
-            GlobalZIndex(700),
-            UiCursor::default(),
-            Name::new("color-panel-rgba"),
-        ))
-        .id();
-    commands.entity(panel).add_children(&[picker, alpha]);
-
-    let swatch = commands
-        .spawn((
-            Node {
-                width: Val::Px(44.0),
-                height: Val::Px(16.0),
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(SWATCH_RADIUS)),
-                ..default()
-            },
-            BackgroundColor(rgb(placeholder())),
-            BorderColor::all(rgb(border())),
-            UiInteraction::default(),
-            Popup::new(panel),
-            Name::new("color-swatch-rgba"),
-        ))
-        .id();
-    {
-        let g = get.clone();
-        bind_with(commands, swatch, g, |w, e, col: &[f32; 4]| {
-            if let Some(mut bg) = w.get_mut::<BackgroundColor>(e) {
-                bg.0 = Color::srgba(col[0], col[1], col[2], col[3]);
-            }
-        });
-    }
-
-    let wrap = commands
-        .spawn((
-            Node {
-                position_type: PositionType::Relative,
-                align_items: AlignItems::Center,
-                ..default()
-            },
-            Name::new("color-wrap-rgba"),
         ))
         .id();
     commands.entity(wrap).add_children(&[swatch, panel]);

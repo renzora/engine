@@ -38,7 +38,7 @@ mod color_picker;
 // off, so the code that names them keeps building; only their plugin is left
 // out. Unused then, by design.
 #[cfg_attr(not(feature = "color_picker"), allow(dead_code))]
-mod colorpicker;
+pub(crate) mod colorpicker;
 mod drag_value;
 mod fader;
 #[cfg_attr(not(feature = "gauge"), allow(dead_code))]

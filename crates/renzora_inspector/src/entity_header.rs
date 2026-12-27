@@ -860,10 +860,9 @@ fn colour_row(
 
     // Custom: the full picker, inline under the row rather than in a popup of
     // its own, so a press on it is still inside this popover and keeps it open.
-    let picker = renzora_ui::widgets::hsv_picker(commands, 0.0, 0.0, 0.5);
-    renzora_ui::widgets::bind_hsv_picker(
+    let picker = renzora_ui::widgets::color_editor(
         commands,
-        picker,
+        fonts,
         move |w| match w.get::<EntityLabelColor>(entity) {
             Some(lc) => [lc.0[0] as f32 / 255.0, lc.0[1] as f32 / 255.0, lc.0[2] as f32 / 255.0],
             None => [220.0 / 255.0, 222.0 / 255.0, 228.0 / 255.0],

@@ -63,7 +63,7 @@ Removing a component, adding one, and switching one off can all be undone.
 |---|---|
 | Number | Drag left and right on it to scrub the value, or click and type. Many numbers also have a slider bar along the bottom. |
 | Several numbers (position, rotation, scale) | One box per axis |
-| Colour | Click the swatch to open a colour picker |
+| Colour | Click the swatch to open the [colour picker](#the-colour-picker) |
 | On/off | Click the switch |
 | Choice | Pick from the dropdown |
 | Asset slot | Drag a file from the [Assets](/docs/r1-alpha9/editor/assets) panel onto the box that says **Drag asset here** |
@@ -73,6 +73,20 @@ The circular arrow at the end of a row resets that one field to the value the co
 While the animation timeline has a clip open on the object, a small diamond appears beside each field that can be animated. Click it to set a keyframe at the playhead (see [Animating](/docs/r1-alpha9/animation/animating)).
 
 Every change is one undo step: `Ctrl+Z` puts it back.
+
+### The colour picker
+
+| Part | What it does |
+|---|---|
+| Square and strip | Drag in the square for saturation and brightness, and on the strip for hue |
+| Upper swatch | The colour now |
+| Lower swatch | The colour when you opened the picker. Click it to go back. |
+| Eyedropper | Click it, then click anywhere in the editor window to take the colour there. `Esc` or a right click cancels. |
+| Copy | Copies the colour as hex |
+| Slider | Opacity, on colours that have it |
+| Hex box | Type or paste a colour: `#RRGGBB`, `#RRGGBBAA`, or the short `#RGB` and `#RGBA`. The `#` is optional. `Enter` finishes, `Esc` puts the old colour back. |
+| R, G, B | Each channel from 0 to 255 |
+| Bottom row | The last colours you used, up to eight, until you close the editor. Click one to use it. |
 
 ## Adding a component
 

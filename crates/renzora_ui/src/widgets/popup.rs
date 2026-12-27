@@ -884,10 +884,16 @@ pub(crate) fn popup_dismiss(
     mouse: Res<ButtonInput<MouseButton>>,
     cursor: Query<&UiCursor>,
     submenus: Query<Entity, With<super::submenu::SubPanel>>,
+    eyedroppers: Query<(), With<super::colorpicker::editor::EyedropperOverlay>>,
     mut triggers: Query<(&UiInteraction, &mut Popup)>,
     mut nodes: Query<&mut Node>,
 ) {
     if !mouse.just_pressed(MouseButton::Left) {
+        return;
+    }
+    // The colour editor's eyedropper is picking for the popup it was started
+    // from, so its click lands outside by design and must not close it.
+    if !eyedroppers.is_empty() {
         return;
     }
     // A submenu row inside a popup opens a parentless panel outside the popup's

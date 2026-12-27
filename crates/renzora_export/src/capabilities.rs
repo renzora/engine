@@ -1196,7 +1196,10 @@ fn detection_types(id: &str) -> &'static [&'static str] {
             "vector=\"bar", "line_chart(", "line_chart_live(", "bar_chart(", "sparkline(",
         ],
         "ui_waveform" => &["<waveform", "vector=\"wave", "waveform(", "audio_player("],
-        "ui_color_picker" => &["<hsv_picker", "hsv_picker(", "bind_hsv_picker("],
+        "ui_color_picker" => &[
+            "<hsv_picker", "hsv_picker(", "bind_hsv_picker(", "color_editor(", "color_editor_rgba(",
+            "color_field(", "color_field_rgba(", "color_swatch_field_right(",
+        ],
         "ui_curve_editor" => &["<curve", "curve_editor("],
         "ui_gradient_editor" => &["gradient_editor("],
         "ui_code_editor" => &["<code_editor", "code_editor(", "bind_code("],

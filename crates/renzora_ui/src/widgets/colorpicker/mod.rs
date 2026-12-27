@@ -16,6 +16,9 @@ use crate::reactive::Rx;
 use crate::theme::*;
 use crate::UiInteraction;
 
+pub(crate) mod editor;
+pub use editor::{color_editor, color_editor_rgba};
+
 pub(crate) struct ColorPickerPlugin;
 
 impl Plugin for ColorPickerPlugin {
@@ -26,6 +29,16 @@ impl Plugin for ColorPickerPlugin {
         app.add_systems(
             Update,
             (picker_attach, picker_sync, hsv_drag).run_if(any_with_component::<PickerData>),
+        );
+        app.init_resource::<editor::RecentColors>();
+        app.add_systems(
+            Update,
+            (
+                editor::color_popup_changed.run_if(any_with_component::<editor::ColorPanel>),
+                (editor::hex_edit, editor::channel_edit, editor::color_actions)
+                    .run_if(any_with_component::<editor::ColorEditor>),
+                editor::eyedropper.run_if(any_with_component::<editor::EyedropperOverlay>),
+            ),
         );
     }
 }
@@ -71,6 +84,12 @@ pub(crate) struct HsvPicker {
 
 /// An HSV color picker (sat/val square + hue strip + preview). `hue/s/v` in 0..1.
 pub fn hsv_picker(commands: &mut Commands, hue: f32, s: f32, v: f32) -> Entity {
+    hsv_picker_parts(commands, hue, s, v).0
+}
+
+/// [`hsv_picker`], also returning the column the preview swatch sits in, which
+/// has room under the swatch for a caller's own buttons.
+fn hsv_picker_parts(commands: &mut Commands, hue: f32, s: f32, v: f32) -> (Entity, Entity) {
     let root = commands
         .spawn((
             Node {
@@ -166,7 +185,19 @@ pub fn hsv_picker(commands: &mut Commands, hue: f32, s: f32, v: f32) -> Entity {
             Name::new("color-preview"),
         ))
         .id();
-    commands.entity(root).add_children(&[sv, hue_node, preview]);
+    let side = commands
+        .spawn((
+            Node {
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(5.0),
+                ..default()
+            },
+            Name::new("hsv-picker-side"),
+        ))
+        .id();
+    commands.entity(side).add_child(preview);
+    commands.entity(root).add_children(&[sv, hue_node, side]);
     commands.entity(root).insert(HsvPicker {
         hue,
         s,
@@ -176,7 +207,7 @@ pub fn hsv_picker(commands: &mut Commands, hue: f32, s: f32, v: f32) -> Entity {
         hue_handle,
         preview,
     });
-    root
+    (root, side)
 }
 
 fn picker_attach(
