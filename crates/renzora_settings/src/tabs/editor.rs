@@ -142,13 +142,42 @@ pub(crate) fn tab_editor(
     settings_row(commands, fonts, body, 1, &tr("settings.row.splash_effects"), dd);
     note_row(commands, fonts, body, &tr("settings.hint.splash_effects"));
 
+    const SPLASH_SEASONS: [(renzora_project_api::SplashSeason, &str); 7] = [
+        (renzora_project_api::SplashSeason::Auto, "settings.option.splash_season_auto"),
+        (renzora_project_api::SplashSeason::Off, "settings.option.splash_season_off"),
+        (renzora_project_api::SplashSeason::NewYear, "settings.option.splash_season_new_year"),
+        (renzora_project_api::SplashSeason::Valentines, "settings.option.splash_season_valentines"),
+        (renzora_project_api::SplashSeason::Easter, "settings.option.splash_season_easter"),
+        (renzora_project_api::SplashSeason::Halloween, "settings.option.splash_season_halloween"),
+        (renzora_project_api::SplashSeason::Christmas, "settings.option.splash_season_christmas"),
+    ];
+    let label_strs = SPLASH_SEASONS.map(|(_, key)| tr(key));
+    let labels: Vec<&str> = label_strs.iter().map(|s| s.as_str()).collect();
+    let dd = ctl_dropdown(
+        commands,
+        fonts,
+        &labels,
+        0, // reseeded from state by bind_2way on the first frame
+        |w| {
+            let s = w.resource::<EditorSettings>().splash_season;
+            SPLASH_SEASONS.iter().position(|(x, _)| *x == s).unwrap_or(0)
+        },
+        |w, &i| {
+            if let Some((s, _)) = SPLASH_SEASONS.get(i).copied() {
+                w.resource_mut::<EditorSettings>().splash_season = s;
+            }
+        },
+    );
+    settings_row(commands, fonts, body, 2, &tr("settings.row.splash_season"), dd);
+    note_row(commands, fonts, body, &tr("settings.hint.splash_season"));
+
     let t = ctl_toggle(
         commands,
         true,
         |w| w.resource::<EditorSettings>().throttle_when_unfocused,
         |w, &v| w.resource_mut::<EditorSettings>().throttle_when_unfocused = v,
     );
-    settings_row(commands, fonts, body, 2, &tr("settings.row.throttle_unfocused"), t);
+    settings_row(commands, fonts, body, 3, &tr("settings.row.throttle_unfocused"), t);
     note_row(commands, fonts, body, &tr("settings.hint.throttle_unfocused"));
 
     // Import — the former Assets tab, a single toggle. Folded in here so it

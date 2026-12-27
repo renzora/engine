@@ -8631,6 +8631,7 @@ dependencies = [
  "crossbeam-channel",
  "dirs",
  "image",
+ "js-sys",
  "renzora_lang_api",
  "renzora_net_api",
  "renzora_platform_api",

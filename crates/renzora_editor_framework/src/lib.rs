@@ -306,8 +306,10 @@ impl Plugin for RenzoraEditorPlugin {
         // Seeded from disk here, not left to the first `sync_splash_effects`:
         // the launcher builds its cinematic on its first frame.
         let splash_effects = renzora_project_api::SplashEffectsSetting(settings.splash_effects);
+        let splash_season = renzora_project_api::SplashSeasonSetting(settings.splash_season);
         app.insert_resource(settings)
             .insert_resource(splash_effects)
+            .insert_resource(splash_season)
             .init_resource::<renzora_project_api::DevMode>()
             .init_resource::<ActiveTool>()
             .init_resource::<GizmoMode>()
@@ -357,8 +359,9 @@ impl Plugin for RenzoraEditorPlugin {
                     ),
                     sync_splash_effects.run_if(
                         |settings: Res<EditorSettings>,
-                         mirrored: Res<renzora_project_api::SplashEffectsSetting>| {
-                            mirrored.0 != settings.splash_effects
+                         effects: Res<renzora_project_api::SplashEffectsSetting>,
+                         season: Res<renzora_project_api::SplashSeasonSetting>| {
+                            effects.0 != settings.splash_effects || season.0 != settings.splash_season
                         },
                     ),
                     sync_thumbnail_rendering.run_if(
@@ -570,15 +573,20 @@ fn sync_dev_mode(mut settings: ResMut<EditorSettings>, mut dev: ResMut<renzora_p
     }
 }
 
-/// Mirror `EditorSettings.splash_effects` into the contract resource the splash
-/// crate reads, so the launcher honours a change made in Settings the next time
-/// it is shown (File > Open Project returns to it in the same process).
+/// Mirror `EditorSettings.splash_effects` and `splash_season` into the contract
+/// resources the splash crate reads, so the launcher honours a change made in
+/// Settings the next time it is shown (File > Open Project returns to it in the
+/// same process).
 fn sync_splash_effects(
     settings: Res<EditorSettings>,
-    mut mirrored: ResMut<renzora_project_api::SplashEffectsSetting>,
+    mut effects: ResMut<renzora_project_api::SplashEffectsSetting>,
+    mut season: ResMut<renzora_project_api::SplashSeasonSetting>,
 ) {
-    if mirrored.0 != settings.splash_effects {
-        mirrored.0 = settings.splash_effects;
+    if effects.0 != settings.splash_effects {
+        effects.0 = settings.splash_effects;
+    }
+    if season.0 != settings.splash_season {
+        season.0 = settings.splash_season;
     }
 }
 

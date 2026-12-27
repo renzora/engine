@@ -87,6 +87,20 @@ Everything on this screen is the loader's real progress. The fill and the percen
 
 The ribbons of light behind the launcher and the loading screen drift slowly. To hold them still, set **Settings > Renderer > Launcher Effects** to **Reduced**.
 
+### Seasonal themes
+
+At some times of year the launcher and the loading screen dress up. The sky and the ribbons change colour, and something drifts across them:
+
+| Season | When | What you see |
+|---|---|---|
+| New Year | 31 December to 2 January | Fireworks over a gold and midnight blue sky |
+| Valentine's Day | 8 to 14 February | Rising hearts over rose and plum |
+| Easter | Palm Sunday to Easter Monday | Painted eggs and falling petals in pastel colours |
+| Halloween | 15 to 31 October | Jack-o'-lanterns, and bats circling the moon |
+| Christmas | 1 to 30 December | Falling snow under red, gold and green ribbons |
+
+To turn this off, or to see a season at any time of year, use **Settings > Renderer > Seasonal Theme**. The choice shows the next time the launcher or a loading screen opens. On the desktop the date is taken in UTC, so a season can start or end a few hours off your own midnight.
+
 ## What's next
 
 Click **New Project**, then follow [Your First Scene](/docs/r1-alpha9/getting-started/first-scene).

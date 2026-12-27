@@ -66,7 +66,9 @@ const FROST: BlurSetting = BlurSetting::DualKawase { mip_count: 4, offset: 1.5 }
 const UI_SHADER: Handle<Shader> = uuid_handle!("4b0e6d2a-8f51-4c39-a7e2-1d6f90b3c5a4");
 const MESH_SHADER: Handle<Shader> = uuid_handle!("9e27c41b-3d8a-4f06-b5c9-72a1e4d8f063");
 
-const BODY: &str = include_str!("waves.wesl");
+/// The picture, then the seasonal decorations it draws over itself: two files
+/// for reading, one module to the compiler.
+const BODY: &str = concat!(include_str!("waves.wesl"), "\n", include_str!("seasons.wesl"));
 const UI_IMPORT: &str = "import bevy_ui_render::ui_vertex_output::UiVertexOutput;";
 const MESH_IMPORT: &str = "import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;";
 
@@ -74,7 +76,7 @@ const MESH_IMPORT: &str = "import bevy_sprite_render::mesh2d::vertex_output::Ver
 /// material, 2 for a 2D mesh material.
 fn header(group: u32) -> String {
     format!(
-        "struct WaveUniforms {{\n    params: vec4<f32>,\n    hero: vec4<f32>,\n}};\n\
+        "struct WaveUniforms {{\n    params: vec4<f32>,\n    hero: vec4<f32>,\n    season: vec4<f32>,\n}};\n\
          @group({group}) @binding(0) var<uniform> u: WaveUniforms;\n\
          @group({group}) @binding(1) var picture: texture_2d<f32>;\n\
          @group({group}) @binding(2) var picture_sampler: sampler;\n"
@@ -103,6 +105,10 @@ pub(crate) struct WaveMaterial {
     params: Vec4,
     #[uniform(0)]
     hero: Vec4,
+    /// x = the season (see [`crate::season::shader_index`]). Set once, when
+    /// the material is made.
+    #[uniform(0)]
+    season: Vec4,
     #[texture(1)]
     #[sampler(2)]
     picture: Handle<Image>,
@@ -122,6 +128,8 @@ pub(crate) struct WaveMeshMaterial {
     params: Vec4,
     #[uniform(0)]
     hero: Vec4,
+    #[uniform(0)]
+    season: Vec4,
     #[texture(1)]
     #[sampler(2)]
     picture: Handle<Image>,
@@ -178,12 +186,19 @@ fn attach_waves(
     mut ui_materials: ResMut<Assets<WaveMaterial>>,
     mut mesh_materials: ResMut<Assets<WaveMeshMaterial>>,
     mut meshes: ResMut<Assets<Mesh>>,
+    setting: Option<Res<renzora_project_api::SplashSeasonSetting>>,
     views: Query<(Entity, Has<WaveOnCamera>), (With<WaveView>, Without<MaterialNode<WaveMaterial>>, Without<WaveMesh>)>,
 ) {
     for (e, on_camera) in &views {
+        let choice = setting.as_ref().map_or_else(Default::default, |s| s.0);
+        let season = Vec4::new(crate::season::shader_index(choice), 0.0, 0.0, 0.0);
         if on_camera {
-            let material =
-                mesh_materials.add(WaveMeshMaterial { params: Vec4::ZERO, hero: Vec4::ZERO, picture: Handle::default() });
+            let material = mesh_materials.add(WaveMeshMaterial {
+                params: Vec4::ZERO,
+                hero: Vec4::ZERO,
+                season,
+                picture: Handle::default(),
+            });
             let mesh = commands
                 .spawn((
                     Mesh2d(meshes.add(Rectangle::new(1.0, 1.0))),
@@ -198,7 +213,12 @@ fn attach_waves(
             // try_insert: the view can go the same frame it arrives.
             commands.entity(e).try_insert(WaveMesh(mesh));
         } else {
-            let handle = ui_materials.add(WaveMaterial { params: Vec4::ZERO, hero: Vec4::ZERO, picture: Handle::default() });
+            let handle = ui_materials.add(WaveMaterial {
+                params: Vec4::ZERO,
+                hero: Vec4::ZERO,
+                season,
+                picture: Handle::default(),
+            });
             commands.entity(e).try_insert(MaterialNode(handle));
         }
     }

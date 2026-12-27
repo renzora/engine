@@ -21,7 +21,9 @@
 // the camera draws (the launcher, whose cards blur what is behind them, and a
 // camera's blur only sees what the camera drew). The header declares:
 //
-//   struct WaveUniforms { params: vec4<f32>, hero: vec4<f32> }
+//   struct WaveUniforms { params: vec4<f32>, hero: vec4<f32>, season: vec4<f32> }
+//                                      season.x = the season, 0 for none: its
+//                                      colours and decoration are in seasons.wesl
 //   var<uniform> u: WaveUniforms;      hero.x = how far the picture has faded in,
 //                                      hero.y = the loading screen's fill (0..1),
 //                                      hero.z = 1 to draw the fill, 0 for lit everywhere
@@ -145,10 +147,13 @@ fn backdrop(uv: vec2<f32>) -> vec4<f32> {
     let aa = scale;
 
     // ── Sky ──
-    var col = hex(18.0, 8.0, 48.0);
-    col = over(col, hex(75.0, 31.0, 176.0), 0.85 * blob(uv, vec2<f32>(0.15, 0.0), vec2<f32>(0.7, 0.6)));
-    col = over(col, hex(11.0, 110.0, 158.0), 0.8 * blob(uv, vec2<f32>(1.0, 1.0), vec2<f32>(0.6, 0.7)));
-    col = over(col, hex(214.0, 40.0, 150.0), 0.32 * blob(uv, vec2<f32>(0.75, 0.35), vec2<f32>(0.5, 0.5)));
+    let season = i32(u.season.x + 0.5);
+    let colours = season_palette(season);
+    let width = res.x * scale;
+    var col = colours.sky;
+    col = over(col, colours.top, 0.85 * blob(uv, vec2<f32>(0.15, 0.0), vec2<f32>(0.7, 0.6)));
+    col = over(col, colours.foot, 0.8 * blob(uv, vec2<f32>(1.0, 1.0), vec2<f32>(0.6, 0.7)));
+    col = over(col, colours.side, 0.32 * blob(uv, vec2<f32>(0.75, 0.35), vec2<f32>(0.5, 0.5)));
 
     // ── The selected project's picture ──
     // Over the sky and under the ribbons, so the ribbons keep drifting across
@@ -175,6 +180,10 @@ fn backdrop(uv: vec2<f32>) -> vec4<f32> {
         col = mix(col, tinted, fade);
     }
 
+    if (season == SEASON_HALLOWEEN) {
+        col = moon(col, p, width, aa);
+    }
+
     // ── The loading screen's fill ──
     // The ribbons are its progress bar: lit left of the fill line, dim right
     // of it. `hero.z` turns it on (the launcher leaves it 0, so its ribbons
@@ -197,7 +206,7 @@ fn backdrop(uv: vec2<f32>) -> vec4<f32> {
         let wx = p.x - t * (PERIOD / 62.0);
         let bob = -13.0 * (1.0 - cos(TAU * t / 15.0));
         col = ribbon(col, p, wx, 548.0 + bob, 97.0, 26.0,
-            hex(255.0, 95.0, 203.0), hex(255.0, 184.0, 107.0), 0.85 * boost, 1.3, t, aa, lit);
+            colours.b0, colours.b1, 0.85 * boost, 1.3, t, aa, lit);
     }
 
     // ── Ribbon A: cyan and violet, drifting left ──
@@ -205,7 +214,7 @@ fn backdrop(uv: vec2<f32>) -> vec4<f32> {
         let wx = p.x + t * (PERIOD / 46.0);
         let bob = -13.0 * (1.0 - cos(TAU * t / 11.0));
         col = ribbon(col, p, wx, 488.0 + bob, -75.0, 30.0,
-            hex(94.0, 240.0, 255.0), hex(154.0, 124.0, 255.0), 1.0 * boost, 0.0, t, aa, lit);
+            colours.a0, colours.a1, 1.0 * boost, 0.0, t, aa, lit);
     }
 
     // ── The wisp: one thin white thread ──
@@ -253,6 +262,8 @@ fn backdrop(uv: vec2<f32>) -> vec4<f32> {
             col = over(col, dust, tw * (1.0 - smoothstep(r - aa, r + aa, d)));
         }
     }
+
+    col = season_decoration(col, season, p, width, t, aa);
 
     // The layout is in sRGB; the target expects linear.
     return vec4<f32>(pow(col, vec3<f32>(2.2)), 1.0);

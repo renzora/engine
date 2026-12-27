@@ -371,6 +371,8 @@ fn claim_keyboard(mut focus: ResMut<InputFocusState>) {
 | `renzora::SplashState` | state | `Splash` (launcher), `Loading`, `Editor` |
 | `renzora::SplashEffects` | enum | `Auto` (default), `Full`, `Reduced`: the launcher's and loading screen's decorative effects |
 | `renzora::SplashEffectsSetting` | resource | The chosen `SplashEffects`. `reduced(monitor)` resolves `Auto`: reduced on displays wider than 21:9 or larger than 4K, and always on the web |
+| `renzora::SplashSeason` | enum | `Auto` (default, by date), `Off`, `NewYear`, `Valentines`, `Easter`, `Halloween`, `Christmas`: the launcher's and loading screen's seasonal look |
+| `renzora::SplashSeasonSetting` | resource | The chosen `SplashSeason`, read when a launcher or loading screen opens |
 | `renzora::RequestOpenProject` | resource | Open a project through a file dialog |
 | `renzora::RequestOpenProjectPath` | resource | Open the project at this path now, no dialog and no unsaved-changes prompt |
 | `renzora::RequestSwitchProject` | resource | Switch to the project at this path the way File > Recent Projects does, unsaved-changes prompt included. **The one a plugin should use** |

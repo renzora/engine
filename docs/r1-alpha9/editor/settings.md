@@ -82,7 +82,7 @@ These are your own preferences, kept on your computer rather than in the project
 | Page | What it holds |
 |---|---|
 | General | **Developer** (Dev Mode, Console Log Limit), **Import** (Drop Import, Render Thumbnails), and **Scenes** (what to do when a scene is changed outside the editor) |
-| Renderer | **Graphics Backend** (needs a restart), **Launcher Effects** (Auto, Full or Reduced), and **Throttle When Unfocused** (slow the editor down while you are in another app) |
+| Renderer | **Graphics Backend** (needs a restart), **Launcher Effects** (Auto, Full or Reduced), **Seasonal Theme** (dress the launcher for the time of year, see [The Project Launcher](/docs/r1-alpha9/getting-started/project-launcher#seasonal-themes)), and **Throttle When Unfocused** (slow the editor down while you are in another app) |
 | Auto-Save | Turn auto-save on or off, and how often it saves (300 seconds by default) |
 | Plugins | Which plugins load, in two groups: **This Project**, whose switches are saved with the project, and **All Projects**, whose switches are yours. Each card can move its plugin to the other group, and **Trust** runs a project plugin you had not agreed to. When the project's scripts need a language plugin, such as Lua, that only you have, **Add to project** copies it in. Changes take effect after a restart. |
 | Viewport | **Grid** (Show Grid, Show Subgrid, Axis Gizmo, 2D grid colour, 2D cursor coordinates) and **Labels** (names over objects, where to show them, their size, colour and how far away they fade) |

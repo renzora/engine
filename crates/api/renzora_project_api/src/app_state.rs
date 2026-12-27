@@ -66,6 +66,29 @@ impl SplashEffectsSetting {
     }
 }
 
+/// The seasonal look of the launcher and loading screen. `Auto` picks it from
+/// today's date; naming a season shows it whatever the date is, and `Off`
+/// keeps the everyday look all year.
+#[derive(
+    serde::Serialize, serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum SplashSeason {
+    #[default]
+    Auto,
+    Off,
+    NewYear,
+    Valentines,
+    Easter,
+    Halloween,
+    Christmas,
+}
+
+/// The [`SplashSeason`] choice, mirrored from the editor's settings for the
+/// same reason as [`SplashEffectsSetting`].
+#[derive(Resource, Default, Clone, Copy)]
+pub struct SplashSeasonSetting(pub SplashSeason);
+
 /// Marker request: open a different project. Inserted by the editor's File
 /// menu; consumed by the splash plugin which shows the file dialog,
 /// validates, updates recent projects, and transitions state.

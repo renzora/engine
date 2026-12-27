@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 21:05
+- feat(splash): the launcher and loading screen dress up for New Year, Valentine's Day, Easter, Halloween and Christmas
+- feat(settings): Seasonal Theme turns the launcher's seasonal looks off, or shows one at any time of year
+
 ## 2026-12-27 20:26
 - feat(marketplace): the Publish panel can upload files up to 2 GB
 

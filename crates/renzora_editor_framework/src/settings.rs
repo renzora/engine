@@ -261,6 +261,8 @@ pub struct EditorSettings {
     /// Launcher cinematic and loading-screen haze: on, off, or decided by the
     /// display (see [`renzora_project_api::SplashEffects`]).
     pub splash_effects: renzora_project_api::SplashEffects,
+    /// The launcher's seasonal look: by date, off, or one season all year.
+    pub splash_season: renzora_project_api::SplashSeason,
     /// Hold the editor to about 60 frames a second while its window is not
     /// focused (Bevy's `WinitSettings::game()` unfocused mode). On by default to
     /// save power and heat while you work in another window; off runs the
@@ -410,6 +412,7 @@ impl Default for EditorSettings {
             drag_value_rail_sweep: true,
             renderer_backend: renzora_project_api::RendererBackend::default(),
             splash_effects: renzora_project_api::SplashEffects::default(),
+            splash_season: renzora_project_api::SplashSeason::default(),
             throttle_when_unfocused: true,
             render_thumbnails: true,
             // Off: the backdrop needs a viewport panel on screen to have

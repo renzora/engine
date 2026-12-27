@@ -9,6 +9,7 @@ pub mod project;
 mod project_plugins;
 mod loading_screen;
 pub mod releases;
+mod season;
 mod waves;
 #[cfg(target_arch = "wasm32")]
 pub mod web_storage;

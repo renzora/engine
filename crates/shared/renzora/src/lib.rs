@@ -142,5 +142,6 @@ pub use serde_json;
 // `renzora_project_api` now; re-exported at the root paths they always had.
 pub use renzora_project_api::{
     RecentProjects, RequestEditorRestart, RequestOpenProject, RequestOpenProjectPath,
-    RequestSwitchProject, SplashEffects, SplashEffectsSetting, SplashState,
+    RequestSwitchProject, SplashEffects, SplashEffectsSetting, SplashSeason, SplashSeasonSetting,
+    SplashState,
 };

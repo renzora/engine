@@ -58,7 +58,7 @@ use renzora::{
 // Launcher.
 use renzora::{
     RecentProjects, RequestEditorRestart, RequestOpenProject, RequestOpenProjectPath, RequestSwitchProject, SplashEffects,
-    SplashEffectsSetting, SplashState,
+    SplashEffectsSetting, SplashSeason, SplashSeasonSetting, SplashState,
 };
 
 // Files on disk.
