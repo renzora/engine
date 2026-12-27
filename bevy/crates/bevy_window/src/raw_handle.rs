@@ -212,7 +212,7 @@ impl RawHandleWrapper {
                     hwnd,
                     DWMWA_CLOAKED,
                     &mut cloaked as *mut u32 as *mut core::ffi::c_void,
-                    core::mem::size_of::<u32>() as u32,
+                    size_of::<u32>() as u32,
                 ) == 0
                     && cloaked != 0
             }
