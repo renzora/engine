@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 18:40
+- fix(clouds): clouds no longer turn into large blocks when the camera is far from the world origin
+
 ## 2026-12-27 16:35
 - fix(render): a project opened from the launcher no longer looks far too bright
 

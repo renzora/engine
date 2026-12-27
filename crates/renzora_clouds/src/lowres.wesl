@@ -14,8 +14,9 @@
 // prepass, texels hidden behind the scene are not marched at all.
 
 struct CloudView {
-    // Clip space to world space, without the TAA jitter.
-    world_from_clip: mat4x4<f32>,
+    // Clip space to world axes centred on the eye, without the TAA jitter. The
+    // eye's position is left out on purpose: see `ray_from_clip` in `render.rs`.
+    ray_from_clip: mat4x4<f32>,
     // xyz = the eye in world metres, w = the camera's exposure.
     eye: vec4<f32>,
     // xy = the viewport's size in physical pixels, z = the frame number for
@@ -80,10 +81,10 @@ fn lowres_main(@builtin(global_invocation_id) id: vec3<u32>) {
     let uv = pixel / cloud_view.viewport.xy;
     let ndc = vec2<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0);
 
-    // A point on the near plane (z = 1 under reverse-Z) and the eye give the
-    // view ray. The far plane is at infinity, where `w` is zero.
-    let near = cloud_view.world_from_clip * vec4<f32>(ndc, 1.0, 1.0);
-    let dir = normalize(near.xyz / near.w - cloud_view.eye.xyz);
+    // A point on the near plane (z = 1 under reverse-Z), measured from the eye,
+    // is the view ray. The far plane is at infinity, where `w` is zero.
+    let near = cloud_view.ray_from_clip * vec4<f32>(ndc, 1.0, 1.0);
+    let dir = normalize(near.xyz / near.w);
 
     // Dither the ray start so the step boundaries do not read as concentric
     // bands, and move the dither every frame so the temporal AA averages the

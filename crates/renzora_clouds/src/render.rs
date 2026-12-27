@@ -118,10 +118,23 @@ struct MarchShader(Handle<Shader>);
 /// The march's per-camera inputs, as `lowres.wesl` declares them.
 #[derive(ShaderType)]
 struct CloudViewUniform {
-    world_from_clip: Mat4,
+    ray_from_clip: Mat4,
     eye: Vec4,
     viewport: Vec4,
     depth: Vec4,
+}
+
+/// Clip space to world axes centred on the eye: the view transform with its
+/// translation dropped.
+///
+/// The march wants a direction per pixel, and used to get it by putting a point
+/// of the near plane in the world and subtracting the eye. The near plane is
+/// ten centimetres away, and a few kilometres from the origin a float only
+/// resolves a fraction of a millimetre, so whole blocks of pixels rounded to
+/// the same direction and the clouds came out as large squares, worse the
+/// further the camera flew. Leaving the position out leaves nothing to round.
+fn ray_from_clip(world_from_view: &GlobalTransform, clip_from_view: &Mat4) -> Mat4 {
+    Mat4::from_mat3(world_from_view.affine().matrix3.into()) * clip_from_view.inverse()
 }
 
 /// The composite's per-camera inputs, as `composite.wesl` declares them.
@@ -456,7 +469,7 @@ fn prepare_cloud_sky(
             .filter(|d| d.texture.texture.sample_count() == 1)
             .and_then(|d| d.depth_stencil_views().depth_only_view());
         let march_uniform = CloudViewUniform {
-            world_from_clip: view.world_from_view.to_matrix() * view.clip_from_view.inverse(),
+            ray_from_clip: ray_from_clip(&view.world_from_view, &view.clip_from_view),
             eye: view.world_from_view.translation().extend(camera.exposure),
             viewport: Vec4::new(size.x as f32, size.y as f32, *frame as f32, 0.0),
             depth: Vec4::new(
@@ -579,3 +592,38 @@ impl<P: PhaseItem> RenderCommand<P> for DrawCloudSkyCommand {
 }
 
 type DrawCloudSky = (SetItemPipeline, DrawCloudSkyCommand);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The projection a new camera has.
+    fn projection() -> Mat4 {
+        use bevy::camera::CameraProjection;
+        PerspectiveProjection::default().get_clip_from_view()
+    }
+
+    /// The direction `lowres.wesl` gives a pixel, `ndc_x` across the screen.
+    fn direction(eye: Vec3, ndc_x: f32) -> Vec3 {
+        let view = GlobalTransform::from(Transform::from_translation(eye).looking_to(Vec3::new(0.2, 0.6, -1.0), Vec3::Y));
+        let near = ray_from_clip(&view, &projection()) * Vec4::new(ndc_x, 0.3, 1.0, 1.0);
+        (near.truncate() / near.w).normalize()
+    }
+
+    #[test]
+    fn neighbouring_pixels_look_different_ways_however_far_the_camera_is() {
+        let far = Vec3::new(30_000.0, 4_000.0, -30_000.0);
+        for i in 0..960 {
+            let at = |i: i32| i as f32 / 960.0;
+            assert_eq!(direction(far, at(i)), direction(Vec3::ZERO, at(i)));
+            assert_ne!(direction(far, at(i)), direction(far, at(i + 1)));
+        }
+    }
+
+    #[test]
+    fn the_middle_of_the_screen_looks_where_the_camera_does() {
+        let view = GlobalTransform::from(Transform::from_xyz(5.0, 6.0, 7.0).looking_to(Vec3::NEG_X, Vec3::Y));
+        let near = ray_from_clip(&view, &projection()) * Vec4::new(0.0, 0.0, 1.0, 1.0);
+        assert!((near.truncate() / near.w).normalize().abs_diff_eq(Vec3::NEG_X, 1e-5));
+    }
+}
