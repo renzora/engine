@@ -333,6 +333,22 @@ ExponentialSquared, 3 Atmospheric (default), plus colour, directional
 in-scatter, `start` 50, `end` 800, `density` 0.005, `extinction`,
 `inscattering`).
 
+`density` sets the amount of fog in every mode but Linear, which runs from
+`start` to `end`. In Atmospheric mode it scales `extinction` and
+`inscattering`, which are used as written at the default 0.005. The inspector
+shows it per kilometre (5 for 0.005) and shows only the settings the chosen
+mode uses. The default hides land a few hundred metres away; for a landscape
+several kilometres across, try 0.2 to 0.5 per kilometre.
+
+`color` is a tint, lit by the brightest directional light: fog is about as
+bright as the ground under the same sun, dims as the sun sets and is dark at
+night. A scene with no directional light uses the colour as it is.
+
+The same fog is drawn over the sky and clouds (`SkyFog`, put on the camera
+while its fog is on), as a layer lying on the ground: solid at the horizon,
+where the land has faded too, and thinnest overhead. Reflections and the
+environment map show the sky without it.
+
 Bevy's `DistanceFog` occupies a binding in PBR's shared mesh-view bind group,
 so adding or removing it at runtime changes that layout and crashes wgpu.
 `renzora_engine::camera` therefore attaches a `DistanceFog` to cameras at

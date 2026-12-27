@@ -40,15 +40,16 @@ fn inspector_entry() -> InspectorEntry {
 /// numeric rows, all editing `WorldEnvironment::fog`.
 fn fog_native_ui(world: &mut World, entity: Entity) -> Entity {
     use renzora_ui::inspector::{color_field, inspector_body, inspector_row};
-    use renzora_ui::reactive::tracked::bind_2way;
-    use renzora_ui::widgets::{drag_value, DragRange};
+    use renzora_ui::reactive::tracked::{bind_2way, bind_display};
+    use renzora_ui::reactive::Rx;
+    use renzora_ui::widgets::{drag_value, dropdown, DragRange};
 
     // Read initial values up front (inspector_body borrows World).
     let Some(e) = world.get::<WorldEnvironment>(entity) else {
         return world.spawn(Node::default()).id();
     };
     let f = &e.fog;
-    let (start, end, density, exponent) = (f.start, f.end, f.density, f.directional_light_exponent);
+    let (mode, start, end, density, exponent) = (f.mode, f.start, f.end, f.density, f.directional_light_exponent);
 
     inspector_body(world, move |commands, fonts| {
         let col = commands
@@ -62,8 +63,55 @@ fn fog_native_ui(world: &mut World, entity: Entity) -> Entity {
             .id();
         let mut kids: Vec<Entity> = Vec::new();
 
-        // "Light Color" → HSV picker, two-way bound to the directional-light tint.
+        // In the order `FogSection::mode` numbers them.
+        let mode = dropdown(
+            commands,
+            fonts,
+            &["Linear", "Exponential", "Exponential Squared", "Atmospheric"],
+            mode as usize,
+        );
+        bind_2way(
+            commands,
+            mode,
+            move |w| w.get::<WorldEnvironment>(entity).map(|e| e.fog.mode as usize).unwrap_or(0),
+            move |w, v: &usize| {
+                if let Some(mut e) = w.get_mut::<WorldEnvironment>(entity) {
+                    e.fog.mode = *v as u32;
+                }
+            },
+        );
+        kids.push(inspector_row(commands, &fonts.ui, "Mode", mode));
+
         let color = color_field(
+            commands,
+            move |w| w.get::<WorldEnvironment>(entity).map(|e| e.fog.color).unwrap_or([0.0; 3]),
+            move |w, rgb: [f32; 3]| {
+                if let Some(mut e) = w.get_mut::<WorldEnvironment>(entity) {
+                    e.fog.color = rgb;
+                }
+            },
+        );
+        kids.push(inspector_row(commands, &fonts.ui, "Color", color));
+
+        // Density per kilometre. Per metre, as it is stored, a haze over a few
+        // kilometres is 0.0005, which shows as 0.001 and cannot be dragged to.
+        let dv = drag_value(commands, &fonts.ui, "", (210, 210, 220), density * 1000.0, 0.02);
+        commands.entity(dv).insert(DragRange { min: 0.0, max: 1000.0 });
+        bind_2way(
+            commands,
+            dv,
+            move |w| w.get::<WorldEnvironment>(entity).map(|e| e.fog.density * 1000.0).unwrap_or(0.0),
+            move |w, v: &f32| {
+                if let Some(mut e) = w.get_mut::<WorldEnvironment>(entity) {
+                    e.fog.density = *v / 1000.0;
+                }
+            },
+        );
+        let density = inspector_row(commands, &fonts.ui, "Density (/km)", dv);
+        kids.push(density);
+
+        // "Light Color" → HSV picker, two-way bound to the directional-light tint.
+        let light_color = color_field(
             commands,
             move |w| {
                 w.get::<WorldEnvironment>(entity)
@@ -76,7 +124,7 @@ fn fog_native_ui(world: &mut World, entity: Entity) -> Entity {
                 }
             },
         );
-        kids.push(inspector_row(commands, &fonts.ui, "Light Color", color));
+        kids.push(inspector_row(commands, &fonts.ui, "Light Color", light_color));
 
         // Bound numeric rows (label + scrubbable value).
         macro_rules! frow {
@@ -101,9 +149,16 @@ fn fog_native_ui(world: &mut World, entity: Entity) -> Entity {
             }};
         }
         kids.push(frow!("Light Exponent", directional_light_exponent, exponent, 0.1, 1.0, 64.0));
-        kids.push(frow!("Start", start, start, 0.5, 0.0, 10000.0));
-        kids.push(frow!("End", end, end, 0.5, 0.0, 10000.0));
-        kids.push(frow!("Density", density, density, 0.001, 0.0, 1.0));
+        let start = frow!("Start", start, start, 0.5, 0.0, 10000.0);
+        let end = frow!("End", end, end, 0.5, 0.0, 10000.0);
+        kids.extend([start, end]);
+
+        // Linear fog runs from Start to End and every other mode by Density.
+        // Showing all three left two of them doing nothing in any mode.
+        let linear = move |w: &Rx| w.get::<WorldEnvironment>(entity).is_some_and(|e| e.fog.mode == 0);
+        bind_display(commands, start, linear);
+        bind_display(commands, end, linear);
+        bind_display(commands, density, move |w| !linear(w));
 
         commands.entity(col).add_children(&kids);
         col

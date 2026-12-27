@@ -12,6 +12,10 @@ bevy = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 renzora_world_api = { path = "../api/renzora_world_api" }
 
+[dev-dependencies]
+# `wgsl::check`, to compile the sky pass's shader in a test.
+renzora_shader_api = { path = "../api/renzora_shader_api" }
+
 [lints]
 workspace = true
 

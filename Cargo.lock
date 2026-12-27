@@ -7044,6 +7044,7 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "renzora_scene_api",
+ "renzora_shader_api",
  "renzora_world_api",
  "serde",
 ]

@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 18:52
+- fix(fog): distance fog covers the sky and clouds behind the land, thickest at the horizon
+- fix(fog): distance fog is as bright as the daylight, instead of darkening the distance
+- fix(fog): Density works in the Atmospheric fog mode
+- feat(editor): the Fog section has Mode and Color, and shows only the settings its mode uses
+
 ## 2026-12-27 18:40
 - fix(clouds): clouds no longer turn into large blocks when the camera is far from the world origin
 
