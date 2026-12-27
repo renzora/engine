@@ -102,6 +102,11 @@ pub enum Progress {
     /// caption `Building` put up. Without them the counter vanishes the moment
     /// the compiler says anything, which reads as the progress having been lost.
     Compiling { name: String, index: usize, total: usize, line: String },
+    /// Asking the marketplace for plugin `name`'s prebuilt binary.
+    ///
+    /// Said before the request rather than after it, because a slow connection
+    /// is waited for here and the window would otherwise show nothing at all.
+    Fetching { name: String },
     /// Plugin `name` was brought up to this engine build by downloading its
     /// prebuilt binary rather than compiling it (see `prebuilt_fetch`).
     Fetched { name: String },
@@ -128,6 +133,7 @@ impl std::fmt::Display for Progress {
             Progress::Compiling { name, index, total, line } => {
                 write!(f, "[{index}/{total}] {name}: {}", line.trim())
             }
+            Progress::Fetching { name } => write!(f, "Looking for a prebuilt {name}…"),
             Progress::Fetched { name } => write!(f, "Downloaded the prebuilt {name}"),
             Progress::Failed(e) => write!(f, "{e}"),
         }
@@ -233,12 +239,28 @@ pub fn needed() -> bool {
     false
 }
 
+/// Whether [`run`] may want to download something, so a caller only loads an
+/// HTTP client when there is a use for one.
+///
+/// A packed SDK counts, because until it is unpacked the engine build may not be
+/// known, and with it which plugins are out of date.
+pub fn may_download() -> bool {
+    exe_dir().is_some_and(|root| {
+        matches!(unpack::sdk_state(&root), SdkState::Packed { .. }) || !stale_marketplace_plugins(&root).is_empty()
+    })
+}
+
 /// Unpack the SDK if it is still an archive, then build any plugin that needs it.
 ///
 /// Returns what it did. Errors are reported and swallowed rather than returned:
 /// a plugin that will not compile must not stop the editor from starting, and the
 /// loader will report it again in its own words once the `App` exists.
-pub fn run(report: &mut impl FnMut(Progress)) -> Prepared {
+///
+/// `online` is whether requests are being answered. This runs before the
+/// engine's frame loop, which is what normally answers them, so a caller has to
+/// arrange it (`renzora_runtime::editor_image::with_network`). Passing `true`
+/// without that makes every download wait out the stall limit.
+pub fn run(online: bool, report: &mut impl FnMut(Progress)) -> Prepared {
     let mut done = Prepared::default();
     let Some(root) = exe_dir() else {
         return done;
@@ -290,7 +312,7 @@ pub fn run(report: &mut impl FnMut(Progress)) -> Prepared {
 
     // Before compiling, so a plugin a prebuilt brings up to date is no longer
     // stale by the time `build_stale` looks.
-    done.fetched = refresh_prebuilts(&root, report);
+    done.fetched = refresh_prebuilts(&root, online, report);
     done.built = build_stale(&root, report);
     done
 }
@@ -356,13 +378,21 @@ fn mark_tried(plugin: &Path, stamp: &str) {
 /// Bring every [`stale_marketplace_plugins`] entry up to date from its prebuilt
 /// where one exists. Returns how many were. One that has no prebuilt, or whose
 /// prebuilt fails a check, is left stale for [`build_stale`] to compile.
-fn refresh_prebuilts(root: &Path, report: &mut impl FnMut(Progress)) -> usize {
+///
+/// Without a network each is recorded as tried all the same: [`needed`] would
+/// otherwise reopen setup for it on every launch.
+fn refresh_prebuilts(root: &Path, online: bool, report: &mut impl FnMut(Progress)) -> usize {
     let Some(stamp) = crate::expected_stamp(root) else {
         return 0;
     };
     let mut fetched = 0;
     for (plugin, asset_id) in stale_marketplace_plugins(root) {
+        if !online {
+            mark_tried(&plugin, &stamp);
+            continue;
+        }
         let name = name_of(&plugin);
+        report(Progress::Fetching { name: name.clone() });
         // Anonymous: a free plugin needs no account, and a paid one the
         // download refuses falls back to compiling, which is what it did before.
         match crate::prebuilt_fetch::fetch_and_install(None, &asset_id, &plugin, &stamp, &mut |_| {}) {

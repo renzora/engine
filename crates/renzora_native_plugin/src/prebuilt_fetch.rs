@@ -72,6 +72,7 @@ pub fn fetch_and_install(
     );
     let response = renzora_net_api::net::Request::get(&url)
         .maybe_bearer(token)
+        .timeout(LOOKUP_TIMEOUT)
         .send()
         .map_err(|e| format!("the marketplace could not be reached ({e})"))?;
     if response.status == 404 {
@@ -120,6 +121,11 @@ pub fn fetch_and_install(
     write_library(plugin_dir, &bytes, stamp)?;
     Ok(Fetched { version: info.version, engine_tag: info.engine_tag })
 }
+
+/// How long to wait for the marketplace to say whether a prebuilt exists. Far
+/// below the usual minute: the answer is a few hundred bytes, compiling is the
+/// fallback, and at launch the editor cannot open until this is settled.
+const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Largest prebuilt accepted, well above any plugin so far (the largest is a
 /// few MB) and well below anything that would be a problem to hold in memory.

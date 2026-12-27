@@ -314,7 +314,7 @@ const CLOSE_HOVER: Color = Color::srgb(0.910, 0.067, 0.137);
 /// thing would drop the log the user is reading.
 fn spawn_worker(worker: Arc<Mutex<Shared>>) {
     std::thread::spawn(move || {
-        let prepared = prebuild::run(&mut |p| {
+        let mut report = |p: Progress| {
             // Also logged to stderr: the window shows the build, but a failure
             // needs to survive the window closing.
             if let Progress::Failed(e) = &p {
@@ -335,6 +335,9 @@ fn spawn_worker(worker: Arc<Mutex<Shared>>) {
                 Progress::Built { name, done, total } => {
                     s.push_log(format!("Built {name}  ({done}/{total})"));
                 }
+                Progress::Fetching { name } => {
+                    s.push_log(format!("Looking for a prebuilt {name}"));
+                }
                 Progress::Fetched { name } => {
                     s.push_log(format!("Downloaded the prebuilt {name}"));
                 }
@@ -350,7 +353,14 @@ fn spawn_worker(worker: Arc<Mutex<Shared>>) {
                 }
             }
             s.latest = Some(p);
-        });
+        };
+        // The HTTP client is part of the editor image, a large file to map, so
+        // it is only loaded when there is something it might download.
+        let prepared = if prebuild::may_download() {
+            renzora_runtime::editor_image::with_network(|online| prebuild::run(online, &mut report))
+        } else {
+            prebuild::run(false, &mut report)
+        };
         let mut s = worker.lock().expect("setup progress lock");
         s.prepared = prepared;
         s.gap = prebuild::toolchain_gap();
@@ -988,7 +998,10 @@ fn tick(
             // moves. Same reasoning as `Failed`: no fraction is not zero.
             // A download is one quick step with no total of its own; the bar
             // moves when compiling, if any, starts.
-            Progress::Compiling { .. } | Progress::Fetched { .. } | Progress::Failed(_) => None,
+            Progress::Compiling { .. }
+            | Progress::Fetching { .. }
+            | Progress::Fetched { .. }
+            | Progress::Failed(_) => None,
         };
         if let (Some(frac), Ok(mut node)) = (frac, fill.single_mut()) {
             node.width = percent(frac.clamp(0.0, 1.0) * 100.0);

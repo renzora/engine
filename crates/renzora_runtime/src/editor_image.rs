@@ -37,7 +37,7 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 
-// The five items below serve only the desktop loader: the web has no image to
+// The items below serve only the desktop loader: the web has no image to
 // open (its editor is a second `.wasm` bundle), so they are gated with it.
 
 /// The symbol the editor image exports: see `renzora_editor::renzora_editor_install`.
@@ -56,6 +56,16 @@ const COMPANION_SYMBOL: &[u8] = b"renzora_companion_install\0";
 /// sides link one shared Bevy.
 #[cfg(not(target_arch = "wasm32"))]
 type InstallFn = fn(&mut bevy::app::App);
+
+/// The HTTP client on its own, for work that happens before there is an `App`
+/// to install the editor into. See `renzora_editor::renzora_net_client` and
+/// [`with_network`].
+#[cfg(all(not(target_arch = "wasm32"), feature = "script_http"))]
+const NET_CLIENT_SYMBOL: &[u8] = b"renzora_net_client\0";
+
+/// Its signature.
+#[cfg(all(not(target_arch = "wasm32"), feature = "script_http"))]
+type NetClientFn = fn() -> Box<dyn renzora_net::Backend>;
 
 /// `renzora_editor.dll` / `librenzora_editor.so` / `librenzora_editor.dylib`.
 #[cfg(not(target_arch = "wasm32"))]
@@ -115,11 +125,44 @@ pub fn install_companion(app: &mut bevy::app::App) -> bool {
 /// Load the image and call the entry point named `symbol`.
 #[cfg(not(target_arch = "wasm32"))]
 fn install_entry(app: &mut bevy::app::App, symbol: &[u8], what: &str) -> bool {
+    // SAFETY: both symbols passed here are `InstallFn`s; see their constants.
+    let Some(install) = (unsafe { load_entry::<InstallFn>(symbol, what) }) else { return false };
+    install(app);
+    true
+}
+
+/// Run `work` with network access, before there is an `App`.
+///
+/// The setup pass downloads prebuilt plugins before the engine is assembled,
+/// and the HTTP client is in the editor image, so it is borrowed from there.
+/// `work` is told whether there is a network: a shipped game has no editor
+/// image and so no client, and must make no request, since nothing would ever
+/// answer one.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn with_network<T>(work: impl FnOnce(bool) -> T) -> T {
+    #[cfg(feature = "script_http")]
+    {
+        // SAFETY: the symbol is a `NetClientFn`; see `renzora_editor`.
+        if let Some(client) = unsafe { load_entry::<NetClientFn>(NET_CLIENT_SYMBOL, "network client") } {
+            return renzora_net::with_backend(client(), work);
+        }
+    }
+    work(false)
+}
+
+/// Load the image and find the entry point named `symbol`. `None` when there is
+/// no image, or none with that entry point.
+///
+/// # Safety
+///
+/// `F` must be the type of the function the image exports as `symbol`.
+#[cfg(not(target_arch = "wasm32"))]
+unsafe fn load_entry<F: Copy>(symbol: &[u8], what: &str) -> Option<F> {
     use bevy::prelude::*;
 
-    let Some(path) = exe_dir().map(|d| d.join(image_name())) else { return false };
+    let path = exe_dir()?.join(image_name());
     if !path.is_file() {
-        return false;
+        return None;
     }
 
     // SAFETY: loading native code, which runs the image's static initializers.
@@ -129,12 +172,12 @@ fn install_entry(app: &mut bevy::app::App, symbol: &[u8], what: &str) -> bool {
         Ok(lib) => lib,
         Err(e) => {
             error!("[{what}] {} could not be loaded: {e}", path.display());
-            return false;
+            return None;
         }
     };
 
-    let install: libloading::Symbol<InstallFn> = match unsafe { lib.get(symbol) } {
-        Ok(f) => f,
+    let entry = match unsafe { lib.get::<F>(symbol) } {
+        Ok(f) => *f,
         Err(_) => {
             // A file by the right name that is not the editor, or one built
             // before this entry point existed. Leaked rather than dropped for
@@ -145,17 +188,15 @@ fn install_entry(app: &mut bevy::app::App, symbol: &[u8], what: &str) -> bool {
                 "[{what}] {} has no {what} entry point; it is not an editor image, or is older than this executable",
                 path.display()
             );
-            return false;
+            return None;
         }
     };
 
-    install(app);
-
-    // Held for the life of the process. Everything just registered points into
-    // this image.
+    // Held for the life of the process. The entry point, and everything it
+    // registers, points into this image.
     std::mem::forget(lib);
     info!("[{what}] loaded {}", path.display());
-    true
+    Some(entry)
 }
 
 /// wasm has no dynamic linking, so the editor is compiled into its own bundle

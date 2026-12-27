@@ -116,7 +116,8 @@ editor = [
 [dependencies]
 
 renzora = { path = "../shared/renzora", default-features = false }
-
+# The type `renzora_net_client` hands the HTTP client over as.
+renzora_net_api = { path = "../api/renzora_net_api" }
 
 # ── Editor-only crates (the `dep:` entries flipped on by `editor`) ───────────
 renzora_undo               = { path = "../renzora_undo", optional = true }

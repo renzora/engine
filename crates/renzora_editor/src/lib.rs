@@ -67,6 +67,15 @@ pub fn renzora_companion_install(app: &mut renzora::bevy::app::App) {
     renzora_companion::install_companion(app);
 }
 
+/// The third entry point: the HTTP client alone, for the setup pass, which
+/// downloads prebuilt plugins before there is an `App` to install anything
+/// into. See `renzora_runtime::editor_image::with_network`.
+#[cfg(all(feature = "editor", not(target_arch = "wasm32")))]
+#[unsafe(no_mangle)]
+pub fn renzora_net_client() -> Box<dyn renzora_net_api::net_backend::Backend> {
+    Box::new(renzora_http::Ureq::default())
+}
+
 /// Install the whole editor into `app`.
 ///
 /// Reached by symbol through [`renzora_editor_install`] on native, and called

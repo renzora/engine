@@ -67,7 +67,7 @@ pub use renzora_net_api::net_backend::{
 /// requests to whichever backend plugin is loaded. Re-exported so every existing
 /// `renzora_net::Request` path still resolves.
 pub use renzora_net_api::net::{fetch, fetch_stream, is_available, Chunk, Error, Request, Response, Stream};
-pub use pump::NetLink;
+pub use pump::{with_backend, NetLink};
 
 /// Wires the frame pump in. Add it once; everything else is free functions,
 /// because the callers are background threads with no access to a `World`.

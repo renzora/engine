@@ -7140,6 +7140,7 @@ dependencies = [
  "renzora_motion_blur_editor",
  "renzora_navmesh",
  "renzora_navmesh_editor",
+ "renzora_net_api",
  "renzora_network",
  "renzora_network_editor",
  "renzora_oit",

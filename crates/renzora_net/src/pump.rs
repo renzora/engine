@@ -7,6 +7,9 @@
 //! Nothing here blocks. The transfers happen on the backend's own threads; this
 //! is only the hand-off.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
 use bevy::prelude::*;
 
 use renzora_net_api::net::shared;
@@ -114,6 +117,11 @@ pub(crate) fn adopt_backend(registered: Option<ResMut<NetBackend>>, mut link: Re
         return;
     };
 
+    adopt(&mut link, backend);
+}
+
+/// Start `backend` and make it the link's, or leave the link without one.
+fn adopt(link: &mut NetLink, backend: Box<dyn Backend>) {
     let name = backend.name().to_string();
     link.backend = Some(backend);
     link.info = None;
@@ -130,14 +138,70 @@ pub(crate) fn adopt_backend(registered: Option<ResMut<NetBackend>>, mut link: Re
             error!("[net] backend `{name}` could not start: {e}");
             link.backend = None;
         }
-        // Poisoned during `init` — `guarded` has already reported it and failed
+        // Poisoned during `init`: `guarded` has already reported it and failed
         // whatever was waiting.
         None => link.backend = None,
     }
 }
 
+/// How long the pump thread of [`with_backend`] rests between passes. Short
+/// enough that a download's pieces are not held up, long enough to cost nothing.
+const DETACHED_INTERVAL: Duration = Duration::from_millis(5);
+
+/// Run `work` with requests answered by `backend`, for code that runs before
+/// there is an `App`.
+///
+/// The queue is normally served by the frame loop, so a request made without
+/// one is never sent: it only waits until the stall limit gives up on it. The
+/// setup pass is exactly that case (it has to finish before the engine is
+/// assembled), and it sat on an empty window for thirty seconds per plugin.
+/// Here a thread stands in for the frame loop until `work` returns.
+///
+/// `work` is told whether the client started. When it did not, a request would
+/// stall as described above, so it should make none.
+///
+/// Not for a process whose `App` is already running: two pumps would take each
+/// other's requests.
+pub fn with_backend<T>(backend: Box<dyn Backend>, work: impl FnOnce(bool) -> T) -> T {
+    /// Stops the pump even when `work` panics. Without it the scope would wait
+    /// for a thread nobody will ever stop, turning the panic into a hang.
+    struct StopOnDrop<'a>(&'a AtomicBool);
+    impl Drop for StopOnDrop<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+
+    let mut link = NetLink::default();
+    adopt(&mut link, backend);
+    if !link.is_active() {
+        return work(false);
+    }
+
+    let stop = AtomicBool::new(false);
+    let result = std::thread::scope(|scope| {
+        let stop = &stop;
+        let link = &mut link;
+        scope.spawn(move || {
+            while !stop.load(Ordering::Relaxed) {
+                step(link);
+                std::thread::sleep(DETACHED_INTERVAL);
+            }
+        });
+        let _stop = StopOnDrop(stop);
+        work(true)
+    });
+    shared().set_available(false);
+    result
+}
+
 /// Hand over queued requests, then drain whatever came back.
 pub(crate) fn pump(mut link: ResMut<NetLink>) {
+    step(&mut link);
+}
+
+/// One pass of the pump, shared by the system and [`with_backend`].
+fn step(link: &mut NetLink) {
     // Ticked unconditionally, including when there is no backend: it is what
     // tells a parked thread that the frame loop is alive, and a thread waiting
     // on a request that will never be answered should learn that from

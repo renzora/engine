@@ -119,14 +119,17 @@ pub fn start() {
 #[cfg(all(not(target_arch = "wasm32"), feature = "dynamic_linking"))]
 fn build_plugins_headless() {
     use renzora_runtime::renzora_native_plugin::prebuild::{self, Progress};
-    let prepared = prebuild::run(&mut |p| match &p {
+    // Compiles only, no downloads: `cargo renzora` runs this on a build whose
+    // stamp no prebuilt carries, and Play runs it on a project plugin somebody
+    // has just edited. Neither has anything to find.
+    let prepared = prebuild::run(false, &mut |p| match &p {
         Progress::Building { .. }
         | Progress::Built { .. }
         | Progress::Fetched { .. }
         | Progress::Failed(_) => println!("[plugins] {p}"),
         // Per-line compiler output stays out of the build log; a failure's
         // full text arrives in its `Failed`.
-        Progress::Compiling { .. } | Progress::Unpacking { .. } => {}
+        Progress::Compiling { .. } | Progress::Unpacking { .. } | Progress::Fetching { .. } => {}
     });
     if prepared.built == 0 {
         println!("[plugins] nothing to build");

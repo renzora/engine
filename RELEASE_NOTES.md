@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 21:31
+- fix(editor): compiling many scripts no longer fills the status bar with their names
+
+## 2026-12-27 21:30
+- fix(plugin): the setup window no longer hangs on "Preparing..." when a marketplace plugin is out of date
+
 ## 2026-12-27 21:05
 - feat(splash): the launcher and loading screen dress up for New Year, Valentine's Day, Easter, Halloween and Christmas
 - feat(settings): Seasonal Theme turns the launcher's seasonal looks off, or shows one at any time of year

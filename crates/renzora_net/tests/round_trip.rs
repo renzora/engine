@@ -167,6 +167,22 @@ fn a_request_crosses_the_boundary_and_comes_back() {
     );
 }
 
+/// The setup pass downloads plugins before any `App` exists. Its requests used
+/// to wait out the stall limit, which looked like a frozen setup window.
+#[test]
+fn a_request_without_an_app_is_answered() {
+    let _guard = exclusive();
+    let started = Instant::now();
+    let response = renzora_net::with_backend(Box::new(Fake::default()), |online| {
+        assert!(online);
+        Request::get("https://example.com/asset").send()
+    });
+    assert_eq!(response.unwrap().status, 404);
+    // Well under the 2 s after which the stall watchdog first looks.
+    assert!(started.elapsed() < Duration::from_secs(1), "took {:?}", started.elapsed());
+    assert!(!renzora_net::is_available(), "the client is gone once the work is done");
+}
+
 /// Bodies ride in `NetCall::blob`, not through the codec. If that slot were
 /// dropped, every multipart upload would silently post nothing.
 #[test]
