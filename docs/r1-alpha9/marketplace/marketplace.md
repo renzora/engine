@@ -134,11 +134,13 @@ The form has three sections:
 
 | Section | What goes in it |
 |---|---|
-| **Your file** | The file buyers download, a **Cover Image** (1280 x 720 recommended), up to 10 **Screenshots**, an optional **Video Preview URL**, and for music, **Audio Previews** buyers can listen to |
+| **Your file** | The file buyers download (up to 2 GB), a **Cover Image** (1280 x 720 recommended), up to 10 **Screenshots**, an optional **Video Preview URL**, and for music, **Audio Previews** buyers can listen to |
 | **Basics** | **Name**, **Category** (and any extra fields that category asks for), **Description**, **Price (USD)** (`0` for free), up to 5 **Tags**, **Minimum Engine Version**, **License**, and a box to say the asset was made with AI assistance |
 | **Credit / Attribution** | If you are sharing someone else's work, the **Original Creator Name** and a link. An asset that credits another creator is published as free |
 
 Press **Publish**. Your asset goes live at version 1.0.0, and a link lets you **View your item**. You earn 80% of each sale.
+
+A plugin's source zip can be up to 200 MB. Each creator has 20 GB of storage across all their listings and releases; a file that is the same in several releases counts once.
 
 To edit a listing, publish an update or see how it is selling, use your creator pages on [renzora.com](https://renzora.com).
 

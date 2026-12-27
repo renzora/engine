@@ -12,6 +12,8 @@ pub mod account;
 pub mod api;
 pub mod billing;
 pub mod client;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod direct_upload;
 pub mod docs;
 pub mod marketplace;
 pub mod publish;

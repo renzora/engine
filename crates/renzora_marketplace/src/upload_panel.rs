@@ -28,7 +28,8 @@ use bevy::prelude::*;
 use crossbeam_channel::{unbounded, Receiver, Sender};
 
 use crate::auth::marketplace::Category;
-use crate::auth::publish::{self, MediaUpload, PublishMeta, UploadFile, UploadedItem};
+use crate::auth::direct_upload;
+use crate::auth::publish::{self, MainFile, MediaUpload, PublishMeta, UploadFile, UploadedItem};
 use crate::auth::session::AuthSession;
 use renzora_ui::font::{icon_text, ui_font, EmberFonts};
 use renzora_ui::interaction::PASS_THROUGH;
@@ -132,7 +133,7 @@ pub fn run_upload(job: &UploadJob) -> Result<UploadedItem, String> {
         access_token: job.access_token.clone(),
         refresh_token: None,
     };
-    let main = read_upload_file(&job.file)?;
+    let main = send_main_file(&session, &job.file)?;
     let thumb_up = job.thumb.as_ref().map(read_upload_file).transpose()?;
     let item = publish::upload_asset(&session, &job.meta, &main, thumb_up.as_ref())?;
     for shot in &job.screenshots {
@@ -706,7 +707,7 @@ fn build_files_section(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let main_btn = file_pick_button(commands, fonts, PickMainBtn, "Choose a file to upload", |w| {
         u(w).and_then(|s| s.file.as_ref().map(|f| format!("{}  ({:.1} MB)", f.name, f.size as f64 / 1_048_576.0)))
     });
-    let main_hint = help_text(commands, fonts, "Accepted formats vary by category — max 50 MB");
+    let main_hint = help_text(commands, fonts, "Accepted formats vary by category. Max 2 GB.");
 
     // Mirrors the website's live "Buyers will download: …" hint.
     let dl_hint = commands
@@ -1476,6 +1477,23 @@ fn forward_upload_answer(mut answers: MessageReader<renzora_platform_api::Compan
             let _ = tx.send(result);
         }
     }
+}
+
+/// Get the asset's file ready to publish: a large one goes to storage now, a
+/// small one rides along in the publish request.
+fn send_main_file(session: &AuthSession, f: &PickedFile) -> Result<MainFile, String> {
+    // Asked again rather than taken from the pick: the file may have been
+    // exported afresh since, and a stale size would cut it short.
+    let size = std::fs::metadata(&f.path)
+        .map_err(|e| format!("Could not read {}: {e}", f.name))?
+        .len();
+    if size >= direct_upload::DIRECT_FROM {
+        let token = session.access_token.as_deref().ok_or("Not signed in")?;
+        if let Some(id) = direct_upload::send(token, &f.name, &f.path, size)? {
+            return Ok(MainFile::Uploaded(id));
+        }
+    }
+    Ok(MainFile::Attached(read_upload_file(f)?))
 }
 
 fn read_upload_file(f: &PickedFile) -> Result<UploadFile, String> {

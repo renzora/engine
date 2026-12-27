@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 20:26
+- feat(marketplace): the Publish panel can upload files up to 2 GB
+
 ## 2026-12-27 19:46
 - fix(fog): distance fog covers the scene with Solari on, not only the sky
 

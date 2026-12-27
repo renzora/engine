@@ -107,36 +107,40 @@ pub struct UploadFile {
     pub bytes: Vec<u8>,
 }
 
+/// How the asset itself reaches the server.
+#[cfg(not(target_arch = "wasm32"))]
+pub enum MainFile {
+    /// In the publish request.
+    Attached(UploadFile),
+    /// Already in storage, by the id [`super::direct_upload::send`] returned.
+    Uploaded(String),
+}
+
 /// Publish an asset: `POST /api/marketplace/upload` with the `metadata` JSON, the
-/// main `file`, and an optional cover `thumbnail`. Returns the new asset's
-/// id + slug. Auto-publishes server-side (there is no draft state in the wizard).
+/// main `file` (or the `upload_id` of one already sent), and an optional cover
+/// `thumbnail`. Returns the new asset's id + slug. Auto-publishes server-side
+/// (there is no draft state in the wizard).
 #[cfg(not(target_arch = "wasm32"))]
 pub fn upload_asset(
     session: &AuthSession,
     meta: &PublishMeta,
-    file: &UploadFile,
-    thumbnail: Option<&UploadFile>,
-) -> Result<UploadedItem, String> {
-    upload_item(session, "/api/marketplace/upload", meta, file, thumbnail)
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn upload_item(
-    session: &AuthSession,
-    path: &str,
-    meta: &PublishMeta,
-    file: &UploadFile,
+    file: &MainFile,
     thumbnail: Option<&UploadFile>,
 ) -> Result<UploadedItem, String> {
     let token = require_token(session)?;
     let json = serde_json::to_string(meta).map_err(|e| e.to_string())?;
 
-    let mut files = vec![FilePart {
-        field: "file",
-        filename: &file.filename,
-        content_type: &file.content_type,
-        bytes: &file.bytes,
-    }];
+    let mut fields = vec![("metadata", json.as_str())];
+    let mut files = Vec::new();
+    match file {
+        MainFile::Attached(file) => files.push(FilePart {
+            field: "file",
+            filename: &file.filename,
+            content_type: &file.content_type,
+            bytes: &file.bytes,
+        }),
+        MainFile::Uploaded(id) => fields.push(("upload_id", id)),
+    }
     if let Some(t) = thumbnail {
         files.push(FilePart {
             field: "thumbnail",
@@ -146,8 +150,8 @@ fn upload_item(
         });
     }
     post_multipart_form(
-        &format!("{}{}", api_base(), path),
-        &[("metadata", json.as_str())],
+        &format!("{}/api/marketplace/upload", api_base()),
+        &fields,
         &files,
         token,
     )
