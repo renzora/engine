@@ -109,12 +109,18 @@ fn curve_points(s: &AutoExposureSettings) -> [Vec2; 2] {
 /// pulls more of the dim range down.
 fn build_compensation_curve(
     sources: Query<&AutoExposureSettings>,
+    routing: Res<renzora_scene_api::EffectRouting>,
     mut curves: ResMut<Assets<AutoExposureCompensationCurve>>,
     mut comp: ResMut<AeCompensation>,
 ) {
-    // One source drives the look (normally the scene camera); prefer an enabled
-    // one, else just the first present.
-    let Some(s) = sources.iter().find(|s| s.enabled).or_else(|| sources.iter().next()) else {
+    // One source drives the look: the one `sync_auto_exposure` applies to the
+    // first routed camera that has any. Not simply any settings in the world,
+    // because the editor always holds a spare set (`FallbackCameraLook`), whose
+    // defaults would otherwise replace the scene camera's own curve.
+    let Some(s) = routing
+        .iter()
+        .find_map(|(_, list)| list.iter().find_map(|&src| sources.get(src).ok()))
+    else {
         return;
     };
     let key = (
@@ -252,8 +258,13 @@ fn cleanup_auto_exposure(
     mut commands: Commands,
     mut removed: RemovedComponents<AutoExposureSettings>,
     routing: Res<renzora_scene_api::EffectRouting>,
+    alive: Query<()>,
 ) {
-    if removed.read().next().is_some() {
+    // Only a removal from an entity that still exists. A despawned source
+    // changes the routing, and `sync_auto_exposure` then applies the next
+    // source or removes the component; cleaning up here as well could undo what
+    // it applied, leaving a scene whose camera was deleted at the manual EV100.
+    if removed.read().any(|e| alive.contains(e)) {
         for (target, _) in routing.iter() {
             if let Ok(mut ec) = commands.get_entity(*target) {
                 ec.remove::<AutoExposure>();
@@ -302,9 +313,10 @@ impl Plugin for AutoExposurePlugin {
         // The syncs act only when the routing or what they copy changed (a
         // change made while one is skipped is still newer than its last run).
         // `sync_auto_exposure`'s gate is checked after the curve is built, so a
-        // rebuild the same frame opens it. `build_compensation_curve` and
-        // `mirror_camera_ev` stay ungated: each reads the *first* camera or
-        // source, which can change with query order alone.
+        // rebuild the same frame opens it. `build_compensation_curve` stays
+        // ungated because it returns early when nothing changed, and
+        // `mirror_camera_ev` because it reads the *first* camera, which can
+        // change with query order alone.
         type Routing = renzora_scene_api::EffectRouting;
         app.add_systems(
             Update,

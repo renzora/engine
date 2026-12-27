@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 19:30
+- fix(editor): a World Environment in a scene without a camera is no longer far too bright
+
 ## 2026-12-27 18:52
 - fix(fog): distance fog covers the sky and clouds behind the land, thickest at the horizon
 - fix(fog): distance fog is as bright as the daylight, instead of darkening the distance

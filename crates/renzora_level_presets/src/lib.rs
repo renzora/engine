@@ -72,6 +72,7 @@ impl Plugin for LevelPresetsPlugin {
 
         use renzora_project_api::SplashState;
         app.register_type::<CameraEffectsSeeded>();
+        app.add_systems(Startup, spawn_fallback_camera_look);
         app.add_systems(
             Update,
             (
@@ -111,22 +112,40 @@ fn seed_camera_effects(
     cams: Query<Entity, (With<SceneCamera>, Without<CameraEffectsSeeded>, Without<Camera2d>)>,
 ) {
     for cam in &cams {
-        commands.entity(cam).insert((
-            CameraEffectsSeeded,
-            // The default-ON camera image-quality set (matches what the stock
-            // scene used to carry on the World Environment). DOF / motion blur /
-            // CAS and deband stay OFF by default, added per camera. Anti-aliasing
-            // starts on TAA; its other methods are picked on the same component.
-            renzora_bloom_effect::BloomSettings::default(),
-            renzora_render_api::AutoExposureSettings::default(),
-            renzora_tonemapping::TonemappingSettings::default(),
-            renzora_antialiasing::AntiAliasing::default(),
-            // Manual exposure (lens attribute, edited in the Camera section).
-            // 13.5 is a sunlit exterior under the default 120,000 lux sun,
-            // and the value used when Auto Exposure is switched off.
-            bevy::camera::Exposure { ev100: 13.5 },
-        ));
+        commands.entity(cam).insert((CameraEffectsSeeded, default_camera_look()));
     }
+}
+
+/// The default-ON camera image-quality set (matches what the stock scene used
+/// to carry on the World Environment). DOF / motion blur / CAS and deband stay
+/// OFF by default, added per camera. Anti-aliasing starts on TAA; its other
+/// methods are picked on the same component.
+fn default_camera_look() -> impl Bundle {
+    (
+        renzora_bloom_effect::BloomSettings::default(),
+        renzora_render_api::AutoExposureSettings::default(),
+        renzora_tonemapping::TonemappingSettings::default(),
+        renzora_antialiasing::AntiAliasing::default(),
+        // Manual exposure (lens attribute, edited in the Camera section).
+        // 13.5 is a sunlit exterior under the default 120,000 lux sun,
+        // and the value used when Auto Exposure is switched off.
+        bevy::camera::Exposure { ev100: 13.5 },
+    )
+}
+
+/// Spawn the look the viewport uses while the scene has no 3D camera; see
+/// [`FallbackCameraLook`](renzora_scene_api::FallbackCameraLook).
+///
+/// No `Name` and no `Transform`, so scene saving, scene clearing and the
+/// hierarchy all pass it by. The neutral `ColorGrading` is there so a deleted
+/// camera's grade does not stay on the viewport.
+fn spawn_fallback_camera_look(mut commands: Commands) {
+    commands.spawn((
+        renzora_scene_api::FallbackCameraLook,
+        renzora_scene_api::HideInHierarchy,
+        default_camera_look(),
+        bevy::render::view::ColorGrading::default(),
+    ));
 }
 
 /// Migration: strip the 3D camera bucket from 2D scene cameras that the seeder

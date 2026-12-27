@@ -178,6 +178,8 @@ The camera's manual exposure is Bevy's `Exposure`, the Camera section's **EV100*
 
 Depth of field, motion blur and sharpening start off and are added per camera.
 
+While the scene has no 3D camera, the editor viewport takes the same set from a hidden `FallbackCameraLook` entity, which `renzora_viewport::effect_routing` lists as the last source. It is never saved.
+
 `AutoExposureSettings` wraps Bevy's histogram auto exposure:
 
 | Field | Default |

@@ -1073,6 +1073,17 @@ impl Default for SceneCameraOrbit {
 #[type_path = "renzora_level_presets"]
 pub struct CameraEffectsSeeded;
 
+/// The editor's stand-in for a scene camera's picture settings (exposure,
+/// tonemapping, bloom, anti-aliasing), on one hidden entity.
+///
+/// Those settings live on the scene camera, so a scene with no 3D camera had
+/// none, and the viewport drew a daylight sun at Bevy's indoor exposure: almost
+/// white. The editor's routing lists this entity as the last source while the
+/// scene has no 3D camera, so the viewport looks as it will once one is added.
+/// Never saved: the entity has no `Name`.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct FallbackCameraLook;
+
 /// Keeps this entity on a named node somewhere else in the scene.
 ///
 /// Made for the camera of an imported fly-through. An FBX camera arrives as an

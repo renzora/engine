@@ -231,6 +231,7 @@ The editor's own cameras. A game never has these; editor plugins use them to fin
 | `renzora::ViewportCamera2d` | component | The 2D editor camera of viewport slot `.0` |
 | `renzora::ViewportOverlayCamera` | component | The camera that draws slot `.0`'s gizmos and selection box over the scene. Leave it out of anything you add to every `Camera3d` |
 | `renzora::PrimaryViewportCamera` | component | Slot 0's camera, which never moves off slot 0 |
+| `renzora::FallbackCameraLook` | component | On the hidden entity whose picture settings the viewport uses while the scene has no 3D camera |
 | `renzora::ViewportRedrawIdle` | component | On a viewport camera switched off only because nothing changed, not because its panel closed |
 | `renzora::ViewportRedrawDemand` | resource | Asks the viewport to keep rendering: `continuous: Option<&'static str>` (render every frame, with a reason) and `settle_frames` (frames to render after each change) |
 | `renzora::ViewportRedrawExempt` | component | Changes to this entity do not wake the idle viewport. For things that animate on their own every frame |

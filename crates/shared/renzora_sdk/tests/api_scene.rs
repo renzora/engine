@@ -27,8 +27,8 @@ use renzora::viewport_types::RenderResolution;
 
 // Editor viewport cameras and redraw.
 use renzora::{
-    EditorCamera, EditorCamera2d, PrimaryViewportCamera, ViewportCamera, ViewportCamera2d, ViewportOverlayCamera,
-    ViewportRedrawDemand, ViewportRedrawExempt, ViewportRedrawIdle,
+    EditorCamera, EditorCamera2d, FallbackCameraLook, PrimaryViewportCamera, ViewportCamera, ViewportCamera2d,
+    ViewportOverlayCamera, ViewportRedrawDemand, ViewportRedrawExempt, ViewportRedrawIdle,
 };
 
 // 2D.

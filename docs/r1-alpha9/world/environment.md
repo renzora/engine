@@ -132,7 +132,7 @@ Light shafts only come from lights that have the **Volumetric Light** component.
 
 ## The camera's picture
 
-These settings live on each camera, not on the World Environment. Select the camera and they are in the Inspector. A new scene camera starts with Tonemapping, Bloom, Auto Exposure and Anti-Aliasing; add the rest with **Add Component**.
+These settings live on each camera, not on the World Environment. Select the camera and they are in the Inspector. A new scene camera starts with Tonemapping, Bloom, Auto Exposure and Anti-Aliasing; add the rest with **Add Component**. Until the scene has a 3D camera, the viewport uses those same defaults.
 
 ### Exposure
 

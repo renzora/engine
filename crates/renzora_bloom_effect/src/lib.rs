@@ -75,8 +75,12 @@ fn cleanup_bloom(
     mut commands: Commands,
     mut removed: RemovedComponents<BloomSettings>,
     routing: Res<renzora_scene_api::EffectRouting>,
+    alive: Query<()>,
 ) {
-    if removed.read().next().is_some() {
+    // Only a removal from an entity that still exists. A despawned source
+    // changes the routing, and `sync_bloom` then applies the next source or
+    // removes the bloom; cleaning up here as well could undo what it applied.
+    if removed.read().any(|e| alive.contains(e)) {
         for (target, _) in routing.iter() {
             if let Ok(mut ec) = commands.get_entity(*target) {
                 ec.remove::<Bloom>();
