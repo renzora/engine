@@ -512,6 +512,9 @@ fn sync_world_ui_canvases(
             // draws none of it. `draw2d::paint` puts the boxes on the canvas.
             commands.spawn((
                 Camera { is_active: false, order: -30, ..default() },
+                // Same bundle as `Camera`: its on_add hook warns unless the
+                // graph is already there. Never active, renders nothing.
+                bevy::render::camera::CameraRenderGraph::new(bevy::core_pipeline::Core2d),
                 Projection::Orthographic(OrthographicProjection::default_2d()),
             ))
         } else {

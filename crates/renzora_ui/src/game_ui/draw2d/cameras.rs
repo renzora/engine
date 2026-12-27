@@ -422,10 +422,14 @@ fn ensure_pair(
         // `follow_views` sets from the view's zoom.
         (Some(_), Some(handle)) => commands.spawn((
             Camera { is_active: false, order: camera.order, ..default() },
+            // Same bundle as `Camera`: its on_add hook warns unless the graph
+            // is already there. Never active, so it renders nothing.
+            bevy::render::camera::CameraRenderGraph::new(bevy::core_pipeline::Core2d),
             layout_target(handle, 1.0),
         )),
         _ => commands.spawn((
             Camera { is_active: false, order: camera.order, viewport: camera.viewport.clone(), ..default() },
+            bevy::render::camera::CameraRenderGraph::new(bevy::core_pipeline::Core2d),
             target.clone(),
         )),
     }
