@@ -27,6 +27,19 @@
 
 ## 2026-12-27 18:40
 - fix(clouds): clouds no longer turn into large blocks when the camera is far from the world origin
+- fix(editor): the move, rotate, scale and collider handles keep their colours in Wireframe
+
+## 2026-12-27 18:20
+- feat(terrain): Alpine Landscape keeps its texture and rock relief in the distance, and its colours vary across the land
+- fix(terrain): distant chunks of a large terrain no longer stay sand-coloured after its material loads
+- fix(terrain): the Terrain panel fits a narrow Inspector
+
+## 2026-12-27 17:46
+- feat(terrain): Alpine Landscape has new grass, gravel, rock and snow textures
+- fix(terrain): ground textures no longer show as a repeating grid on Alpine Landscape
+- fix(terrain): the relief of Alpine Landscape's rock lines up with its colour on cliffs
+- feat(material): texture nodes have an Anti-tiling switch that hides a texture's repeat
+- feat(material): a Triplanar Normal Map node
 
 ## 2026-12-27 16:35
 - fix(render): a project opened from the launcher no longer looks far too bright

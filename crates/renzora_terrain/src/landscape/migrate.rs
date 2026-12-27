@@ -22,8 +22,8 @@
 use bevy::prelude::*;
 use renzora_shader::material::landscape::LandscapeBlend;
 use renzora_shader::material::landscape_preset::{
-    alpine_landscape_graph, alpine_spec, build_landscape_graph, current_default_texture, default_texture_path, Band,
-    LandscapeLayerSpec, LandscapeSpec, ALPINE_LANDSCAPE_PATH,
+    alpine_landscape_graph, alpine_spec, build_landscape_graph, current_default_texture, current_default_tint,
+    default_texture_path, Band, LandscapeLayerSpec, LandscapeSpec, ALPINE_LANDSCAPE_PATH, OLD_BREAKUP,
 };
 
 use super::instance::TerrainMaterial;
@@ -61,9 +61,15 @@ pub fn spec_from_surface(surface: &TerrainSurface) -> LandscapeSpec {
                 normal: current_default_texture(&l.normal),
                 arm: current_default_texture(&l.arm),
                 height: current_default_texture(&l.height),
-                tint: [l.tint.x, l.tint.y, l.tint.z],
+                tint: current_default_tint(&l.albedo, [l.tint.x, l.tint.y, l.tint.z]),
+                // The old surface kept one tint and one tile size a layer, and
+                // a migrated terrain should not change its look.
+                tint_drift: None,
+                far_tile_size: 0.0,
+                far_relief: false,
                 tile_size: l.tile_size.max(0.01),
                 triplanar: l.triplanar,
+                anti_tiling: surface.anti_tiling,
                 height_stats: known_height_stats(&current_default_texture(&l.height)),
                 slope,
                 height_band,
@@ -78,6 +84,10 @@ pub fn spec_from_surface(surface: &TerrainSurface) -> LandscapeSpec {
         normal_strength: surface.normal_strength.max(0.0),
         macro_variation: surface.macro_variation.max(0.0),
         macro_size: surface.macro_size.max(1.0),
+        breakup_size: OLD_BREAKUP.0,
+        breakup_octaves: OLD_BREAKUP.1,
+        drift_size: 1.0,
+        far: None,
     }
 }
 
@@ -361,12 +371,20 @@ mod tests {
         let spec = spec_from_surface(&TerrainSurface::default());
         let names: Vec<&str> = spec.layers.iter().map(|l| l.name.as_str()).collect();
         assert_eq!(names, ["Grass", "Gravel", "Rock", "Snow"]);
-        // Same textures, tiling and rules as the preset.
-        let alpine = alpine_spec();
-        for (a, b) in spec.layers.iter().zip(&alpine.layers) {
-            assert_eq!((&a.albedo, a.tile_size, a.slope, a.height_band), (&b.albedo, b.tile_size, b.slope, b.height_band));
+        // Same textures and anti-tiling as the preset, but the surface's own
+        // rules: the preset's are free to change, a saved terrain's are not.
+        for ((a, b), old) in spec.layers.iter().zip(&alpine_spec().layers).zip(&TerrainSurface::default().layers) {
+            assert_eq!((&a.albedo, a.anti_tiling), (&b.albedo, b.anti_tiling));
+            if let Some(slope) = a.slope {
+                assert_eq!((slope.min, slope.max, slope.blend), (old.slope_min, old.slope_max, old.slope_blend));
+            }
+            assert_eq!((a.tint_drift, a.far_tile_size, a.far_relief), (None, 0.0, false), "{}", a.name);
         }
+        assert_eq!((spec.far, spec.breakup_size, spec.breakup_octaves), (None, OLD_BREAKUP.0, OLD_BREAKUP.1));
+        // The old tint corrected a browner photo than the one it now wears.
+        assert_eq!(spec.layers[0].tint, [1.0, 1.0, 1.0]);
         assert!(spec.layers[0].slope.is_none(), "the ground layer has no rule");
+        assert!(spec.layers[1].slope.is_some(), "gravel keeps its slope rule");
     }
 
     #[test]

@@ -5,14 +5,22 @@ use crate::material::graph::{PinTemplate, PinType, PinValue};
 
 use super::{MaterialNodeDef, CAT_TEXTURE, CLR_TEXTURE};
 
+/// The switch every node that can break up its texture's repeat shares. Off by
+/// default: it costs up to three reads instead of one, and a texture with a
+/// direction (planks, bricks) looks wrong turned.
+fn anti_tiling_pin() -> PinTemplate {
+    PinTemplate::input("anti_tiling", "Anti-tiling", PinType::Bool).with_default(PinValue::Bool(false))
+}
+
 pub static SAMPLE_TEXTURE: MaterialNodeDef = MaterialNodeDef {
     node_type: "texture/sample",
     display_name: "Sample Texture",
     category: CAT_TEXTURE,
-    description: "Sample a 2D texture at UV coordinates",
+    description: "Sample a 2D texture at UV coordinates. Anti-tiling hides the repeat of a texture tiled over a large surface: each patch of it is turned and shifted at random. Best on grass, gravel, rock and other textures with no direction; leave it off for bricks and planks.",
     pins: || {
         vec![
             PinTemplate::input("uv", "UV", PinType::Vec2).with_default(PinValue::Vec2([0.0, 0.0])),
+            anti_tiling_pin(),
             PinTemplate::output("color", "Color", PinType::Color),
             PinTemplate::output("rgb", "RGB", PinType::Vec3),
             PinTemplate::output("r", "R", PinType::Float),
@@ -28,7 +36,7 @@ pub static SAMPLE_NORMAL: MaterialNodeDef = MaterialNodeDef {
     node_type: "texture/sample_normal",
     display_name: "Sample Normal Map",
     category: CAT_TEXTURE,
-    description: "Sample and decode a normal map texture. Decoding assumes the OpenGL convention (+Y green points up) — turn on Flip Green for a DirectX map, which stores green inverted and otherwise renders with its lighting flipped on one axis.",
+    description: "Sample and decode a normal map texture. Decoding assumes the OpenGL convention (+Y green points up): turn on Flip Green for a DirectX map, which stores green inverted and otherwise renders with its lighting flipped on one axis. Set Anti-tiling the same as on the colour map it belongs to: at the same UV both pick the same patches, so the relief stays under the colour.",
     pins: || {
         vec![
             PinTemplate::input("uv", "UV", PinType::Vec2).with_default(PinValue::Vec2([0.0, 0.0])),
@@ -36,6 +44,7 @@ pub static SAMPLE_NORMAL: MaterialNodeDef = MaterialNodeDef {
                 .with_default(PinValue::Float(1.0)),
             PinTemplate::input("flip_green", "Flip Green (DirectX)", PinType::Bool)
                 .with_default(PinValue::Bool(false)),
+            anti_tiling_pin(),
             PinTemplate::output("normal", "Normal", PinType::Vec3),
         ]
     },
@@ -46,17 +55,42 @@ pub static TRIPLANAR_SAMPLE: MaterialNodeDef = MaterialNodeDef {
     node_type: "texture/triplanar",
     display_name: "Triplanar Sample",
     category: CAT_TEXTURE,
-    description: "Sample texture using triplanar projection (no UV seams)",
+    description: "Sample texture using triplanar projection (no UV seams). Anti-tiling hides the repeat; on the side projections it shifts each patch without turning it, so layers in a rock face stay level.",
     pins: || {
         vec![
             PinTemplate::input("scale", "Scale", PinType::Float).with_default(PinValue::Float(1.0)),
             PinTemplate::input("sharpness", "Sharpness", PinType::Float)
                 .with_default(PinValue::Float(2.0)),
+            anti_tiling_pin(),
             PinTemplate::output("color", "Color", PinType::Color),
             PinTemplate::output("rgb", "RGB", PinType::Vec3),
+            PinTemplate::output("r", "R", PinType::Float),
+            PinTemplate::output("g", "G", PinType::Float),
+            PinTemplate::output("b", "B", PinType::Float),
         ]
     },
     color: CLR_TEXTURE,
+};
+
+pub static TRIPLANAR_NORMAL: MaterialNodeDef = MaterialNodeDef {
+    node_type: "texture/triplanar_normal",
+    display_name: "Triplanar Normal Map",
+    category: CAT_TEXTURE,
+    description: "A normal map projected from three sides, the partner of Triplanar Sample: with the same Scale, Sharpness and Anti-tiling its relief lies exactly under that node's colour. The result is a world-space normal, ready for the output's Normal pin.",
+    pins: || {
+        vec![
+            PinTemplate::input("scale", "Scale", PinType::Float).with_default(PinValue::Float(1.0)),
+            PinTemplate::input("sharpness", "Sharpness", PinType::Float)
+                .with_default(PinValue::Float(2.0)),
+            PinTemplate::input("strength", "Strength", PinType::Float)
+                .with_default(PinValue::Float(1.0)),
+            PinTemplate::input("flip_green", "Flip Green (DirectX)", PinType::Bool)
+                .with_default(PinValue::Bool(false)),
+            anti_tiling_pin(),
+            PinTemplate::output("normal", "Normal", PinType::Vec3),
+        ]
+    },
+    color: [120, 120, 200],
 };
 
 pub static SAMPLE_TEXTURE_LOD: MaterialNodeDef = MaterialNodeDef {

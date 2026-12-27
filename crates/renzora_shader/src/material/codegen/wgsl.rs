@@ -12,6 +12,7 @@
 //! time if it isn't.
 
 use super::ctx::Ctx;
+use super::tiling::{ANTI_TILING_WGSL, TRIPLANAR_WGSL};
 
 pub(crate) fn noise_helpers(ctx: &Ctx) -> String {
     let mut s = String::new();
@@ -280,6 +281,12 @@ fn mat_linearize_depth(ndc_depth: f32) -> f32 {
 }
 "#,
         );
+    }
+    if ctx.uses_anti_tiling || ctx.uses_triplanar {
+        s.push_str(ANTI_TILING_WGSL);
+    }
+    if ctx.uses_triplanar {
+        s.push_str(TRIPLANAR_WGSL);
     }
     if ctx.uses_hex_tile {
         // Hex anti-tiling (Heitz & Neyret 2018 / "Hex Tiling" by Jasper Flick).

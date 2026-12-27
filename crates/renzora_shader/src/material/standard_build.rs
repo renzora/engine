@@ -73,6 +73,15 @@ pub fn try_build_standard_material(
         return None;
     }
 
+    // Anti-tiling is three reads blended in the generated shader, which
+    // `StandardMaterial` cannot do either: on this path the switch would be
+    // on in the editor and do nothing. Graph-wide for the same reason.
+    if graph.connections.iter().any(|c| c.to_pin == "anti_tiling")
+        || graph.nodes.iter().any(|n| matches!(n.input_values.get("anti_tiling"), Some(PinValue::Bool(true))))
+    {
+        return None;
+    }
+
     let output = graph.output_node()?;
 
     // Two output pins carry constants this path cannot express, and both are
@@ -919,6 +928,27 @@ mod tests {
             try_build_standard_material(&graph, asset_server).is_none(),
             "uv math on the shared MR sampler must fall through to codegen"
         );
+    }
+
+    /// Anti-tiling lives in the generated shader. Taken by this path the switch
+    /// would show as on in the editor and change nothing.
+    #[test]
+    fn rejects_anti_tiling() {
+        let mut graph = MaterialGraph::new("Ground", MaterialDomain::Surface);
+        let output_id = graph.output_node().unwrap().id;
+        let sampler = graph.add_node("texture/sample", [-200.0, 0.0]);
+        graph
+            .get_node_mut(sampler)
+            .unwrap()
+            .input_values
+            .insert("texture".into(), PinValue::TexturePath("grass.png".into()));
+        graph.connect(sampler, "color", output_id, "base_color");
+
+        let app = asset_app();
+        let asset_server = app.world().resource::<AssetServer>();
+        assert!(try_build_standard_material(&graph, asset_server).is_some());
+        graph.get_node_mut(sampler).unwrap().input_values.insert("anti_tiling".into(), PinValue::Bool(true));
+        assert!(try_build_standard_material(&graph, asset_server).is_none());
     }
 
     /// The graph-wide check is deliberately stricter than a per-site one: a

@@ -13,7 +13,7 @@ use renzora_ui::interaction::PASS_THROUGH;
 use renzora_ui::reactive::tracked::{bind_2way, bind_bg, bind_text, bind_text_color};
 use renzora_ui::reactive::Rx;
 use renzora_ui::theme::*;
-use renzora_ui::widgets::{drag_value, dropdown_compact, segmented, toggle_switch, DragRange, DragSnap};
+use renzora_ui::widgets::{drag_value, dropdown_compact, segmented_fill, toggle_switch, DragRange, DragSnap};
 use renzora_ui::UiInteraction;
 
 use super::LABEL_W;
@@ -71,15 +71,18 @@ pub(super) fn card(commands: &mut Commands) -> Entity {
 }
 
 /// A group heading: an uppercase name on the left and a quieter note on the
-/// right (a shortcut, where the content comes from, what to click).
+/// right (a shortcut, where the content comes from, what to click). A note too
+/// long to sit beside the name goes on its own line under it.
 pub(super) fn group_label(commands: &mut Commands, fonts: &EmberFonts, title: &str, note: &str) -> Entity {
     let row = commands
         .spawn(Node {
             width: Val::Percent(100.0),
             flex_direction: FlexDirection::Row,
+            flex_wrap: FlexWrap::Wrap,
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Baseline,
             column_gap: Val::Px(8.0),
+            row_gap: Val::Px(2.0),
             ..default()
         })
         .id();
@@ -146,7 +149,7 @@ where
 // ── Rows ─────────────────────────────────────────────────────────────────────
 
 /// `[label] [content...]`: a fixed-width muted label and a content area that
-/// takes the rest of the width.
+/// takes the rest of the width, or all of it when the label is empty.
 pub(super) fn row(commands: &mut Commands, fonts: &EmberFonts, label: &str) -> (Entity, Entity) {
     let row = commands
         .spawn(Node {
@@ -158,17 +161,22 @@ pub(super) fn row(commands: &mut Commands, fonts: &EmberFonts, label: &str) -> (
             ..default()
         })
         .id();
-    let lbl = commands
-        .spawn((
-            Text::new(label.to_string()),
-            ui_font(&fonts.ui, 11.5),
-            TextColor(rgb(text_muted())),
-            Node { width: Val::Px(LABEL_W), flex_shrink: 0.0, ..default() },
-        ))
-        .id();
+    if !label.is_empty() {
+        let lbl = commands
+            .spawn((
+                Text::new(label.to_string()),
+                ui_font(&fonts.ui, 11.5),
+                TextColor(rgb(text_muted())),
+                Node { width: Val::Px(LABEL_W), flex_shrink: 0.0, ..default() },
+            ))
+            .id();
+        commands.entity(row).add_child(lbl);
+    }
     let content = commands
         .spawn(Node {
             flex_grow: 1.0,
+            // From zero, or a wide child sets the size and runs off the card.
+            flex_basis: Val::Px(0.0),
             min_width: Val::Px(0.0),
             flex_direction: FlexDirection::Row,
             align_items: AlignItems::Center,
@@ -176,7 +184,7 @@ pub(super) fn row(commands: &mut Commands, fonts: &EmberFonts, label: &str) -> (
             ..default()
         })
         .id();
-    commands.entity(row).add_children(&[lbl, content]);
+    commands.entity(row).add_child(content);
     (row, content)
 }
 
@@ -270,7 +278,7 @@ where
     S: Fn(&mut World, &usize) + Send + Sync + 'static,
 {
     let (r, content) = row(commands, fonts, label);
-    let seg = segmented(commands, &fonts.ui, options, 0);
+    let seg = segmented_fill(commands, &fonts.ui, options, 0);
     bind_2way(commands, seg, get, set);
     commands.entity(content).add_child(seg);
     r

@@ -28,6 +28,7 @@ use renzora_material_api::MaterialRef;
 use crate::data::{TerrainChunkData, TerrainChunkOf, TerrainData};
 use crate::material::TerrainCheckerboardMaterial;
 use crate::mesh::{generate_chunk_lod_mesh_beside, ChunkNeighbours};
+use crate::streaming::StreamProxy;
 use std::collections::HashMap;
 #[cfg(test)]
 use crate::mesh::generate_chunk_lod_mesh;
@@ -228,6 +229,11 @@ fn chunk_grid<'a>(
 /// Dress each level like its chunk: the same surface, landscape or
 /// checkerboard material, or the same project material.
 ///
+/// A streamed-out chunk's stand-in is kept up the same way. It used to copy
+/// the material once, when it was made, which on a large terrain is before
+/// the landscape material has loaded: everything past the stream radius then
+/// stayed in the sand of the blockout grid.
+///
 /// The landscape material (a `GraphMaterial`, or a `StandardMaterial` when the
 /// terrain's material is a plain one) is copied as a handle only for a chunk
 /// without a `MaterialRef`: a chunk with one has it resolved for it, and so
@@ -236,7 +242,7 @@ fn chunk_grid<'a>(
 pub fn sync_lod_materials(
     mut commands: Commands,
     chunks: Query<(
-        &ChunkLods,
+        AnyOf<(&ChunkLods, &StreamProxy)>,
         Option<&MeshMaterial3d<TerrainSurfaceMaterial>>,
         Option<&MeshMaterial3d<TerrainCheckerboardMaterial>>,
         Option<&MaterialRef>,
@@ -251,10 +257,11 @@ pub fn sync_lod_materials(
         Option<&MeshMaterial3d<StandardMaterial>>,
     )>,
 ) {
-    for (lods, surface, checker, material_ref, graph, standard) in &chunks {
+    for ((lods, proxy), surface, checker, material_ref, graph, standard) in &chunks {
         let (graph, standard) = if material_ref.is_some() { (None, None) } else { (graph, standard) };
-        for (child, _) in &lods.levels {
-            let Ok((c_surface, c_checker, c_ref, c_graph, c_standard)) = levels.get(*child) else { continue };
+        let children = lods.into_iter().flat_map(|l| l.levels.iter().map(|(child, _)| *child)).chain(proxy.map(|p| p.entity));
+        for child in children {
+            let Ok((c_surface, c_checker, c_ref, c_graph, c_standard)) = levels.get(child) else { continue };
             let (c_graph, c_standard) = if c_ref.is_some() { (None, None) } else { (c_graph, c_standard) };
             let same = c_surface.map(|m| m.id()) == surface.map(|m| m.id())
                 && c_checker.map(|m| m.id()) == checker.map(|m| m.id())
@@ -264,8 +271,10 @@ pub fn sync_lod_materials(
             if same {
                 continue;
             }
-            let mut e = commands.entity(*child);
-            e.remove::<(
+            // A stand-in goes the frame its chunk streams back in, which can
+            // be this one, so every command here allows for it being gone.
+            let mut e = commands.entity(child);
+            e.try_remove::<(
                 MeshMaterial3d<TerrainSurfaceMaterial>,
                 MeshMaterial3d<TerrainCheckerboardMaterial>,
                 MaterialRef,
@@ -274,19 +283,19 @@ pub fn sync_lod_materials(
                 renzora_material_api::MaterialResolved,
             )>();
             if let Some(m) = surface {
-                e.insert(MeshMaterial3d(m.0.clone()));
+                e.try_insert(MeshMaterial3d(m.0.clone()));
             }
             if let Some(m) = checker {
-                e.insert(MeshMaterial3d(m.0.clone()));
+                e.try_insert(MeshMaterial3d(m.0.clone()));
             }
             if let Some(m) = graph {
-                e.insert(MeshMaterial3d(m.0.clone()));
+                e.try_insert(MeshMaterial3d(m.0.clone()));
             }
             if let Some(m) = standard {
-                e.insert(MeshMaterial3d(m.0.clone()));
+                e.try_insert(MeshMaterial3d(m.0.clone()));
             }
             if let Some(r) = material_ref {
-                e.insert(r.clone());
+                e.try_insert(r.clone());
             }
         }
     }
@@ -299,6 +308,21 @@ mod tests {
 
     fn terrain(levels: u32) -> TerrainData {
         TerrainData { chunks_x: 2, chunks_z: 2, chunk_size: 64.0, chunk_resolution: 129, lod_levels: levels, ..default() }
+    }
+
+    /// The landscape material reaches a stand-in that was made before it.
+    #[test]
+    fn a_stand_in_follows_its_chunks_material() {
+        let mut app = App::new();
+        app.add_systems(Update, sync_lod_materials);
+        let proxy = app.world_mut().spawn(MeshMaterial3d(Handle::<TerrainCheckerboardMaterial>::default())).id();
+        app.world_mut().spawn((
+            StreamProxy { entity: proxy, mesh: Handle::default() },
+            MeshMaterial3d(Handle::<GraphMaterial>::default()),
+        ));
+        app.update();
+        assert!(app.world().get::<MeshMaterial3d<GraphMaterial>>(proxy).is_some());
+        assert!(app.world().get::<MeshMaterial3d<TerrainCheckerboardMaterial>>(proxy).is_none());
     }
 
     #[test]

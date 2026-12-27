@@ -52,9 +52,10 @@ Hovering shows which row a click would add or remove. A terrain can be up to 32 
 |---|---|
 | **Chunk size** | How wide each chunk is, 8 to 512 m |
 | **Resolution** | How many points each chunk has per side: 33, 65, 129 or 257. More points means finer detail and more memory |
-| **Height range** | The lowest and highest the ground can go, in metres |
-| **Streaming** | Keep full detail only near the camera, within the radius you set. On by default, at 512 m |
-| **Distant detail** | **Levels** (0 to 6): how many simpler versions of each chunk are drawn far away. **Reach**: how far out full detail lasts, as a percent |
+| **Lowest**, **Highest** | How far down and up the ground can go, in metres |
+| **Streaming** | Keep full detail only near the camera, within **Stream radius**. On by default, at 512 m |
+| **Detail levels** | How many simpler versions of each chunk are drawn far away, 0 to 6 |
+| **Detail reach** | How far out full detail lasts, as a percent |
 
 Chunk size and resolution rebuild every chunk, so they wait: change one and **Apply** and **Revert** appear, with a line telling you how many vertices and how much memory the new setting will cost. Everything else applies straight away.
 
@@ -142,11 +143,17 @@ The material slot sits at the top of the Terrain section:
 | Layer | Where it appears by itself |
 |---|---|
 | Grass | Everywhere nothing else is |
-| Gravel | Slopes between about 24 and 40 degrees |
-| Rock | Slopes steeper than about 34 degrees |
-| Snow | Above 190 m, on slopes gentler than about 40 degrees |
+| Gravel | Slopes between about 27 and 46 degrees |
+| Rock | Slopes steeper than about 38 degrees |
+| Snow | Above 190 m, on slopes gentler than about 47 degrees |
 
-These rules follow your sculpting live: raise a peak past 190 m and snow appears on it. The edges are broken up so they look natural rather than drawn with a ruler.
+These rules follow your sculpting live: raise a peak past 190 m and snow appears on it. The edges are broken up so they look natural rather than drawn with a ruler. On a mountain much taller than that, raise the snow line: open the material and change the two edges of the snow layer's height **Smoothstep**.
+
+Grass, gravel and rock each drift between two tints across the land, so a hillside is never one flat colour. From about 18 m away, every layer starts to change over to the same textures read larger, and has changed over fully by 110 m. Without that, a small texture averages out to a single colour in the distance. The rock's relief is read larger too, which keeps cliffs looking rough from far away.
+
+Its textures do not show their repeat, however far the ground stretches, because every texture node in it has **Anti-tiling** on. Turn the same switch on in your own landscape materials, on all of a layer's textures together: colour, normal, roughness and height. Leave it off for ground with a direction, such as paving or planks.
+
+A project that already has Alpine Landscape keeps its own copy, with the look it had. To get the current one, delete `materials/landscape/alpine_landscape.material` from the project and choose **Use Alpine Landscape** again. Changes you made to the old copy are lost, so rename it first if you want to keep them.
 
 ### Painting layers
 

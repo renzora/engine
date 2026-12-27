@@ -29,9 +29,32 @@ pub fn segmented(
     options: &[&str],
     selected: usize,
 ) -> Entity {
+    build(commands, font, options, selected, false)
+}
+
+/// A [`segmented`] control as wide as its parent, its segments sharing that
+/// width. For a panel the user can make narrow: the plain one is as wide as its
+/// labels and runs off the edge.
+pub fn segmented_fill(
+    commands: &mut Commands,
+    font: &bevy::text::FontSource,
+    options: &[&str],
+    selected: usize,
+) -> Entity {
+    build(commands, font, options, selected, true)
+}
+
+fn build(
+    commands: &mut Commands,
+    font: &bevy::text::FontSource,
+    options: &[&str],
+    selected: usize,
+    fill: bool,
+) -> Entity {
     let group = commands
         .spawn((
             Node {
+                width: if fill { Val::Percent(100.0) } else { Val::Auto },
                 flex_direction: FlexDirection::Row,
                 border_radius: BorderRadius::all(Val::Px(4.0)),
                 overflow: Overflow::clip(),
@@ -49,7 +72,8 @@ pub fn segmented(
         let seg = commands
             .spawn((
                 Node {
-                    padding: UiRect::axes(Val::Px(12.0), Val::Px(5.0)),
+                    padding: UiRect::axes(Val::Px(if fill { 3.0 } else { 12.0 }), Val::Px(5.0)),
+                    flex_grow: if fill { 1.0 } else { 0.0 },
                     align_items: AlignItems::Center,
                     justify_content: JustifyContent::Center,
                     ..default()

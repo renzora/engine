@@ -34,7 +34,7 @@ use renzora_terrain_graph_editor::generator_inspector::GraphFiles;
 use super::chunk_map::{ChunkMap, ChunkMapView};
 use super::widgets::{
     button, card, column, group_label, hint, live_text, num_field, num_row, row, segmented_row, spacer,
-    switch_row, unit, wrap_row,
+    switch_row, wrap_row,
 };
 use super::{file_stem, hasher, AssetSlot, ManageAction};
 
@@ -289,8 +289,22 @@ fn world_group(commands: &mut Commands, fonts: &EmberFonts, terrain: Entity) -> 
     commands.entity(cam).add_children(&[cam_sw, cam_t]);
     commands.entity(legend).add_child(cam);
 
+    // One line each, name left and value right: as three boxes side by side,
+    // a narrow inspector broke "1.0 x 1.0 km" over two lines.
     let stats = commands
-        .spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Row, column_gap: Val::Px(6.0), ..default() })
+        .spawn((
+            Node {
+                width: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(3.0),
+                padding: UiRect::axes(Val::Px(8.0), Val::Px(6.0)),
+                border: UiRect::all(Val::Px(1.0)),
+                border_radius: BorderRadius::all(Val::Px(5.0)),
+                ..default()
+            },
+            BackgroundColor(rgb(window_bg())),
+            BorderColor::all(rgb(border())),
+        ))
         .id();
     let size = stat(commands, fonts, "Size", move |w| data(w, terrain, |d| fmt_size(d.total_width(), d.total_depth())));
     let resident = stat(commands, fonts, "Resident", |w| {
@@ -311,23 +325,16 @@ where
     F: for<'w> Fn(&Rx<'w>) -> String + Send + Sync + 'static,
 {
     let b = commands
-        .spawn((
-            Node {
-                flex_grow: 1.0,
-                flex_basis: Val::Px(0.0),
-                min_width: Val::Px(0.0),
-                flex_direction: FlexDirection::Column,
-                row_gap: Val::Px(2.0),
-                padding: UiRect::axes(Val::Px(8.0), Val::Px(5.0)),
-                border: UiRect::all(Val::Px(1.0)),
-                border_radius: BorderRadius::all(Val::Px(5.0)),
-                ..default()
-            },
-            BackgroundColor(rgb(window_bg())),
-            BorderColor::all(rgb(border())),
-        ))
+        .spawn(Node {
+            width: Val::Percent(100.0),
+            flex_direction: FlexDirection::Row,
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(8.0),
+            ..default()
+        })
         .id();
-    let k = commands.spawn((Text::new(key.to_string()), ui_font(&fonts.ui, 10.0), TextColor(rgb(placeholder())))).id();
+    let k = commands.spawn((Text::new(key.to_string()), ui_font(&fonts.ui, 10.5),TextColor(rgb(placeholder())))).id();
     let v = commands.spawn((Text::new(""), ui_font(&fonts.mono, 11.5), TextColor(rgb(text_primary())))).id();
     renzora_ui::reactive::tracked::bind_text(commands, v, value);
     commands.entity(b).add_children(&[k, v]);
@@ -348,43 +355,38 @@ fn settings_card(commands: &mut Commands, fonts: &EmberFonts, terrain: Entity) -
         move |w, i| draft_set(w, terrain, |d, t| d.stage_resolution(t, RESOLUTIONS[(*i).min(3)])),
     );
 
-    let (heights, hc) = row(commands, fonts, "Height range");
-    let lo = num_field(commands, fonts, "min", -2000.0, 8000.0, 0.25, None,
+    // One field a row. Two shared a row before, and in a narrow inspector
+    // neither had room for its number beside its name.
+    let lowest = num_row(commands, fonts, "Lowest", "m", -2000.0, 8000.0, 0.25,
         move |w| data(w, terrain, |d| d.min_height),
         // Keep at least 1 m of range, or every normal comes out NaN.
         move |w, v| set_data(w, terrain, |d| d.min_height = v.min(d.max_height - 1.0)),
     );
-    let hi = num_field(commands, fonts, "max", -2000.0, 8000.0, 0.25, None,
+    let highest = num_row(commands, fonts, "Highest", "m", -2000.0, 8000.0, 0.25,
         move |w| data(w, terrain, |d| d.max_height),
         move |w, v| set_data(w, terrain, |d| d.max_height = v.max(d.min_height + 1.0)),
     );
-    let hu = unit(commands, fonts, "m");
-    commands.entity(hc).add_children(&[lo, hi, hu]);
 
-    let (streaming, sc) = switch_row(commands, fonts, "Streaming",
+    let (streaming, _) = switch_row(commands, fonts, "Streaming",
         move |w| data(w, terrain, |d| d.stream_chunks),
         move |w, on| set_data(w, terrain, |d| d.stream_chunks = *on),
     );
-    let radius = num_field(commands, fonts, "radius", 32.0, 4096.0, 1.0, None,
+    let radius = num_row(commands, fonts, "Stream radius", "m", 32.0, 4096.0, 1.0,
         move |w| data(w, terrain, |d| d.stream_radius),
         move |w, v| set_data(w, terrain, |d| d.stream_radius = *v),
     );
-    let ru = unit(commands, fonts, "m");
     bind_display(commands, radius, move |w| data(w, terrain, |d| d.stream_chunks));
-    bind_display(commands, ru, move |w| data(w, terrain, |d| d.stream_chunks));
-    commands.entity(sc).add_children(&[radius, ru]);
 
-    let (detail, dc) = row(commands, fonts, "Distant detail");
-    let levels = num_field(commands, fonts, "levels", 0.0, MAX_LOD_LEVELS as f32, 0.05, Some(1.0),
+    let (detail, dc) = row(commands, fonts, "Detail levels");
+    let levels = num_field(commands, fonts, "", 0.0, MAX_LOD_LEVELS as f32, 0.05, Some(1.0),
         move |w| data(w, terrain, |d| d.lod_levels as f32),
         move |w, v| set_data(w, terrain, |d| d.lod_levels = v.round().clamp(0.0, MAX_LOD_LEVELS as f32) as u32),
     );
-    let reach = num_field(commands, fonts, "reach", 25.0, 800.0, 1.0, None,
+    commands.entity(dc).add_child(levels);
+    let reach = num_row(commands, fonts, "Detail reach", "%", 25.0, 800.0, 1.0,
         move |w| data(w, terrain, |d| d.lod_distance * 100.0),
         move |w, v| set_data(w, terrain, |d| d.lod_distance = (*v / 100.0).clamp(0.25, 8.0)),
     );
-    let du = unit(commands, fonts, "%");
-    commands.entity(dc).add_children(&[levels, reach, du]);
 
     let cost = live_text(commands, fonts, 10.5, text_muted(), move |w| {
         let Some(d) = w.get::<TerrainData>(terrain) else { return String::new() };
@@ -417,7 +419,9 @@ fn settings_card(commands: &mut Commands, fonts: &EmberFonts, terrain: Entity) -
     commands.entity(buttons).add_children(&[sp, revert, apply]);
     bind_display(commands, buttons, move |w| pending(w, terrain));
 
-    commands.entity(c).add_children(&[chunk_size, resolution, heights, streaming, detail, cost, warn, note, buttons]);
+    commands.entity(c).add_children(&[
+        chunk_size, resolution, lowest, highest, streaming, radius, detail, reach, cost, warn, note, buttons,
+    ]);
     c
 }
 
@@ -438,8 +442,11 @@ fn generator_group(commands: &mut Commands, fonts: &EmberFonts, terrain: Entity)
             Node {
                 width: Val::Percent(100.0),
                 flex_direction: FlexDirection::Row,
+                // The buttons drop under the name in a narrow inspector.
+                flex_wrap: FlexWrap::Wrap,
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(10.0),
+                row_gap: Val::Px(6.0),
                 padding: UiRect::all(Val::Px(6.0)),
                 border: UiRect::all(Val::Px(1.0)),
                 border_radius: BorderRadius::all(Val::Px(6.0)),
@@ -470,7 +477,15 @@ fn generator_group(commands: &mut Commands, fonts: &EmberFonts, terrain: Entity)
     commands.entity(ic).insert(PASS_THROUGH);
     commands.entity(thumb).add_child(ic);
     let text = commands
-        .spawn(Node { flex_grow: 1.0, min_width: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(1.0), ..default() })
+        .spawn(Node {
+            flex_grow: 1.0,
+            flex_basis: Val::Px(120.0),
+            min_width: Val::Px(120.0),
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(1.0),
+            overflow: Overflow::clip(),
+            ..default()
+        })
         .id();
     let name = live_text(commands, fonts, 12.5, text_primary(), move |w| match generator(w, terrain) {
         Some(g) if !g.graph.is_empty() => {

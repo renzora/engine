@@ -25,7 +25,7 @@ use std::path::PathBuf;
 use renzora_project_api::CurrentProject;
 use renzora_rmip::bake::{bake_image, BakeParams, TextureRole};
 use renzora_shader::material::landscape_preset::{
-    default_texture_path, superseded_default_textures, ALPINE_LANDSCAPE_PATH,
+    default_texture_path, previous_default_textures, superseded_default_textures, ALPINE_LANDSCAPE_PATH,
 };
 use renzora_terrain::landscape::{migrate, TerrainMaterial};
 
@@ -143,10 +143,10 @@ pub(crate) fn provide_default_textures(
         }
         let file = project.path.join(&material.path);
         let Ok(mut text) = std::fs::read_to_string(&file) else { continue };
-        if upgrade_default_paths(&mut text) {
+        if upgrade_default_paths(&mut text, |path| project.path.join(path).exists()) {
             match std::fs::write(&file, &text) {
                 Ok(()) => {
-                    info!("[terrain] {} now uses the mipmapped default textures", material.path);
+                    info!("[terrain] {} now uses the current default textures", material.path);
                     asset_server.reload(material.path.clone());
                 }
                 Err(e) => warn!("[terrain] could not update {}: {e}", file.display()),
@@ -188,11 +188,16 @@ pub(crate) fn finish_default_texture_bakes(mut bakes: ResMut<DefaultTextureBakes
     });
 }
 
-/// Point a material's text at the baked default textures in place of the
-/// JPEGs earlier versions named. Returns whether anything changed.
-fn upgrade_default_paths(text: &mut String) -> bool {
+/// Point a material's text at the current default textures in place of the
+/// JPEGs earlier versions named, and of any map of the previous baked set the
+/// project does not have (`exists`), which nothing can supply any more. The
+/// ones it has are left alone: its material was tinted for them. Returns
+/// whether anything changed.
+fn upgrade_default_paths(text: &mut String, exists: impl Fn(&str) -> bool) -> bool {
     let mut changed = false;
-    for (old, new) in superseded_default_textures() {
+    let missing = previous_default_textures().into_iter().filter(|(old, _)| text.contains(old.as_str()) && !exists(old));
+    let missing: Vec<_> = missing.collect();
+    for (old, new) in superseded_default_textures().into_iter().chain(missing) {
         if text.contains(&old) {
             *text = text.replace(&old, &new);
             changed = true;
@@ -223,10 +228,20 @@ mod tests {
     #[test]
     fn a_material_naming_the_old_jpegs_moves_to_the_baked_copies() {
         let mut text = r#"{"texture":"textures/terrain/v2/grass/albedo.jpg","other":"textures/mine.png"}"#.to_string();
-        assert!(upgrade_default_paths(&mut text));
+        assert!(upgrade_default_paths(&mut text, |_| true));
         assert!(text.contains(&default_texture_path("grass", "albedo")), "{text}");
         assert!(text.contains("textures/mine.png"));
-        assert!(!upgrade_default_paths(&mut text), "a second pass finds nothing");
+        assert!(!upgrade_default_paths(&mut text, |_| true), "a second pass finds nothing");
+    }
+
+    #[test]
+    fn the_previous_baked_set_is_replaced_only_where_it_is_missing() {
+        let before = r#"{"a":"textures/terrain/v3/rock/albedo.rmip","b":"textures/terrain/v3/rock/normal.rmip"}"#;
+        let mut text = before.to_string();
+        assert!(!upgrade_default_paths(&mut text, |_| true), "a project keeps the maps it has");
+        assert!(upgrade_default_paths(&mut text, |p| p.ends_with("albedo.rmip")));
+        assert!(text.contains("textures/terrain/v3/rock/albedo.rmip"), "{text}");
+        assert!(text.contains(&default_texture_path("rock", "normal")), "{text}");
     }
 
     /// Only the four roles bake the way the material reads them: a normal map

@@ -94,14 +94,24 @@ colour tan.
 
 | Node | Inputs | Outputs | What it does |
 |---|---|---|---|
-| `texture/sample`, **Sample Texture** | `uv: Vec2` | `color: Color`, `rgb: Vec3`, `r`, `g`, `b`, `a: Float` | Samples a 2D texture |
-| `texture/sample_normal`, **Sample Normal Map** | `uv: Vec2`, `strength: Float = 1`, `flip_green: Bool = false` | `normal: Vec3` | Samples and decodes a tangent-space normal map, scaled by `strength`. Assumes the OpenGL convention (green up); `flip_green` reads a DirectX map |
-| `texture/triplanar`, **Triplanar Sample** | `scale: Float = 1`, `sharpness: Float = 2` | `color: Color`, `rgb: Vec3` | Projects the texture along world X, Y and Z and blends by the world normal: no UVs, no seams |
+| `texture/sample`, **Sample Texture** | `uv: Vec2`, `anti_tiling: Bool = false` | `color: Color`, `rgb: Vec3`, `r`, `g`, `b`, `a: Float` | Samples a 2D texture |
+| `texture/sample_normal`, **Sample Normal Map** | `uv: Vec2`, `strength: Float = 1`, `flip_green: Bool = false`, `anti_tiling: Bool = false` | `normal: Vec3` | Samples and decodes a tangent-space normal map, scaled by `strength`. Assumes the OpenGL convention (green up); `flip_green` reads a DirectX map |
+| `texture/triplanar`, **Triplanar Sample** | `scale: Float = 1`, `sharpness: Float = 2`, `anti_tiling: Bool = false` | `color: Color`, `rgb: Vec3`, `r`, `g`, `b: Float` | Projects the texture along world X, Y and Z and blends by the world normal: no UVs, no seams |
+| `texture/triplanar_normal`, **Triplanar Normal Map** | `scale: Float = 1`, `sharpness: Float = 2`, `strength: Float = 1`, `flip_green: Bool = false`, `anti_tiling: Bool = false` | `normal: Vec3` | A normal map projected the same way, as a world-space normal. Give it the Scale, Sharpness and Anti-tiling of the Triplanar Sample it goes with |
 | `texture/sample_lod`, **Sample Texture LOD** | `uv: Vec2`, `lod: Float = 0` | `color`, `rgb`, `r`, `g`, `b`, `a` | `textureSampleLevel` at an explicit mip: blurred reflections, or sampling where automatic derivatives are invalid |
 | `texture/sample_grad`, **Sample Texture Grad** | `uv: Vec2`, `ddx: Vec2 = (0, 0)`, `ddy: Vec2 = (0, 0)` | `color`, `rgb`, `r`, `g`, `b`, `a` | `textureSampleGrad` with explicit derivatives, for UVs rotated or warped in ways that fool the automatic ones |
 | `texture/sample_cubemap`, **Sample Cubemap** | `direction: Vec3 = (0, 1, 0)`, `lod: Float = 0` | `color`, `rgb`, `a` | Samples a cubemap of the material's own along a direction, separate from the scene's environment map |
 | `texture/sample_2d_array`, **Sample 2D Array** | `uv: Vec2`, `layer: Float = 0` | `color`, `rgb`, `r`, `g`, `b`, `a` | Samples a layer of a 2D array texture; `layer` rounds to the nearest integer |
 | `texture/sample_3d`, **Sample 3D Texture** | `uvw: Vec3 = (0.5, 0.5, 0.5)` | `color`, `rgb`, `r`, `g`, `b`, `a` | Samples a volume texture at a coordinate in 0 to 1 cubed |
+
+`anti_tiling` hides the repeat of a texture tiled over a large surface. The
+texture is laid down in hexagonal patches, each turned and shifted at random,
+and blended where they meet. On a triplanar node's side projections the patches
+are only shifted, so layers in a rock face stay level. The patches depend only
+on the UV, so the colour, normal, roughness and height maps of one surface stay
+aligned as long as they share a UV and all have the switch on. It costs up to
+three reads of the texture instead of one, and no extra texture slot. Use it on
+grass, gravel, rock or sand; on bricks and planks the turned patches show.
 
 ## Math
 

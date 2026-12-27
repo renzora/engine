@@ -23,6 +23,7 @@ use std::collections::HashMap;
 mod ctx;
 mod emit;
 mod shaders;
+mod tiling;
 mod wgsl;
 
 use ctx::Ctx;
@@ -854,6 +855,34 @@ mod tests {
         );
         graph.connect(extra, "color", out, "emissive");
         assert!(!compile(&graph).errors.is_empty());
+    }
+
+    /// Anti-tiling reads a layer's colour and its normal map through the same
+    /// patches (same UV, same helper), and a graph that leaves it off carries
+    /// none of it, whether the pin is absent or saved as false.
+    #[test]
+    fn anti_tiling_is_emitted_only_when_it_is_on() {
+        let mut graph = MaterialGraph::new("Ground", MaterialDomain::Surface);
+        let out = graph.output_node().unwrap().id;
+        let colour = graph.add_node("texture/sample", [0.0, 0.0]);
+        let normal = graph.add_node("texture/sample_normal", [0.0, 0.0]);
+        graph.connect(colour, "color", out, "base_color");
+        graph.connect(normal, "normal", out, "normal");
+        let plain = compile(&graph).fragment_shader;
+        assert!(!plain.contains("mat_tile"), "{plain}");
+
+        let set = |graph: &mut MaterialGraph, on: bool| {
+            for id in [colour, normal] {
+                graph.get_node_mut(id).unwrap().input_values.insert("anti_tiling".into(), PinValue::Bool(on));
+            }
+        };
+        set(&mut graph, false);
+        assert_eq!(compile(&graph).fragment_shader, plain);
+        set(&mut graph, true);
+        let s = compile(&graph).fragment_shader;
+        assert!(s.contains("mat_tile_sample(texture_0, texture_sampler, mat_uv, mat_uv_dx, mat_uv_dy, 1.0, true)"), "{s}");
+        assert!(s.contains("mat_tile_tilt("), "{s}");
+        assert!(!s.contains("fn mat_tri_"), "triplanar helpers without a triplanar node:\n{s}");
     }
 
     /// A graph using six slots or fewer declares exactly the bindings it did

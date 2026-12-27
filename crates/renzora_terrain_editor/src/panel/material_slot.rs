@@ -137,7 +137,7 @@ pub(super) fn material_slot(commands: &mut Commands, fonts: &EmberFonts, terrain
     commands.entity(text).add_children(&[name, path, info]);
 
     let buttons = commands
-        .spawn(Node { flex_direction: FlexDirection::Column, row_gap: Val::Px(4.0), flex_shrink: 0.0, ..default() })
+        .spawn(Node { flex_direction: FlexDirection::Row, column_gap: Val::Px(6.0), flex_shrink: 0.0, ..default() })
         .id();
     let edit = button(commands, fonts, Some("pencil-simple"), "Edit", false);
     commands.entity(edit).insert(ManageAction::EditMaterial);

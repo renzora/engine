@@ -50,7 +50,14 @@ impl Ctx<'_> {
                 let uv = self.uv_or_mesh(node);
                 let tex_name = self.alloc_d2_texture(texture_path(node));
                 let v = self.next_var("tex");
-                let sample = self.sample_call(&tex_name, &uv);
+                let sample = match self.anti_tiling(node) {
+                    Some(on) => {
+                        self.uses_anti_tiling = true;
+                        let grads = self.uv_gradients(&uv);
+                        format!("mat_tile_sample({tex_name}, texture_sampler, {uv}, {grads}, 1.0, {on})")
+                    }
+                    None => self.sample_call(&tex_name, &uv),
+                };
                 self.emit(format!("    let {v} = {sample};"));
                 self.set_color_outs(id, &v);
             }
@@ -79,7 +86,20 @@ impl Ctx<'_> {
                 // tangent-space normal is a unit vector with z > 0 and Z is
                 // therefore recoverable from XY: exactly, for a three-channel
                 // map just as much as for a two-channel one.
-                self.emit(format!("    let {raw} = {sample}.rg * 2.0 - 1.0;"));
+                match self.anti_tiling(node) {
+                    // The helper turns each patch's tilt back in UV space, so
+                    // it has to know which way green points; its answer is
+                    // put back in the map's own convention for the steps below.
+                    Some(on) => {
+                        self.uses_anti_tiling = true;
+                        let grads = self.uv_gradients(&uv);
+                        self.emit(format!("    let {raw}_g = select(1.0, -1.0, {flip});"));
+                        self.emit(format!(
+                            "    let {raw} = mat_tile_tilt({tex_name}, texture_sampler, {uv}, {grads}, 1.0, {raw}_g, {on}) * vec2<f32>(1.0, -{raw}_g);"
+                        ));
+                    }
+                    None => self.emit(format!("    let {raw} = {sample}.rg * 2.0 - 1.0;")),
+                }
                 // DirectX normal maps store green inverted relative to OpenGL.
                 // Negating Y at decode time is the whole difference; without it
                 // the surface lights as though every bump were a dent, and only
@@ -249,6 +269,16 @@ impl Ctx<'_> {
                 let sharpness = self.input(node, "sharpness");
                 let tex_name = self.alloc_d2_texture(texture_path(node));
 
+                if let Some(on) = self.anti_tiling(node) {
+                    let v = self.next_var("tri");
+                    let place = self.triplanar_place(&v, &scale);
+                    self.emit(format!(
+                        "    let {v} = mat_tri_sample({tex_name}, texture_sampler, {place}, {sharpness}, {on});"
+                    ));
+                    self.set_color_outs(id, &v);
+                    return;
+                }
+
                 let w = self.next_var("tri_w");
                 let v = self.next_var("tri");
                 // `var`, not `let`: WGSL has no shadowing, so the next line has to assign, not redeclare.
@@ -259,12 +289,46 @@ impl Ctx<'_> {
                 // Brackets, or `.yz` below attaches to the last operand instead of the whole product.
                 let p = format!("(in.world_position.xyz * {scale})");
                 self.emit(format!("    let {v} = textureSample({tex_name}, texture_sampler, {p}.yz) * {w}.x + textureSample({tex_name}, texture_sampler, {p}.xz) * {w}.y + textureSample({tex_name}, texture_sampler, {p}.xy) * {w}.z;"));
-                self.set_out(id, "color", v.clone());
-                self.set_out(id, "rgb", format!("{v}.rgb"));
+                self.set_color_outs(id, &v);
+            }
+
+            "texture/triplanar_normal" => {
+                let scale = self.input(node, "scale");
+                let sharpness = self.input(node, "sharpness");
+                let strength = self.input(node, "strength");
+                let flip = self.input(node, "flip_green");
+                let on = self.anti_tiling(node).unwrap_or_else(|| "false".to_string());
+                let tex_name = self.alloc_d2_texture(texture_path(node));
+                self.mark_texture_linear(&tex_name);
+                let v = self.next_var("trin");
+                let place = self.triplanar_place(&v, &scale);
+                self.emit(format!(
+                    "    let {v} = mat_tri_normal({tex_name}, texture_sampler, {place}, {sharpness}, {strength}, select(1.0, -1.0, {flip}), {on});"
+                ));
+                self.set_out(id, "normal", v);
             }
 
             unknown => self.unknown_node(unknown),
         }
+    }
+
+    /// The node's Anti-tiling switch as an expression, or `None` when it is
+    /// simply off, which must go on emitting the plain read: one tap, and the
+    /// same shader text every material saved before the switch existed has.
+    fn anti_tiling(&mut self, node: &MaterialNode) -> Option<String> {
+        let wired = self.graph.connection_to(node.id, "anti_tiling").is_some();
+        let on = matches!(node.input_values.get("anti_tiling"), Some(PinValue::Bool(true)));
+        (wired || on).then(|| self.input(node, "anti_tiling"))
+    }
+
+    /// Declare where a triplanar read happens (the scaled world position and
+    /// the surface normal) under `v`, and return the arguments the `mat_tri_*`
+    /// helpers take for it, gradients included.
+    fn triplanar_place(&mut self, v: &str, scale: &str) -> String {
+        self.uses_triplanar = true;
+        self.emit(format!("    let {v}_p = in.world_position.xyz * {scale};"));
+        let grads = self.uv_gradients(&format!("{v}_p")).replace("vec2<f32>", "vec3<f32>");
+        format!("{v}_p, {grads}, normalize(in.world_normal)")
     }
 
     /// The Landscape Layer Coords node `node`'s `uv` comes straight from, if

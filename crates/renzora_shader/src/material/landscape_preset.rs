@@ -12,12 +12,21 @@
 //! What the graph reproduces of the old surface shader: world-space tiling
 //! that runs on across chunks, a tint per layer, height blending between
 //! layers (the taller texture wins where two meet), slope and height rules with
-//! noise-broken edges, and a slow brightness drift across the land. What it
-//! leaves out: the hex anti-tiling and the far-distance second tiling, which
-//! cost several texture reads per layer each and would not fit the sixteen
-//! image slots a graph has; and a layer marked triplanar projects only its
-//! colour from three sides (its normal, roughness and height stay top-down),
-//! for the same reason.
+//! noise-broken edges, anti-tiling on every map, all four maps of a triplanar
+//! layer projected from three sides, and a slow brightness drift across the
+//! land.
+//!
+//! Alpine Landscape adds what keeps ground from reading as a few flat colours.
+//! A texture 3 m across averages out to one colour a few tens of metres away,
+//! so each layer is read again at a larger size and fades over to that read
+//! with distance ([`FarRead`]). The rock's relief goes with it, or a cliff
+//! turns to smooth clay. Each layer also drifts between two tints rather than
+//! keeping one, because no real slope is a single green.
+//!
+//! The first version left anti-tiling out too, believing it would not fit the
+//! sixteen image slots a graph has. It costs reads, not slots, and without it
+//! every hillside showed its textures as a grid. A triplanar layer projected
+//! only its colour, so on a cliff the cracks and their relief did not meet.
 
 use super::graph::{MaterialDomain, MaterialGraph, NodeId, PinValue};
 use super::landscape::LandscapeBlend;
@@ -35,8 +44,40 @@ pub const ALPINE_LANDSCAPE_PATH: &str = "materials/landscape/alpine_landscape.ma
 /// away then samples a random texel per pixel, and the ground drew as grey
 /// static with every normal pointing somewhere else. Uncompressed they were
 /// also 16 MB of video memory each, 268 MB for the set.
+///
+/// The version in the path moves when the pictures change, so a project keeps
+/// the ones its materials were tinted for: `v4` is the set chosen for not
+/// showing its repeat, `v3` the first baked one.
 pub fn default_texture_path(folder: &str, map: &str) -> String {
-    format!("textures/terrain/v3/{folder}/{map}.rmip")
+    format!("textures/terrain/v4/{folder}/{map}.rmip")
+}
+
+/// The same map in the set before this one. A project that has the file goes
+/// on using it; one whose material names it without having it (a checkout that
+/// leaves baked files out) is moved to the current set.
+pub fn previous_default_textures() -> Vec<(String, String)> {
+    DEFAULT_TEXTURE_FOLDERS
+        .iter()
+        .flat_map(|f| {
+            DEFAULT_TEXTURE_MAPS.map(|m| (format!("textures/terrain/v3/{f}/{m}.rmip"), default_texture_path(f, m)))
+        })
+        .collect()
+}
+
+/// The tint the default grass had through `v3`, whose photo was as much brown
+/// leaf as green blade. On the current grass it would be near black.
+const OLD_GRASS_TINT: [f32; 3] = [0.36, 0.64, 0.32];
+
+/// The tint for a layer that wore an old default colour map at `path`: `tint`,
+/// unless it was only there to correct that map.
+pub fn current_default_tint(path: &str, tint: [f32; 3]) -> [f32; 3] {
+    let was_grass = path == "textures/terrain/v2/grass/albedo.jpg" || path == "textures/terrain/v3/grass/albedo.rmip";
+    let same = tint.iter().zip(OLD_GRASS_TINT).all(|(a, b)| (a - b).abs() < 1e-3);
+    if was_grass && same {
+        [1.0, 1.0, 1.0]
+    } else {
+        tint
+    }
 }
 
 /// The texture maps each default layer has, in the order the editor bakes them.
@@ -89,10 +130,22 @@ pub struct LandscapeLayerSpec {
     pub height: String,
     /// Multiplies the colour map (linear RGB).
     pub tint: [f32; 3],
+    /// A second tint the layer drifts to and from across the land, such as
+    /// dry grass among green. `None` keeps `tint` everywhere.
+    pub tint_drift: Option<[f32; 3]>,
+    /// Ground one repeat covers in the far read, in metres (see [`FarRead`]).
+    /// 0 leaves the layer out of it.
+    pub far_tile_size: f32,
+    /// Read the normal map larger too. Worth it on rock, whose shape shows
+    /// from a kilometre away; grass has none to show.
+    pub far_relief: bool,
     /// Ground one repeat of the textures covers, in metres.
     pub tile_size: f32,
-    /// Project the colour map from three sides, for cliff faces.
+    /// Project the maps from three sides, for cliff faces.
     pub triplanar: bool,
+    /// Turn and shift each patch of the textures at random, so their repeat
+    /// does not show.
+    pub anti_tiling: bool,
     /// The height map's mean and standard deviation (0..1), when known.
     /// Height maps come at any exposure, and height blending compares one
     /// layer's height against another's, so each is re-centred on 0.5 with a
@@ -114,6 +167,18 @@ impl LandscapeLayerSpec {
     }
 }
 
+/// Where a landscape hands over from its near textures to the same textures
+/// read larger, in metres from the camera.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FarRead {
+    pub start: f32,
+    pub end: f32,
+}
+
+/// The rule edges of the old surface shader (`fbm(p * 0.08)`, four octaves),
+/// as `breakup_size` and `breakup_octaves`. A migrated terrain keeps them.
+pub const OLD_BREAKUP: (f32, f32) = (1.0 / 0.08, 4.0);
+
 /// A whole generated landscape material.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LandscapeSpec {
@@ -125,11 +190,19 @@ pub struct LandscapeSpec {
     /// 0..1: brightness that drifts across the land at `macro_size` metres.
     pub macro_variation: f32,
     pub macro_size: f32,
+    /// Metres across the largest wobble in a rule's edge, and how many finer
+    /// ones ride on it.
+    pub breakup_size: f32,
+    pub breakup_octaves: f32,
+    /// Metres across the patches a layer's tint drifts in.
+    pub drift_size: f32,
+    pub far: Option<FarRead>,
 }
 
 /// The engine's default ground: grass, gravel on moderate slopes, rock on
-/// cliffs and snow on high gentle ground. The numbers are the old default
-/// surface's, so a terrain looks the same after the switch.
+/// cliffs and snow on high gentle ground. The rules are the old default
+/// surface's; the tile sizes suit the textures. The rock is a scan of a cliff
+/// 20 m across, which is what lets one repeat cover so much of a face.
 pub fn alpine_spec() -> LandscapeSpec {
     let layer = |name: &str, folder: &str, tint: [f32; 3], tile: f32, stats: (f32, f32)| LandscapeLayerSpec {
         name: name.into(),
@@ -138,8 +211,12 @@ pub fn alpine_spec() -> LandscapeSpec {
         arm: default_texture_path(folder, "arm"),
         height: default_texture_path(folder, "height"),
         tint,
+        tint_drift: None,
+        far_tile_size: tile * 7.0,
+        far_relief: false,
         tile_size: tile,
         triplanar: false,
+        anti_tiling: true,
         height_stats: Some(stats),
         slope: None,
         height_band: None,
@@ -149,32 +226,49 @@ pub fn alpine_spec() -> LandscapeSpec {
     // Height statistics measured from the shipped maps (`assets/terrain/`).
     LandscapeSpec {
         layers: vec![
-            // The tint pulls the photo's mix of green blades and red-brown
-            // leaves toward a temperate summer green.
-            layer("Grass", "grass", [0.36, 0.64, 0.32], 3.0, (0.370, 0.065)),
             LandscapeLayerSpec {
-                slope: Some(Band { min: 24.0, max: 40.0, blend: 5.0 }),
-                breakup: 0.7,
-                ..layer("Gravel", "dirt", [1.0, 1.0, 1.0], 2.5, (0.472, 0.102))
+                // Green to straw. Mountain grass is duller and browner than a
+                // lawn, and never one colour across a hillside.
+                tint_drift: Some([1.25, 0.86, 0.72]),
+                ..layer("Grass", "grass", [0.72, 0.74, 0.62], 3.0, (0.342, 0.144))
             },
             LandscapeLayerSpec {
-                slope: Some(Band { min: 34.0, max: 90.0, blend: 4.0 }),
-                breakup: 0.5,
-                triplanar: true,
-                ..layer("Rock", "rock", [1.0, 1.0, 1.0], 8.0, (0.638, 0.092))
-            },
-            LandscapeLayerSpec {
-                slope: Some(Band { min: 0.0, max: 40.0, blend: 6.0 }),
-                height_band: Some(Band { min: 190.0, max: 100_000.0, blend: 20.0 }),
+                // Wide soft edges, so stones thin out into the grass by the
+                // height blend instead of stopping at a contour.
+                slope: Some(Band { min: 27.0, max: 46.0, blend: 9.0 }),
                 breakup: 0.8,
+                tint_drift: Some([0.46, 0.46, 0.4]),
+                // Darker and greyer than the photo, to sit between the grass
+                // and the rock rather than ring every hill in sand. Red is
+                // held back most: the photo's is what turned patches pink.
+                ..layer("Gravel", "dirt", [0.34, 0.37, 0.37], 3.0, (0.621, 0.063))
+            },
+            LandscapeLayerSpec {
+                slope: Some(Band { min: 38.0, max: 90.0, blend: 7.0 }),
+                breakup: 0.8,
+                triplanar: true,
+                // The scan is of pale marble; most mountains are not.
+                tint_drift: Some([0.5, 0.45, 0.4]),
+                far_tile_size: 90.0,
+                far_relief: true,
+                ..layer("Rock", "rock", [0.36, 0.37, 0.39], 16.0, (0.825, 0.039))
+            },
+            LandscapeLayerSpec {
+                slope: Some(Band { min: 0.0, max: 47.0, blend: 7.0 }),
+                height_band: Some(Band { min: 190.0, max: 100_000.0, blend: 30.0 }),
+                breakup: 0.9,
                 blend: LandscapeBlend::Weight,
-                ..layer("Snow", "snow", [1.0, 1.0, 1.0], 5.0, (0.559, 0.098))
+                ..layer("Snow", "snow", [1.0, 1.0, 1.0], 5.0, (0.649, 0.076))
             },
         ],
         height_blending: 0.8,
         normal_strength: 1.15,
-        macro_variation: 0.4,
-        macro_size: 120.0,
+        macro_variation: 0.5,
+        macro_size: 220.0,
+        breakup_size: 45.0,
+        breakup_octaves: 7.0,
+        drift_size: 38.0,
+        far: Some(FarRead { start: 18.0, end: 110.0 }),
     }
 }
 
@@ -197,17 +291,17 @@ pub fn spec_textures(spec: &LandscapeSpec) -> Vec<String> {
 }
 
 /// The layout grid, in canvas px. A node is 160 wide; a texture read with its
-/// preview about 160 tall, a normal-map read about 180, a Layer Blend about
-/// 770 with all eight slots. The first version spaced nodes 60 to 120 apart,
+/// preview about 170 tall, a triplanar normal-map read about 220, a Layer
+/// Blend about 770 with all eight slots. The first version spaced nodes 60 to 120 apart,
 /// smaller than the nodes themselves, so every layer's texture reads, math and
 /// rules lay on top of one another.
 const COL: f32 = 220.0;
 /// Between one texture read and the next, in a layer's column.
-const TEX_PITCH: f32 = 200.0;
+const TEX_PITCH: f32 = 240.0;
 /// Between small nodes stacked in one column (a rule's two smoothsteps).
 const ROW_PITCH: f32 = 120.0;
-/// One layer's band: four texture reads and a gap.
-const LAYER_H: f32 = 4.0 * TEX_PITCH + 60.0;
+/// One layer's band: four texture reads, the two far ones and a gap.
+const LAYER_H: f32 = 6.0 * TEX_PITCH + 60.0;
 /// Where the rule chain starts, and where the blends and the output sit.
 const RULE_X: f32 = 3.0 * COL;
 const BLEND_X: f32 = 9.0 * COL + 120.0;
@@ -238,6 +332,40 @@ impl Builder {
         let n = self.node(ty, x, y);
         self.set(n, "texture", PinValue::TexturePath(path.to_string()));
         n
+    }
+
+    /// One of a layer's maps: read by `flat` at the layer's `coords`, or, for
+    /// a triplanar layer (no `coords`), by `triplanar` at the same tile size.
+    /// Every map of a layer has to be read the same way, or they part company.
+    #[allow(clippy::too_many_arguments)]
+    fn layer_read(&mut self, flat: &str, triplanar: &str, path: &str, coords: Option<NodeId>, layer: &LandscapeLayerSpec, x: f32, y: f32) -> NodeId {
+        let t = match coords {
+            Some(coords) => {
+                let t = self.texture(flat, path, x, y);
+                self.wire(coords, "uv", t, "uv");
+                t
+            }
+            None => {
+                let t = self.texture(triplanar, path, x, y);
+                self.float(t, "scale", 1.0 / layer.tile_size.max(0.01));
+                self.float(t, "sharpness", 4.0);
+                t
+            }
+        };
+        if layer.anti_tiling {
+            self.set(t, "anti_tiling", PinValue::Bool(true));
+        }
+        t
+    }
+
+    /// `near` faded into `far` by `t`. For a normal too: the Layer Blend it
+    /// feeds normalises what comes out.
+    fn fade(&mut self, near: (NodeId, &'static str), far: (NodeId, &'static str), t: (NodeId, &'static str), x: f32, y: f32) -> (NodeId, &'static str) {
+        let m = self.node("color/lerp", x, y);
+        self.wire(near.0, near.1, m, "a");
+        self.wire(far.0, far.1, m, "b");
+        self.wire(t.0, t.1, m, "t");
+        (m, "color")
     }
 
     /// `smoothstep(lo - b, lo + b, x) * (1 - smoothstep(hi - b, hi + b, x))`,
@@ -314,14 +442,45 @@ pub fn build_landscape_graph(name: &str, spec: &LandscapeSpec) -> MaterialGraph 
         b.float(blend, "height_blending", spec.height_blending.clamp(0.0, 1.0));
     }
 
-    // Shared by every rule: the slope and height, and the breakup noise
-    // (`fbm(p * 0.08) - 0.5`, the old surface's).
+    // How far over to the far read a pixel is, from its distance.
+    let far = spec.far.filter(|_| spec.layers.iter().any(|l| l.far_tile_size > 0.0)).map(|f| {
+        let camera = b.node("input/camera_position", 0.0, -760.0);
+        let here = b.node("input/world_position", 0.0, -660.0);
+        let dist = b.node("vector/distance", COL, -760.0);
+        b.wire(camera, "position", dist, "a");
+        b.wire(here, "position", dist, "b");
+        let t = b.node("math/smoothstep", 2.0 * COL, -760.0);
+        b.float(t, "edge0", f.start);
+        b.float(t, "edge1", f.end.max(f.start + 0.01));
+        b.wire(dist, "result", t, "value");
+        (t, "result")
+    });
+
+    // Where a layer wears its second tint: patches with clear middles and
+    // ragged edges, not an even wash of the two.
+    let drift = spec.layers.iter().any(|l| l.tint_drift.is_some()).then(|| {
+        let coords = b.node("landscape/layer_coords", RULE_X, -760.0);
+        b.float(coords, "scale", spec.drift_size.max(0.1));
+        let fbm = b.node("procedural/noise_fbm", RULE_X + COL, -760.0);
+        b.float(fbm, "scale", 1.0);
+        b.float(fbm, "octaves", 7.0);
+        b.float(fbm, "persistence", 0.6);
+        b.wire(coords, "uv", fbm, "uv");
+        let t = b.node("math/smoothstep", RULE_X + 2.0 * COL, -760.0);
+        b.float(t, "edge0", 0.35);
+        b.float(t, "edge1", 0.85);
+        b.wire(fbm, "value", t, "value");
+        (t, "result")
+    });
+
+    // Shared by every rule: the slope and height, and the breakup noise.
     let any_rule = spec.layers.iter().any(LandscapeLayerSpec::has_rule);
     let (slope, jitter) = if any_rule {
         let coords = b.node("landscape/layer_coords", 0.0, -380.0);
-        b.float(coords, "scale", 1.0 / 0.08);
+        b.float(coords, "scale", spec.breakup_size.max(0.1));
         let fbm = b.node("procedural/noise_fbm", COL, -380.0);
         b.float(fbm, "scale", 1.0);
+        b.float(fbm, "octaves", spec.breakup_octaves);
         b.wire(coords, "uv", fbm, "uv");
         let centred = b.node("math/subtract", 2.0 * COL, -380.0);
         let slope = b.node("landscape/slope", RULE_X, -380.0);
@@ -335,11 +494,28 @@ pub fn build_landscape_graph(name: &str, spec: &LandscapeSpec) -> MaterialGraph 
     for (slot, layer) in spec.layers.iter().take(super::nodes::LANDSCAPE_MAX_LAYERS).enumerate() {
         let y = slot as f32 * LAYER_H;
         let tile = layer.tile_size.max(0.01);
-        // Albedo, normal, packed and height reads, one under the other.
-        let [ya, yn, yp, yh] = [0.0, 1.0, 2.0, 3.0].map(|i| y + i * TEX_PITCH);
+        // Albedo, normal, packed and height reads, one under the other, then
+        // the far colour and the far normal.
+        let [ya, yn, yp, yh, yfa, yfn] = [0.0, 1.0, 2.0, 3.0, 4.0, 5.0].map(|i| y + i * TEX_PITCH);
 
-        let coords = b.node("landscape/layer_coords", 0.0, y + 1.5 * TEX_PITCH);
-        b.float(coords, "scale", tile);
+        // A triplanar layer takes its place from the world position instead.
+        let coords = (!layer.triplanar).then(|| {
+            let c = b.node("landscape/layer_coords", 0.0, y + 1.5 * TEX_PITCH);
+            b.float(c, "scale", tile);
+            c
+        });
+
+        // The same maps again, larger. That takes no texture slot: a slot
+        // belongs to an image, and the layer already has these.
+        let far = far.filter(|_| layer.far_tile_size > 0.0 && !layer.albedo.is_empty());
+        let far_layer = LandscapeLayerSpec { tile_size: layer.far_tile_size.max(0.01), ..layer.clone() };
+        let far_coords = (far.is_some() && !layer.triplanar).then(|| {
+            let c = b.node("landscape/layer_coords", 0.0, yfa);
+            b.float(c, "scale", far_layer.tile_size);
+            // Turned, so the large copy never lies square on the small one.
+            b.float(c, "rotation", 37.0);
+            c
+        });
 
         // Colour, tinted.
         let tint = PinValue::Color([layer.tint[0], layer.tint[1], layer.tint[2], 1.0]);
@@ -348,19 +524,24 @@ pub fn build_landscape_graph(name: &str, spec: &LandscapeSpec) -> MaterialGraph 
             b.set(c, "color", tint.clone());
             (c, "color")
         } else {
-            let sample = if layer.triplanar {
-                let t = b.texture("texture/triplanar", &layer.albedo, COL, ya);
-                b.float(t, "scale", 1.0 / tile);
-                b.float(t, "sharpness", 4.0);
-                t
-            } else {
-                let t = b.texture("texture/sample", &layer.albedo, COL, ya);
-                b.wire(coords, "uv", t, "uv");
-                t
-            };
+            let near = b.layer_read("texture/sample", "texture/triplanar", &layer.albedo, coords, layer, COL, ya);
+            let mut sample: (NodeId, &'static str) = (near, "color");
+            if let Some(t) = far {
+                let large = b.layer_read("texture/sample", "texture/triplanar", &layer.albedo, far_coords, &far_layer, COL, yfa);
+                sample = b.fade(sample, (large, "color"), t, 2.0 * COL, yfa);
+            }
             let tinted = b.node("math/multiply", 2.0 * COL, ya);
-            b.wire(sample, "color", tinted, "a");
-            b.set(tinted, "b", tint.clone());
+            b.wire(sample.0, sample.1, tinted, "a");
+            match (layer.tint_drift, drift) {
+                (Some(other), Some(t)) => {
+                    let mixed = b.node("color/lerp", 2.0 * COL, ya + ROW_PITCH);
+                    b.set(mixed, "a", tint.clone());
+                    b.set(mixed, "b", PinValue::Color([other[0], other[1], other[2], 1.0]));
+                    b.wire(t.0, t.1, mixed, "t");
+                    b.wire(mixed, "color", tinted, "b");
+                }
+                _ => b.set(tinted, "b", tint.clone()),
+            }
             (tinted, "result")
         };
 
@@ -369,10 +550,16 @@ pub fn build_landscape_graph(name: &str, spec: &LandscapeSpec) -> MaterialGraph 
             let n = b.node("input/world_normal", COL, yn);
             (n, "normal")
         } else {
-            let n = b.texture("texture/sample_normal", &layer.normal, COL, yn);
-            b.wire(coords, "uv", n, "uv");
+            let n = b.layer_read("texture/sample_normal", "texture/triplanar_normal", &layer.normal, coords, layer, COL, yn);
             b.float(n, "strength", spec.normal_strength.max(0.0));
-            (n, "normal")
+            match far.filter(|_| layer.far_relief) {
+                Some(t) => {
+                    let large = b.layer_read("texture/sample_normal", "texture/triplanar_normal", &layer.normal, far_coords, &far_layer, COL, yfn);
+                    b.float(large, "strength", spec.normal_strength.max(0.0));
+                    b.fade((n, "normal"), (large, "normal"), t, 2.0 * COL, yfn)
+                }
+                None => (n, "normal"),
+            }
         };
 
         // Packed AO / roughness.
@@ -381,8 +568,7 @@ pub fn build_landscape_graph(name: &str, spec: &LandscapeSpec) -> MaterialGraph 
             b.set(c, "color", PinValue::Color([1.0, 0.9, 0.0, 1.0]));
             (c, "color")
         } else {
-            let t = b.texture("texture/sample", &layer.arm, COL, yp);
-            b.wire(coords, "uv", t, "uv");
+            let t = b.layer_read("texture/sample", "texture/triplanar", &layer.arm, coords, layer, COL, yp);
             (t, "color")
         };
 
@@ -390,8 +576,7 @@ pub fn build_landscape_graph(name: &str, spec: &LandscapeSpec) -> MaterialGraph 
         let height_value: Option<(NodeId, &str)> = if layer.height.is_empty() {
             None
         } else {
-            let t = b.texture("texture/sample", &layer.height, COL, yh);
-            b.wire(coords, "uv", t, "uv");
+            let t = b.layer_read("texture/sample", "texture/triplanar", &layer.height, coords, layer, COL, yh);
             match layer.height_stats {
                 Some((mean, spread)) if spread > 0.0001 => {
                     // 0.5 + (h - mean) * 0.18 / spread, as a remap.
@@ -491,6 +676,9 @@ pub fn build_landscape_graph(name: &str, spec: &LandscapeSpec) -> MaterialGraph 
     if any_rule {
         frame([-40.0, -440.0, band_w, 260.0], "Rule inputs: breakup noise, slope and height".into(), [110, 96, 150]);
     }
+    if far.is_some() || drift.is_some() {
+        frame([-40.0, -820.0, band_w, 260.0], "Distance to the far textures, and where tints drift".into(), [90, 110, 140]);
+    }
     for (slot, layer) in spec.layers.iter().take(layers).enumerate() {
         let y = slot as f32 * LAYER_H;
         let colour = [
@@ -534,6 +722,30 @@ mod tests {
         assert!(graph.connections.iter().any(|c| c.to_pin == "uv"));
     }
 
+    /// Every map of a layer is read the same way (same projection, same size,
+    /// anti-tiling on all or none), or its relief drifts off its colour.
+    #[test]
+    fn every_map_of_a_layer_is_read_alike() {
+        let graph = alpine_landscape_graph();
+        for layer in alpine_spec().layers {
+            let reads: Vec<_> = graph
+                .nodes
+                .iter()
+                .filter(|n| {
+                    matches!(n.input_values.get("texture"), Some(PinValue::TexturePath(p))
+                        if [&layer.albedo, &layer.normal, &layer.arm, &layer.height].contains(&p))
+                })
+                .collect();
+            // Four near maps, the far colour, and on rock the far normal.
+            assert_eq!(reads.len(), 5 + usize::from(layer.far_relief), "{}", layer.name);
+            for n in reads {
+                assert_eq!(n.node_type.starts_with("texture/triplanar"), layer.triplanar, "{}: {}", layer.name, n.node_type);
+                assert_eq!(n.input_values.get("anti_tiling"), Some(&PinValue::Bool(true)), "{}", layer.name);
+                assert_eq!(graph.connection_to(n.id, "uv").is_some(), !layer.triplanar, "{}", layer.name);
+            }
+        }
+    }
+
     #[test]
     fn a_spec_without_textures_or_rules_still_compiles() {
         let spec = LandscapeSpec {
@@ -545,8 +757,12 @@ mod tests {
                     arm: String::new(),
                     height: String::new(),
                     tint: [0.8, 0.7, 0.5],
+                    tint_drift: None,
+                    far_tile_size: 0.0,
+                    far_relief: false,
                     tile_size: 4.0,
                     triplanar: false,
+                    anti_tiling: true,
                     height_stats: None,
                     slope: None,
                     height_band: None,
@@ -614,6 +830,10 @@ mod tests {
         assert_eq!(current_default_texture("textures/terrain/v2/rock/normal.jpg"), default_texture_path("rock", "normal"));
         assert_eq!(current_default_texture("textures/mine/rock.png"), "textures/mine/rock.png");
         assert_eq!(superseded_default_textures().len(), 16);
+        // The old grass tint goes with the old grass, and only that one.
+        assert_eq!(current_default_tint("textures/terrain/v2/grass/albedo.jpg", OLD_GRASS_TINT), [1.0; 3]);
+        assert_eq!(current_default_tint("textures/terrain/v2/grass/albedo.jpg", [0.5; 3]), [0.5; 3]);
+        assert_eq!(current_default_tint("textures/mine/grass.png", OLD_GRASS_TINT), OLD_GRASS_TINT);
     }
 
     #[test]

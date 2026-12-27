@@ -85,11 +85,14 @@ fn tab_bar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
                     flex_grow: 1.0,
                     flex_basis: Val::Px(0.0),
                     min_width: Val::Px(0.0),
-                    height: Val::Px(28.0),
-                    flex_direction: FlexDirection::Row,
+                    // Icon over name: side by side, a quarter of a narrow
+                    // inspector is less than "Foliage" needs, and the names
+                    // ran into each other.
+                    height: Val::Px(42.0),
+                    flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
                     justify_content: JustifyContent::Center,
-                    column_gap: Val::Px(5.0),
+                    row_gap: Val::Px(2.0),
                     border_radius: BorderRadius::all(Val::Px(4.0)),
                     ..default()
                 },
@@ -110,11 +113,11 @@ fn tab_bar(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
             }
         });
         let fg = move |w: &Rx| if shown(w) == tab { rgb(on_accent()) } else { rgb(text_muted()) };
-        let ic = icon_text(commands, &fonts.phosphor, icon, text_muted(), 13.0);
+        let ic = icon_text(commands, &fonts.phosphor, icon, text_muted(), 15.0);
         commands.entity(ic).insert(PASS_THROUGH);
         bind_text_color(commands, ic, fg);
         let lbl = commands
-            .spawn((Text::new(tab.label()), ui_font(&fonts.ui, 12.0), TextColor(rgb(text_muted())), PASS_THROUGH))
+            .spawn((Text::new(tab.label()), ui_font(&fonts.ui, 11.0), TextColor(rgb(text_muted())), PASS_THROUGH))
             .id();
         bind_text_color(commands, lbl, fg);
         commands.entity(btn).add_children(&[ic, lbl]);

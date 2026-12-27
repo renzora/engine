@@ -54,6 +54,11 @@ pub(crate) struct Ctx<'a> {
     pub(crate) uses_transmission: bool,
     pub(crate) uses_env_map: bool,
     pub(crate) uses_hex_tile: bool,
+    /// A texture node has Anti-tiling on: the `mat_tile_*` helpers.
+    pub(crate) uses_anti_tiling: bool,
+    /// A triplanar node needs more than the inline three-read sum: the
+    /// `mat_tri_*` helpers, which also pull in `mat_tile_*`.
+    pub(crate) uses_triplanar: bool,
     pub(crate) uses_cube_0: bool,
     pub(crate) uses_array_0: bool,
     pub(crate) uses_volume_0: bool,
@@ -157,6 +162,8 @@ impl<'a> Ctx<'a> {
             uses_transmission: false,
             uses_env_map: false,
             uses_hex_tile: false,
+            uses_anti_tiling: false,
+            uses_triplanar: false,
             uses_cube_0: false,
             uses_array_0: false,
             uses_volume_0: false,
@@ -503,6 +510,19 @@ impl<'a> Ctx<'a> {
             format!("textureSampleGrad({tex_name}, texture_sampler, mat_uv, mat_uv_dx, mat_uv_dy)")
         } else {
             format!("textureSample({tex_name}, texture_sampler, {uv})")
+        }
+    }
+
+    /// The gradients of `uv`, for a read that must take them explicitly: the
+    /// same three cases as [`Self::sample_call`]. Zero in the displacement
+    /// function, which picks the top mip as its `textureSampleLevel` does.
+    pub(crate) fn uv_gradients(&self, uv: &str) -> String {
+        if self.in_displacement_fn {
+            "vec2<f32>(0.0), vec2<f32>(0.0)".to_string()
+        } else if uv == "mat_uv" && self.uv_derivatives && self.compiling_functions.is_empty() {
+            "mat_uv_dx, mat_uv_dy".to_string()
+        } else {
+            format!("dpdx({uv}), dpdy({uv})")
         }
     }
 
