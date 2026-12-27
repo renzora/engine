@@ -2,6 +2,7 @@
 //! viewport slot, each on that slot's private overlay render layer.
 
 use bevy::camera::visibility::RenderLayers;
+use bevy::pbr::wireframe::NoWireframe;
 use bevy::prelude::*;
 
 use renzora_editor_framework::HideInHierarchy;
@@ -137,6 +138,9 @@ pub(crate) fn setup_gizmo_meshes(
             commands.spawn((
                 Mesh3d(mesh),
                 MeshMaterial3d(mat),
+                // Wireframe is for the scene's meshes. Over a handle a few
+                // pixels thick its white lines hide the axis colour entirely.
+                NoWireframe,
                 transform,
                 Visibility::Inherited,
                 GizmoMesh,

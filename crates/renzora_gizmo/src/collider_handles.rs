@@ -24,6 +24,7 @@
 
 use bevy::camera::visibility::RenderLayers;
 use bevy::input::mouse::MouseMotion;
+use bevy::pbr::wireframe::NoWireframe;
 use bevy::picking::mesh_picking::ray_cast::{MeshRayCast, MeshRayCastSettings, RayCastVisibility};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
@@ -409,6 +410,8 @@ pub fn spawn_handle_meshes(
                 Name::new("ColliderHandle"),
                 Mesh3d(mesh),
                 MeshMaterial3d(material),
+                // As for the transform handles: see `meshes.rs`.
+                NoWireframe,
                 transform,
                 Visibility::default(),
                 RenderLayers::layer(0),
