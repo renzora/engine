@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 15:40
+- fix(ui): game UI buttons respond to the mouse again, on screen and on world canvases
+
 ## 2026-12-27 15:10
 - fix(render): normal maps show on virtual geometry models again
 - fix(ui): game UI no longer logs a camera render graph warning

@@ -516,6 +516,8 @@ fn sync_world_ui_canvases(
                 // graph is already there. Never active, renders nothing.
                 bevy::render::camera::CameraRenderGraph::new(bevy::core_pipeline::Core2d),
                 Projection::Orthographic(OrthographicProjection::default_2d()),
+                // Picking skips an inactive camera's UI unless it has this.
+                super::draw2d::UiLayoutCamera,
             ))
         } else {
             commands.spawn((

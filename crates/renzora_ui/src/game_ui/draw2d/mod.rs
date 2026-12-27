@@ -75,6 +75,7 @@ mod widget_materials;
 
 use bevy::prelude::*;
 
+pub(crate) use cameras::UiLayoutCamera;
 pub use cameras::{GameUiLayoutCameras, GameUiWorldView, InGameWindow};
 pub use particles::UiParticles;
 

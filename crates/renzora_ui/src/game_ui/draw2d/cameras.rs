@@ -5,10 +5,12 @@
 //! bevy_ui) there is:
 //!
 //! - a **layout camera**: a bare [`Camera`] copying the source's target and
-//!   viewport, never active and neither `Camera2d` nor `Camera3d`. Canvases
-//!   target it, so bevy_ui lays them out and picks against them in exactly the
-//!   space it would have, and draws none of them: bevy_ui only makes a UI pass
-//!   for 2D and 3D cameras, and an inactive camera renders nothing at all.
+//!   viewport, never active when a frame is drawn and neither `Camera2d` nor
+//!   `Camera3d`. Canvases target it, so bevy_ui lays them out and picks against
+//!   them in exactly the space it would have, and draws none of them: bevy_ui
+//!   only makes a UI pass for 2D and 3D cameras, and an inactive camera renders
+//!   nothing at all. It is switched on for the moment picking runs (see
+//!   [`wake_for_picking`]).
 //! - a **draw camera**: a `Camera2d` ordered just after the source, drawing
 //!   this pair's render layer into the same target. It has a texture of its
 //!   own, cleared to transparent and laid over the target with premultiplied
@@ -45,9 +47,11 @@ use bevy::asset::RenderAssetUsages;
 use bevy::camera::visibility::RenderLayers;
 use bevy::camera::{CameraOutputMode, CameraUpdateSystems, Hdr, MsaaWriteback, RenderTarget, ScalingMode, Viewport};
 use bevy::core_pipeline::tonemapping::{DebandDither, Tonemapping};
+use bevy::picking::PickingSystems;
 use bevy::prelude::*;
 use bevy::render::render_resource::{BlendState, Extent3d, TextureDimension, TextureFormat, TextureUsages};
 use bevy::render::view::Msaa;
+use bevy::ui::picking_backend::ui_picking;
 use bevy::ui::{IsDefaultUiCamera, UiTargetCamera};
 use bevy::window::{PrimaryWindow, WindowRef};
 
@@ -183,7 +187,9 @@ impl GameUiLayoutCameras {
     }
 }
 
-/// On a layout camera.
+/// On a camera that only lays UI out: a pair's layout camera, and the camera
+/// of a world canvas in mesh mode. Never active when a frame is drawn, and
+/// made pickable by [`wake_for_picking`].
 #[derive(Component)]
 pub(crate) struct UiLayoutCamera;
 
@@ -208,6 +214,15 @@ type SourceQuery<'w, 's> =
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<GameUiLayoutCameras>()
         .init_resource::<GameUiWorldView>()
+        // Inside the backend set, so after the pointer rays are built and
+        // before anything reads the hits: sprite and mesh picking go by those
+        // rays and never see a layout camera.
+        .add_systems(
+            PreUpdate,
+            (wake_for_picking.before(ui_picking), sleep_after_picking.after(ui_picking).after(wake_for_picking))
+                .in_set(PickingSystems::Backend)
+                .run_if(any_with_component::<UiLayoutCamera>),
+        )
         .add_systems(
             PostUpdate,
             (
@@ -230,6 +245,37 @@ pub(crate) fn register(app: &mut App) {
             Last,
             (mirror_cameras, keep_backdrops).run_if(|pairs: Res<GameUiLayoutCameras>| !pairs.pairs.is_empty()),
         );
+}
+
+/// Switch the layout cameras on while bevy_ui picks, and only then.
+///
+/// bevy_ui skips the UI of an inactive camera when picking, on the grounds
+/// that it is not drawn. Ours is drawn, by the draw camera, so every button in
+/// every game went dead when Bevy started doing that. Leaving the cameras on
+/// is no way out: an active camera is extracted and rendered.
+///
+/// A pair whose source is off stays off: its UI is not on screen, and an
+/// unseen menu must not take clicks. A mesh-mode world canvas's camera has no
+/// source and is always picked against.
+///
+/// Neither half marks the camera changed, which would have `camera_system`
+/// work out every layout camera again each frame.
+fn wake_for_picking(
+    pairs: Res<GameUiLayoutCameras>,
+    sources: Query<&Camera, Without<UiLayoutCamera>>,
+    mut layouts: Query<(Entity, &mut Camera), With<UiLayoutCamera>>,
+) {
+    for (entity, mut camera) in &mut layouts {
+        let source = pairs.source_of(entity).and_then(|s| sources.get(s).ok());
+        camera.bypass_change_detection().is_active = source.is_none_or(|s| s.is_active);
+    }
+}
+
+/// The other half of [`wake_for_picking`].
+fn sleep_after_picking(mut layouts: Query<&mut Camera, With<UiLayoutCamera>>) {
+    for mut camera in &mut layouts {
+        camera.bypass_change_detection().is_active = false;
+    }
 }
 
 /// The blurred backdrop the glass on draw layer `layer` shows: the image its
@@ -727,6 +773,74 @@ mod tests {
     fn the_layout_image_is_the_window_times_the_detail() {
         let e = layout_extent(UVec2::new(1280, 720), 2.0);
         assert_eq!((e.width, e.height), (2560, 1440));
+    }
+
+    /// How many nodes bevy_ui's own picking finds under the mouse, over one
+    /// node filling a 100 pixel window and aimed at a layout camera. `source`
+    /// is whether the camera it stands in for is on, or `None` for a layout
+    /// camera with no source (a mesh-mode world canvas's).
+    fn picks_through_a_layout_camera(source: Option<bool>) -> usize {
+        use bevy::camera::{ComputedCameraValues, RenderTargetInfo};
+        use bevy::ecs::message::Messages;
+        use bevy::picking::backend::PointerHits;
+        use bevy::picking::pointer::{Location, PointerId, PointerLocation, PointerMap};
+        use bevy::reflect::GetPath;
+        use bevy::ui::{ComputedUiTargetCamera, UiGlobalTransform, UiStack};
+
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Assets<Image>>()
+            .init_resource::<UiStack>()
+            .init_resource::<UiPickingSettings>()
+            .init_resource::<PointerMap>()
+            .add_message::<PointerHits>()
+            .add_systems(PreUpdate, ui_picking.in_set(PickingSystems::Backend));
+        register(&mut app);
+
+        let world = app.world_mut();
+        let window = world.spawn((Window::default(), PrimaryWindow)).id();
+        let target_info = RenderTargetInfo { physical_size: UVec2::splat(100), scale_factor: 1.0 };
+        let computed = ComputedCameraValues { target_info: Some(target_info), ..default() };
+        let layout = world.spawn((Camera { is_active: false, computed, ..default() }, UiLayoutCamera)).id();
+        if let Some(is_active) = source {
+            let source = world.spawn((Camera2d, Camera { is_active, ..default() })).id();
+            let draw = Entity::PLACEHOLDER;
+            let pair = Pair { source, layout, draw, layer: 0, used: true, fresh: false, world: None };
+            world.resource_mut::<GameUiLayoutCameras>().pairs.push(pair);
+        }
+
+        // These fields are private to bevy_ui, which fills them in when it
+        // lays the UI out.
+        let mut aimed = ComputedUiTargetCamera::default();
+        *aimed.path_mut::<Option<Entity>>("camera").unwrap() = Some(layout);
+        let button = (
+            Node::default(),
+            ComputedNode { size: Vec2::splat(100.0), ..default() },
+            UiGlobalTransform::from_xy(50.0, 50.0),
+            InheritedVisibility::VISIBLE,
+            aimed,
+        );
+        let button = world.spawn(button).id();
+        let mut stack = world.resource_mut::<UiStack>();
+        *stack.path_mut::<Vec<Entity>>("uinodes").unwrap() = vec![button];
+        *stack.path_mut::<Vec<std::ops::Range<usize>>>("partition").unwrap() = std::iter::once(0..1).collect();
+        let target = RenderTarget::default().normalize(Some(window)).unwrap();
+        world.spawn((PointerId::Mouse, PointerLocation::new(Location { target, position: Vec2::splat(50.0) })));
+
+        app.update();
+
+        let camera = app.world().get::<Camera>(layout).unwrap();
+        assert!(!camera.is_active, "left on, it would be extracted and rendered");
+        app.world_mut().resource_mut::<Messages<PointerHits>>().drain().map(|hits| hits.picks.len()).sum()
+    }
+
+    /// Bevy skips an inactive camera's UI when picking, and every layout
+    /// camera is inactive: no button in any game could be clicked.
+    #[test]
+    fn ui_on_a_layout_camera_can_be_picked() {
+        assert_eq!(picks_through_a_layout_camera(Some(true)), 1);
+        assert_eq!(picks_through_a_layout_camera(None), 1, "a mesh-mode world canvas");
+        assert_eq!(picks_through_a_layout_camera(Some(false)), 0, "its source is off, so it is not on screen");
     }
 
     #[test]
