@@ -172,6 +172,12 @@ pub(crate) struct HexInput {
 pub(crate) struct ChannelInput {
     target: ColorTarget,
     index: usize,
+    /// The value the field and the colour last agreed on, whichever side it
+    /// came from. The binding reads the colour a frame behind a drag, so
+    /// without this the field took its own last write for someone else's edit
+    /// and jumped back to it, and wrote a value it was only showing over a
+    /// newer colour from the square. Both showed as flicker.
+    synced: f32,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -358,14 +364,17 @@ fn channel_row(commands: &mut Commands, fonts: &EmberFonts, target: &ColorTarget
         commands.entity(field).insert((
             DragRange { min: 0.0, max: 255.0 },
             DragSnap(1.0),
-            ChannelInput { target: target.clone(), index },
+            ChannelInput { target: target.clone(), index, synced: 0.0 },
         ));
         let get = target.clone();
         bind_with(commands, field, move |w| channel_value(get.read(w), index), |w, e, v: &f32| {
+            let Some(mut channel) = w.get_mut::<ChannelInput>(e) else { return };
+            if channel.synced == *v {
+                return;
+            }
+            channel.synced = *v;
             if let Some(mut b) = w.get_mut::<Bound<f32>>(e) {
-                if b.0 != *v {
-                    b.0 = *v;
-                }
+                b.0 = *v;
             }
         });
         commands.entity(row).add_child(field);
@@ -535,23 +544,21 @@ pub(crate) fn hex_edit(
 
 /// An R, G or B field moved: write that one channel.
 pub(crate) fn channel_edit(
-    fields: Query<(&ChannelInput, Ref<Bound<f32>>), Changed<Bound<f32>>>,
+    mut fields: Query<(&mut ChannelInput, &Bound<f32>), Changed<Bound<f32>>>,
     mut commands: Commands,
 ) {
-    for (field, value) in &fields {
-        // A new field holds 0 until its binding fills it in. That is not an
-        // edit, and writing it would turn the colour black.
-        if value.is_added() {
+    for (mut field, value) in &mut fields {
+        // The field also changes when it is showing someone else's edit, and
+        // when it is new and its binding has not filled it in yet.
+        if field.synced == value.0 {
             continue;
         }
+        field.synced = value.0;
         let (target, index, value) = (field.target.clone(), field.index, value.0);
         commands.queue(move |world: &mut World| {
             let mut c = target.current(world);
-            // The field also changes when it is showing someone else's edit.
-            if channel_value(c, index) != value {
-                c[index] = value / 255.0;
-                target.write(world, c);
-            }
+            c[index] = value / 255.0;
+            target.write(world, c);
         });
     }
 }
@@ -802,6 +809,68 @@ mod tests {
         }
         app.update();
         assert_eq!(app.world().resource::<Shown>().0, [start[0], 1.0, start[2], start[3]]);
+    }
+
+    /// An app with just an R/G/B row, in the order that is hardest on it: the
+    /// bindings run after `input` and before the field's edit is written.
+    fn channel_app<M>(input: impl IntoSystem<(), (), M> + 'static) -> App {
+        let fonts = EmberFonts {
+            ui: default(),
+            phosphor: default(),
+            mono: default(),
+            default_ui: default(),
+            default_mono: default(),
+        };
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, crate::reactive::ReactivePlugin))
+            .init_resource::<bevy::diagnostic::DiagnosticsStore>()
+            .insert_resource(Shown([0.0, 0.0, 0.0, 1.0]));
+        channel_row(&mut app.world_mut().commands(), &fonts, &target());
+        app.add_systems(Update, channel_edit.after(crate::reactive::run_reactions));
+        // Settle first: the row's first frames are its own start, not a drag.
+        app.update();
+        app.update();
+        app.add_systems(Update, input.before(crate::reactive::run_reactions));
+        app
+    }
+
+    /// The colour a drag wrote last frame comes back through the binding while
+    /// the drag has already moved on, and must not pull the field back.
+    #[test]
+    fn dragging_a_channel_does_not_flicker() {
+        let mut app = channel_app(|mut fields: Query<(&ChannelInput, &mut Bound<f32>)>| {
+            for (field, mut value) in &mut fields {
+                if field.index == 0 {
+                    value.0 += 10.0;
+                }
+            }
+        });
+        for step in 1..=10 {
+            app.update();
+            let world = app.world_mut();
+            let mut fields = world.query::<(&ChannelInput, &Bound<f32>)>();
+            let red = fields.iter(world).find(|(f, _)| f.index == 0).unwrap().1 .0;
+            assert_eq!(red, step as f32 * 10.0, "field at step {step}");
+            assert_eq!(channel_value(world.resource::<Shown>().0, 0), red, "colour at step {step}");
+        }
+    }
+
+    /// A field showing a colour that changes elsewhere (a drag in the square)
+    /// must not write what it shows back over the newer colour.
+    #[test]
+    fn a_field_showing_another_edit_does_not_write_it_back() {
+        let mut app = channel_app(|| {});
+        app.add_systems(
+            Update,
+            (|mut shown: ResMut<Shown>| shown.0[0] += 10.0 / 255.0)
+                .after(crate::reactive::run_reactions)
+                .before(channel_edit),
+        );
+        for step in 1..=10 {
+            app.update();
+            let red = channel_value(app.world().resource::<Shown>().0, 0);
+            assert_eq!(red, step as f32 * 10.0, "colour at step {step}");
+        }
     }
 
     #[test]
