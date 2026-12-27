@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 16:35
+- fix(render): a project opened from the launcher no longer looks far too bright
+
 ## 2026-12-27 16:24
 - security(web): the web page template uses Vite 6.4.6, which fixes a critical hole in its development server
 

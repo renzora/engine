@@ -52,6 +52,7 @@ use bevy::post_process::auto_exposure::{
     AutoExposure, AutoExposureCompensationCurve, AutoExposurePlugin as BevyAePlugin,
 };
 use bevy::prelude::*;
+use bevy::render::sync_world::SyncToRenderWorld;
 
 /// The authored settings live in the **contract crate**: the level presets
 /// insert them on new cameras and the debugger reads them for its EV readout,
@@ -190,6 +191,28 @@ fn sync_auto_exposure(
     }
 }
 
+/// Mark `AutoExposure` changed when its camera gets a render entity again.
+///
+/// Bevy builds a view's auto exposure buffers only on a frame where
+/// `AutoExposure` changed, and skips the pass, silently, for a view without
+/// them. `renzora_runtime::idle_cameras` takes the render entity off a camera
+/// that has been inactive for two seconds, which the viewport cameras are while
+/// the launcher is up. The settings were then routed while there was no render
+/// entity to build buffers for, so a project opened from the launcher rendered
+/// at the manual EV100: a daylight scene saved without one (9.7) came up almost
+/// white until something touched the settings.
+///
+/// An observer rather than a system, so the change lands before the same
+/// frame's extraction and the first frame drawn is already metered.
+fn remeter_on_render_sync(
+    synced: On<Add<SyncToRenderWorld>>,
+    mut cameras: Query<&mut AutoExposure>,
+) {
+    if let Ok(mut auto_exposure) = cameras.get_mut(synced.entity) {
+        auto_exposure.set_changed();
+    }
+}
+
 /// Route the source camera's manual `Exposure.ev100` onto every viewport target
 /// camera.
 ///
@@ -272,6 +295,7 @@ impl Plugin for AutoExposurePlugin {
         app.init_resource::<renzora_scene_api::CameraExposureState>();
         app.init_resource::<AeCompensation>();
         app.register_type::<AutoExposureSettings>();
+        app.add_observer(remeter_on_render_sync);
         // Build the curve before applying it, so a rebuilt curve reaches the
         // camera the same frame.
         //
@@ -321,6 +345,32 @@ mod tests {
         assert_eq!(dark.x, s.range_min + METERING_OFFSET);
         assert_eq!(pivot, vec2(s.keep_dark_pivot_ev + METERING_OFFSET, 0.0));
         assert!(dark.y < 0.0, "the dark end is pulled down");
+    }
+
+    /// A camera whose render side was released and handed back is seen as
+    /// changed, which is the only thing that makes Bevy rebuild its buffers.
+    #[test]
+    fn a_camera_synced_again_is_metered_again() {
+        #[derive(Resource, Default)]
+        struct Seen(usize);
+
+        let mut app = App::new();
+        app.init_resource::<Seen>();
+        app.add_observer(remeter_on_render_sync);
+        app.add_systems(
+            Last,
+            |changed: Query<(), Changed<AutoExposure>>, mut seen: ResMut<Seen>| {
+                seen.0 = changed.iter().count();
+            },
+        );
+        let camera = app.world_mut().spawn(AutoExposure::default()).id();
+        app.update();
+        app.update();
+        assert_eq!(app.world().resource::<Seen>().0, 0, "settled");
+
+        app.world_mut().entity_mut(camera).insert(SyncToRenderWorld::default());
+        app.update();
+        assert_eq!(app.world().resource::<Seen>().0, 1);
     }
 
     /// The offset is exactly the change of units: a luminance `L` seen by a
