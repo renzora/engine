@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-27 16:24
+- security(web): the web page template uses Vite 6.4.6, which fixes a critical hole in its development server
+
 ## 2026-12-27 15:40
 - fix(ui): game UI buttons respond to the mouse again, on screen and on world canvases
 
