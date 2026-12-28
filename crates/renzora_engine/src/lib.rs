@@ -183,34 +183,46 @@ fn ensure_contact_shadows_on_cameras(
             Without<IsolatedCamera>,
         ),
     >,
-    // A camera that must not keep `ContactShadows`, however it got there (a
-    // scene that saved the component, say): an isolated utility view, and on
-    // the web a deferred one.
-    conflicting: Query<
-        (Entity, Has<IsolatedCamera>),
-        (With<bevy::pbr::ContactShadows>, Or<(With<IsolatedCamera>, With<DeferredPrepass>)>),
+    // A camera that must not keep `ContactShadows` may have them anyway (a
+    // scene that saved the component, say).
+    carrying: Query<
+        (Entity, Has<IsolatedCamera>, Has<DeferredPrepass>),
+        With<bevy::pbr::ContactShadows>,
     >,
     mut commands: Commands,
 ) {
-    // On the web a deferred camera stays without them: WebGPU allows 12 uniform
-    // buffers per shader stage, and the deferred mesh view layout spends its
-    // last one elsewhere (see the distance-fog note in `camera.rs`).
-    let deferred_allowed = !cfg!(target_arch = "wasm32");
-    for (entity, isolated) in &conflicting {
-        if isolated || !deferred_allowed {
+    for (entity, isolated, deferred) in &carrying {
+        if isolated || !contact_shadows_allowed(deferred) {
             commands
                 .entity(entity)
                 .remove::<bevy::pbr::ContactShadows>();
         }
     }
     for (entity, deferred) in &add_cameras {
-        if deferred && !deferred_allowed {
+        if !contact_shadows_allowed(deferred) {
             continue;
         }
         commands
             .entity(entity)
             .try_insert(bevy::pbr::ContactShadows::default());
     }
+}
+
+/// Whether this platform can draw contact shadows on a main 3D camera.
+///
+/// - **Android: never.** The depth ray march behind them crashes the Mali
+///   shader compiler (seen on a Pixel 7a, Mali-G710, driver r54p3) inside
+///   `vkCreateGraphicsPipelines`, which takes the game down and cannot be
+///   caught. It sits in the main PBR shader, so every 3D scene died on load.
+/// - **Web: forward cameras only.** WebGPU allows 12 uniform buffers per shader
+///   stage, and the deferred mesh view layout spends its last one elsewhere
+///   (see the distance-fog note in `camera.rs`).
+#[cfg(feature = "render_3d")]
+fn contact_shadows_allowed(deferred: bool) -> bool {
+    if cfg!(target_os = "android") {
+        return false;
+    }
+    !(deferred && cfg!(target_arch = "wasm32"))
 }
 
 /// Render-world companion to [`ensure_contact_shadows_on_cameras`] that
@@ -401,7 +413,7 @@ impl Plugin for RuntimePlugin {
 
         // Register the .rmip asset loader so import-baked mipmapped
         // textures can be loaded via `asset_server.load("...rmip")`.
-        app.init_asset_loader::<renzora_rmip::RmipAssetLoader>();
+        app.add_plugins(renzora_rmip::RmipPlugin);
 
         // Asset-path rename/move notifications. Observers (MeshInstanceData,
         // AnimatorComponent, etc.) listen and patch stored asset-relative

@@ -566,8 +566,16 @@ pub(crate) fn report_stats<D: Dim>(
         ("Solver".into(), ms(frame.solve)),
         ("CCD, sleep, other".into(), ms(frame.other)),
         ("Substeps".into(), sim.world.settings.substeps.to_string()),
-        ("Threads".into(), std::thread::available_parallelism().map_or(1, |n| n.get()).to_string()),
+        ("Threads".into(), core_count().to_string()),
     ];
+}
+
+/// How many cores the machine offers, asked once: the answer is a system call,
+/// and on Android each one also reads files an app may not open, which filled
+/// the system log with refusals every frame.
+fn core_count() -> usize {
+    static CORES: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *CORES.get_or_init(|| std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
 /// Every awake dynamic body's placement onto its entity's `Transform`,

@@ -54,6 +54,7 @@ members = [
 exclude = [
     "bevy",
     "vendor/bevy_oxr",
+    "vendor/cpal",
     "vendor/egui-wgpu",
     "vendor/vleue_navigator",
 ]

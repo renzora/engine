@@ -31,7 +31,10 @@ use renzora::settings_path::{
 use renzora::viewport_types::{GraphicsQuality, QualityGate};
 
 // Play mode.
-use renzora::{game_running, not_in_play_mode, PlayModeCamera, PlayModeState, PlayState, ViewportBrushActive};
+use renzora::{
+    game_running, not_in_play_mode, PlayDevice, PlayDevices, PlayModeCamera, PlayModeState, PlayState,
+    ViewportBrushActive,
+};
 
 // Process kind.
 use renzora::{

@@ -205,9 +205,17 @@ pub const CONSOLE_ECHO_ENV: &str = "RENZORA_CONSOLE_ECHO";
 /// ordinary log line can be mistaken for one.
 pub const CONSOLE_ECHO_MARKER: &str = "\u{1e}renzora-console";
 
+static ECHO: OnceLock<bool> = OnceLock::new();
+
+/// Echo this process's Console lines to stdout, for a game the editor cannot
+/// hand an environment variable: Android starts an app, not the editor. Call it
+/// before anything logs; the answer is settled by the first line.
+pub fn enable_console_echo() {
+    let _ = ECHO.set(true);
+}
+
 /// Whether this process echoes its Console lines to stdout, read once.
 fn echo_enabled() -> bool {
-    static ECHO: OnceLock<bool> = OnceLock::new();
     *ECHO.get_or_init(|| std::env::var_os(CONSOLE_ECHO_ENV).is_some_and(|v| v != "0"))
 }
 

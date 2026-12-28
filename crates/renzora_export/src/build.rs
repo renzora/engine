@@ -489,7 +489,8 @@ pub fn build_lean(
     // patched freely with no restore (it's disposable). It has its own `target/`,
     // so the dev cache and locks are untouched and exports stay incremental
     // across runs.
-    let ws = sync_export_workspace(workspace_dir, progress)?;
+    let ws = workspace_dir.join("target").join("export-src");
+    sync_export_workspace(workspace_dir, &ws, &[], progress)?;
     if in_container {
         patch_cross_cargo_config(&ws, progress)?;
     }
@@ -552,7 +553,7 @@ pub fn build_lean(
         // it is the one that can be missing its standard library. Done here
         // rather than in the caller because this is where the triple is known.
         if let Some(triple) = target_triple {
-            crate::toolchain::ensure_target(tc, triple, progress)?;
+            crate::toolchain::ensure_target(tc, &ws, triple, progress)?;
         }
         let mut c = tc.cargo_command();
         c.current_dir(&ws);
@@ -647,9 +648,34 @@ pub fn build_lean(
     Ok(bin)
 }
 
+/// The copy of the engine an Android build of `project_dir` compiles, with its
+/// plugins and scripts staged in, and the cargo features that link them.
+///
+/// Same steps as [`build_lean`] with nothing stripped: a phone build is made to
+/// be made again after every script edit, and each different set of features
+/// would compile Bevy once more. A copy of its own rather than `export-src`, so
+/// a lean export and a Play on the phone can run at the same time without
+/// rewriting each other's manifests.
+pub(crate) fn prepare_android_workspace(
+    engine_dir: &Path,
+    project_dir: &Path,
+    plugins_roots: &[PathBuf],
+    static_plugins: &[StaticPluginSrc],
+    progress: &mut dyn FnMut(String),
+) -> Result<(PathBuf, String), String> {
+    let ws = engine_dir.join("target").join("android-play").join("src");
+    sync_export_workspace(engine_dir, &ws, &["renzora_android"], progress)?;
+    stage_static_plugins(plugins_roots, &ws, static_plugins, progress)?;
+    let mut features = String::from("static_plugins");
+    if stage_static_scripts(project_dir, &ws, true, progress)? {
+        features.push_str(",static_scripts");
+    }
+    Ok((ws, features))
+}
+
 /// Run `cmd` with its output piped into the dialog: each stderr line becomes a
 /// progress line, and the last 60 make the error if cargo fails.
-fn run_piped(
+pub(crate) fn run_piped(
     mut cmd: std::process::Command,
     cancel: &Arc<AtomicBool>,
     progress: &mut dyn FnMut(String),
@@ -721,7 +747,7 @@ fn run_piped(
     }
     if !status.success() {
         return Err(format!(
-            "Lean build failed (cargo exited with {}):\n{}",
+            "The build failed (exit code {}):\n{}",
             status.code().map(|c| c.to_string()).unwrap_or_else(|| "signal".into()),
             tail.join("\n")
         ));
@@ -832,12 +858,16 @@ fn write_bytes_if_changed(path: &Path, content: &[u8]) -> Result<(), String> {
 /// were not, a module turned from `transport.rs` into `transport/mod.rs` left
 /// both in the copy, and every later lean export failed with E0761 ("file for
 /// module found at both") in a crate nobody had touched since.
+///
+/// `dest` must be under `engine_src/target`, which the copy skips. `keep` names
+/// the cdylib crates this build does compile, which the copy otherwise drops.
 fn sync_export_workspace(
     engine_src: &Path,
+    dest: &Path,
+    keep: &[&str],
     progress: &mut dyn FnMut(String),
-) -> Result<PathBuf, String> {
-    let dest = engine_src.join("target").join("export-src");
-    std::fs::create_dir_all(&dest)
+) -> Result<(), String> {
+    std::fs::create_dir_all(dest)
         .map_err(|e| format!("create export workspace: {e}"))?;
     progress("Syncing engine source into the isolated export workspace…".into());
 
@@ -863,7 +893,8 @@ fn sync_export_workspace(
     const TOP_FILE_SKIP: &[&str] = &[ICON_FILE, BRANDING_FILE];
     // cdylib crates are never linked into the lean binary, so leave them out of
     // the copy entirely.
-    let drop_plugins = cdylib_crates(engine_src);
+    let mut drop_plugins = cdylib_crates(engine_src);
+    drop_plugins.retain(|name| !keep.contains(&name.as_str()));
     let mut copied = 0usize;
     for entry in std::fs::read_dir(engine_src).map_err(|e| format!("read {}: {e}", engine_src.display()))? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -898,7 +929,7 @@ fn sync_export_workspace(
         ));
     }
     progress(format!("Export workspace ready ({copied} file(s) updated)"));
-    Ok(dest)
+    Ok(())
 }
 
 /// Sync `crates/`, but skip (and prune from the copy) the cdylib crates — they
@@ -925,6 +956,12 @@ fn sync_crates(
         // size, the copy-if-newer test would fire on every export and rebuild the
         // aggregator (and relink the binary) whether or not anything changed.
         if name_str == "renzora_static_plugins" {
+            continue;
+        }
+        // The same for the scripts, once there is a crate to keep: a project
+        // with no scripts does not write one, and cargo still has to find it.
+        // Resetting it recompiled the scripts on every run, changed or not.
+        if name_str == "renzora_static_scripts" && d.join("Cargo.toml").is_file() {
             continue;
         }
         if ft.is_dir() && drop_plugins.contains(name_str.as_ref()) {

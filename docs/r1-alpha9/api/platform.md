@@ -337,6 +337,7 @@ For processes the editor starts. Not on the web.
 |---|---|---|
 | `renzora::child_process::tie_to_editor` | fn | `tie_to_editor(&Child, what)`: the child ends when the editor ends, even on a crash (Windows; elsewhere a normal quit ends it). Best effort |
 | `renzora::child_process::forward_to_console` | fn | `forward_to_console(stream, category)`: reads a child's output on its own thread into the editor Console. A piped child must be drained like this, or it blocks once the pipe fills |
+| `renzora::child_process::read_game_line` | fn | `read_game_line(line, category) -> Option<(LogLevel, String, String)>`: one line a game printed, as the level, category and text of its Console line. For output that does not come from a pipe of your own |
 
 ```rust
 use std::process::{Command, Stdio};

@@ -93,7 +93,9 @@ The desktop and web templates are what the engine build itself produces. On your
 ./templates/android/build-template.sh --all        # all three
 ```
 
-The crate is `crates/renzora_android` (package `renzora-android`, a `cdylib` named `main`, which the APK's `GameActivity` loads through `android.app.lib_name`). The APKs are written unsigned to `target/templates/` and to a per-user folder (`%APPDATA%/renzora/templates` on Windows, `~/.config/renzora/templates` elsewhere). **The Export window does not scan either folder.** Use Install from file, or copy the APK into `dist/<key>/` under its template name. The export signs the final APK itself.
+The crate is `crates/renzora_android` (package `renzora-android`, a `cdylib` named `main`, which the APK's `MainActivity` loads through `android.app.lib_name`). `MainActivity` (`templates/android/app/src/main/java`) extends Google's `GameActivity`: it hides the status and navigation bars, keeps the screen on, and ends the process when the game closes, because the engine can start only once per process. The APKs are written unsigned to `target/templates/` and to a per-user folder (`%APPDATA%/renzora/templates` on Windows, `~/.config/renzora/templates` elsewhere). **The Export window does not scan either folder.** Use Install from file, or copy the APK into `dist/<key>/` under its template name. The export signs the final APK itself.
+
+The editor's [Play on a device](/docs/r1-alpha9/editor/play-mode#playing-on-an-android-device) uses none of these templates. It builds the Gradle project's `play` flavour (`com.renzora.runtime.play`) for the app shell, compiles `renzora-android` with the project's scripts and plugins linked in, from a copy of the engine in `target/android-play/`, and puts the project in the app's files folder, which the runtime checks for a `game.rpak` before the APK's own. The code is `crates/renzora_export/src/device_play/`.
 
 ### iOS and Apple TV
 

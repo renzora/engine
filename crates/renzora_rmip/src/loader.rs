@@ -1,22 +1,44 @@
 //! Bevy `AssetLoader` for `.rmip` files.
 
 use bevy::asset::{io::Reader, AssetLoader, LoadContext, RenderAssetUsages};
-use bevy::image::{Image, ImageLoaderSettings, ImageSampler};
+use bevy::image::{CompressedImageFormatSupport, CompressedImageFormats, Image, ImageLoaderSettings, ImageSampler};
+use bevy::prelude::{App, AssetApp, Plugin};
 use bevy::reflect::TypePath;
 use bevy::render::render_resource::{
-    Extent3d, TextureDataOrder, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
+    AstcBlock, AstcChannel, Extent3d, TextureDataOrder, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
 };
 use thiserror::Error;
 
 use crate::{RmipFormat, HEADER_LEN, MAGIC, VERSION};
 
-/// AssetLoader implementation for `.rmip` files. Registered via
-/// `app.init_asset_loader::<RmipAssetLoader>()`. Bevy uploads
+/// Registers the `.rmip` loader. In `finish`, because what the loader does
+/// depends on which formats the GPU reads, and that is known only once the
+/// renderer has started.
+pub struct RmipPlugin;
+
+impl Plugin for RmipPlugin {
+    fn build(&self, app: &mut App) {
+        app.preregister_asset_loader::<RmipAssetLoader>(&["rmip"]);
+    }
+
+    fn finish(&self, app: &mut App) {
+        let supported = app.world().get_resource::<CompressedImageFormatSupport>().map(|s| s.0);
+        app.register_asset_loader(RmipAssetLoader { supported });
+    }
+}
+
+/// AssetLoader implementation for `.rmip` files. Registered by
+/// [`RmipPlugin`]. Bevy uploads
 /// `Image::data` to wgpu honoring the descriptor's `mip_level_count`,
 /// laying the levels out one after another in memory — exactly the on-
 /// disk layout — so we don't have to do anything special at upload time.
-#[derive(Default, TypePath)]
-pub struct RmipAssetLoader;
+#[derive(TypePath)]
+pub struct RmipAssetLoader {
+    /// The compressed formats the GPU reads. `None` without a renderer (a
+    /// headless server), where nothing is uploaded and every file is as good
+    /// as another.
+    supported: Option<CompressedImageFormats>,
+}
 
 /// Largest base dimension of the `#low` streaming subasset. 256 keeps distant
 /// surfaces looking acceptable (they only ever sample small mips anyway) while
@@ -37,6 +59,8 @@ pub enum RmipLoadError {
     ZeroSize,
     #[error("unknown pixel format code {0}")]
     UnknownFormat(u32),
+    #[error("this device cannot read {0:?} textures")]
+    Unsupported(RmipFormat),
     #[error("mip data truncated: expected {expected} bytes, got {actual}")]
     Truncated { expected: usize, actual: usize },
 }
@@ -86,9 +110,8 @@ impl AssetLoader for RmipAssetLoader {
             return Err(RmipLoadError::ZeroSize);
         }
 
-        let rmip_format =
+        let mut rmip_format =
             RmipFormat::from_code(format_code).ok_or(RmipLoadError::UnknownFormat(format_code))?;
-        let format = wgpu_format(rmip_format);
 
         // Expected payload = sum of every mip level's byte size, computed with
         // block granularity for the compressed formats.
@@ -104,8 +127,28 @@ impl AssetLoader for RmipAssetLoader {
         // the block size and caps the mip chain at the levels that still line up
         // with the stored data (see its doc comment). For files baked after the
         // bake-side alignment fix — and all uncompressed files — it's a no-op.
-        let (aligned_w, aligned_h, usable_mips, used_bytes) =
+        let (aligned_w, aligned_h, usable_mips, mut used_bytes) =
             aligned_upload(rmip_format, width, height, mip_count);
+
+        // Uploading a format the GPU lacks is not an error Bevy can report: the
+        // game dies. A phone game's textures are converted when it is packed,
+        // so this is for one that was packed some other way (a browser game
+        // opened on a phone): four to eight times the memory, but it runs.
+        let asset_usage = full_tier_usage(wgpu_format(rmip_format));
+        let (mut width, mut height) = (width, height);
+        if self.supported.is_some_and(|s| !s.supports(wgpu_format(rmip_format))) {
+            if !rmip_format.is_bc() {
+                return Err(RmipLoadError::Unsupported(rmip_format));
+            }
+            let pixels = decompress(rmip_format, &bytes[HEADER_LEN..], (width, height), (aligned_w, aligned_h), usable_mips)
+                .ok_or(RmipLoadError::Truncated { expected, actual })?;
+            bytes.truncate(HEADER_LEN);
+            bytes.extend_from_slice(&pixels);
+            used_bytes = pixels.len();
+            (width, height) = (aligned_w, aligned_h);
+            rmip_format = if rmip_format.is_srgb() { RmipFormat::Rgba8UnormSrgb } else { RmipFormat::Rgba8Unorm };
+        }
+        let format = wgpu_format(rmip_format);
 
         let pixels = bytes[HEADER_LEN..HEADER_LEN + used_bytes].to_vec();
 
@@ -192,7 +235,7 @@ impl AssetLoader for RmipAssetLoader {
             // the "Godot-quality" look on oblique surfaces.
             sampler: ImageSampler::Default,
             texture_view_descriptor: None,
-            asset_usage: full_tier_usage(format),
+            asset_usage,
             copy_on_resize: false,
         };
 
@@ -279,6 +322,27 @@ pub fn preview_image(path: &std::path::Path, max: u32) -> Result<Image, RmipLoad
     })
 }
 
+/// The first `mips` levels of a BC payload as the RGBA8 levels of a texture
+/// whose base is `aligned` (see [`aligned_upload`], which picks both).
+fn decompress(
+    format: RmipFormat,
+    payload: &[u8],
+    stored: (u32, u32),
+    aligned: (u32, u32),
+    mips: u32,
+) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    for level in 0..mips {
+        let (w, h) = ((stored.0 >> level).max(1), (stored.1 >> level).max(1));
+        let pixels = crate::decode::decode_level(format, payload.get(at..)?, w, h)?;
+        // The two sizes round up to the same blocks, so the rows match.
+        out.extend(crate::decode::crop(&pixels, (aligned.0 >> level).max(1), (aligned.1 >> level).max(1)));
+        at += format.level_byte_size(w, h);
+    }
+    Some(out)
+}
+
 /// Where a full-tier texture's pixels are kept once it reaches the GPU.
 ///
 /// Every CPU reader of image pixels in the engine (terrain texture arrays,
@@ -297,7 +361,7 @@ fn full_tier_usage(format: TextureFormat) -> RenderAssetUsages {
 
 /// Map a `.rmip` storage format to its wgpu `TextureFormat`. The BC formats
 /// require the adapter's `TEXTURE_COMPRESSION_BC` feature, which Bevy enables
-/// by default on any desktop GPU that supports it.
+/// by default on any desktop GPU that supports it; ASTC is the same on phones.
 fn wgpu_format(format: RmipFormat) -> TextureFormat {
     match format {
         RmipFormat::Rgba8UnormSrgb => TextureFormat::Rgba8UnormSrgb,
@@ -310,6 +374,8 @@ fn wgpu_format(format: RmipFormat) -> TextureFormat {
         RmipFormat::Bc3RgbaUnormSrgb => TextureFormat::Bc3RgbaUnormSrgb,
         RmipFormat::Bc3RgbaUnorm => TextureFormat::Bc3RgbaUnorm,
         RmipFormat::Bc4RUnorm => TextureFormat::Bc4RUnorm,
+        RmipFormat::Astc4x4RgbaUnormSrgb => TextureFormat::Astc { block: AstcBlock::B4x4, channel: AstcChannel::UnormSrgb },
+        RmipFormat::Astc4x4RgbaUnorm => TextureFormat::Astc { block: AstcBlock::B4x4, channel: AstcChannel::Unorm },
     }
 }
 
@@ -366,7 +432,7 @@ pub(crate) fn aligned_upload(
 
 #[cfg(test)]
 mod tests {
-    use super::aligned_upload;
+    use super::{aligned_upload, decompress};
     use crate::{mip_count, RmipFormat};
 
     #[test]
@@ -377,6 +443,19 @@ mod tests {
         assert_eq!((aw, ah), (256, 256));
         assert_eq!(usable, mips);
         assert_eq!(bytes, RmipFormat::Bc5RgUnorm.payload_size(256, 256, mips));
+    }
+
+    #[test]
+    fn unpacked_levels_fill_the_texture_they_are_for() {
+        // The awkward case: a base that is not whole blocks, whose chain is cut.
+        for (w, h) in [(517, 300), (256, 64), (1, 1)] {
+            let format = RmipFormat::Bc7RgbaUnorm;
+            let mips = mip_count(w, h);
+            let payload = vec![0u8; format.payload_size(w, h, mips)];
+            let (aw, ah, usable, _) = aligned_upload(format, w, h, mips);
+            let out = decompress(format, &payload, (w, h), (aw, ah), usable).unwrap();
+            assert_eq!(out.len(), RmipFormat::Rgba8Unorm.payload_size(aw, ah, usable));
+        }
     }
 
     #[test]

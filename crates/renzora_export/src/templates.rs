@@ -55,6 +55,19 @@ impl Platform {
         Platform::WebWasm32,
     ];
 
+    /// Whether the device is built on phone hardware, TV boxes included: its GPU
+    /// reads ASTC textures and not the desktop's BC ones.
+    pub fn is_phone(&self) -> bool {
+        matches!(
+            self,
+            Platform::AndroidArm64
+                | Platform::AndroidX86_64
+                | Platform::FireTVArm64
+                | Platform::IOSArm64
+                | Platform::TvOSArm64
+        )
+    }
+
     pub fn display_name(&self) -> &'static str {
         match self {
             Platform::WindowsX64 => "Windows (x64)",

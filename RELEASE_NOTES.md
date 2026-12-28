@@ -1,5 +1,23 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-28 00:53
+- fix(android): games ask phones for their low-latency sound, so sounds play with less delay
+
+## 2026-12-28 00:15
+- feat(editor): a dialog shows each step of getting a game onto an Android phone
+
+## 2026-12-27 23:47
+- fix(android): games with imported textures no longer crash on phones
+- fix(android): deferred scenes with Screen-Space Reflections no longer crash phones with Mali graphics
+
+## 2026-12-27 22:59
+- feat(editor): the Play menu runs the project on a connected Android phone, with its scripts and plugins
+
+## 2026-12-27 22:37
+- fix(android): the Android runtime builds again and runs 3D scenes on phones with Mali graphics
+- fix(android): the game fills the whole screen, keeps it awake, and reopens cleanly after closing
+- fix(clouds): clouds near the sun no longer turn the whole scene black on some GPUs
+
 ## 2026-12-27 21:31
 - fix(editor): compiling many scripts no longer fills the status bar with their names
 

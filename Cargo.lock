@@ -2652,8 +2652,6 @@ dependencies = [
 [[package]]
 name = "cpal"
 version = "0.17.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5b1f9c7312f19fc2fa12fd7acaf38de54e8320ba10d1a02dcbe21038def51ccb"
 dependencies = [
  "alsa",
  "coreaudio-rs",
@@ -6580,7 +6578,11 @@ name = "renzora-android"
 version = "0.2.0"
 dependencies = [
  "bevy",
+ "renzora_log_api",
  "renzora_runtime",
+ "renzora_rust_script",
+ "renzora_static_plugins",
+ "renzora_static_scripts",
 ]
 
 [[package]]
@@ -7343,14 +7345,18 @@ dependencies = [
  "renzora_diagnostics_api",
  "renzora_import",
  "renzora_lang_api",
+ "renzora_log_api",
+ "renzora_native_build",
  "renzora_native_plugin",
  "renzora_net_api",
  "renzora_platform_api",
  "renzora_plugin_build",
  "renzora_project_api",
+ "renzora_rmip",
  "renzora_rpak",
  "renzora_rust_script",
  "renzora_rvg",
+ "renzora_shell_api",
  "renzora_solari_api",
  "renzora_ui",
  "renzora_viewport_api",
@@ -8165,6 +8171,7 @@ dependencies = [
 name = "renzora_rmip"
 version = "0.1.0"
 dependencies = [
+ "bcdec_rs",
  "bevy",
  "image",
  "intel_tex_2",

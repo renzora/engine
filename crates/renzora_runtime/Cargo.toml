@@ -80,6 +80,8 @@ dynamic_linking = [
 # root manifest. Forwarded, because the crate that consumes the generated table
 # is `renzora_rust_script`.
 static_scripts = ["renzora_rust_script/static_scripts"]
+# The same, for a binary that brings the table itself (`renzora_android`).
+linked_scripts = ["renzora_rust_script/linked_scripts"]
 # Throwaway PROFILING build. The binary (`renzora_app`) enables `bevy/trace` +
 # `bevy/trace_tracy` alongside this; that alone gives per-system + render-node CPU
 # zones and the Tracy layer/frame-mark, but Bevy only emits GPU-pass zones when a

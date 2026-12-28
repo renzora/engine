@@ -321,6 +321,7 @@ impl Plugin for ShellPlugin {
                     update_play_button,
                     play_controls::play_caret_click.in_set(UiInteractionReactions),
                     play_controls::update_play_caret,
+                    play_controls::fill_device_rows.run_if(play_controls::device_rows_live),
                     scene_switcher::scene_switcher_open.in_set(UiInteractionReactions),
                     scene_switcher::switcher_interact
                         .run_if(resource_exists::<scene_switcher::SwitcherView>),

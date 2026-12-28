@@ -14,6 +14,9 @@
 //! The caret also offers Simulate, which is not a way to run the game: it runs
 //! physics on the scene being edited, inside the editor, and Stop puts the
 //! scene back. Play reads Stop while it runs.
+//!
+//! Below those, one entry per connected Android device plays the project there.
+//! The exporter does the work; see `renzora_project_api::PlayDevices`.
 
 use bevy::prelude::*;
 use bevy::ui::BackgroundGradient;
@@ -120,6 +123,7 @@ pub(crate) fn play_caret_click(
     windows: Query<&Window>,
     fonts: Option<Res<renzora_ui::font::EmberFonts>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
+    devices: Option<Res<renzora_project_api::PlayDevices>>,
     mut commands: Commands,
 ) {
     let Some((_, rcp, cn)) = carets.iter().find(|(i, ..)| **i == UiInteraction::Pressed) else { return };
@@ -161,15 +165,133 @@ pub(crate) fn play_caret_click(
         }),
     ];
     commands.entity(menu).add_children(&items);
+
+    // Nothing can play on a device in this editor (the web one): no section.
+    if devices.is_some() {
+        let sep = renzora_ui::widgets::menu_sep(&mut commands);
+        let rows = commands
+            .spawn((
+                Node {
+                    width: Val::Percent(100.0),
+                    flex_direction: FlexDirection::Column,
+                    ..default()
+                },
+                DeviceRows::default(),
+                Name::new("play-devices"),
+            ))
+            .id();
+        commands.entity(menu).add_children(&[sep, rows]);
+    }
 }
 
-/// Whether Play currently reads Stop: the game is running, or the editor is
-/// simulating. Either way a press stops it.
+/// The menu's list of connected devices, and what it was last filled with. A
+/// list of its own because the menu opens at once while the devices take a
+/// moment to answer, and one plugged in with the menu open should appear.
+#[derive(Component, Default)]
+pub(crate) struct DeviceRows {
+    shown: Option<renzora_project_api::PlayDevices>,
+}
+
+/// Run condition for [`fill_device_rows`]: the menu is open, or it has just
+/// closed and nobody has said so yet.
+pub(crate) fn device_rows_live(
+    rows: Query<(), With<DeviceRows>>,
+    devices: Option<Res<renzora_project_api::PlayDevices>>,
+) -> bool {
+    devices.is_some_and(|d| d.watching || !rows.is_empty())
+}
+
+/// Have devices looked for while the menu is open, and list what was found:
+/// one row each, or one row standing for the feature when there is none, which
+/// says what is missing when pressed.
+pub(crate) fn fill_device_rows(
+    mut devices: ResMut<renzora_project_api::PlayDevices>,
+    mut rows: Query<(Entity, &mut DeviceRows)>,
+    fonts: Option<Res<renzora_ui::font::EmberFonts>>,
+    mut commands: Commands,
+) {
+    let open = !rows.is_empty();
+    if devices.watching != open {
+        devices.watching = open;
+    }
+    let Some(fonts) = fonts else { return };
+    for (entity, mut row) in &mut rows {
+        if row.shown.as_ref() == Some(&*devices) {
+            continue;
+        }
+        row.shown = Some(devices.clone());
+
+        let mut items = Vec::new();
+        for device in &devices.devices {
+            let label = renzora_lang_api::t_args("play.on_device", &[("name", &device.name)]);
+            let id = device.id.clone();
+            let press = move |w: &mut World| {
+                if let Some(mut devices) = w.get_resource_mut::<renzora_project_api::PlayDevices>() {
+                    devices.request = Some(id.clone());
+                }
+            };
+            // A device that can't be used yet is dimmed but still answers a
+            // press, with what to do about it.
+            let text = if device.problem.is_some() { text_muted() } else { text_primary() };
+            items.push(renzora_ui::widgets::menu_item_styled(
+                &mut commands,
+                &fonts,
+                "device-mobile",
+                &label,
+                text_muted(),
+                text,
+                press,
+            ));
+        }
+        if items.is_empty() {
+            let (key, answer) = if devices.checked {
+                let none = || renzora_lang_api::t("play.no_device");
+                ("play.on_android", Some(devices.setup_problem.clone().unwrap_or_else(none)))
+            } else {
+                ("play.finding_devices", None)
+            };
+            items.push(renzora_ui::widgets::menu_item_styled(
+                &mut commands,
+                &fonts,
+                "device-mobile",
+                &renzora_lang_api::t(key),
+                text_muted(),
+                text_muted(),
+                move |w| {
+                    if let (Some(answer), Some(mut toasts)) =
+                        (&answer, w.get_resource_mut::<renzora_shell_api::Toasts>())
+                    {
+                        toasts.info(answer.clone());
+                    }
+                },
+            ));
+        }
+        // Looked up when it runs: a press can close the menu in this same frame,
+        // and the rows then have nowhere to go.
+        commands.queue(move |w: &mut World| match w.get_entity_mut(entity) {
+            Ok(mut list) => {
+                list.despawn_children().add_children(&items);
+            }
+            Err(_) => {
+                for item in items {
+                    w.despawn(item);
+                }
+            }
+        });
+    }
+}
+
+/// Whether Play currently reads Stop: the game is running, here or on a device
+/// (or being built for one), or the editor is simulating. Any way, a press
+/// stops it.
 fn stoppable(
     runtime: &Option<Res<renzora_viewport::external_runtime::ExternalRuntime>>,
     play_mode: Option<&renzora_project_api::PlayModeState>,
+    devices: Option<&renzora_project_api::PlayDevices>,
 ) -> bool {
-    runtime.as_ref().is_some_and(|r| r.is_alive()) || play_mode.is_some_and(|p| p.is_simulating())
+    runtime.as_ref().is_some_and(|r| r.is_alive())
+        || play_mode.is_some_and(|p| p.is_simulating())
+        || devices.is_some_and(|d| d.active.is_some())
 }
 
 /// The caret takes the Play chip's colours, and goes while the game runs or
@@ -177,14 +299,15 @@ fn stoppable(
 pub(crate) fn update_play_caret(
     runtime: Option<Res<renzora_viewport::external_runtime::ExternalRuntime>>,
     play_mode: Option<Res<renzora_project_api::PlayModeState>>,
+    devices: Option<Res<renzora_project_api::PlayDevices>>,
     theme: Option<Res<renzora_theme::ThemeManager>>,
     mut carets: Query<(&mut Node, &mut BackgroundGradient, &mut BorderColor, &UiInteraction), With<TopBarPlayCaret>>,
 ) {
     let Some(theme) = theme else { return };
     let [r, g, b, _] = theme.active_theme.semantic.success.to_array();
     let color = Color::srgb_u8(r, g, b);
-    let running = stoppable(&runtime, play_mode.as_deref());
-    for (mut node, mut bg, mut edge, interaction) in &mut carets {
+    let running = stoppable(&runtime, play_mode.as_deref(), devices.as_deref());
+    for (mut node,mut bg, mut edge, interaction) in &mut carets {
         let display = if running { Display::None } else { Display::Flex };
         if node.display != display {
             node.display = display;
@@ -302,6 +425,7 @@ pub(crate) fn play_btn_click(
     runtime: Option<Res<renzora_viewport::external_runtime::ExternalRuntime>>,
     scene_cams: Query<(), With<renzora_scene_api::SceneCamera>>,
     global_cam: Option<Res<GlobalSceneHasCamera>>,
+    mut devices: Option<ResMut<renzora_project_api::PlayDevices>>,
 ) {
     let Some(mut pm) = play_mode else { return };
     let running = runtime.is_some_and(|r| r.is_alive()) || pm.is_simulating();
@@ -311,9 +435,14 @@ pub(crate) fn play_btn_click(
         if *interaction != UiInteraction::Pressed {
             continue;
         }
+        // Both at once when both run: the button says Stop, so all of it stops.
+        let on_device = devices.as_ref().is_some_and(|d| d.active.is_some());
+        if let (true, Some(devices)) = (on_device, devices.as_mut()) {
+            devices.request_stop = true;
+        }
         if running {
             pm.request_stop = true;
-        } else if has_cam {
+        } else if has_cam && !on_device {
             pm.request_play = true;
         }
     }
@@ -325,6 +454,7 @@ pub(crate) fn play_btn_click(
 pub(crate) fn update_play_button(
     runtime: Option<Res<renzora_viewport::external_runtime::ExternalRuntime>>,
     play_mode: Option<Res<renzora_project_api::PlayModeState>>,
+    devices: Option<Res<renzora_project_api::PlayDevices>>,
     theme: Option<Res<renzora_theme::ThemeManager>>,
     scene_cams: Query<(), With<renzora_scene_api::SceneCamera>>,
     global_cam: Option<Res<GlobalSceneHasCamera>>,
@@ -338,7 +468,7 @@ pub(crate) fn update_play_button(
         let [r, g, b, _] = c.to_array();
         Color::srgb_u8(r, g, b)
     };
-    let running = stoppable(&runtime, play_mode.as_deref());
+    let running = stoppable(&runtime, play_mode.as_deref(), devices.as_deref());
     // Matches `play_btn_click`: a global scene's camera counts, so the button
     // doesn't read as disabled while the click handler would accept it.
     let has_cam = !scene_cams.is_empty() || global_cam.is_some_and(|g| g.0);

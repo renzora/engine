@@ -88,6 +88,7 @@ A backend claiming `DEVICE_LIST` should also implement `set_output_device`, whic
 
 - **Clips are decoded up front.** A three-minute stereo track costs roughly 60 MB resident as `f32`. In exchange the mixer has no I/O in it (no decode thread, no underrun path), and it is the shape that works unchanged where there are no threads to decode on.
 - **The mixer runs on the audio thread**, fed through a lock-free queue, and finished voices are handed back to be freed on the game thread. A mutex would let the device callback wait on a descheduled game thread, which is not a slow frame but an audible click.
+- **Android is asked for its low-latency path.** Published cpal has no option for that, so the engine builds `vendor/cpal`, a copy that asks for it, opens the device at 48 kHz (the rate phones mix at), and keeps only two bursts of sound queued. If the sound runs dry on a slow or hot phone, the queue grows one burst at a time until it stops. Nothing changes on other platforms.
 
 ## See also
 

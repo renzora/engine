@@ -16,6 +16,8 @@ renzora_platform_api = { path = "../api/renzora_platform_api" }
 renzora_solari_api = { path = "../api/renzora_solari_api" }
 renzora_ui = { path = "../renzora_ui" }
 renzora_rpak = { path = "../renzora_rpak" }
+# Converts a phone game's textures while packing (`overlay::textures_for_phones`).
+renzora_rmip = { path = "../renzora_rmip", features = ["bake"] }
 renzora_import = { path = "../renzora_import" }
 # Builds any missing `.rvg` before packing, so an export never ships a model
 # without the virtual geometry the editor would have drawn it with.
@@ -32,6 +34,13 @@ renzora_native_plugin = { path = "../renzora_native_plugin" }
 # than merely depending on something that does. It is the one place that knows
 # `$APPIMAGE` points at the archive rather than at the mount it runs from.
 renzora_plugin_build = { path = "../renzora_plugin_build" }
+# `hide_console`: Play on a phone runs adb, cargo and Gradle, and each would
+# open a black window over the editor.
+renzora_native_build = { path = "../renzora_native_build" }
+renzora_log_api = { path = "../api/renzora_log_api" }
+# Play on a phone saves the scene, shows its progress in the status bar and
+# reports in a toast.
+renzora_shell_api = { path = "../api/renzora_shell_api" }
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
 # Edit the export copy's Cargo.toml (strip Bevy features) while preserving the

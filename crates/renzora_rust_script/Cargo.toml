@@ -31,7 +31,12 @@ dynamic_linking = ["dep:renzora_plugin_build"]
 #
 # The two are independent rather than exclusive: a build with neither simply has
 # no Rust scripting, which is what a copy-based export is.
-static_scripts = ["dep:renzora_static_scripts"]
+static_scripts = ["linked_scripts", "dep:renzora_static_scripts"]
+# The dispatching half of `static_scripts`, for a binary that hands its scripts
+# over itself (see `link_scripts`). With the table a dependency of this crate, one
+# changed script recompiles everything above it, `renzora_runtime` included: over
+# three minutes for a phone build, which is made again after every script edit.
+linked_scripts = []
 
 [dependencies]
 renzora_crash_api = { path = "../api/renzora_crash_api" }

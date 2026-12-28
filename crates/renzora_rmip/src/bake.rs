@@ -34,8 +34,8 @@ use crate::{mip_count, RmipFormat, HEADER_LEN, MAGIC, VERSION};
 /// of the C++ standard library those archives touch: MSVC's containers call it
 /// when a `reserve`/`resize` exceeds `max_size`, and it normally throws
 /// `std::length_error`. There is no C++ runtime here to throw with, and it is
-/// unreachable from anything this crate calls (only BC1/BC3/BC4/BC5/BC7, on
-/// buffers sized from an image that already fits in memory), so aborting is the
+/// unreachable from anything this crate calls (buffers sized from an image that
+/// already fits in memory), so aborting is the
 /// honest translation rather than a silent lie about unwinding.
 ///
 /// Mixing in the STATIC C++ runtime instead does not work, and the linker says
@@ -48,48 +48,60 @@ pub extern "C" fn xlength_error(_what: *const core::ffi::c_char) -> ! {
     std::process::abort()
 }
 
-/// The DLL C runtime's `_wassert`, as the same prebuilt archives import it.
-///
-/// Same cause as [`xlength_error`]: `ispc_texcomp_astc`, the ASTC half of
-/// `intel_tex_2`'s prebuilt objects, was compiled against the dynamic CRT, so
-/// its `assert`s call `_wassert` through the DLL's import slot,
-/// `__imp__wassert`. A static CRT has `_wassert` but no import slot for it.
-/// The engine's own links never pull that object in; the standalone
-/// companion's (`renzora_companion_server`), a plain executable linking this
-/// baker, does, and failed to link on exactly this one symbol.
-///
-/// An import slot is a pointer to the function, so this is a pointer to one
-/// that aborts. The asserts it serves are in the ASTC encoder, which nothing
-/// here calls (only BC formats; see `encode_block_level`): like
-/// [`xlength_error`], unreachable, and abort is the honest translation.
-///
-/// Both Windows architectures: the arm64 archives import it the same way, and
-/// the arm64 companion failed to link on it once the x64 one was fixed.
-#[cfg(all(windows, target_env = "msvc", not(target_arch = "wasm32")))]
-#[export_name = "__imp__wassert"]
-pub static WASSERT_IMPORT: unsafe extern "C" fn(*const u16, *const u16, core::ffi::c_uint) -> ! = wassert;
+// Two functions of the DLL C runtime, as the same prebuilt archives import them.
+//
+// Same cause as [`xlength_error`]: `ispc_texcomp_astc`, the ASTC half of
+// `intel_tex_2`'s prebuilt objects, was compiled against the dynamic CRT, so
+// its `assert`s and the MSVC STL's bounds checks call `_wassert` and
+// `_invalid_parameter_noinfo_noreturn` through the DLL's import slots,
+// `__imp_` and the name. A static CRT has the functions but no slots, and the
+// standalone companion (`renzora_companion_server`) failed to link on them, on
+// both Windows architectures.
+//
+// An import slot is a pointer to the function, so each of these is a pointer to
+// one that aborts. What they serve checks the encoder's own workings, not what
+// it is given, so neither is expected to be reached.
+//
+// The same objects also tell the linker to bring in the DLL runtime itself
+// (`/DEFAULTLIB:MSVCRT`, which leads to `ucrt.lib`). Beside the static one that
+// either defines these slots a second time, a link error every test binary with
+// this crate in it used to hit, or leaves a program with parts of both runtimes.
+// The first line refuses it, as `.cargo/config.toml` does for `msvcprt`. It is
+// here and not there because the flag belongs to these objects, and only in a
+// build with the static runtime, which has everything they need.
+#[cfg(all(windows, target_env = "msvc", target_feature = "crt-static"))]
+core::arch::global_asm!(
+    ".section .drectve,\"yn\"",
+    ".ascii \" /NODEFAULTLIB:msvcrt.lib /NODEFAULTLIB:ucrt.lib \"",
+    ".section .rdata,\"dr\"",
+    ".p2align 3",
+    ".globl __imp__wassert",
+    "__imp__wassert:",
+    ".globl __imp__invalid_parameter_noinfo_noreturn",
+    "__imp__invalid_parameter_noinfo_noreturn:",
+    ".quad {abort}",
+    ".text",
+    abort = sym crt_abort,
+);
 
-#[cfg(all(windows, target_env = "msvc", not(target_arch = "wasm32")))]
-unsafe extern "C" fn wassert(_message: *const u16, _file: *const u16, _line: core::ffi::c_uint) -> ! {
+#[cfg(all(windows, target_env = "msvc", target_feature = "crt-static"))]
+unsafe extern "C" fn crt_abort() -> ! {
     std::process::abort()
 }
 
-/// The DLL C runtime's import slot for `_invalid_parameter_noinfo_noreturn`,
-/// which the same ASTC object calls through it (the MSVC STL's bounds checks).
-///
-/// Unlike [`WASSERT_IMPORT`] this one always linked: the static CRT defines
-/// the function, so lld resolved the import to it locally, but it said so on
-/// every companion build (`LNK4217: locally defined symbol imported`). An
-/// explicit slot is what the linker was synthesizing anyway, and it points at
-/// the real function, so the behaviour is unchanged and the warning is gone.
-#[cfg(all(windows, target_env = "msvc", not(target_arch = "wasm32")))]
-#[export_name = "__imp__invalid_parameter_noinfo_noreturn"]
-pub static INVALID_PARAMETER_IMPORT: unsafe extern "C" fn() -> ! = invalid_parameter_noinfo_noreturn;
-
-#[cfg(all(windows, target_env = "msvc", not(target_arch = "wasm32")))]
-unsafe extern "C" {
-    #[link_name = "_invalid_parameter_noinfo_noreturn"]
-    fn invalid_parameter_noinfo_noreturn() -> !;
+/// Make the linker take in the object holding the above before it reaches the
+/// encoder's. It looks into a library only for names something asks for.
+#[cfg(not(target_arch = "wasm32"))]
+fn link_crt_slots() {
+    #[cfg(all(windows, target_env = "msvc", target_feature = "crt-static"))]
+    {
+        unsafe extern "C" {
+            #[link_name = "__imp__wassert"]
+            static SLOT: usize;
+        }
+        // SAFETY: defined above, and never written.
+        core::hint::black_box(unsafe { SLOT });
+    }
 }
 
 /// Semantic role of a texture. Drives the sRGB-vs-linear choice and which
@@ -384,6 +396,7 @@ fn encode_block_level(
     img: &ImageBuffer<Rgba<u8>, Vec<u8>>,
     out: &mut Vec<u8>,
 ) -> Result<(), String> {
+    link_crt_slots();
     let (w, h) = (img.width(), img.height());
 
     // Pad to a multiple of 4 by clamping to the edge texel.
@@ -436,9 +449,119 @@ fn encode_block_level(
             };
             out.extend_from_slice(&intel_tex::bc4::compress_blocks(&r_surface));
         }
+        RmipFormat::Astc4x4RgbaUnormSrgb | RmipFormat::Astc4x4RgbaUnorm => {
+            out.extend_from_slice(&encode_astc(&padded, pw, ph));
+        }
         RmipFormat::Rgba8UnormSrgb | RmipFormat::Rgba8Unorm => unreachable!("handled above"),
     }
     Ok(())
+}
+
+/// The ASTC half of the library behind `intel_tex_2`. The crate links it and
+/// never calls it: its own `astc` module stops at an `unimplemented!()`.
+#[cfg(not(target_arch = "wasm32"))]
+mod ispc_astc {
+    #[repr(C)]
+    pub struct Surface {
+        pub pixels: *const u8,
+        pub width: i32,
+        pub height: i32,
+        pub stride: i32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    pub struct Settings {
+        block_width: i32,
+        block_height: i32,
+        channels: i32,
+        fast_skip_threshold: i32,
+        refine_iterations: i32,
+    }
+
+    unsafe extern "C" {
+        pub fn GetProfile_astc_fast(settings: *mut Settings, block_width: i32, block_height: i32);
+        pub fn GetProfile_astc_alpha_fast(settings: *mut Settings, block_width: i32, block_height: i32);
+        pub fn CompressBlocksASTC(surface: *const Surface, out: *mut u8, settings: *mut Settings);
+    }
+}
+
+/// RGBA8 pixels, whole blocks of them, as ASTC 4x4.
+#[cfg(not(target_arch = "wasm32"))]
+fn encode_astc(rgba: &[u8], width: u32, height: u32) -> Vec<u8> {
+    link_crt_slots();
+    // The encoder takes as many blocks at once as the CPU has lanes (16 at
+    // most), so a narrower row is widened to that for it to read inside of.
+    const LANES: usize = 16;
+    let row = width as usize * 4;
+    assert!(width.is_multiple_of(4) && height.is_multiple_of(4) && rgba.len() == row * height as usize);
+    let (across, down) = ((width / 4) as usize, (height / 4) as usize);
+    let wide = across.next_multiple_of(LANES);
+    let mut padded = Vec::new();
+    let pixels = if wide == across {
+        rgba
+    } else {
+        padded.resize(wide * 16 * height as usize, 0);
+        for (to, from) in padded.chunks_exact_mut(wide * 16).zip(rgba.chunks_exact(row)) {
+            to[..row].copy_from_slice(from);
+        }
+        &padded
+    };
+    let mut out = vec![0u8; wide * down * 16];
+    let surface = ispc_astc::Surface {
+        pixels: pixels.as_ptr(),
+        width: wide as i32 * 4,
+        height: height as i32,
+        stride: wide as i32 * 16,
+    };
+    let mut settings = ispc_astc::Settings::default();
+    let clear = rgba.as_chunks::<4>().0.iter().any(|p| p[3] != 255);
+    // SAFETY: both structs are laid out as the library's own, `pixels` holds
+    // `height` rows of `stride` bytes, and `out` has 16 bytes for every block.
+    unsafe {
+        if clear {
+            ispc_astc::GetProfile_astc_alpha_fast(&mut settings, 4, 4);
+        } else {
+            ispc_astc::GetProfile_astc_fast(&mut settings, 4, 4);
+        }
+        ispc_astc::CompressBlocksASTC(&surface, out.as_mut_ptr(), &mut settings);
+    }
+    if wide != across {
+        out = out.chunks_exact(wide * 16).flat_map(|row| &row[..across * 16]).copied().collect();
+    }
+    out
+}
+
+/// Re-encode a BC `.rmip` as ASTC, for a game packed for a phone or tablet:
+/// their GPUs read ASTC and not BC. `Ok(None)` for a file with nothing to
+/// change. Every level is converted as it is, so the mip chain keeps what the
+/// original bake did to it (renormalized normals, alpha-weighted colour).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn to_astc(bytes: &[u8]) -> Result<Option<Vec<u8>>, String> {
+    if bytes.len() < HEADER_LEN || bytes[..4] != MAGIC {
+        return Err("not an .rmip file".into());
+    }
+    let field = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    let (width, height, mips) = (field(8), field(12), field(16));
+    let format = RmipFormat::from_code(field(20)).ok_or("unknown pixel format")?;
+    if !format.is_bc() {
+        return Ok(None);
+    }
+    let target = if format.is_srgb() { RmipFormat::Astc4x4RgbaUnormSrgb } else { RmipFormat::Astc4x4RgbaUnorm };
+    let mut out = bytes[..HEADER_LEN].to_vec();
+    out[4..8].copy_from_slice(&VERSION.to_le_bytes());
+    out[20..24].copy_from_slice(&target.code().to_le_bytes());
+    let mut at = HEADER_LEN;
+    for level in 0..mips {
+        let (w, h) = ((width >> level.min(31)).max(1), (height >> level.min(31)).max(1));
+        let pixels = bytes
+            .get(at..)
+            .and_then(|data| crate::decode::decode_level(format, data, w, h))
+            .ok_or("the file is cut short")?;
+        out.extend_from_slice(&encode_astc(&pixels, w.div_ceil(4) * 4, h.div_ceil(4) * 4));
+        at += format.level_byte_size(w, h);
+    }
+    Ok(Some(out))
 }
 
 /// Build a `pw × ph` RGBA8 buffer from `img`, replicating the right/bottom
@@ -535,6 +658,23 @@ mod tests {
     /// PLATEAU ships its textures as TIFF. Before the decoder was enabled every
     /// one failed here and stayed embedded raw in the model, which crashed
     /// Bevy's glTF loader on the next load.
+    #[test]
+    fn a_desktop_texture_converts_for_phones() {
+        for role in [TextureRole::Color, TextureRole::NormalMap, TextureRole::LinearData] {
+            let params = BakeParams { role, ..Default::default() };
+            let bc = bake_rgba8(&solid(60, 20, [200, 100, 50, 255]), 60, 20, params).unwrap();
+            let astc = to_astc(&bc).unwrap().expect("a BC file is converted");
+            assert_payload_matches(&astc);
+            let (before, after) = (header(&bc), header(&astc));
+            assert_eq!((before.1, before.2, before.3), (after.1, after.2, after.3));
+            assert!(!after.4.is_bc() && after.4.is_block_compressed());
+            assert_eq!(before.4.is_srgb(), after.4.is_srgb());
+            // One already converted is left alone.
+            assert!(to_astc(&astc).unwrap().is_none());
+        }
+        assert!(to_astc(b"RMIP").is_err());
+    }
+
     #[test]
     fn a_tiff_bakes_like_any_other_texture() {
         let mut tiff = Vec::new();

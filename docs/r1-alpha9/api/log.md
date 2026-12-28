@@ -86,6 +86,7 @@ These are public because more than one engine crate calls them. A plugin has no 
 | `renzora::console_log::register_script_log_target` | fn | `register_script_log_target(crate_name)`: lets log lines whose target is that Rust script's crate reach the Console. Called by the script loader; calling it twice is harmless |
 | `renzora::console_log::script_for_log_target` | fn | `script_for_log_target(target) -> Option<String>`: the loaded script a log target belongs to (`"city_build::helpers"` gives `"city_build"`), or `None` |
 | `renzora::console_log::CONSOLE_ECHO_ENV` | const `&str` | `RENZORA_CONSOLE_ECHO`. Set (to anything but `0`) in a process's environment, it makes `console_log` also print each line to stdout. Play sets it on every game, server and client it starts |
+| `renzora::console_log::enable_console_echo` | fn | `enable_console_echo()`: the same switch from code, for a process nobody can hand an environment variable (a game Play starts on an Android phone). Call it before anything logs |
 | `renzora::console_log::CONSOLE_ECHO_MARKER` | const `&str` | The prefix of an echoed line, so the editor can tell one from ordinary output |
 | `renzora::console_log::encode_echo` | fn | `encode_echo(level, category, message) -> String`: one Console line as one line of stdout |
 | `renzora::console_log::decode_echo` | fn | `decode_echo(line) -> Option<(LogLevel, String, String)>`: the level, category and message back, or `None` for any other line. The editor reads its games' output with it |

@@ -4,12 +4,12 @@ plugins {
 
 android {
     namespace = "com.renzora.runtime"
-    compileSdk = 34
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.renzora.runtime"
         minSdk = 30
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 1
         versionName = "0.2.0"
 
@@ -32,6 +32,13 @@ android {
         create("firetv") {
             dimension = "device"
             applicationIdSuffix = ".firetv"
+        }
+        // What the editor's Play on a device installs. An app of its own, so
+        // trying a project never replaces an exported game on the same phone,
+        // and never leaves a pushed project behind for that game to load.
+        create("play") {
+            dimension = "device"
+            applicationIdSuffix = ".play"
         }
     }
 

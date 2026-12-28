@@ -74,7 +74,7 @@ pub(crate) fn build(app: &mut App) {
     // Bevy's glTF plugin is in already (`add_companion_rendering`); the
     // `.rvg` model loader is built from what it leaves behind.
     app.add_plugins(renzora_rvg::model::RvgModelPlugin)
-        .init_asset_loader::<renzora_rmip::RmipAssetLoader>()
+        .add_plugins(renzora_rmip::RmipPlugin)
         .init_resource::<ModelThumbnailRegistry>()
         .add_plugins(renzora_asset_browser::model_thumbnails::ModelThumbnailPlugin)
         // The graph material, its sprite twin and the resolver's caches: what

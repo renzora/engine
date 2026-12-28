@@ -130,8 +130,14 @@ impl Toolchain {
 /// (a distro Rust, a Nix one), there is nothing to run and nothing to fix from
 /// here; the build then fails on its own with rustc's message, which names the
 /// missing target far more precisely than a guess from here could.
+///
+/// `workspace` is where the build will run. rustup picks the toolchain from the
+/// folder it is started in, and the editor's own folder has no
+/// `rust-toolchain.toml`: asked from there, it answered for (and installed into)
+/// the user's default Rust rather than the pinned one that does the compiling.
 pub fn ensure_target(
     toolchain: &Toolchain,
+    workspace: &Path,
     triple: &str,
     progress: &mut dyn FnMut(String),
 ) -> Result<(), String> {
@@ -140,6 +146,7 @@ pub fn ensure_target(
         return Ok(());
     };
     let installed = list
+        .current_dir(workspace)
         .args(["target", "list", "--installed"])
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.trim() == triple))
@@ -153,6 +160,7 @@ pub fn ensure_target(
         return Ok(());
     };
     let status = add
+        .current_dir(workspace)
         .args(["target", "add", triple])
         .status()
         .map_err(|e| format!("Failed to run rustup: {e}"))?;

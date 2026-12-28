@@ -8,7 +8,7 @@ use renzora::console_log::{
     get_global_log_buffer, init_global_log_buffer, log_history, max_log_entries, record_history,
     register_script_log_target, script_for_log_target, set_max_log_entries, LogEntry, LogLevel,
     SharedLogBuffer, DEFAULT_MAX_LOG_ENTRIES, CONSOLE_ECHO_ENV, CONSOLE_ECHO_MARKER, encode_echo,
-    decode_echo,
+    decode_echo, enable_console_echo,
 };
 use renzora::core::console_log as core_console_log;
 

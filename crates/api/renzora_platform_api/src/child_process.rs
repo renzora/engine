@@ -154,21 +154,28 @@ pub fn forward_to_console(stream: impl std::io::Read + Send + 'static, category:
         // rest of the stream.
         for line in BufReader::new(stream).split(b'\n') {
             let Ok(bytes) = line else { break };
-            let line = String::from_utf8_lossy(&bytes);
-            let line = strip_ansi(line.trim_end_matches('\r'));
-            if line.trim().is_empty() {
-                continue;
+            if let Some((level, category, message)) = read_game_line(&String::from_utf8_lossy(&bytes), category) {
+                console_log(level, &category, message);
             }
-            // A Console line the child echoed (see `renzora_log_api::encode_echo`)
-            // keeps the category and level it was logged with.
-            if let Some((level, echoed_category, message)) = renzora_log_api::decode_echo(&line) {
-                console_log(level, &echoed_category, message);
-                continue;
-            }
-            let (level, message) = classify_line(&line);
-            console_log(level, category, message);
         }
     });
+}
+
+/// One line a game printed, as the Console line it should become: its level,
+/// category and text. `None` for a blank one. A line without a category of its
+/// own gets `category`.
+pub fn read_game_line(line: &str, category: &str) -> Option<(LogLevel, String, String)> {
+    let line = strip_ansi(line.trim_end_matches('\r'));
+    if line.trim().is_empty() {
+        return None;
+    }
+    // A Console line the child echoed (see `renzora_log_api::encode_echo`) keeps
+    // the category and level it was logged with.
+    if let Some(echoed) = renzora_log_api::decode_echo(&line) {
+        return Some(echoed);
+    }
+    let (level, message) = classify_line(&line);
+    Some((level, category.to_string(), message))
 }
 
 /// Drop SGR colour escapes. `tracing_subscriber` colours its output whether or

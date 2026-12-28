@@ -8,11 +8,33 @@ publish = false
 name = "main"
 crate-type = ["cdylib"]
 
+[features]
+# Android has no way to load a plugin or a script from a file beside the game, so
+# both are compiled in, from the two crates the exporter generates in its copy of
+# the engine. The same two features the desktop binary has.
+static_plugins = ["dep:renzora_static_plugins"]
+# Handed to the runtime from here, rather than through its own `static_scripts`,
+# so that a changed script rebuilds this small crate and not the whole runtime.
+static_scripts = [
+    "dep:renzora_static_scripts",
+    "dep:renzora_rust_script",
+    "renzora_runtime/linked_scripts",
+]
+# Started by the editor's Play: the game's Console lines go to the phone's log,
+# where the editor reads them. Off in an exported game, whose log is public to
+# anyone with a cable.
+editor_play = []
+
 [dependencies]
 renzora_runtime = { path = "../renzora_runtime" }
-bevy = { workspace = true }
-
-
+renzora_static_plugins = { path = "../renzora_static_plugins", optional = true }
+renzora_static_scripts = { path = "../renzora_static_scripts", optional = true }
+renzora_rust_script = { path = "../renzora_rust_script", optional = true }
+renzora_log_api = { path = "../api/renzora_log_api" }
+# Named here rather than in the workspace list: winit needs exactly one of the two
+# activity backends and fails to compile with neither, and this must be the one
+# the APK shell launches (`GameActivity`, see `templates/android`).
+bevy = { workspace = true, features = ["android-game-activity"] }
 
 [lints]
 workspace = true

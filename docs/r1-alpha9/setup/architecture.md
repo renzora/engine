@@ -167,7 +167,7 @@ A native plugin may use ordinary third-party crates, but never a crate built on 
 
 ## One Bevy, from this repository
 
-Bevy is `bevy/`, a git subtree of Bevy's `main` that only the maintainer updates or patches. Every third-party crate built on Bevy lives in `vendor/` and points at `bevy/` by path. Nothing built on Bevy may come from crates.io, because Cargo would build a second Bevy beside ours and two Bevys in one program corrupt the `World`. crates.io supplies everything that is not built on Bevy (serde, wgpu, glam and so on), with one exception: `vendor/egui-wgpu` is a copy moved to the wgpu version Bevy uses, so that the companion's window does not compile a second wgpu. It goes when an egui release catches up.
+Bevy is `bevy/`, a git subtree of Bevy's `main` that only the maintainer updates or patches. Every third-party crate built on Bevy lives in `vendor/` and points at `bevy/` by path. Nothing built on Bevy may come from crates.io, because Cargo would build a second Bevy beside ours and two Bevys in one program corrupt the `World`. crates.io supplies everything that is not built on Bevy (serde, wgpu, glam and so on), with two exceptions. `vendor/egui-wgpu` is a copy moved to the wgpu version Bevy uses, so that the companion's window does not compile a second wgpu. It goes when an egui release catches up. `vendor/cpal` is a copy that asks Android for low-latency sound, which the published crate cannot do. It goes when a cpal release can.
 
 `cargo renzora check-bevy` enforces this before every build and in CI, reading `cargo tree` and naming the crate that pulled a registry Bevy in. A failure means a dependency needs vendoring, not that the check needs loosening.
 

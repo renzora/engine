@@ -159,30 +159,27 @@ impl Vfs {
     /// On Android, try to load game.rpak from APK assets or internal storage.
     #[cfg(target_os = "android")]
     fn detect_android() -> Option<Self> {
-        // 1. Check if already extracted to internal storage
-        let candidates = [
-            "/data/data/com.renzora.runtime/files/game.rpak",
-            "/data/data/com.renzora.runtime/game.rpak",
-        ];
-
-        for path_str in &candidates {
-            let path = std::path::Path::new(path_str);
-            if path.exists() {
-                match RpakArchive::from_file(path) {
-                    Ok(archive) => {
-                        info!(
-                            "Loaded Android rpak from {} ({} files)",
-                            path_str,
-                            archive.len()
-                        );
-                        return Some(Self {
-                            archive: Some(Arc::new(archive)),
-                            project_root: None,
-                        });
-                    }
-                    Err(e) => {
-                        warn!("Failed to load Android rpak at {}: {}", path_str, e);
-                    }
+        // 1. The app's own files folder, where the editor's Play on a device
+        //    puts the project so that a second run need not install the app
+        //    again. Asked of the app rather than spelled out: the path holds the
+        //    app's ID, and Play's app, a Fire TV game and an exported game each
+        //    have a different one.
+        let pushed = bevy::android::ANDROID_APP
+            .get()
+            .and_then(|app| app.internal_data_path())
+            .map(|dir| dir.join("game.rpak"))
+            .filter(|path| path.exists());
+        if let Some(path) = pushed {
+            match RpakArchive::from_file(&path) {
+                Ok(archive) => {
+                    info!("Loaded Android rpak from {} ({} files)", path.display(), archive.len());
+                    return Some(Self {
+                        archive: Some(Arc::new(archive)),
+                        project_root: None,
+                    });
+                }
+                Err(e) => {
+                    warn!("Failed to load Android rpak at {}: {}", path.display(), e);
                 }
             }
         }

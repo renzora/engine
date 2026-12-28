@@ -618,11 +618,24 @@ fn export_android_apk(
     packer: RpakPacker,
     compression_level: i32,
 ) -> std::io::Result<()> {
-    use std::io::{Read as _, Write as _};
-
     let rpak_bytes = packer.finish(compression_level)?;
+    repack_apk(
+        template_path,
+        &output_dir.join(binary_name),
+        |_| true,
+        &[("assets/game.rpak", &rpak_bytes)],
+    )
+}
 
-    let apk_dest = output_dir.join(binary_name);
+/// Copy the APK at `template_path` to `apk_dest`, leaving out the entries `keep`
+/// turns down and adding `extra` as `(name, bytes)`. The result is unsigned.
+pub(crate) fn repack_apk(
+    template_path: &std::path::Path,
+    apk_dest: &std::path::Path,
+    keep: impl Fn(&str) -> bool,
+    extra: &[(&str, &[u8])],
+) -> std::io::Result<()> {
+    use std::io::{Read as _, Write as _};
 
     // Read the template APK
     let template_data = std::fs::read(template_path)?;
@@ -630,8 +643,8 @@ fn export_android_apk(
     let mut archive = zip::ZipArchive::new(cursor)
         .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
 
-    // Create the output APK, copying all existing entries and adding the rpak
-    let out_file = std::fs::File::create(&apk_dest)?;
+    // Create the output APK, copying the existing entries and adding the rest
+    let out_file = std::fs::File::create(apk_dest)?;
     let mut writer = zip::ZipWriter::new(out_file);
 
     // Copy all existing entries from template
@@ -643,6 +656,9 @@ fn export_android_apk(
             .name()
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?
             .into_owned();
+        if !keep(&name) {
+            continue;
+        }
 
         // Android requires resources.arsc and native libs to be stored
         // uncompressed with 4-byte alignment (R+ / API 30+)
@@ -667,13 +683,15 @@ fn export_android_apk(
         writer.write_all(&buf)?;
     }
 
-    // Add the rpak as assets/game.rpak
-    let rpak_options =
+    // Stored: the archive is already compressed, and a library Android maps
+    // straight out of the APK has to be both stored and page-aligned.
+    let stored =
         zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-    writer
-        .start_file("assets/game.rpak", rpak_options)
-        .map_err(std::io::Error::other)?;
-    writer.write_all(&rpak_bytes)?;
+    for (name, bytes) in extra {
+        let options = if name.ends_with(".so") { stored.with_alignment(16384) } else { stored };
+        writer.start_file(*name, options).map_err(std::io::Error::other)?;
+        writer.write_all(bytes)?;
+    }
 
     writer
         .finish()
@@ -1178,7 +1196,7 @@ type PluginFiles = Vec<(String, renzora_project_api::PluginFile)>;
 
 /// Run the stage function of every selected plugin that declared one, and
 /// collect what they ship (by plugin id) and what they want said in the log.
-fn stage_plugins(
+pub(crate) fn stage_plugins(
     selected: &[renzora_native_plugin::InstalledNativePlugin],
     project_root: &std::path::Path,
     platform: Platform,
@@ -1208,9 +1226,18 @@ fn stage_plugins(
     Ok((files, notes))
 }
 
+/// Convert the archive's baked textures to the format phones and tablets read.
+/// They are baked for desktop GPUs, whose formats a phone refuses.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn textures_for_phones(packer: &mut RpakPacker, tx: &mpsc::Sender<ExportMsg>) {
+    for (file, why) in packer.rewrite_files(".rmip", renzora_rmip::bake::to_astc) {
+        let _ = tx.send(ExportMsg::Progress(format!("WARN: could not convert the texture {file}: {why}")));
+    }
+}
+
 /// Pack the plugin files that asked for the archive, each at
 /// `plugin_archive_path(id, path)`, where the plugin reads it back.
-fn pack_plugin_files(packer: &mut RpakPacker, files: &[(String, renzora_project_api::PluginFile)], tx: &mpsc::Sender<ExportMsg>) {
+pub(crate) fn pack_plugin_files(packer: &mut RpakPacker, files: &[(String, renzora_project_api::PluginFile)], tx: &mpsc::Sender<ExportMsg>) {
     for (id, file) in files {
         let stem = id.strip_prefix("lib").unwrap_or(id).replace('-', "_");
         // The same rule as a file written beside the game: nothing that
@@ -1276,7 +1303,7 @@ fn write_plugin_files(
 /// Build or refresh the `.rvg` beside every model in the project. A model that
 /// fails keeps rendering as ordinary geometry in the game, so a failure is
 /// logged and the export carries on.
-fn ensure_virtual_geometry(root: &std::path::Path, tx: &mpsc::Sender<ExportMsg>) {
+pub(crate) fn ensure_virtual_geometry(root: &std::path::Path, tx: &mpsc::Sender<ExportMsg>) {
     use renzora_rvg::bake::{ensure_current, find_models, Ensured};
     let models = find_models(root, renzora_project_api::project_files::is_ignored);
     for model in models {
@@ -1389,6 +1416,12 @@ pub(crate) fn export_worker(
     if !archived.is_empty() {
         let _ = tx.send(ExportMsg::Progress(format!("Packing {} plugin file(s)...", archived.len())));
         pack_plugin_files(&mut packer, &archived, &tx);
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    if platform.is_phone() {
+        let _ = tx.send(ExportMsg::Progress("Converting textures...".into()));
+        textures_for_phones(&mut packer, &tx);
     }
 
     // Mesh optimization

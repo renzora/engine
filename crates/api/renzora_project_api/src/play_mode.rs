@@ -83,6 +83,47 @@ impl PlayModeState {
     }
 }
 
+/// A phone or tablet Play can run the project on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayDevice {
+    /// The device's own id (an Android serial). What [`PlayDevices::request`]
+    /// takes.
+    pub id: String,
+    /// The name to show, such as "Pixel 7a".
+    pub name: String,
+    /// Why the project cannot be played on it right now, in words for the user;
+    /// `None` when it is ready.
+    pub problem: Option<String>,
+}
+
+/// Playing the open project on a connected device.
+///
+/// The Play menu lists the devices and sends the request; the exporter, which
+/// knows how to build and install a game, answers it. This is where the two
+/// meet, so neither links the other. Absent where nothing can play on a device
+/// (a shipped game, the web editor).
+#[derive(Resource, Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlayDevices {
+    pub devices: Vec<PlayDevice>,
+    /// Why no device can be looked for at all (the Android tools are missing),
+    /// in words for the user.
+    pub setup_problem: Option<String>,
+    /// Whether the devices have been looked for yet. Until then an empty list
+    /// only means "not looked".
+    pub checked: bool,
+    /// True while something on screen shows the list, which is the only time
+    /// devices are looked for: asking starts the Android tools' background
+    /// server, which nobody who never opens the list should end up running.
+    pub watching: bool,
+    /// Play on the device with this id. Taken by the exporter.
+    pub request: Option<String>,
+    /// Stop the game on the device, or the build on its way there.
+    pub request_stop: bool,
+    /// The name of the device the project is being played on, from the moment
+    /// it is asked for until the game closes.
+    pub active: Option<String>,
+}
+
 /// Run condition: returns true when NOT in play mode (i.e. editing).
 /// Use as `.run_if(not_in_play_mode)` on editor systems that should be disabled during play.
 pub fn not_in_play_mode(play_mode: Option<Res<PlayModeState>>) -> bool {

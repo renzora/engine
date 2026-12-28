@@ -165,7 +165,7 @@ An `.rvg` can also sit beside a `.glb` of the same stem as a sidecar. `renzora_r
 Every texture an import extracts is baked to `.rmip`: the full mip chain, block-compressed for the GPU, so a load is a copy rather than a decode.
 
 - 24-byte header: `RMIP`, version (2; 1 is still read), width, height, mip count, format code. Mips follow, largest first.
-- Formats: RGBA8 (sRGB or linear), BC7, BC5, BC1, BC3, BC4.
+- Formats: RGBA8 (sRGB or linear), BC7, BC5, BC1, BC3, BC4, and ASTC 4x4 in games packed for a phone.
 
 | Texture | Format |
 |---|---|
@@ -180,9 +180,11 @@ Baking decodes with the `image` crate (PNG, JPEG, WebP, BMP, GIF, TIFF), clamps 
 
 **DDS** files are repacked rather than decoded: DXT1, DXT5, BC4, BC5 and DX10 blocks are copied straight into an `.rmip`, dropping leading mips to meet the size cap. Cubemaps, volume textures and other formats are copied unchanged.
 
+**Phones and tablets** read ASTC and not the BC formats. Packing a game for Android or iOS (an export, or Play on a device) converts every `.rmip` in the archive with `renzora_rmip::bake::to_astc`, level by level; the project's own files stay as they are. A BC texture that still reaches a GPU without BC support is unpacked to RGBA8 as it loads, at four to eight times the memory.
+
 **The texture budget.** The textures of one import are kept under 512 MB: the size cap is halved (never below 256) until the total fits, with a warning when it drops.
 
-`RmipAssetLoader` uses Bevy's `ImageLoaderSettings`, so the glTF loader routes `.rmip` image URIs through it. Each `.rmip` also exposes a `#low` sub-asset, the tail of its mip chain no larger than 256 pixels, which texture streaming swaps in for distant materials (see [Streaming](/docs/r1-alpha9/engine-core/streaming#texture-tiers)). A block-compressed texture keeps no CPU-side copy.
+`RmipPlugin` registers the loader once the renderer knows which formats the GPU reads. `RmipAssetLoader` uses Bevy's `ImageLoaderSettings`, so the glTF loader routes `.rmip` image URIs through it. Each `.rmip` also exposes a `#low` sub-asset, the tail of its mip chain no larger than 256 pixels, which texture streaming swaps in for distant materials (see [Streaming](/docs/r1-alpha9/engine-core/streaming#texture-tiers)). A block-compressed texture keeps no CPU-side copy.
 
 ## Other file formats
 

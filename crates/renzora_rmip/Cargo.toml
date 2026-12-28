@@ -24,6 +24,9 @@ bake = ["dep:image", "dep:intel_tex_2"]
 [dependencies]
 bevy = { workspace = true, optional = true }
 thiserror = "2"
+# Reads the BC formats back into pixels, for devices whose GPU cannot (see
+# `decode.rs`). Small and pure Rust, with no dependencies of its own.
+bcdec_rs = "0.2.1"
 # `tiff` because some sources ship their textures as TIFF (Japan's PLATEAU city
 # models do, throughout). The bake turns every texture into an `.rmip`, so this
 # is the only place in the engine that has to decode one: Bevy itself never

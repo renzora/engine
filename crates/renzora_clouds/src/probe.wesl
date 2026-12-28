@@ -22,6 +22,9 @@ struct CloudProbe {
 @group(1) @binding(1) var sky_in: texture_2d_array<f32>;
 @group(1) @binding(2) var sky_out: texture_storage_2d_array<rgba16float, write>;
 
+// Just under 65504, the largest value a 16-bit float holds.
+const MAX_CUBE_RADIANCE: f32 = 65000.0;
+
 // The cube-face direction for a texel, matching the atmosphere bake
 // (`bevy_pbr::render::utils::sample_cube_dir`, then z flipped for cubemaps
 // being left-handed), so each texel holds cloud from the direction its sky
@@ -64,5 +67,10 @@ fn probe_main(@builtin(global_invocation_id) id: vec3<u32>) {
     // `REFERENCE_EXPOSURE`. Premultiplied, so the sky behind is dimmed by the
     // cloud's coverage and the cloud's own light added.
     let cloud = c.rgb / REFERENCE_EXPOSURE;
-    textureStore(sky_out, vec2<i32>(id.xy), i32(face), vec4<f32>(sky.rgb * (1.0 - c.a) + cloud, 1.0));
+    // Cloud beside the sun goes past what this 16-bit float cube can hold.
+    // Desktop GPUs tend to store the largest number it has; Mali phones store
+    // infinity, which the environment-map filter turned into NaN and spread
+    // over all the sky light, so everything but the sky drew black.
+    let radiance = min(sky.rgb * (1.0 - c.a) + cloud, vec3<f32>(MAX_CUBE_RADIANCE));
+    textureStore(sky_out, vec2<i32>(id.xy), i32(face), vec4<f32>(radiance, 1.0));
 }

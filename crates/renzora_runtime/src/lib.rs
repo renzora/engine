@@ -121,9 +121,20 @@ mod window_config;
 pub fn platform_wgpu_settings() -> bevy::render::settings::WgpuSettings {
     #[cfg(target_os = "android")]
     {
-        use bevy::render::settings::{Backends, WgpuSettings};
+        use bevy::render::settings::{Backends, WgpuLimits, WgpuSettings};
         WgpuSettings {
             backends: Some(Backends::VULKAN),
+            // Bevy spaces per-view data by the uniform alignment, but auto
+            // exposure binds that same buffer as storage. Desktop GPUs want the
+            // same spacing for both; a Mali wants 16 bytes for uniforms and 64
+            // for storage, so the second view's offset was refused and the game
+            // panicked. 256 is WebGPU's baseline and satisfies either.
+            // `unlimited` leaves every other limit at what the GPU offers.
+            constrained_limits: Some(WgpuLimits {
+                min_uniform_buffer_offset_alignment: 256,
+                min_storage_buffer_offset_alignment: 256,
+                ..WgpuLimits::unlimited()
+            }),
             ..default()
         }
     }

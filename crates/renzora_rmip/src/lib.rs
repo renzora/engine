@@ -40,10 +40,11 @@
 //!   no Bevy, so the standalone companion bakes with `bevy` off.
 
 pub mod dds;
+mod decode;
 #[cfg(feature = "bevy")]
 mod loader;
 #[cfg(feature = "bevy")]
-pub use loader::{preview_image, RmipAssetLoader, RmipLoadError};
+pub use loader::{preview_image, RmipAssetLoader, RmipLoadError, RmipPlugin};
 
 #[cfg(feature = "bake")]
 pub mod bake;
@@ -75,6 +76,12 @@ pub enum RmipFormat {
     Bc3RgbaUnorm = 8,
     /// BC4 single-channel (R) linear — packed roughness/metallic/AO, 0.5 byte/px.
     Bc4RUnorm = 9,
+    /// ASTC sRGB color with alpha, 1 byte/px. What phones and tablets read in
+    /// place of the BC formats, and desktop GPUs do not: only a game packed for
+    /// one holds these. 4x4 blocks, so a file's levels are laid out as BC7's.
+    Astc4x4RgbaUnormSrgb = 10,
+    /// ASTC linear data with alpha, 1 byte/px.
+    Astc4x4RgbaUnorm = 11,
 }
 
 impl RmipFormat {
@@ -93,6 +100,8 @@ impl RmipFormat {
                 | Self::Bc7RgbaUnorm
                 | Self::Bc3RgbaUnormSrgb
                 | Self::Bc3RgbaUnorm
+                | Self::Astc4x4RgbaUnormSrgb
+                | Self::Astc4x4RgbaUnorm
         )
     }
 
@@ -109,6 +118,8 @@ impl RmipFormat {
             7 => Self::Bc3RgbaUnormSrgb,
             8 => Self::Bc3RgbaUnorm,
             9 => Self::Bc4RUnorm,
+            10 => Self::Astc4x4RgbaUnormSrgb,
+            11 => Self::Astc4x4RgbaUnorm,
             _ => return None,
         })
     }
@@ -122,7 +133,11 @@ impl RmipFormat {
     pub fn is_srgb(self) -> bool {
         matches!(
             self,
-            Self::Rgba8UnormSrgb | Self::Bc7RgbaUnormSrgb | Self::Bc1RgbaUnormSrgb | Self::Bc3RgbaUnormSrgb
+            Self::Rgba8UnormSrgb
+                | Self::Bc7RgbaUnormSrgb
+                | Self::Bc1RgbaUnormSrgb
+                | Self::Bc3RgbaUnormSrgb
+                | Self::Astc4x4RgbaUnormSrgb
         )
     }
 
@@ -131,7 +146,12 @@ impl RmipFormat {
         !matches!(self, Self::Rgba8UnormSrgb | Self::Rgba8Unorm)
     }
 
-    /// Block dimensions in texels. `(1, 1)` for uncompressed, `(4, 4)` for BC.
+    /// `true` for the BC formats, which desktop GPUs read and phones do not.
+    pub fn is_bc(self) -> bool {
+        self.is_block_compressed() && !matches!(self, Self::Astc4x4RgbaUnormSrgb | Self::Astc4x4RgbaUnorm)
+    }
+
+    /// Block dimensions in texels. `(1, 1)` for uncompressed, `(4, 4)` for the rest.
     pub fn block_dim(self) -> (u32, u32) {
         if self.is_block_compressed() {
             (4, 4)
@@ -141,7 +161,7 @@ impl RmipFormat {
     }
 
     /// Bytes per block (per texel for uncompressed). BC1/BC4 are 8 bytes per
-    /// 4×4 block (0.5 byte/px); BC3/BC5/BC7 are 16 (1 byte/px); RGBA8 is 4.
+    /// 4×4 block (0.5 byte/px); BC3/BC5/BC7/ASTC are 16 (1 byte/px); RGBA8 is 4.
     pub fn bytes_per_block(self) -> usize {
         match self {
             Self::Rgba8UnormSrgb | Self::Rgba8Unorm => 4,
@@ -150,7 +170,9 @@ impl RmipFormat {
             | Self::Bc3RgbaUnorm
             | Self::Bc5RgUnorm
             | Self::Bc7RgbaUnormSrgb
-            | Self::Bc7RgbaUnorm => 16,
+            | Self::Bc7RgbaUnorm
+            | Self::Astc4x4RgbaUnormSrgb
+            | Self::Astc4x4RgbaUnorm => 16,
         }
     }
 

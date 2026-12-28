@@ -738,6 +738,31 @@ impl RpakPacker {
         }
     }
 
+    /// Rewrite every file ending in `extension` with `rewrite`, on every core.
+    /// Files it returns `Ok(None)` for stay as they are, and so do the ones it
+    /// fails on, which are returned with the reason.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn rewrite_files<F>(&mut self, extension: &str, rewrite: F) -> Vec<(String, String)>
+    where
+        F: Fn(&[u8]) -> Result<Option<Vec<u8>>, String> + Sync,
+    {
+        use rayon::prelude::*;
+        let mut files: Vec<_> =
+            self.entries.iter_mut().filter(|(k, _)| k.to_ascii_lowercase().ends_with(extension)).collect();
+        files
+            .par_iter_mut()
+            .filter_map(|(key, data)| match rewrite(data) {
+                Ok(new) => {
+                    if let Some(new) = new {
+                        **data = new;
+                    }
+                    None
+                }
+                Err(e) => Some((key.to_string(), e)),
+            })
+            .collect()
+    }
+
     /// Generate LOD variants for every `.glb` entry.
     ///
     /// The closure receives `(glb_bytes, simplify_ratio)` and returns the

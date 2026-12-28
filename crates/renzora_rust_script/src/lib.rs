@@ -93,7 +93,7 @@ use wasm_dl::Symbol;
 use renzora_log_api::console_error;
 #[cfg(feature = "dynamic_linking")]
 use renzora_project_api::SplashState;
-#[cfg(any(feature = "static_scripts", feature = "dynamic_linking"))]
+#[cfg(any(feature = "linked_scripts", feature = "dynamic_linking"))]
 use renzora_scripting::scripts_should_run;
 use renzora_scripting::ScriptComponent;
 
@@ -158,7 +158,7 @@ pub const SCRIPT_SYMBOL: &[u8] = b"renzora_script_update\0";
 /// A plain Rust `fn` taking `&mut World`, sound only because the script and the
 /// engine link one shared `bevy_dylib` — the precondition everything here rests
 /// on.
-type ScriptFn = fn(&mut World, Entity);
+pub type ScriptFn = fn(&mut World, Entity);
 
 /// The optional second symbol, written by `renzora::script!(update, hooks = …)`.
 ///
@@ -191,13 +191,15 @@ impl Plugin for RustScriptPlugin {
         // the shared images nor a Rust toolchain, and the dylib path would report
         // `No backend for Some("rs")`. Each configuration compiles exactly one of
         // the three branches below, so there is no early return to step around.
-        #[cfg(feature = "static_scripts")]
+        #[cfg(feature = "linked_scripts")]
         {
+            #[cfg(feature = "static_scripts")]
+            app.add_systems(PreUpdate, load_static_scripts);
             app.init_resource::<LoadedScripts>()
                 .init_resource::<hooks::ReadiedScripts>()
                 .init_resource::<hooks::RustEventInbox>()
                 .add_observer(hooks::collect_game_event)
-                .add_systems(PreUpdate, (register_backend, load_static_scripts))
+                .add_systems(PreUpdate, register_backend)
                 .add_systems(
                     Update,
                     dispatch
@@ -225,12 +227,12 @@ impl Plugin for RustScriptPlugin {
                 );
         }
 
-        #[cfg(all(not(feature = "static_scripts"), not(feature = "dynamic_linking")))]
+        #[cfg(all(not(feature = "linked_scripts"), not(feature = "dynamic_linking")))]
         {
             let _ = app;
             debug!("rust scripts unavailable: this build links no shared engine image");
         }
-        #[cfg(all(feature = "dynamic_linking", not(feature = "static_scripts")))]
+        #[cfg(all(feature = "dynamic_linking", not(feature = "linked_scripts")))]
         app.init_resource::<LoadedScripts>()
             .init_resource::<watch::ScriptWatcher>()
             // The compiler check and the install prompt's answer. The prompt
@@ -395,7 +397,7 @@ fn not_editor_session(session: Option<Res<renzora_project_api::EditorSession>>) 
 /// does not list it, and the execution loop reports `No backend for Some("rs")`.
 ///
 /// The steady-state cost is one `bool` test per frame.
-#[cfg(any(feature = "static_scripts", feature = "dynamic_linking"))]
+#[cfg(any(feature = "linked_scripts", feature = "dynamic_linking"))]
 fn register_backend(
     engine: Option<ResMut<renzora_scripting::ScriptEngine>>,
     mut done: Local<bool>,
@@ -423,31 +425,49 @@ fn load_static_scripts(mut loaded: ResMut<LoadedScripts>, mut done: Local<bool>)
         return;
     }
     *done = true;
-    let table = renzora_static_scripts::scripts();
-    if table.is_empty() {
-        return;
+    loaded.link(renzora_static_scripts::scripts(), renzora_static_scripts::hooks());
+}
+
+/// Give a built app the scripts its own binary was compiled with, as the two
+/// tables `renzora_static_scripts` generates: each script's entry point, and the
+/// lifecycle hook of those that have one. Call it once the plugins are added.
+#[cfg(feature = "linked_scripts")]
+pub fn link_scripts(
+    app: &mut App,
+    scripts: Vec<(&'static str, ScriptFn)>,
+    hooks: Vec<(&'static str, ScriptHookFn)>,
+) {
+    app.world_mut().get_resource_or_init::<LoadedScripts>().link(scripts, hooks);
+}
+
+#[cfg(feature = "linked_scripts")]
+impl LoadedScripts {
+    fn link(&mut self, table: Vec<(&'static str, ScriptFn)>, hook_table: Vec<(&'static str, ScriptHookFn)>) {
+        if table.is_empty() {
+            return;
+        }
+        for (name, f) in &table {
+            self.entries.insert((*name).to_string(), *f);
+        }
+        // Hooks come from a second generated table, under the same keys.
+        //
+        // The dylib path finds a script's hook entry point by looking up a second
+        // symbol; a statically linked build has nothing to look up, so this used
+        // to be left empty and a lean export ran `update` and delivered no
+        // lifecycle events at all. A loading screen IS `on_scene_loaded`, so a
+        // game that worked in the editor shipped with its transition curtain
+        // stuck up: the exact editor/export divergence the static path exists to
+        // avoid. The tell in a build log was `warning: function 'hooks' is never
+        // used`.
+        for (name, f) in &hook_table {
+            self.hooks.insert((*name).to_string(), *f);
+        }
+        info!(
+            "[rust-script] {} script(s) compiled into this build, {} with lifecycle hooks",
+            table.len(),
+            hook_table.len(),
+        );
     }
-    for (name, f) in &table {
-        loaded.entries.insert((*name).to_string(), *f);
-    }
-    // Hooks come from a second generated table, under the same keys.
-    //
-    // The dylib path finds a script's hook entry point by looking up a second
-    // symbol; a statically linked build has nothing to look up, so this used to
-    // be left empty and a lean export ran `update` and delivered no lifecycle
-    // events at all. A loading screen IS `on_scene_loaded`, so a game that
-    // worked in the editor shipped with its transition curtain stuck up — the
-    // exact editor/export divergence the static path exists to avoid. The tell
-    // in a build log was `warning: function 'hooks' is never used`.
-    let hook_table = renzora_static_scripts::hooks();
-    for (name, f) in &hook_table {
-        loaded.hooks.insert((*name).to_string(), *f);
-    }
-    info!(
-        "[rust-script] {} script(s) compiled into this build, {} with lifecycle hooks",
-        table.len(),
-        hook_table.len(),
-    );
 }
 
 /// Every script image loaded this session, and each one's entry point.

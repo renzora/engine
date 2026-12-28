@@ -75,6 +75,10 @@ pub fn forward_rendering(world: &World) -> bool {
 /// and SSR broke the moment Solari handed it back. A scene saved with SSR on
 /// keeps its setting, so it comes back if the project moves to deferred.
 ///
+/// **Android gets no SSR.** Its ray march is the one behind contact shadows,
+/// which crashes the shader compiler of Mali phones and takes the game with it
+/// (see `contact_shadows_allowed` in `renzora_engine`).
+///
 /// **Solari stands SSR down.** A camera carrying [`renzora_render_api::SolariLit`] gets no
 /// SSR whatever the settings say: Solari traces its own reflections, and
 /// screen-space reflections composited over them flicker as the two disagree
@@ -98,7 +102,7 @@ fn sync_ssr(
     mut lost_jitter: RemovedComponents<TemporalJitter>,
     mode: Option<Res<renzora_project_api::ResolvedRenderingMode>>,
 ) {
-    let forward = mode.as_ref().is_some_and(|mode| mode.is_forward());
+    let unavailable = cfg!(target_os = "android") || mode.as_ref().is_some_and(|mode| mode.is_forward());
     // The mode resolves when a project loads, so anything set up before then
     // is decided again against the project's real mode.
     let routing_changed = routing.is_changed() || mode.is_some_and(|mode| mode.is_changed());
@@ -116,7 +120,7 @@ fn sync_ssr(
                     found = true;
                     break;
                 }
-                if settings.enabled && !solari.contains(*target) && !forward {
+                if settings.enabled && !solari.contains(*target) && !unavailable {
                     // Bevy 0.18's SSR is part of the deferred lighting
                     // path: inserting `ScreenSpaceReflections` switches
                     // the camera into deferred shading, which needs

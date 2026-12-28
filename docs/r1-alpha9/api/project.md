@@ -239,6 +239,8 @@ fn lower_quality(mut project: ResMut<CurrentProject>) {
 |---|---|---|
 | `renzora::PlayState` | enum | `Editing` (default), `Playing`, `Paused`, `Simulating`. Simulate runs scripts, physics and animation while the editor camera, gizmos and Inspector stay live; Stop restores the scene |
 | `renzora::PlayModeState` | resource | Editor only. `state`, `active_game_camera`, and request flags read next frame: `request_play`, `request_simulate`, `request_stop`, `request_pause`. `play_scene` starts Play in a given scene instead of the boot scene; `playing_scene` is the scene the running game started in; `game_launched` is true while the game runs in its own process |
+| `renzora::PlayDevices` | resource | Editor only. Playing the project on a connected Android device: `devices`, `checked`, `setup_problem`, `active` (the device's name while a game is being built for it or runs on it), and requests: `request` (a device id), `request_stop`. Set `watching` while you show the list; devices are only looked for then |
+| `renzora::PlayDevice` | struct | One device: `id`, `name`, and `problem`, why it can't be used right now (`None` when it is ready) |
 | `renzora::PlayModeCamera` | component | Marks the game camera during play mode |
 | `renzora::ViewportBrushActive` | resource | `bool`: a paint or brush tool owns viewport clicks, so 2D picking and dragging stand down |
 | `renzora::not_in_play_mode` | run condition | True while editing or simulating, false in Play or Pause. For editor systems that must stop during Play |

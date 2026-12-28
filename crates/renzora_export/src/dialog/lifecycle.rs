@@ -234,6 +234,77 @@ struct LogTailState {
     finished: bool,
 }
 
+/// The installed plugins a game of `project` may take, sorted by id.
+///
+/// From the EDITOR's `plugins/`, not the platform template's. A plugin links the
+/// real Bevy and is compiled against this editor's shared images; the library
+/// that ships is the one the editor built, which is also why only a host,
+/// copy-based export can take them.
+///
+/// Editor-scope ones are left out entirely rather than shown and refused. They
+/// can never ship, so offering a switch for one would be a control whose only
+/// setting is off.
+pub(crate) fn runtime_plugins(
+    project: Option<&renzora_project_api::CurrentProject>,
+    lib_ext: &str,
+) -> Vec<renzora_native_plugin::InstalledNativePlugin> {
+    let Some(editor_dir) = crate::build::editor_dir() else {
+        return Vec::new();
+    };
+    // Switched off in the project, so not on offer: the export would leave it
+    // out whatever was ticked.
+    let off = |id: &str| {
+        project.is_some_and(|p| {
+            p.config.disabled_plugins.iter().any(|d| d == id)
+                && renzora_platform_api::project_plugins_dir(&p.path).join(id).is_dir()
+        })
+    };
+    // Every plugin root: on macOS the user's installs are outside the bundle,
+    // and a picker that could not see them would offer no way to ship them.
+    let mut plugins: Vec<_> =
+        renzora_native_plugin::installed_for(&editor_dir, project.map(|p| p.path.as_path()), lib_ext)
+            .plugins
+            .into_iter()
+            .filter(|p| p.scope == renzora_platform_api::NativePluginScope::Runtime && !off(&p.id))
+            .collect();
+    plugins.sort_by(|a, b| a.id.cmp(&b.id));
+    plugins
+}
+
+/// What a project file says when it uses the plugin `id`.
+///
+/// A plugin id is the library's stem (`renzora_matrix`); a scene names
+/// components by their defining crate (`renzora_matrix::MatrixSettings`). The
+/// scan reads scripts, markup and authored assets as well as scenes, so a plugin
+/// only a script reaches for is found too.
+pub(crate) fn plugin_needle(id: &str) -> String {
+    format!("{}::", id.strip_prefix("lib").unwrap_or(id))
+}
+
+/// The ids among `plugins` that the scanned project uses; all of them when there
+/// is no scan to go by. The scan must have been given every [`plugin_needle`].
+pub(crate) fn needed_plugins(
+    plugins: &[renzora_native_plugin::InstalledNativePlugin],
+    scan: Option<&crate::capabilities::ProjectScan>,
+) -> std::collections::HashSet<String> {
+    // A language plugin is needed by its script files, which no scene names by
+    // the plugin's crate: a scene refers to `scripts/player.cs` by path.
+    let exports = renzora_project_api::plugin_exports();
+    let runs_scripts_here = |id: &str| {
+        let bare = id.strip_prefix("lib").unwrap_or(id);
+        exports.iter().any(|e| {
+            (e.plugin == id || e.plugin == bare)
+                && scan.is_some_and(|scan| e.script_extensions.iter().any(|x| scan.has_extension(x)))
+        })
+    };
+    plugins
+        .iter()
+        .map(|p| &p.id)
+        .filter(|id| scan.is_none_or(|scan| scan.saw(&plugin_needle(id))) || runs_scripts_here(id))
+        .cloned()
+        .collect()
+}
+
 fn scan_plugins(world: &mut World) {
     // Re-scan when the target platform changes: the plugin set is whatever that
     // platform's template brought with it, not whatever the editor happens to
@@ -245,65 +316,22 @@ fn scan_plugins(world: &mut World) {
             return;
         }
     }
-    let mut plugins = Vec::new();
-
-    // From the EDITOR's `plugins/`, not the platform template's. A plugin links
-    // the real Bevy and is compiled against this editor's shared images; the
-    // library that ships is the one the editor built, which is also why only a
-    // host, copy-based export can take them.
-    //
-    // Editor-scope ones are left out entirely rather than shown and refused.
-    // They can never ship, so offering a switch for one would be a control whose
-    // only setting is off.
-    if let Some(editor_dir) = crate::build::editor_dir() {
-        let lib_ext = match platform {
-            Platform::WindowsX64 | Platform::WindowsArm64 => "dll",
-            Platform::MacOSX64 | Platform::MacOSArm64 => "dylib",
-            _ => "so",
-        };
-        // Every plugin root — on macOS the user's installs are outside the
-        // bundle, and a picker that could not see them would offer no way to
-        // ship them.
-        let project = world.get_resource::<renzora_project_api::CurrentProject>();
-        // Switched off in the project, so not on offer: the export would leave
-        // it out whatever was ticked.
-        let off = |id: &str| {
-            project.is_some_and(|p| {
-                p.config.disabled_plugins.iter().any(|d| d == id)
-                    && renzora_platform_api::project_plugins_dir(&p.path).join(id).is_dir()
-            })
-        };
-        plugins = renzora_native_plugin::installed_for(&editor_dir, project.map(|p| p.path.as_path()), lib_ext)
-            .plugins
-            .into_iter()
-            .filter(|p| p.scope == renzora_platform_api::NativePluginScope::Runtime && !off(&p.id))
-            .collect();
-        plugins.sort_by(|a, b| a.id.cmp(&b.id));
-    }
+    let lib_ext = match platform {
+        Platform::WindowsX64 | Platform::WindowsArm64 => "dll",
+        Platform::MacOSX64 | Platform::MacOSArm64 => "dylib",
+        _ => "so",
+    };
+    let plugins = runtime_plugins(world.get_resource::<renzora_project_api::CurrentProject>(), lib_ext);
 
     // Read the project once, and let it choose both halves of the dialog: which
     // plugins to pre-tick, and which engine features to leave on.
-    //
-    // A plugin id is the dll stem (e.g. `renzora_matrix`); a scene names
-    // components by their defining crate (`renzora_matrix::MatrixSettings`), so
-    // the needle is `<id>::`. The scan reads scripts, markup and authored assets
-    // as well as scenes, so a plugin a script reaches for is now found too —
-    // this was scene-only, and the note admitting it said the user could tick
-    // those by hand.
     //
     // With no project, or a project holding no scenes, `scan` is `None` and both
     // halves fall back to selecting everything / plain defaults.
     let project_root = world
         .get_resource::<renzora_project_api::CurrentProject>()
         .map(|p| p.path.clone());
-    let needles: Vec<(String, String)> = plugins
-        .iter()
-        .map(|p| {
-            let crate_name = p.id.strip_prefix("lib").unwrap_or(p.id.as_str());
-            (p.id.clone(), format!("{crate_name}::"))
-        })
-        .collect();
-    let extra: Vec<String> = needles.iter().map(|(_, n)| n.clone()).collect();
+    let extra: Vec<String> = plugins.iter().map(|p| plugin_needle(&p.id)).collect();
     // The walk itself, kept whole for the Files tab: its file list is a
     // directory listing, and is right whether or not a scene could be read. A
     // project whose only scene is past `MAX_SCANNED_FILE` (a terrain stored
@@ -337,22 +365,7 @@ fn scan_plugins(world: &mut World) {
         // Replaced, not merged. This runs again on every fresh open, so merging
         // would make the selection a high-water mark — a plugin detected once
         // would stay ticked after the scene that used it was deleted.
-        s.selected_plugins.clear();
-        // A language plugin is needed by its script files, which no scene names
-        // by the plugin's crate: a scene refers to `scripts/player.cs` by path.
-        let exports = renzora_project_api::plugin_exports();
-        let runs_scripts_here = |id: &str| {
-            let bare = id.strip_prefix("lib").unwrap_or(id);
-            exports.iter().any(|e| {
-                (e.plugin == id || e.plugin == bare)
-                    && scan.as_ref().is_some_and(|scan| e.script_extensions.iter().any(|x| scan.has_extension(x)))
-            })
-        };
-        for (id, needle) in &needles {
-            if scan.as_ref().is_none_or(|scan| scan.saw(needle)) || runs_scripts_here(id) {
-                s.selected_plugins.insert(id.clone());
-            }
-        }
+        s.selected_plugins = needed_plugins(&plugins, scan.as_ref());
         s.capabilities = s.detected_capabilities.clone();
     }
     s.available_plugins = plugins;

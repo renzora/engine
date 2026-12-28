@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged over the main manifest. The game library is left inside the APK
+     instead of being copied out at install: it is over 100 MB, and Play
+     installs it again every time a script changes. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <application
+        android:extractNativeLibs="false"
+        android:label="Renzora Play"
+        tools:replace="android:label,android:extractNativeLibs" />
+</manifest>

@@ -67,7 +67,7 @@ use renzora::create_project;
 use renzora::{AuthBridge, AuthJustSignedIn, AuthSignOutRequest, AuthToggleWindowRequest};
 
 // Child processes.
-use renzora::child_process::{forward_to_console, tie_to_editor};
+use renzora::child_process::{forward_to_console, read_game_line, tie_to_editor};
 
 // DLSS.
 use renzora::dlss_runtime::{

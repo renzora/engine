@@ -20,6 +20,10 @@ mod build;
 mod bundle;
 #[cfg(not(target_arch = "wasm32"))]
 mod capabilities;
+/// Play's "on a connected device": build, install and run the open project on an
+/// Android phone.
+#[cfg(not(target_arch = "wasm32"))]
+mod device_play;
 #[cfg(not(target_arch = "wasm32"))]
 mod docker;
 #[cfg(not(target_arch = "wasm32"))]
@@ -87,6 +91,7 @@ impl Plugin for ExportPlugin {
                     ),
                 );
             dialog::register(_app);
+            device_play::register(_app);
         }
     }
 }

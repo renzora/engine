@@ -11,10 +11,13 @@
         android:label="Renzora Runtime"
         android:theme="@style/Theme.AppCompat.NoActionBar">
 
+        <!-- Every change listed in configChanges is one the running game absorbs.
+             One left out makes Android recreate the activity, which restarts
+             the game (see MainActivity). -->
         <activity
-            android:name="com.google.androidgamesdk.GameActivity"
+            android:name="com.renzora.runtime.MainActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|keyboard|navigation|uiMode|density"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|keyboard|navigation|touchscreen|uiMode|density|fontScale|locale|layoutDirection|colorMode"
             android:launchMode="singleTask">
 
             <meta-data

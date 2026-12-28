@@ -97,7 +97,7 @@ Clouds are switched off on the Low graphics quality.
 
 The **Environment Map** section lights the scene from the sky around it and gives shiny surfaces something to reflect. **Intensity** sets how strong that sky light is. Turn it down for a moodier scene with darker shadows; turn it up if the shaded sides of things look too black.
 
-**SSR** (screen-space reflections) adds sharp reflections of what is on screen to shiny surfaces: wet streets, polished floors, still water. It is on by default. It cannot reflect what is off screen or hidden behind something.
+**SSR** (screen-space reflections) adds sharp reflections of what is on screen to shiny surfaces: wet streets, polished floors, still water. It is on by default. It cannot reflect what is off screen or hidden behind something. It is always off on Android, where it crashes some phones' graphics drivers.
 
 **SSAO** (ambient occlusion) darkens corners, creases and the places where objects meet, which grounds them in the scene. Pick a **Quality**; **Object Thickness** sets how thick things are assumed to be. SSAO only runs on the High graphics quality.
 

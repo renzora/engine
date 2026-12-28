@@ -67,6 +67,8 @@ Android and iOS appear in the export window, but no ready-made runtime template 
 - **Android** produces an `.apk`, signed with a debug key the editor makes for you. That is enough to install on your own device; a store release needs your own key.
 - **iOS** produces an `.ipa`. Signing and submitting it is done with Apple's tools on a Mac.
 
+To try your project on your own Android phone, you need no template: see [Playing on an Android device](/docs/r1-alpha9/editor/play-mode#playing-on-an-android-device).
+
 How to build those templates is covered in [Export templates](/docs/r1-alpha9/packaging/export-templates).
 
 ## Dedicated servers

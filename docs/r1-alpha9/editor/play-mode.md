@@ -9,13 +9,14 @@ Press **Play** to try your game while you build it. It runs the real game, exact
 | Start the game | Click **Play** in the top bar, or press `F5` |
 | Stop it | Click **Stop**, press `F5` again, press `Esc`, or close the game window |
 
-The caret beside **Play** offers three ways to run:
+The caret beside **Play** offers more ways to run:
 
 | Choice | What it does |
 |---|---|
 | Play Game | Start from the **boot scene**, the way a player would |
 | Play Current Scene | Start from the scene you have open, handy for testing one level |
 | Simulate | Run physics on your scene inside the editor, without starting the game |
+| Play on *your device* | Run the game on a connected Android phone or tablet; see [Playing on an Android device](#playing-on-an-android-device) |
 
 You can also start any scene straight from the scene switcher: each scene has its own **Play this scene** button (see [Scenes](/docs/r1-alpha9/editor/hierarchy#scenes)).
 
@@ -50,6 +51,30 @@ While the game runs in its own window, the editor's viewport pauses and says **P
 The game is a copy of your project, started from what is saved on disk. Editing the scene in the editor while the game runs does not change the running game; press **Restart** (or Stop and Play) to see your changes.
 
 Anything the game does to its world, such as objects moving or being destroyed, never touches your scene.
+
+## Playing on an Android device
+
+Connect a phone or tablet by USB and it appears in the menu beside **Play**, by name. Choose it, and the game is built, installed on the device and started from the boot scene. **Stop** closes it.
+
+### Setting up
+
+On the device (Android 11 or newer, 64-bit):
+
+1. Open **Settings > About phone** and tap **Build number** seven times. This unlocks the developer options.
+2. In **Developer options**, turn on **USB debugging**.
+3. Connect the cable, unlock the device, and allow this computer when it asks.
+
+On your computer, install [Android Studio](https://developer.android.com/studio). In its SDK Manager, under **SDK Tools**, tick **Android SDK Platform-Tools** and **NDK (Side by side)**. The game is compiled from the engine's source, so the editor also needs that: run it from a source checkout, or use **Download engine source** in the export window, under Packaging.
+
+### What to expect
+
+- **The first time is slow.** The whole engine is compiled for Android, which takes about ten minutes on a fast computer and 4 GB of disk. After that only what changed is built: a changed script takes a short rebuild and a reinstall, and a changed scene or texture is only copied across.
+- A dialog shows each step, what it is working on and how long it has taken, and closes when the game starts. **Hide** puts it away while the build carries on, with its progress in the status bar. **Cancel** stops the build. If something goes wrong, the reason is in the [Console](/docs/r1-alpha9/editor/console).
+- What the game logs arrives in the Console, under the **Android** category.
+- The game installs as an app of its own, **Renzora Play**, so it never replaces a game you exported. It stays on the device until you uninstall it.
+- Rust scripts and the plugins your game uses are built into it. A plugin that cannot be built for Android is left out, and the Console says so.
+
+To make an app you can give to others, export the game instead: see [Platforms](/docs/r1-alpha9/shipping/platforms#mobile).
 
 ## Simulate
 
