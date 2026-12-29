@@ -6,6 +6,7 @@
 import bevy_core_pipeline::tonemapping::tonemapping_luminance as luminance;
 import bevy_pbr::render::pbr_functions::{calculate_diffuse_color, calculate_F0};
 import package::scene::bindings::ResolvedMaterial;
+import package::scene::sampling::isnan;
 
 /// The smallest factor a signal is divided by. A black or fully metallic surface
 /// has a diffuse albedo of 0, and dividing by it would turn the faint light that
@@ -51,7 +52,10 @@ fn demodulation_factors(material: ResolvedMaterial, world_normal: vec3<f32>, wo:
 /// sample would otherwise spread through the whole blur and stay in history for
 /// good), negatives are dropped, and the value is capped so its moments fit.
 fn sanitize_signal(signal: vec3<f32>) -> vec3<f32> {
-    let finite = select(signal, vec3(0.0), (signal != signal) | (abs(signal) > vec3(65504.0)));
+    // Tested by bit pattern: a shader compiler may assume there are no NaNs and
+    // drop `signal != signal`.
+    let not_a_number = vec3(isnan(signal.r), isnan(signal.g), isnan(signal.b));
+    let finite = select(signal, vec3(0.0), not_a_number | (abs(signal) > vec3(65504.0)));
     let clamped = max(finite, vec3(0.0));
     let peak = max(clamped.r, max(clamped.g, clamped.b));
     return select(clamped, clamped * (MAX_DENOISER_SIGNAL / peak), peak > MAX_DENOISER_SIGNAL);

@@ -2,7 +2,7 @@ import bevy_core_pipeline::tonemapping::tonemapping_luminance as luminance;
 import bevy_pbr::render::utils::{rand_f, rand_range_u, sample_cosine_hemisphere};
 import bevy_render::maths::PI;
 import package::realtime::light_candidates::{generate_directional_light_candidate, generate_local_light_candidate, light_candidate_split, LightCandidate};
-import package::scene::sampling::{area_to_solid_angle_pdf, calculate_resolved_light_contribution, emissive_light_area_pdf, local_light_count, power_heuristic, trace_visibility, sample_environment_map_light};
+import package::scene::sampling::{area_to_solid_angle_pdf, calculate_resolved_light_contribution, emissive_light_area_pdf, isinf, isnan, local_light_count, power_heuristic, trace_visibility, sample_environment_map_light};
 import package::scene::bindings::{trace_ray, resolve_ray_hit_full, RAY_T_MIN};
 import constants::WORLD_CACHE_SIZE;
 import package::realtime::world_cache_query::query_world_cache_cell;
@@ -46,6 +46,12 @@ fn update_world_cache(@builtin(workgroup_id) workgroup_id: vec3<u32>, @builtin(g
     // Blend the new sample into the cell
     let old_radiance = world_cache.radiance[cell_index];
     let luminance_delta = world_cache.luminance_deltas[cell_index];
+
+    // RENZORA PATCH: a sample that is not finite is dropped. Blended in, it
+    // would stay in the cell for as long as the cell lives, and every bounce
+    // that lands on the cell would carry it into others.
+    let new_sum = dot(abs(new_radiance), vec3(1.0));
+    if isnan(new_sum) || isinf(new_sum) { return; }
 
     // https://bsky.app/profile/gboisse.bsky.social/post/3m5blga3ftk2a
     let sample_count = min(old_radiance.a + 1.0, constants.world_cache_max_temporal_samples);

@@ -21,6 +21,9 @@
 ## 2026-12-29 16:16
 - fix(clouds): clouds stay in place as the camera turns while DLSS renders below native resolution
 
+## 2026-12-29 10:07
+- fix(solari): walls and ground no longer turn black and stay black with ray-traced lighting on
+
 ## 2026-12-28 21:40
 - fix(scene): a model with something parented to it loads, instead of holding the loading screen at its last percentage forever
 - fix(scene): what is parented to a model is saved with the scene, and comes back when its deletion is undone

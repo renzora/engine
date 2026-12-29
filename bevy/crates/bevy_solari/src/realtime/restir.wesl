@@ -45,7 +45,7 @@ fn initial(@builtin(workgroup_id) workgroup_id: vec3<u32>, @builtin(global_invoc
     // write cells over the view's pixels, sky included.
     textureStore(noisy_diffuse, global_id.xy, vec4(initial.radiance, 0.0));
     textureStore(noisy_specular, global_id.xy, vec4(initial.radiance_specular, 0.0));
-    reservoirs_b[pixel_index] = initial.reservoir;
+    reservoirs_b[pixel_index] = storable_reservoir(initial.reservoir);
 
     // RENZORA PATCH: the diagnostics' ray counts.
     flush_ray_counts(SLOT_RAYS_INITIAL, pixel_index);
@@ -71,7 +71,7 @@ fn temporal(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let merge_result = merge_reservoirs(initial_reservoir, surface.world_position, surface.world_normal, surface.material,
         temporal.reservoir, temporal.world_position, temporal.world_normal, temporal.material, previous_camera_world_position, &rng);
 
-    reservoirs_b[pixel_index] = merge_result.merged_reservoir;
+    reservoirs_b[pixel_index] = storable_reservoir(merge_result.merged_reservoir);
 
     // RENZORA PATCH: the diagnostics' ray counts. Counted with the initial
     // pass's, which this was part of until upstream split temporal reuse off.
@@ -98,7 +98,7 @@ fn spatial_and_shade(@builtin(global_invocation_id) global_id: vec3<u32>) {
     let merge_result = merge_reservoirs(input_reservoir, surface.world_position, surface.world_normal, surface.material,
         spatial.reservoir, spatial.world_position, spatial.world_normal, spatial.material, view.world_position, &rng);
 
-    reservoirs_a[pixel_index] = merge_result.merged_reservoir;
+    reservoirs_a[pixel_index] = storable_reservoir(merge_result.merged_reservoir);
 
     let reservoir_weight = merge_result.merged_reservoir.unbiased_contribution_weight;
     var pixel_color = merge_result.selected_sample_brdf_radiance * reservoir_weight;
@@ -210,6 +210,24 @@ fn get_neighbor_pixel_id(center_pixel_id: vec2<u32>, search_radius: f32, rng: pt
     var spatial_id = vec2<f32>(center_pixel_id) + sample_disk(search_radius, rng);
     spatial_id = clamp(spatial_id, vec2(0.0), vec2<f32>(constants.lighting_size) - 1.0);
     return vec2<u32>(spatial_id);
+}
+
+/// RENZORA PATCH: `reservoir` if every number in it is finite, else an empty one.
+///
+/// Reservoirs are reused by the same surface next frame and by its neighbours
+/// this frame, so one NaN or infinity (dividing by a vanishingly small target
+/// function is enough) was never forgotten: it spread from pixel to pixel, and
+/// since the denoiser's input turns such values into 0, whole walls and floors
+/// went black until Solari was reset. An empty reservoir only costs that pixel
+/// its history.
+fn storable_reservoir(reservoir: Reservoir) -> Reservoir {
+    let sum = abs(reservoir.unbiased_contribution_weight)
+        + abs(reservoir.confidence_weight)
+        + dot(abs(reservoir.radiance), vec3(1.0))
+        + dot(abs(reservoir.sample_point_world_position), vec3(1.0))
+        + dot(abs(reservoir.sample_point_world_normal), vec2(1.0));
+    if isnan(sum) || isinf(sum) { return empty_reservoir(); }
+    return reservoir;
 }
 
 struct NeighborInfo {
