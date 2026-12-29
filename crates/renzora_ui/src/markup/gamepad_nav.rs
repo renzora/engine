@@ -18,10 +18,14 @@
 //! to be triggered, and any that were missed would work with a mouse and be
 //! dead on a pad, which is exactly the bug this module exists to remove.
 //!
-//! `UiInteraction` is derived from the pointer in `PreUpdate` (inside
-//! `UiSystems::Focus`) and these systems run in `Update`, so on a frame where
-//! both write, the pad's value is the one that survives: a direct write stands
-//! for the rest of the frame and is replaced by the pointer's state the next.
+//! This runs in `PreUpdate`, straight after `UiInteraction` is derived from the
+//! pointer, so everything in `Update` sees the pad's value. It used to run in
+//! `Update` beside its readers, in no set order: whichever went first on a
+//! given frame decided whether a press was seen at all, so highlights
+//! flickered and presses went missing.
+//!
+//! [`PadFocus`](crate::interaction::PadFocus) tells the derivation which button
+//! has the focus, so it stays hovered between frames.
 //!
 //! # Handing control back to the mouse
 //!
@@ -31,8 +35,9 @@
 
 use bevy::input::gamepad::{Gamepad, GamepadAxis, GamepadButton};
 use bevy::prelude::*;
-use bevy::ui::{ComputedNode, UiGlobalTransform};
+use bevy::ui::{ComputedNode, UiGlobalTransform, UiSystems};
 
+use crate::interaction::{PadFocus, UiInteractionSystems};
 use crate::UiInteraction;
 
 /// How far the stick must be pushed before it counts as a direction. Below
@@ -173,10 +178,27 @@ fn best_in_direction(from: Vec2, dir: NavDir, candidates: &[Candidate]) -> Optio
         .map(|(e, _)| e)
 }
 
+/// Whether a button is on screen: not hidden, and neither it nor anything it
+/// sits in is `display: none`.
+fn is_shown(
+    button: Entity,
+    nodes: &Query<(&Node, Option<&InheritedVisibility>)>,
+    parents: &Query<&ChildOf>,
+) -> bool {
+    if nodes.get(button).is_ok_and(|(_, seen)| seen.is_some_and(|v| !v.get())) {
+        return false;
+    }
+    std::iter::once(button)
+        .chain(parents.iter_ancestors(button))
+        .all(|e| nodes.get(e).map_or(true, |(node, _)| node.display != Display::None))
+}
+
 /// Move focus, publish it as `UiInteraction`, and turn the activate button into a
 /// one-frame `UiInteraction::Pressed`.
 pub fn gamepad_ui_nav(
-    time: Res<Time>,
+    // Real time: a pause menu stops the game's clock, and a held direction
+    // still has to repeat in it.
+    time: Res<Time<Real>>,
     pads: Query<&Gamepad>,
     mut mouse_motion: MessageReader<bevy::input::mouse::MouseMotion>,
     mut nav: ResMut<UiGamepadNav>,
@@ -184,6 +206,8 @@ pub fn gamepad_ui_nav(
         (Entity, &ComputedNode, &UiGlobalTransform, &mut UiInteraction),
         With<crate::game_ui::components::UiButton>,
     >,
+    shown: Query<(&Node, Option<&InheritedVisibility>)>,
+    parents: Query<&ChildOf>,
 ) {
     // Release last frame's synthetic press before anything else, so a held
     // button reads as one press rather than as never having been let go.
@@ -242,12 +266,14 @@ pub fn gamepad_ui_nav(
 
     // Collect what can be focused right now. A zero-sized node is laid out to
     // nothing — `display: none`, a collapsed panel, a menu that is closed — and
-    // must not be reachable, or focus vanishes into invisible entries.
+    // must not be reachable, or focus vanishes into invisible entries. Size
+    // alone does not say so: a button inside a screen that has been closed can
+    // keep the size it had while the screen was open.
     let candidates: Vec<Candidate> = focusables
         .iter()
-        .filter(|(_, computed, _, _)| {
+        .filter(|(entity, computed, _, _)| {
             let s = computed.size();
-            s.x > 0.0 && s.y > 0.0
+            s.x > 0.0 && s.y > 0.0 && is_shown(*entity, &shown, &parents)
         })
         .map(|(entity, _, transform, _)| Candidate {
             entity,
@@ -321,7 +347,20 @@ pub fn gamepad_ui_nav(
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<UiGamepadNav>();
-    app.add_systems(Update, gamepad_ui_nav);
+    app.init_resource::<PadFocus>();
+    app.add_systems(
+        PreUpdate,
+        (gamepad_ui_nav, publish_focus)
+            .chain()
+            .in_set(UiSystems::Focus)
+            .after(UiInteractionSystems),
+    );
+}
+
+/// Pass the focused button on to the derivation. Its own system because
+/// [`gamepad_ui_nav`] returns from several places.
+fn publish_focus(nav: Res<UiGamepadNav>, mut focus: ResMut<PadFocus>) {
+    focus.set_if_neq(PadFocus(nav.focused));
 }
 
 #[cfg(test)]
@@ -403,6 +442,83 @@ mod tests {
     fn up_is_negative_y_in_ui_space() {
         assert_eq!(NavDir::Up.as_vec(), Vec2::new(0.0, -1.0));
         assert_eq!(NavDir::Down.as_vec(), Vec2::new(0.0, 1.0));
+    }
+
+    /// Two buttons in a screen, run through the real systems.
+    fn menu() -> (App, Entity, Entity, Entity, Entity) {
+        use crate::game_ui::components::UiButton;
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<ButtonInput<MouseButton>>()
+            .add_message::<bevy::input::mouse::MouseMotion>()
+            .configure_sets(PreUpdate, (UiSystems::Focus, bevy::picking::PickingSystems::Last))
+            .add_plugins(crate::interaction::UiInteractionPlugin);
+        plugin(&mut app);
+        let screen = app.world_mut().spawn(Node::default()).id();
+        let mut button = |y: f32| {
+            app.world_mut()
+                .spawn((
+                    UiButton,
+                    ComputedNode { size: Vec2::splat(40.0), ..default() },
+                    UiGlobalTransform::from_translation(Vec2::new(0.0, y)),
+                    // Nothing here works visibility out, and it starts hidden.
+                    InheritedVisibility::VISIBLE,
+                    ChildOf(screen),
+                ))
+                .id()
+        };
+        let (top, bottom) = (button(0.0), button(50.0));
+        let pad = app.world_mut().spawn(Gamepad::default()).id();
+        (app, screen, top, bottom, pad)
+    }
+
+    fn press(app: &mut App, pad: Entity, button: GamepadButton) {
+        app.world_mut().get_mut::<Gamepad>(pad).unwrap().digital_mut().press(button);
+        app.update();
+    }
+
+    fn release(app: &mut App, pad: Entity, button: GamepadButton) {
+        let mut pad = app.world_mut().get_mut::<Gamepad>(pad).unwrap();
+        pad.digital_mut().clear();
+        pad.digital_mut().release(button);
+        app.update();
+    }
+
+    /// Every system in `Update` sees the press, whatever order they run in.
+    #[test]
+    fn a_press_is_there_before_update_starts() {
+        #[derive(Resource, Default)]
+        struct Presses(u32);
+        let (mut app, _, top, _, pad) = menu();
+        app.init_resource::<Presses>().add_systems(
+            Update,
+            |q: Query<&UiInteraction, Changed<UiInteraction>>, mut n: ResMut<Presses>| {
+                n.0 += q.iter().filter(|i| **i == UiInteraction::Pressed).count() as u32;
+            },
+        );
+        press(&mut app, pad, GamepadButton::DPadDown);
+        release(&mut app, pad, GamepadButton::DPadDown);
+        assert_eq!(app.world().resource::<UiGamepadNav>().focused, Some(top));
+        press(&mut app, pad, GamepadButton::South);
+        release(&mut app, pad, GamepadButton::South);
+        app.update();
+        assert_eq!(app.world().resource::<Presses>().0, 1, "one press, seen once");
+    }
+
+    /// Closing a screen lets go of its buttons, and a direction pressed while
+    /// it is closed does not land on them.
+    #[test]
+    fn a_closed_screens_buttons_are_out_of_reach() {
+        let (mut app, screen, top, _, pad) = menu();
+        press(&mut app, pad, GamepadButton::DPadDown);
+        release(&mut app, pad, GamepadButton::DPadDown);
+        assert_eq!(app.world().resource::<UiGamepadNav>().focused, Some(top));
+
+        app.world_mut().get_mut::<Node>(screen).unwrap().display = Display::None;
+        app.update();
+        assert_eq!(app.world().resource::<UiGamepadNav>().focused, None);
+        press(&mut app, pad, GamepadButton::DPadDown);
+        assert_eq!(app.world().resource::<UiGamepadNav>().focused, None);
     }
 
     #[test]

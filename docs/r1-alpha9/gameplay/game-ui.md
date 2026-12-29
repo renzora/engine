@@ -557,7 +557,7 @@ A few things still need a template:
 
 ## Playing with a gamepad
 
-Menus work with a controller with nothing to set up. The d-pad moves between buttons and the **South** button (A on Xbox, Cross on PlayStation) presses the focused one. Moving the mouse hands control back to the pointer.
+Menus work with a controller with nothing to set up. The d-pad moves between buttons and the **South** button (A on Xbox, Cross on PlayStation) presses the focused one. Moving the mouse hands control back to the pointer. The focused button shows its `hover:` style, and while a gamepad is in use no other button does, wherever the mouse was left. This keeps working while the game is paused.
 
 For a screen that reads the gamepad itself, such as a gameplay HUD, turn this off so one press doesn't do two things:
 

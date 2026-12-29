@@ -76,6 +76,20 @@ pub enum UiInteraction {
     None,
 }
 
+/// The button a gamepad is on, while a gamepad is driving the UI.
+///
+/// The derivation needs it to leave that button alone. Without it the button
+/// went back to the pointer's `None` at the start of every frame and was put
+/// back to `Hovered` a moment later: it read as changed on every frame, and
+/// anything that looked in between saw no focus at all.
+#[derive(Resource, Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PadFocus(pub Option<Entity>);
+
+/// A node a gamepad can move to. While one is driving, only the node in
+/// [`PadFocus`] is hovered among these, wherever the mouse was left.
+#[derive(Component, Default, Debug, Clone, Copy)]
+pub struct PadReachable;
+
 /// Hit-testable, but lets whatever is underneath be hit too: what the old
 /// `FocusPolicy::Pass` meant. For a node that should react to the pointer
 /// itself and still not block, or a label that should not hide its
@@ -146,6 +160,7 @@ impl Plugin for UiInteractionPlugin {
         }
 
         app.register_type::<UiInteraction>()
+            .init_resource::<PadFocus>()
             .add_observer(press_on_pointer_press)
             .configure_sets(
                 PreUpdate,
@@ -186,19 +201,25 @@ fn press_on_pointer_press(
 /// Hover is `Hovered` *or* `PickingInteraction`. `Hovered` follows the mouse
 /// only; `PickingInteraction` (which Bevy keeps on every directly hit entity)
 /// covers every pointer, which is how a world-space UI panel, driven by a
-/// game's own ray pointers, still shows hover.
+/// game's own ray pointers, still shows hover. A gamepad's focus replaces both
+/// on the buttons it can reach; see [`PadFocus`].
 fn derive_ui_interaction(
+    pad: Res<PadFocus>,
     mut nodes: Query<(
+        Entity,
         &mut UiInteraction,
         &Hovered,
         Option<&PickingInteraction>,
         Has<Pressed>,
         Option<&InheritedVisibility>,
+        Has<PadReachable>,
     )>,
 ) {
-    for (mut state, hovered, picking, pressed, visibility) in &mut nodes {
-        let hovered_by_any = hovered.get()
-            || picking.is_some_and(|p| *p != PickingInteraction::None);
+    for (entity, mut state, hovered, picking, pressed, visibility, reachable) in &mut nodes {
+        let hovered_by_any = match pad.0 {
+            Some(focused) if reachable => entity == focused,
+            _ => hovered.get() || picking.is_some_and(|p| *p != PickingInteraction::None),
+        };
         let next = if visibility.is_some_and(|v| !v.get()) {
             // A hidden node is not interactable, and must not stay stuck
             // pressed or hovered from before it was hidden.
@@ -352,6 +373,32 @@ mod tests {
         app.world_mut().resource_mut::<ButtonInput<KeyCode>>().clear();
         app.update();
         assert_eq!(runs(&app), 3);
+    }
+
+    /// The focused button holds its hover without reading as changed each
+    /// frame, and the button the mouse was left over does not light up too.
+    #[test]
+    fn a_gamepads_focus_holds_still() {
+        let mut app = app();
+        let focused = app.world_mut().spawn((UiInteraction::default(), PadReachable)).id();
+        let under_mouse = app.world_mut().spawn((UiInteraction::default(), PadReachable, Hovered(true))).id();
+        app.world_mut().resource_mut::<PadFocus>().0 = Some(focused);
+        app.update();
+        let state = |app: &App, e| *app.world().get::<UiInteraction>(e).unwrap();
+        assert_eq!(state(&app, focused), UiInteraction::Hovered);
+        assert_eq!(state(&app, under_mouse), UiInteraction::None);
+
+        let changed = |app: &App| app.world().entity(focused).get_ref::<UiInteraction>().unwrap().last_changed();
+        let before = changed(&app);
+        app.update();
+        app.update();
+        assert_eq!(changed(&app), before, "holding focus is not a change");
+
+        // The mouse takes over again.
+        app.world_mut().resource_mut::<PadFocus>().0 = None;
+        app.update();
+        assert_eq!(state(&app, focused), UiInteraction::None);
+        assert_eq!(state(&app, under_mouse), UiInteraction::Hovered);
     }
 
     #[test]

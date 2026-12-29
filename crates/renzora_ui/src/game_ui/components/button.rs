@@ -19,7 +19,7 @@ use bevy::prelude::*;
 /// bundle order.
 #[derive(Component, Clone, Copy, Debug, Default, Reflect)]
 #[reflect(Component, Default)]
-#[require(Node, crate::UiInteraction)]
+#[require(Node, crate::UiInteraction, crate::interaction::PadReachable)]
 #[component(on_add = block_picking)]
 pub struct UiButton;
 

@@ -21,6 +21,11 @@
 ## 2026-12-29 16:16
 - fix(clouds): clouds stay in place as the camera turns while DLSS renders below native resolution
 
+## 2026-12-28 01:51
+- fix(ui): game menus no longer flicker or miss button presses on a gamepad
+- fix(ui): a gamepad no longer lands on buttons in a menu that has been closed
+- fix(ui): holding a direction on a gamepad keeps moving through a menu while the game is paused
+
 ## 2026-12-28 00:53
 - fix(android): games ask phones for their low-latency sound, so sounds play with less delay
 
