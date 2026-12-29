@@ -5,7 +5,7 @@
 //! under its original parent rather than at the scene root.
 
 use bevy::prelude::*;
-use renzora_scene_api::{HideInHierarchy, MeshInstanceData};
+use renzora_scene_api::{HideInHierarchy, MeshInstanceData, SceneEntityId};
 use renzora_bsn::bsn::{BsnSerializer, SceneSerializer};
 use renzora_bsn::DynamicSceneBuilder;
 use std::collections::BTreeSet;
@@ -18,7 +18,7 @@ use super::physics_filter::PhysicsFilter;
 /// a faithful, all-components, with-hierarchy snapshot used to undo a delete.
 /// Unlike [`super::instances::save_prefab_source`] this keeps the roots
 /// themselves and their `ChildOf` links (so restore puts each entity back under
-/// its original parent), and stops descending into `MeshInstanceData` subtrees
+/// its original parent), and leaves out the content of `MeshInstanceData` models
 /// (their runtime gltf children are rebuilt by
 /// [`super::meshes::rehydrate_mesh_instances`] on restore). Returns `None` if
 /// nothing serializable was captured.
@@ -45,12 +45,11 @@ pub fn snapshot_entity_subtrees(world: &mut World, roots: &[Entity]) -> Option<S
             continue;
         }
         all.push(e);
-        // Don't descend into gltf-owned runtime subtrees (rehydrated on restore).
-        if world.get::<MeshInstanceData>(e).is_some() {
-            continue;
-        }
+        // Don't descend into gltf-owned runtime subtrees (rehydrated on restore):
+        // under a model, only what the scene parented to it.
+        let model = world.get::<MeshInstanceData>(e).is_some();
         if let Some(kids) = world.get::<Children>(e) {
-            queue.extend(kids.iter());
+            queue.extend(kids.iter().filter(|kid| !model || world.get::<SceneEntityId>(*kid).is_some()));
         }
     }
     if all.is_empty() {

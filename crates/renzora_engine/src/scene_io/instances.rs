@@ -416,11 +416,10 @@ pub fn save_prefab_source(
     //
     // Two filters mirror `save_scene`:
     //   1. Skip unnamed entities.
-    //   2. Do NOT descend below a `MeshInstanceData` entity. Its children are
-    //      runtime gltf mount points (spawned by `rehydrate_mesh_instances`)
-    //      that must NOT be serialized — if they're in source.ron on reload,
-    //      the `Without<Children>` rehydration guard skips the spawn and the
-    //      mesh becomes invisible.
+    //   2. Below a `MeshInstanceData` entity, take only what the scene parented
+    //      to it. Its other children are runtime gltf mount points (spawned by
+    //      `rehydrate_mesh_instances`) that must NOT be serialized: loading
+    //      spawns them again.
     let mut descendants: Vec<Entity> = Vec::new();
     let mut queue: Vec<Entity> = Vec::new();
     if let Some(children) = world.get::<Children>(instance_entity) {
@@ -440,12 +439,12 @@ pub fn save_prefab_source(
             continue;
         }
         descendants.push(e);
-        // Stop descending into gltf-owned subtrees.
-        if world.get::<renzora_scene_api::MeshInstanceData>(e).is_some() {
-            continue;
-        }
+        // Stay out of gltf-owned subtrees.
+        let model = world.get::<renzora_scene_api::MeshInstanceData>(e).is_some();
         if let Some(kids) = world.get::<Children>(e) {
-            queue.extend(kids.iter());
+            queue.extend(
+                kids.iter().filter(|kid| !model || world.get::<renzora_scene_api::SceneEntityId>(*kid).is_some()),
+            );
         }
     }
 

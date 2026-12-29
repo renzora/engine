@@ -6,7 +6,7 @@
 
 use bevy::prelude::*;
 #[cfg(all(feature = "render_3d", feature = "gltf"))]
-use renzora_scene_api::MeshInstanceData;
+use renzora_scene_api::{MeshInstanceData, SceneEntityId};
 
 #[cfg(feature = "render_3d")]
 use renzora_scene_api::{MeshColor, MeshPrimitive, ShapeRegistry};
@@ -149,11 +149,10 @@ pub fn mesh_source(world: &World, entity: Entity) -> Option<MeshSource> {
 /// shape's mesh next frame, a model once its file has loaded). So what a swap
 /// produces is exactly what reopening the scene produces.
 ///
-/// Leaving a model clears everything under the entity. That is all the
-/// model's own content: a save leaves out every descendant of a model, so
-/// nothing of the user's can live there across a save. Becoming a model is
-/// refused for an entity with children of its own, for the same reason in
-/// reverse: they would be dropped from the scene at the next save, silently.
+/// Leaving a model clears its content and keeps what the scene parented to it,
+/// which carries a [`SceneEntityId`]. Becoming a model is refused for an entity
+/// with children of its own: any that were never saved have no id yet, so the
+/// next save would take them for the model's content and drop them, silently.
 #[cfg(all(feature = "render_3d", feature = "gltf"))]
 pub fn set_mesh_source(world: &mut World, entity: Entity, source: MeshSource) -> Result<(), String> {
     if world.get_entity(entity).is_err() {
@@ -172,10 +171,13 @@ pub fn set_mesh_source(world: &mut World, entity: Entity, source: MeshSource) ->
         );
     }
 
-    // The old model's content, all of it (see above).
+    // The old model's content (see above).
     if was_model {
         let kids: Vec<Entity> = world.get::<Children>(entity).map(|c| c.to_vec()).unwrap_or_default();
         for kid in kids {
+            if world.get::<SceneEntityId>(kid).is_some() {
+                continue;
+            }
             if let Ok(e) = world.get_entity_mut(kid) {
                 e.despawn();
             }
@@ -265,26 +267,39 @@ pub fn apply_edited_meshes(
     }
 }
 
-/// Rehydrate mesh instances — loads GLTF scenes for entities with `MeshInstanceData`
-/// but no children yet (i.e. the GLTF scene hasn't been spawned).
+/// Whether a model instance already has its model's content under it: any child
+/// that is not the scene's own.
+///
+/// An entity of the scene carries a [`SceneEntityId`], given to it by a save;
+/// what a model file spawns never does. Counting every child as content left a
+/// model with something parented to it in the scene file unloaded, and the
+/// loading screen waiting for it forever.
+#[cfg(all(feature = "render_3d", feature = "gltf"))]
+pub fn has_model_content(kids: Option<&Children>, authored: &Query<(), With<SceneEntityId>>) -> bool {
+    kids.is_some_and(|c| c.iter().any(|child| !authored.contains(child)))
+}
+
+/// Rehydrate mesh instances: loads GLTF scenes for entities with `MeshInstanceData`
+/// whose GLTF scene hasn't been spawned yet.
 ///
 /// Triggers on `Added<MeshInstanceData>` (scene load). Skips entities that already
-/// have children (e.g. model_drop already spawned the SceneRoot child).
+/// have content (e.g. model_drop already spawned the SceneRoot child), but not
+/// ones whose only children were parented to them in the scene.
 #[cfg(feature = "render_3d")]
 #[cfg(feature = "gltf")]
 pub fn rehydrate_mesh_instances(
     mut commands: Commands,
     query: Query<
-        (Entity, &MeshInstanceData),
-        (
-            Without<Children>,
-            Without<PendingMeshInstanceRehydrate>,
-            Added<MeshInstanceData>,
-        ),
+        (Entity, &MeshInstanceData, Option<&Children>),
+        (Without<PendingMeshInstanceRehydrate>, Added<MeshInstanceData>),
     >,
+    authored: Query<(), With<SceneEntityId>>,
     asset_server: Res<AssetServer>,
 ) {
-    for (entity, instance) in &query {
+    for (entity, instance, kids) in &query {
+        if has_model_content(kids, &authored) {
+            continue;
+        }
         let Some(ref model_path) = instance.model_path else {
             continue;
         };
@@ -402,6 +417,27 @@ pub fn finish_mesh_instance_rehydrate(
 #[cfg(all(test, feature = "render_3d", feature = "gltf"))]
 mod tests {
     use super::*;
+
+    /// The bug: a model with a child in the scene file never loaded, and the
+    /// loading screen waited for it forever. One whose content is already
+    /// there must still be left alone, or it would be spawned twice.
+    #[test]
+    fn a_model_with_a_child_of_the_scene_still_loads() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default())).init_asset::<Gltf>();
+        app.add_systems(Update, rehydrate_mesh_instances);
+        let model = |app: &mut App| app.world_mut().spawn(MeshInstanceData { model_path: Some("models/crate.glb".into()) }).id();
+
+        let (bare, with_lid, spawned) = (model(&mut app), model(&mut app), model(&mut app));
+        app.world_mut().spawn((Name::new("lid"), SceneEntityId(7), ChildOf(with_lid)));
+        app.world_mut().spawn((Name::new("SceneRoot"), ChildOf(spawned)));
+        app.update();
+
+        let pending = |e| app.world().get::<PendingMeshInstanceRehydrate>(e).is_some();
+        assert!(pending(bare));
+        assert!(pending(with_lid), "a model with a child in the scene was skipped");
+        assert!(!pending(spawned), "a model with its content in place was loaded again");
+    }
 
     /// A model turned into a shape loses the model's content and becomes the
     /// shape, white since it had no colour of its own.

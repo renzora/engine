@@ -63,7 +63,7 @@ pub use meshes::{
 
 #[cfg(all(feature = "render_3d", feature = "gltf"))]
 pub use meshes::{
-    finish_mesh_instance_rehydrate, mesh_source, rehydrate_mesh_instances, set_mesh_source,
+    finish_mesh_instance_rehydrate, has_model_content, mesh_source, rehydrate_mesh_instances, set_mesh_source,
     PendingMeshInstanceRehydrate,
 };
 pub use meshes::MeshSource;

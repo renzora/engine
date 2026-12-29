@@ -1873,6 +1873,7 @@ fn tick_scene_load_progress(
     loading_bytes: Option<ResMut<LoadingBytes>>,
     children_q: Query<&Children>,
     scene_roots: Query<Entity, With<bevy::world_serialization::WorldAssetRoot>>,
+    authored: Query<(), With<renzora_scene_api::SceneEntityId>>,
     timeline: Option<ResMut<renzora_diagnostics_api::load_timeline::LoadTimeline>>,
 ) {
     let Some(mut progress) = progress else { return };
@@ -1953,9 +1954,9 @@ fn tick_scene_load_progress(
     //
     // An instance is "processed" iff:
     //  * its `model_path` is `None` (no GLB, trivially processed), or
-    //  * its parent has a `SceneRoot` child whose own `Children` is
-    //    non-empty — proof Bevy's `SceneSpawner` has actually run
-    //    `write_to_world`, not just queued the asset.
+    //  * its content is there (see `instance_populated`): proof Bevy's
+    //    `SceneSpawner` has actually run `write_to_world`, not just queued
+    //    the asset.
     let mut next_processing_name: Option<String> = None;
     let processed: u32 = instances
         .iter()
@@ -1965,17 +1966,7 @@ fn tick_scene_load_progress(
             if data.model_path.is_none() || *load_failed {
                 return true;
             }
-            let done = kids
-                .map(|c| {
-                    c.iter().any(|child| {
-                        scene_roots.contains(child)
-                            && children_q
-                                .get(child)
-                                .map(|gc| !gc.is_empty())
-                                .unwrap_or(false)
-                    })
-                })
-                .unwrap_or(false);
+            let done = instance_populated(*kids, &scene_roots, &children_q, &authored);
             if !done && next_processing_name.is_none() {
                 if let Some(p) = data.model_path.as_ref() {
                     next_processing_name = Some(short_name(p));
@@ -2277,6 +2268,7 @@ fn tick_editor_load_progress(
     >,
     children_q: Query<&Children>,
     scene_roots: Query<Entity, With<bevy::world_serialization::WorldAssetRoot>>,
+    authored: Query<(), With<renzora_scene_api::SceneEntityId>>,
 ) {
     // Two sub-counts feed the two-phase bar:
     //   * `pending_assets` — entities still carrying
@@ -2295,7 +2287,7 @@ fn tick_editor_load_progress(
             if data.model_path.is_none() || *load_failed {
                 return false;
             }
-            !instance_populated(*kids, &scene_roots, &children_q)
+            !instance_populated(*kids, &scene_roots, &children_q, &authored)
         })
         .count() as u32;
     let total_outstanding = unspawned;
@@ -2364,7 +2356,7 @@ fn tick_editor_load_progress(
             if data.model_path.is_none() || load_failed {
                 continue;
             }
-            if !instance_populated(kids, &scene_roots, &children_q) {
+            if !instance_populated(kids, &scene_roots, &children_q, &authored) {
                 if let Some(p) = data.model_path.as_ref() {
                     next_processing_name = Some(short_name(p));
                     break;
@@ -2406,7 +2398,7 @@ fn tick_editor_load_progress(
 }
 
 /// Whether a model instance's file has been spawned into it: a world-asset
-/// root child that has filled in, or anything else under it, which is the
+/// root child that has filled in, or any other content under it, which is the
 /// spawned scene after the flatten pass has dissolved the wrapper into the
 /// instance.
 ///
@@ -2416,13 +2408,19 @@ fn tick_editor_load_progress(
 /// undoing the delete of a model) has no world-asset root left to find either,
 /// so it counted as unspawned forever and held the loading overlay at its last
 /// percentage with the model plainly in the scene.
+///
+/// What the scene itself parented to the model is not content. The loader makes
+/// the same distinction (`has_model_content`), so whatever it passes over this
+/// counts as done, and the loading screen never waits for a model that nothing
+/// is loading.
 fn instance_populated(
     kids: Option<&Children>,
     scene_roots: &Query<Entity, With<bevy::world_serialization::WorldAssetRoot>>,
     children_q: &Query<&Children>,
+    authored: &Query<(), With<renzora_scene_api::SceneEntityId>>,
 ) -> bool {
     kids.is_some_and(|c| {
-        c.iter().any(|child| {
+        c.iter().filter(|child| !authored.contains(*child)).any(|child| {
             !scene_roots.contains(child) || children_q.get(child).is_ok_and(|gc| !gc.is_empty())
         })
     })
