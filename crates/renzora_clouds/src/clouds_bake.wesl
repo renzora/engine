@@ -1,4 +1,4 @@
-// Bakes the two noise volumes the cloud raymarch samples. Runs once, on the
+// Bakes the four noise fields the cloud raymarch samples. Runs once, on the
 // first frame the pipelines are ready, and never again — the fields are static
 // and the wind moves the *sample* position, not the noise.
 //
@@ -21,8 +21,14 @@
 // negative, and 16-bit float is the narrowest storage-capable format WebGPU
 // guarantees for a 3D texture.
 
+//   * `cirrus` (2D, RGBA8): the high cloud layer, three looks in one texture:
+//       r = streaky (cirrus fibres), g = wispy (cirrostratus veils),
+//       b = round (altocumulus cells), a = slow patchiness shared by all three
+//     It holds plain 0..1 values, so it takes half the memory a float one would.
+
 @group(0) @binding(0) var base_texture: texture_storage_2d<rgba16float, write>;
 @group(0) @binding(1) var detail_texture: texture_storage_3d<rgba16float, write>;
+@group(0) @binding(2) var cirrus_texture: texture_storage_2d<rgba8unorm, write>;
 
 // Hash without Sine, by Dave Hoskins — https://www.shadertoy.com/view/4djSRW
 fn hash13(p_in: vec3<f32>) -> f32 {
@@ -166,4 +172,91 @@ fn bake_detail(@builtin(global_invocation_id) id: vec3<u32>) {
     let c = max(0.0, 1.0 - (r + g * 0.5 + b * 0.25) / 1.75);
 
     textureStore(detail_texture, id, vec4<f32>(c));
+}
+
+// ── High cloud ───────────────────────────────────────────────────────────────
+
+fn worley01(x: vec3<f32>, tile: f32) -> f32 {
+    return clamp(worley(x, tile), 0.0, 1.0);
+}
+
+// Value noise that wraps at a different period on each axis, so a field can be
+// stretched many times further one way than the other and still tile.
+fn tiled_value_noise_aniso(x: vec3<f32>, tile: vec3<f32>) -> f32 {
+    let p = floor(x);
+    var f = fract(x);
+    f = f * f * (3.0 - 2.0 * f);
+    var corners: array<f32, 8>;
+    for (var i = 0; i < 8; i += 1) {
+        let o = vec3<f32>(f32(i & 1), f32((i >> 1) & 1), f32((i >> 2) & 1));
+        let c = p + o;
+        corners[i] = value_hash(((c % tile) + tile) % tile);
+    }
+    return mix(
+        mix(mix(corners[0], corners[1], f.x), mix(corners[2], corners[3], f.x), f.y),
+        mix(mix(corners[4], corners[5], f.x), mix(corners[6], corners[7], f.x), f.y),
+        f.z,
+    );
+}
+
+// Fibres: noise far longer one way than the other, summed over octaves and
+// sharpened into ridges. `stretch` is how many times longer.
+fn fibres(uv: vec2<f32>, first_freq: f32, stretch: f32, octaves: i32, seed: f32) -> f32 {
+    var freq = first_freq;
+    var amplitude = 1.0;
+    var noise = 0.0;
+    var weight = 0.0;
+    for (var i = 0; i < octaves; i += 1) {
+        let tile = vec3<f32>(freq, freq * stretch, 64.0);
+        let n = tiled_value_noise_aniso(vec3<f32>(uv.x * tile.x, uv.y * tile.y, seed + f32(i) * 7.0), tile);
+        noise += amplitude * (1.0 - abs(n * 2.0 - 1.0));
+        freq *= 2.0;
+        weight += amplitude;
+        amplitude *= 0.55;
+    }
+    return noise / weight;
+}
+
+@compute @workgroup_size(8, 8, 1)
+fn bake_cirrus(@builtin(global_invocation_id) id: vec3<u32>) {
+    let size = textureDimensions(cirrus_texture);
+    if id.x >= size.x || id.y >= size.y {
+        return;
+    }
+    let uv = (vec2<f32>(id.xy) + vec2<f32>(0.5)) / vec2<f32>(size);
+    let coord = vec3<f32>(uv, 0.37);
+
+    // Bend the sample position with a slow field, itself periodic, so the
+    // fibres curve and fan the way ice cloud does in shear instead of lying
+    // ruled across the sky. A periodic offset of a periodic field still tiles.
+    let bend = vec2<f32>(
+        perlin_fbm(coord + vec3<f32>(0.0, 0.0, 0.21), 3, 2.0),
+        perlin_fbm(coord + vec3<f32>(0.0, 0.0, 0.63), 3, 2.0),
+    ) - 0.5;
+
+    // Streaky: long fibres, thinned by a soft mask so they come in brushed
+    // strokes with clear sky between them.
+    let streak_uv = uv + bend * vec2<f32>(0.05, 0.22);
+    let strokes = perlin_fbm(vec3<f32>(streak_uv, 0.11), 4, 3.0);
+    let streaky = pow(fibres(streak_uv, 2.0, 12.0, 5, 3.0), 2.2)
+        * smoothstep(0.38, 0.72, strokes);
+
+    // Wispy: the same idea at a gentler stretch, laid over a soft veil.
+    let wisp_uv = uv + bend * 0.16;
+    let veil = perlin_fbm(vec3<f32>(wisp_uv, 0.83), 6, 3.0);
+    let wispy = clamp(
+        pow(fibres(wisp_uv, 3.0, 4.0, 5, 19.0), 1.6) * 0.75 + (veil - 0.42) * 0.9,
+        0.0,
+        1.0,
+    ) * smoothstep(0.3, 0.7, veil);
+
+    // Round: fields of small cells, in patches.
+    let cells = worley01(vec3<f32>(uv * 28.0, 0.5), 28.0) * 0.7
+        + worley01(vec3<f32>(uv * 56.0, 0.5), 56.0) * 0.3;
+    let patches = perlin_fbm(coord + vec3<f32>(0.0, 0.0, 0.4), 5, 4.0);
+    let round = smoothstep(0.42, 0.85, cells) * smoothstep(0.42, 0.62, patches);
+
+    let patchiness = perlin_fbm(coord + vec3<f32>(0.0, 0.0, 0.05), 4, 2.0);
+
+    textureStore(cirrus_texture, id.xy, vec4<f32>(streaky, wispy, round, patchiness));
 }

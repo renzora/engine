@@ -26,7 +26,7 @@
 //! was; the editor's preview rigs on their own layers get no sky.
 
 use bevy::asset::{load_embedded_asset, AssetServer};
-use bevy::camera::visibility::RenderLayers;
+use bevy::camera::{visibility::RenderLayers, MainPassResolutionOverride};
 use bevy::core_pipeline::{
     prepass::ViewPrepassTextures,
     core_3d::{Transparent3d, TransparentSortingInfo3d},
@@ -46,7 +46,7 @@ use bevy::render::{
         RenderCommandResult, SetItemPipeline, TrackedRenderPass, ViewSortedRenderPhases,
     },
     render_resource::{
-        binding_types::{sampler, texture_2d, texture_3d, texture_depth_2d, texture_storage_2d, uniform_buffer},
+        binding_types::{sampler, texture_2d, texture_depth_2d, texture_storage_2d, uniform_buffer},
         encase::UniformBuffer,
         AddressMode, BindGroup, BindGroupEntries, BindGroupLayoutDescriptor, BindGroupLayoutEntries,
         BlendState, BufferInitDescriptor, BufferUsages, CachedComputePipelineId, ColorTargetState,
@@ -63,7 +63,6 @@ use bevy::render::{
     Render, RenderApp, RenderSystems,
 };
 
-use crate::material::CloudsUniform;
 use crate::probe::CloudProbeInputs;
 
 /// Workgroup edge in `lowres.wesl`.
@@ -137,6 +136,17 @@ fn ray_from_clip(world_from_view: &GlobalTransform, clip_from_view: &Mat4) -> Ma
     Mat4::from_mat3(world_from_view.affine().matrix3.into()) * clip_from_view.inverse()
 }
 
+/// How many pixels the main pass draws for a camera, which is what the clouds
+/// are marched and laid out for.
+///
+/// Fewer than its viewport under DLSS, which draws small into a corner of the
+/// target and enlarges the result afterwards. Sized for the whole viewport, the
+/// clouds came out magnified from the top-left corner, so they slid past the
+/// scene as the camera turned.
+fn drawn_size(viewport: UVec2, drawn_at: Option<&MainPassResolutionOverride>) -> UVec2 {
+    drawn_at.map_or(viewport, |size| size.0)
+}
+
 /// The composite's per-camera inputs, as `composite.wesl` declares them.
 #[derive(ShaderType)]
 struct CompositeUniform {
@@ -169,20 +179,7 @@ struct CloudSkyPipelines {
 impl FromWorld for CloudSkyPipelines {
     fn from_world(world: &mut World) -> Self {
         let filterable = || TextureSampleType::Float { filterable: true };
-        // Bindings 0 to 4 of `clouds.wesl`, the same as the sky probe's.
-        let deck_layout = BindGroupLayoutDescriptor::new(
-            "cloud_sky_deck_layout",
-            &BindGroupLayoutEntries::sequential(
-                ShaderStages::COMPUTE,
-                (
-                    uniform_buffer::<CloudsUniform>(false),
-                    texture_2d(filterable()),
-                    sampler(SamplerBindingType::Filtering),
-                    texture_3d(filterable()),
-                    sampler(SamplerBindingType::Filtering),
-                ),
-            ),
-        );
+        let deck_layout = crate::probe::deck_layout("cloud_sky_deck_layout");
         let march_layout = BindGroupLayoutDescriptor::new(
             "cloud_sky_march_layout",
             &BindGroupLayoutEntries::sequential(
@@ -385,6 +382,7 @@ type PreparedView = (
     Option<&'static RenderLayers>,
     Has<CloudSky>,
     Option<&'static ViewPrepassTextures>,
+    Option<&'static MainPassResolutionOverride>,
 );
 
 /// Size each sky camera's half-resolution texture and build its bind groups.
@@ -409,24 +407,19 @@ fn prepare_cloud_sky(
     // exact as a float.
     *frame = (*frame + 1) % 64;
 
-    let deck = inputs.0.as_ref().and_then(|(uniform, base, detail)| {
-        let (base, detail) = (gpu_images.get(base)?, gpu_images.get(detail)?);
-        let buffer = uniform_buffer_with(&render_device, "cloud_sky_deck", uniform)?;
-        Some(render_device.create_bind_group(
+    let deck = inputs.0.as_ref().and_then(|deck| {
+        crate::probe::deck_bind_group(
+            &render_device,
+            &pipeline_cache,
+            &pipelines.deck_layout,
             "cloud_sky_deck",
-            &pipeline_cache.get_bind_group_layout(&pipelines.deck_layout),
-            &BindGroupEntries::sequential((
-                buffer.as_entire_binding(),
-                &base.texture_view,
-                &base.sampler,
-                &detail.texture_view,
-                &detail.sampler,
-            )),
-        ))
+            &deck.uniform,
+            &deck.images(&gpu_images)?,
+        )
     });
 
-    for (entity, view, camera, layers, had_sky, prepass) in &views {
-        let size = view.viewport.zw();
+    for (entity, view, camera, layers, had_sky, prepass, drawn_at) in &views {
+        let size = drawn_size(view.viewport.zw(), drawn_at);
         let qualifies = deck.is_some()
             && sees_the_sky(layers)
             && phases.contains_key(&view.retained_view_entity)
@@ -618,6 +611,14 @@ mod tests {
             assert_eq!(direction(far, at(i)), direction(Vec3::ZERO, at(i)));
             assert_ne!(direction(far, at(i)), direction(far, at(i + 1)));
         }
+    }
+
+    #[test]
+    fn the_clouds_fill_the_picture_dlss_draws() {
+        let screen = UVec2::new(1920, 1080);
+        assert_eq!(drawn_size(screen, None), screen);
+        let small = UVec2::new(1114, 626);
+        assert_eq!(drawn_size(screen, Some(&MainPassResolutionOverride(small))), small);
     }
 
     #[test]

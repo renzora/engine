@@ -19,7 +19,7 @@ struct CloudView {
     ray_from_clip: mat4x4<f32>,
     // xyz = the eye in world metres, w = the camera's exposure.
     eye: vec4<f32>,
-    // xy = the viewport's size in physical pixels, z = the frame number for
+    // xy = the size the main pass draws at in pixels, z = the frame number for
     // the dither, w unused.
     viewport: vec4<f32>,
     // xy = the viewport's origin in the prepass depth texture, z = 1 when
@@ -67,9 +67,11 @@ fn lowres_main(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     if !sky_visible(id.xy) {
-        // Never sampled (see `sky_visible`); cleared all the same, so nothing
-        // left from an earlier frame can ever reach the screen.
-        textureStore(clouds_out, id.xy, vec4<f32>(0.0));
+        // No screen pixel shows this texel, but the composite's filter
+        // reaches it from sky pixels nearby, so it is marked with a negative
+        // coverage for the filter to leave out. Written every frame, so
+        // nothing left from an earlier one can ever reach the screen.
+        textureStore(clouds_out, id.xy, vec4<f32>(0.0, 0.0, 0.0, -1.0));
         return;
     }
 

@@ -1,5 +1,20 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-29 20:47
+- fix(clouds): thin cloud edges no longer flicker from frame to frame
+
+## 2026-12-29 20:41
+- fix(clouds): a higher Raymarch Steps steadies cloud edges that jumped from frame to frame
+
+## 2026-12-29 19:14
+- feat(clouds): Cloud Type sets how tall clouds build, from low flat sheets to the full depth of the deck
+- feat(clouds): a layer of thin high cloud above the deck, as streaks, veils or small round cells
+- feat(clouds): clouds stay in the sky at night lit by the moon
+- feat(clouds): Wind Shear leans tall clouds downwind
+
+## 2026-12-29 16:16
+- fix(clouds): clouds stay in place as the camera turns while DLSS renders below native resolution
+
 ## 2026-12-28 00:53
 - fix(android): games ask phones for their low-latency sound, so sounds play with less delay
 

@@ -76,18 +76,21 @@ To use your own sky instead, switch **Atmosphere** off, add a **Skybox** compone
 
 ### Clouds
 
-The **Clouds** section draws a layer of 3D clouds that the sun lights and that drift over time.
+The **Clouds** section draws a layer of 3D clouds that drift over time, with a thin sheet of high cloud above it. The sun lights them by day and the moon by night.
 
 | Field | What it does |
 |---|---|
 | **Coverage** | How much of the sky is cloudy, 0 to 1. |
 | **Density** | How thick and solid the clouds look. |
 | **Scale** | How big the cloud shapes are. |
+| **Cloud Type** | What kind of cloud it is: 0 is low flat sheets, 1 is clouds that fill the whole band. |
+| **Type Variation** | How much the kind changes across the sky. 0 makes every cloud the same kind. |
+| **High Cloud** group | The thin cloud far above: **Coverage** (0 hides it), **Type** (0 long streaks, 0.5 soft veils, 1 fields of small round cells), **Opacity**, **Scale** and **Altitude**. |
 | **Detail** group | The small wisps and how soft the cloud edges are. |
 | **Deck** group | **Bottom Height** and **Top Height**: the altitude band the clouds live in, in metres. |
-| **Wind** group | **Wind Speed** and **Wind Direction** move the clouds across the sky; **Morph Speed** is how fast their shapes change. |
+| **Wind** group | **Wind Speed** and **Wind Direction** move the clouds across the sky; **Morph Speed** is how fast their shapes change; **Wind Shear** is how far the tops lean downwind, in metres. |
 | **Lighting** group | Cloud **Color**, **Brightness**, the colour of their shaded sides, and how light scatters through them. |
-| **Quality** group | **Raymarch Steps** and **Shadow Steps**. Higher is smoother and slower. |
+| **Quality** group | **Raymarch Steps** and **Shadow Steps**. Higher is smoother and slower. If cloud edges jump or shimmer, raise **Raymarch Steps** (up to about 100) or **Edge Softness**. |
 
 Clouds are switched off on the Low graphics quality.
 

@@ -19,6 +19,12 @@ renzora_shader_api = { path = "../api/renzora_shader_api" }
 renzora_world_api = { path = "../api/renzora_world_api" }
 serde = { version = "1", features = ["derive"] }
 
+[dev-dependencies]
+# For `tests/render_frames.rs`, which runs the march on a GPU of its own. No
+# features of its own on purpose: it takes exactly the ones Bevy builds wgpu
+# with, so the test build compiles no second copy of it.
+wgpu = { version = "31", default-features = false }
+
 [lints]
 workspace = true
 

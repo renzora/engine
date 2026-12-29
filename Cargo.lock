@@ -6897,6 +6897,7 @@ dependencies = [
  "renzora_viewport_api",
  "renzora_world_api",
  "serde",
+ "wgpu 31.0.1",
 ]
 
 [[package]]

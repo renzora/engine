@@ -1,6 +1,6 @@
-//! Bakes the two tileable noise volumes the cloud raymarch samples.
+//! Bakes the four tileable noise fields the cloud raymarch samples.
 //!
-//! Both fields are static: the wind moves the *sample* position, not the noise,
+//! All of them are static: the wind moves the *sample* position, not the noise,
 //! and every shape knob in `CloudsData` acts on the way they are read rather
 //! than on the way they are generated. So this runs one compute pass on the
 //! first frame the pipelines are ready and then never touches the GPU again —
@@ -40,8 +40,16 @@ pub const DETAIL_SIZE: u32 = 32;
 /// storage-capable format WebGPU guarantees for a 3D texture.
 const NOISE_FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 
+/// Side of the square high-cloud atlas.
+pub const CIRRUS_SIZE: u32 = 1024;
+
+/// The high-cloud atlas holds plain 0..1 values, so it takes 8 bits a
+/// channel: half what the float format the other two need would cost.
+const UNORM_FORMAT: TextureFormat = TextureFormat::Rgba8Unorm;
+
 const BASE_WORKGROUP: u32 = 8;
 const DETAIL_WORKGROUP: u32 = 4;
+const CIRRUS_WORKGROUP: u32 = 8;
 
 /// The baked fields, held in the main world so the material can reference them
 /// as ordinary asset handles.
@@ -53,17 +61,23 @@ pub struct CloudNoiseTextures {
     pub base: Handle<Image>,
     /// 3D Worley that erodes the base silhouette into wisps.
     pub detail: Handle<Image>,
+    /// 2D high cloud. `r` = streaky, `g` = wispy, `b` = round, `a` = slow
+    /// patchiness.
+    pub cirrus: Handle<Image>,
 }
 
 impl FromWorld for CloudNoiseTextures {
     fn from_world(world: &mut World) -> Self {
         let mut images = world.resource_mut::<Assets<Image>>();
 
-        let mut make = |label: &'static str, extent: Extent3d, dimension: TextureDimension| {
+        let mut make = |label: &'static str,
+                        extent: Extent3d,
+                        dimension: TextureDimension,
+                        format: TextureFormat| {
             let mut image = Image::new_uninit(
                 extent,
                 dimension,
-                NOISE_FORMAT,
+                format,
                 // Compute-only content: there is never a main-world copy to keep.
                 RenderAssetUsages::RENDER_WORLD,
             );
@@ -94,6 +108,7 @@ impl FromWorld for CloudNoiseTextures {
                     depth_or_array_layers: 1,
                 },
                 TextureDimension::D2,
+                NOISE_FORMAT,
             ),
             detail: make(
                 "cloud_detail_noise",
@@ -103,6 +118,17 @@ impl FromWorld for CloudNoiseTextures {
                     depth_or_array_layers: DETAIL_SIZE,
                 },
                 TextureDimension::D3,
+                NOISE_FORMAT,
+            ),
+            cirrus: make(
+                "cloud_cirrus_noise",
+                Extent3d {
+                    width: CIRRUS_SIZE,
+                    height: CIRRUS_SIZE,
+                    depth_or_array_layers: 1,
+                },
+                TextureDimension::D2,
+                UNORM_FORMAT,
             ),
         }
     }
@@ -113,6 +139,7 @@ struct CloudNoisePipelines {
     layout: BindGroupLayoutDescriptor,
     base: CachedComputePipelineId,
     detail: CachedComputePipelineId,
+    cirrus: CachedComputePipelineId,
 }
 
 impl FromWorld for CloudNoisePipelines {
@@ -129,6 +156,7 @@ impl FromWorld for CloudNoisePipelines {
                 (
                     texture_storage_2d(NOISE_FORMAT, StorageTextureAccess::WriteOnly),
                     texture_storage_3d(NOISE_FORMAT, StorageTextureAccess::WriteOnly),
+                    texture_storage_2d(UNORM_FORMAT, StorageTextureAccess::WriteOnly),
                 ),
             ),
         );
@@ -149,11 +177,13 @@ impl FromWorld for CloudNoisePipelines {
 
         let base = queue("cloud_bake_base", "bake_base");
         let detail = queue("cloud_bake_detail", "bake_detail");
+        let cirrus = queue("cloud_bake_cirrus", "bake_cirrus");
 
         Self {
             layout,
             base,
             detail,
+            cirrus,
         }
     }
 }
@@ -176,17 +206,20 @@ fn bake_cloud_noise(
     let Some(textures) = textures else {
         return;
     };
-    let (Some(base_image), Some(detail_image)) =
-        (images.get(&textures.base), images.get(&textures.detail))
-    else {
+    let (Some(base_image), Some(detail_image), Some(cirrus_image)) = (
+        images.get(&textures.base),
+        images.get(&textures.detail),
+        images.get(&textures.cirrus),
+    ) else {
         return;
     };
-    // Both kernels share one bind group, so neither may run until both compile —
-    // otherwise the latch would trip on a half-baked pair and the detail volume
-    // would stay uninitialised for the rest of the session.
-    let (Some(base_pipeline), Some(detail_pipeline)) = (
+    // All three kernels share one bind group, so none may run until all compile:
+    // otherwise the latch would trip on a half-baked set and whichever field
+    // was late would stay uninitialised for the rest of the session.
+    let (Some(base_pipeline), Some(detail_pipeline), Some(cirrus_pipeline)) = (
         pipeline_cache.get_compute_pipeline(pipelines.base),
         pipeline_cache.get_compute_pipeline(pipelines.detail),
+        pipeline_cache.get_compute_pipeline(pipelines.cirrus),
     ) else {
         return;
     };
@@ -195,7 +228,11 @@ fn bake_cloud_noise(
     let bind_group = device.create_bind_group(
         "cloud_noise_bg",
         &pipeline_cache.get_bind_group_layout(&pipelines.layout),
-        &BindGroupEntries::sequential((&base_image.texture_view, &detail_image.texture_view)),
+        &BindGroupEntries::sequential((
+            &base_image.texture_view,
+            &detail_image.texture_view,
+            &cirrus_image.texture_view,
+        )),
     );
 
     {
@@ -218,6 +255,13 @@ fn bake_cloud_noise(
         pass.set_pipeline(detail_pipeline);
         let detail_groups = DETAIL_SIZE.div_ceil(DETAIL_WORKGROUP);
         pass.dispatch_workgroups(detail_groups, detail_groups, detail_groups);
+
+        pass.set_pipeline(cirrus_pipeline);
+        pass.dispatch_workgroups(
+            CIRRUS_SIZE.div_ceil(CIRRUS_WORKGROUP),
+            CIRRUS_SIZE.div_ceil(CIRRUS_WORKGROUP),
+            1,
+        );
     }
 
     baked.0 = true;

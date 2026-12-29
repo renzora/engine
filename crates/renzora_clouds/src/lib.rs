@@ -1,14 +1,15 @@
-//! Renzora Clouds: volumetric clouds raymarched through a spherical deck.
+//! Renzora Clouds: volumetric clouds raymarched through a spherical deck, under
+//! a sheet of high cloud.
 //!
-//! The model is the Horizon Zero Dawn one (Schneider/Vos) with Frostbite's
-//! scattering integration (Hillaire): a tileable Perlin-Worley base map defines
-//! the silhouette, a 3D Worley volume erodes it, a height profile turns a map
-//! with no vertical detail into flat-bottomed billowing cumulus, and a second
-//! march toward the sun gives every sample its own shadow.
+//! The density model is Guerrilla's (Schneider and Vos): a tileable base map
+//! for the silhouette, a height profile for flat bases, and a 3D volume to
+//! erode the edges. Frostbite's scattering integration (Hillaire) lights it,
+//! with a phase function fitted to real water droplets (Jendersie and d'Eon),
+//! and a second march toward the sun gives every sample its own shadow.
 //!
 //! The pieces:
 //!
-//! * [`noise`] bakes the two noise fields once, on the GPU.
+//! * [`noise`] bakes the three noise fields once, on the GPU.
 //! * [`sky`] reads the scene's atmosphere so the deck relights with it.
 //! * [`material`] carries them plus one uniform block to the shaders.
 //! * `sync_clouds` here packs the uniform from the World Environment.
@@ -44,9 +45,12 @@ pub use sky::SkyTransfer;
 // Tuning constants
 // ============================================================================
 
-/// Extinction per km at `density == 1`. Chosen so the default `0.5` lands on the
-/// reference model's 0.03 per metre.
+/// Extinction per km at `density == 1`.
 const MAX_EXTINCTION_PER_KM: f32 = 60.0;
+
+/// Mean droplet diameter the phase function is fitted for, in micrometres.
+/// Cloud droplets run from about 10 to 20; the fit changes little across that.
+const DROPLET_DIAMETER_UM: f32 = 14.0;
 
 /// Transmittance below which a ray is called opaque and stops. The reference
 /// uses 0.1, which leaves a tenth of the sky bleeding through the thickest
@@ -54,21 +58,27 @@ const MAX_EXTINCTION_PER_KM: f32 = 60.0;
 /// sky texture rather than blending over a real one.
 const MIN_TRANSMITTANCE: f32 = 0.02;
 
-/// Sun elevation, in degrees, over which the deck fades out into night.
+/// How fast the high layer drifts relative to the deck, and the bearing it
+/// drifts on relative to the deck's, in degrees. The wind at nine kilometres
+/// is not the wind at two, and a sky whose layers slide together reads as one
+/// painted sheet.
+const HIGH_SPEED_RATIO: f32 = 1.8;
+const HIGH_BEARING_OFFSET: f32 = 25.0;
+
+/// **Must match `HIGH_PERIOD_KM` in `clouds.wesl`.** World size of one repeat
+/// of the high-cloud atlas at scale 1, in km.
+const HIGH_PERIOD_KM: f32 = 48.0;
+
+/// Whole base periods the wind offset runs for before it wraps.
 ///
-/// The window ends *at* the horizon: the deck is at full strength by
-/// [`DAY_ELEVATION`], thins steadily as the sun drops through the last few
-/// degrees, and is gone once the sun reaches 0. Sunset is the cue.
-///
-/// This deliberately reverses an earlier choice to sit the whole window below
-/// the horizon (-12°..-2°), which kept clouds solid all through golden hour.
-/// That looked better in isolation but read as broken in context: the sky and
-/// the stars are driven by the atmosphere, which goes to night at 0, so a deck
-/// still lit at -1° hung as a bank of bright white cloud over a starfield.
-/// Matching the horizon is what keeps the deck and the sky telling the same
-/// story. Widen [`DAY_ELEVATION`] for a slower fade.
-const NIGHT_ELEVATION: f32 = 0.0;
-const DAY_ELEVATION: f32 = 8.0;
+/// The offset is added to lookups at several scales: the base atlas itself,
+/// the weather read 11 times wider, and the detail volume `detail_scale` times
+/// finer. Wrapping after
+/// one base period, as this once did, shifted the weather lookups by a
+/// fraction of their own period, and the whole sky rearranged itself every few
+/// minutes. This is the smallest count that is a whole number of periods of
+/// every one of them, for any `detail_scale` that is a multiple of a half.
+const WIND_WRAP_PERIODS: f32 = 2046.0;
 
 
 /// Step caps below `High`. Both marches are per-pixel, so the tier cap is the
@@ -142,6 +152,8 @@ struct CloudsState {
     morph_offset: Vec3,
     /// Phase through the detail volume, in whole turns.
     detail_phase: f32,
+    /// Accumulated drift of the high layer in km, wrapped to its own period.
+    high_offset: Vec3,
     /// Cached noon reference for the atmosphere coupling, with the key it was
     /// built from: `(medium, inner radius, outer radius, deck mid-altitude)`.
     /// `None` for the medium means the scene had no `Atmosphere`. The `bool` is
@@ -162,11 +174,6 @@ struct CloudsState {
 // ============================================================================
 // Sync System
 // ============================================================================
-
-fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
-    let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
 
 /// Whether something on these render layers is part of the scene the clouds
 /// are in: the default layer, which is also where [`render`] draws the deck.
@@ -262,6 +269,188 @@ fn atmosphere_transfer(
     }
 }
 
+/// A light the deck can be lit by.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeyLight {
+    /// Unit vector *toward* the light.
+    pub direction: Vec3,
+    /// Its colour, linear.
+    pub tint: Vec3,
+    /// Its illuminance over [`REFERENCE_ILLUMINANCE`], capped at 4.
+    pub power: f32,
+}
+
+/// How much of the sun's light still reaches the deck at this elevation, in
+/// degrees. The same fade the sun's own light and the sky take, so the deck
+/// goes dark with them.
+///
+/// It once kept the sun until 6 degrees below the horizon, which is true of
+/// cloud kilometres up, but the sky behind it was already black by then and
+/// the deck hung over it glowing red.
+///
+/// The deck itself is never faded out, as it was before the moon lit it: the
+/// sun's light leaves, the moon's arrives (see [`lights_of`]), and with
+/// neither the deck is a dark shape against the stars.
+pub fn twilight(elevation_deg: f32) -> f32 {
+    renzora_world_api::sun::horizon_factor(elevation_deg)
+}
+
+/// The sun and the moon as the deck sees them, from the scene's one
+/// directional light.
+///
+/// With a [`renzora_world_api::Sun`] on it, the sun is where that says and as
+/// bright as it was authored, faded by [`twilight`]. The moon is the light once the sun has handed over to
+/// it. Without a `Sun` the light is taken as it stands, and there is no moon.
+///
+/// `toward_light` is the unit vector toward the directional light, `tint` its
+/// linear colour.
+pub fn lights_of(
+    sun: Option<&renzora_world_api::Sun>,
+    toward_light: Vec3,
+    tint: Vec3,
+    illuminance: f32,
+) -> (KeyLight, Option<KeyLight>) {
+    let power = |lux: f32| (lux / REFERENCE_ILLUMINANCE).clamp(0.0, 4.0);
+    let as_it_stands = KeyLight {
+        direction: toward_light.normalize_or(Vec3::Y),
+        tint,
+        power: power(illuminance),
+    };
+    let Some(sun) = sun else {
+        return (as_it_stands, None);
+    };
+
+    let c = Color::srgb(sun.color.x, sun.color.y, sun.color.z).to_linear();
+    let sunlight = KeyLight {
+        direction: (-sun.direction()).normalize_or(Vec3::Y),
+        tint: Vec3::new(c.red, c.green, c.blue),
+        power: power(sun.illuminance) * twilight(sun.elevation),
+    };
+    // While any of the sun is left on the ground, the light is still the sun.
+    let moonlight = (renzora_world_api::sun::horizon_factor(sun.elevation) <= 0.0
+        && as_it_stands.power > 0.0)
+        .then_some(as_it_stands);
+    (sunlight, moonlight)
+}
+
+/// Extinction per km for a `density` and `absorption` as authored.
+pub fn extinction_per_km(density: f32, absorption: f32) -> f32 {
+    density.clamp(0.0, 1.0) * MAX_EXTINCTION_PER_KM * absorption.max(0.0)
+}
+
+/// The four parameters of the droplet phase function, for `clouds.wesl`:
+/// eccentricity of the forward peak, eccentricity of the Draine lobe, its
+/// alpha, and its weight.
+///
+/// The fit is Jendersie and d'Eon's, "An Approximate Mie Scattering Function
+/// for Fog and Cloud Rendering" (2023), for a mean droplet diameter in
+/// micrometres between 5 and 50. `peak_ceiling` caps the forward peak: the
+/// fitted one is about 0.99, a glare a degree wide that a half-resolution
+/// march cannot hold still.
+pub fn droplet_phase(diameter_um: f32, peak_ceiling: f32) -> Vec4 {
+    let d = diameter_um.clamp(5.0, 50.0);
+    Vec4::new(
+        (-0.0990567 / (d - 1.67154)).exp().min(peak_ceiling.clamp(0.0, 0.995)),
+        (-2.20679 / (d + 3.91029) - 0.428934).exp(),
+        (3.62489 - 8.29288 / (d + 5.52825)).exp(),
+        (-0.599085 / (d - 0.641583) - 0.665888).exp(),
+    )
+}
+
+/// What one frame adds to the authored settings to make the deck's uniform.
+#[derive(Clone, Copy, Debug)]
+pub struct DeckFrame {
+    /// The light the deck is lit by this frame.
+    pub light: KeyLight,
+    /// What the atmosphere is doing to that light and to the sky.
+    pub transfer: SkyTransfer,
+    /// Accumulated wind displacement, km.
+    pub wind_offset: Vec3,
+    /// Unit wind direction over world xz.
+    pub wind_direction: Vec2,
+    /// The warp field's scroll, km.
+    pub morph_offset: Vec2,
+    /// Phase through the detail volume, in whole turns.
+    pub detail_phase: f32,
+    /// The high layer's scroll, km.
+    pub high_offset: Vec2,
+    pub view_steps: u32,
+    pub shadow_steps: u32,
+}
+
+/// Pack the deck's uniform. A function of its own, apart from the system that
+/// gathers its inputs, so the tests can render a sky from settings alone.
+pub fn deck_uniform(clouds_data: &CloudsData, frame: &DeckFrame) -> CloudsUniform {
+    let colour = |c: (f32, f32, f32)| Vec3::new(c.0, c.1, c.2);
+    let light = frame.light;
+    let transfer = frame.transfer;
+
+    let sun_color =
+        colour(clouds_data.color) * light.tint * clouds_data.brightness * light.power * transfer.sun;
+
+    // Both the direct light and the skylight filling the shadows come from the
+    // key light in the end, so both track its power; the transfer has already
+    // darkened the sky on the way down.
+    let ambient = clouds_data.ambient_brightness * light.power;
+    let ambient_top = colour(clouds_data.ambient_color) * ambient * transfer.zenith;
+    // The base of the deck sees the whole sky ring, not one bearing of it, so
+    // the two horizon samples are averaged rather than picking a side.
+    let ambient_bottom = colour(clouds_data.shadow_color)
+        * ambient
+        * (transfer.horizon_sunward + transfer.horizon_away)
+        * 0.5;
+    // The haze is air lit by the same light, so it dims with it: left at its
+    // authored brightness a moonlit deck is buried in haze as bright as noon.
+    // It never brightens past what was authored, which is its daylight value
+    // whatever the sun's illuminance is set to.
+    let horizon = colour(clouds_data.horizon_color) * light.power.min(1.0);
+
+    // Keep the deck at least a metre thick: the shader divides by its thickness.
+    let bottom_km = clouds_data.bottom_height * 0.001;
+    let top_km = (clouds_data.top_height * 0.001).max(bottom_km + 0.001);
+
+    CloudsUniform {
+        sun_direction: light.direction.extend(0.0),
+        sun_color: sun_color.extend(0.0),
+        ambient_top: ambient_top.extend(0.0),
+        ambient_bottom: ambient_bottom.extend(0.0),
+        haze_sunward: (horizon * transfer.horizon_sunward).extend(clouds_data.atmosphere_strength),
+        haze_away: (horizon * transfer.horizon_away).extend(0.0),
+        wind_offset: frame.wind_offset.extend(clouds_data.wind_shear * 0.001),
+        morph_offset: frame.morph_offset.extend(frame.detail_phase).extend(0.0),
+        wind_direction: frame.wind_direction.extend(0.0).extend(0.0),
+        phase: droplet_phase(DROPLET_DIAMETER_UM, clouds_data.forward_scattering),
+        high: Vec4::new(
+            clouds_data.high_altitude * 0.001,
+            clouds_data.high_coverage.clamp(0.0, 1.0),
+            clouds_data.high_type.clamp(0.0, 1.0),
+            clouds_data.high_opacity.clamp(0.0, 1.0),
+        ),
+        high_offset: frame.high_offset.extend(clouds_data.high_scale.max(0.01)).extend(0.0),
+
+        planet_radius: (clouds_data.planet_radius * 0.001).max(1.0),
+        bottom_height: bottom_km,
+        top_height: top_km,
+        base_scale: clouds_data.scale.max(0.01),
+        detail_scale: clouds_data.detail_scale.max(0.01),
+        coverage: clouds_data.coverage.clamp(0.0, 1.0),
+        extinction: extinction_per_km(clouds_data.density, clouds_data.absorption),
+        detail_strength: clouds_data.detail_strength.clamp(0.0, 0.95),
+        edge_softness: clouds_data.edge_softness.max(1e-3),
+        base_softness: clouds_data.base_softness.max(1e-3),
+        powder_strength: clouds_data.powder_strength,
+        min_transmittance: MIN_TRANSMITTANCE,
+        backward_scattering: clouds_data.backward_scattering,
+        scattering_blend: clouds_data.scattering_blend,
+        cloud_type: clouds_data.cloud_type.clamp(0.0, 1.0),
+        type_variation: clouds_data.type_variation.max(0.0),
+        view_steps: frame.view_steps.max(1),
+        shadow_steps: frame.shadow_steps,
+        _pad0: 0,
+        _pad1: 0,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn sync_clouds(
     time: Res<Time>,
@@ -339,14 +528,24 @@ fn sync_clouds(
     let wind_dir = Vec3::new(wind_rad.cos(), 0.0, wind_rad.sin());
     clouds_state.wind_offset += wind_dir * (wind_speed * 0.001 * time.delta_secs());
 
-    // Wrap to the base map's world period. An offset that only ever grew would
-    // eventually coarsen to metres of f32 resolution and the deck would visibly
-    // jitter. The detail volume repeats `detail_scale` times inside one base
-    // period, so subtracting a whole base period leaves both samples untouched
-    // whenever `detail_scale` is a whole number — which is why its default is.
+    // Wrap, because an offset that only ever grew would eventually coarsen to
+    // metres of f32 resolution and the deck would visibly jitter. See
+    // `WIND_WRAP_PERIODS` for why it wraps so rarely.
     let base_period_km = 1.0 / (0.05 * clouds_data.scale.max(0.01));
-    clouds_state.wind_offset.x %= base_period_km;
-    clouds_state.wind_offset.z %= base_period_km;
+    let wind_wrap_km = base_period_km * WIND_WRAP_PERIODS;
+    clouds_state.wind_offset.x %= wind_wrap_km;
+    clouds_state.wind_offset.z %= wind_wrap_km;
+
+    // The high layer drifts on its own bearing at its own speed. Wrapped at a
+    // hundred of its periods: the patchiness lookup reads the same offset at
+    // 0.19 of the frequency, and a hundred is what makes that whole too.
+    let high_rad = (wind_bearing + HIGH_BEARING_OFFSET).to_radians();
+    let high_dir = Vec3::new(high_rad.cos(), 0.0, high_rad.sin());
+    clouds_state.high_offset +=
+        high_dir * (wind_speed * HIGH_SPEED_RATIO * 0.001 * time.delta_secs());
+    let high_wrap_km = HIGH_PERIOD_KM / clouds_data.high_scale.max(0.01) * 100.0;
+    clouds_state.high_offset.x %= high_wrap_km;
+    clouds_state.high_offset.z %= high_wrap_km;
 
     // ── Morph ──
     // The warp field and the detail volume evolve on their own clock, crossing
@@ -383,75 +582,61 @@ fn sync_clouds(
         .filter(|(_, _, layers, _)| lights_the_scene(*layers))
         .max_by(|(_, a, _, _), (_, b, _, _)| a.illuminance.total_cmp(&b.illuminance));
 
-    // A `Sun` says where the sun really is. Its light is the moon once the sun
-    // has set (see `renzora_lighting::sun_light`), pointing down from high in
-    // the sky, and read off the light alone that made a moonlit night look
-    // like day to the deck, which stayed in the sky.
-    let sun_dir = sun
-        .map(|(transform, _, _, authored)| match authored {
-            Some(s) => -s.direction(),
-            None => -transform.forward().as_vec3(),
-        })
-        .unwrap_or_else(|| Vec3::new(0.5, 0.7, 0.5).normalize())
-        .normalize_or(Vec3::Y);
-
-    // Elevation comes from where the light points, not from an authored field,
-    // for the same reason.
-    let elevation = sun_dir.y.clamp(-1.0, 1.0).asin().to_degrees();
-    let sun_tint = sun
-        .map(|(_, light, _, _)| {
+    // The scene's one directional light is the sun while it is up and the moon
+    // once it has set (see `renzora_lighting::sun_light`). The deck wants them
+    // apart: it keeps the sun after the ground has lost it, and the two never
+    // light it from the same direction.
+    let (sunlight, moonlight) = match sun {
+        Some((transform, light, _, authored)) => {
             let c = light.color.to_linear();
-            Vec3::new(c.red, c.green, c.blue)
-        })
-        .unwrap_or(Vec3::ONE);
-    // Both the direct light and the skylight filling the shadows come from the
-    // sun in the end, so both track its illuminance.
-    let sun_power = sun
-        .map(|(_, light, _, _)| (light.illuminance / REFERENCE_ILLUMINANCE).clamp(0.0, 4.0))
-        .unwrap_or(1.0);
-    let day = smoothstep(NIGHT_ELEVATION, DAY_ELEVATION, elevation);
+            lights_of(
+                authored,
+                -transform.forward().as_vec3(),
+                Vec3::new(c.red, c.green, c.blue),
+                light.illuminance,
+            )
+        }
+        None => (
+            KeyLight {
+                direction: Vec3::new(0.5, 0.7, 0.5).normalize(),
+                tint: Vec3::ONE,
+                power: 1.0,
+            },
+            None,
+        ),
+    };
 
     // ── Atmosphere ──
-    // Every authored colour below is a *noon* value; the transfer says what the
-    // sky is doing to it right now. Identity when the coupling is off, when there
-    // is no atmosphere in the scene, or when the sky has been switched off (which
-    // `renzora_atmosphere` does by removing the `Atmosphere`).
-    let transfer = atmosphere_transfer(
+    // Every authored colour is a *noon* value; the transfer says what the sky
+    // is doing to it right now. Identity when the coupling is off.
+    let sun_transfer = atmosphere_transfer(
         &mut clouds_state,
         &atmosphere_query,
         &media,
         &fallback_medium,
         clouds_data,
-        sun_dir,
+        sunlight.direction,
     );
-
-    let tint = Vec3::new(clouds_data.color.0, clouds_data.color.1, clouds_data.color.2);
-    let sun_color = tint * sun_tint * clouds_data.brightness * sun_power * transfer.sun;
-
-    // No night term here: `day_factor` fades the deck out in the shader, and the
-    // atmosphere transfer has already darkened these colours on the way down.
-    let ambient = clouds_data.ambient_brightness * sun_power;
-    let ambient_top = Vec3::new(
-        clouds_data.ambient_color.0,
-        clouds_data.ambient_color.1,
-        clouds_data.ambient_color.2,
-    ) * ambient
-        * transfer.zenith;
-    // The base of the deck sees the whole sky ring, not one bearing of it, so
-    // the two horizon samples are averaged rather than picking a side.
-    let ambient_bottom = Vec3::new(
-        clouds_data.shadow_color.0,
-        clouds_data.shadow_color.1,
-        clouds_data.shadow_color.2,
-    ) * ambient
-        * (transfer.horizon_sunward + transfer.horizon_away)
-        * 0.5;
-
-    let horizon = Vec3::new(
-        clouds_data.horizon_color.0,
-        clouds_data.horizon_color.1,
-        clouds_data.horizon_color.2,
-    );
+    // Whichever reaches the deck brighter lights it. The sun's light is
+    // measured after the atmosphere, because a sun three degrees under the
+    // horizon still has its full authored illuminance and almost none of it
+    // arrives.
+    let moon_wins = moonlight
+        .is_some_and(|moon| moon.power > sunlight.power * sun_transfer.sun.max_element());
+    let (light, transfer) = match moonlight {
+        Some(moon) if moon_wins => (
+            moon,
+            atmosphere_transfer(
+                &mut clouds_state,
+                &atmosphere_query,
+                &media,
+                &fallback_medium,
+                clouds_data,
+                moon.direction,
+            ),
+        ),
+        _ => (sunlight, sun_transfer),
+    };
 
     // ── Step budget ──
     let (view_steps, shadow_steps) = match tier {
@@ -464,45 +649,20 @@ fn sync_clouds(
         ),
     };
 
-    // Keep the deck at least a metre thick: the shader divides by its thickness.
-    let bottom_km = clouds_data.bottom_height * 0.001;
-    let top_km = (clouds_data.top_height * 0.001).max(bottom_km + 0.001);
-
-    let uniform = CloudsUniform {
-        sun_direction: sun_dir.extend(0.0),
-        sun_color: sun_color.extend(0.0),
-        ambient_top: ambient_top.extend(0.0),
-        ambient_bottom: ambient_bottom.extend(0.0),
-        haze_sunward: (horizon * transfer.horizon_sunward)
-            .extend(clouds_data.atmosphere_strength),
-        haze_away: (horizon * transfer.horizon_away).extend(0.0),
-        wind_offset: clouds_state.wind_offset.extend(0.0),
-        morph_offset: Vec4::new(
-            clouds_state.morph_offset.x,
-            clouds_state.morph_offset.z,
-            clouds_state.detail_phase,
-            0.0,
-        ),
-
-        planet_radius: (clouds_data.planet_radius * 0.001).max(1.0),
-        bottom_height: bottom_km,
-        top_height: top_km,
-        base_scale: clouds_data.scale.max(0.01),
-        detail_scale: clouds_data.detail_scale.max(0.01),
-        coverage: clouds_data.coverage,
-        extinction: clouds_data.density * MAX_EXTINCTION_PER_KM * clouds_data.absorption,
-        detail_strength: clouds_data.detail_strength,
-        edge_softness: clouds_data.edge_softness.max(1e-3),
-        base_softness: clouds_data.base_softness.max(1e-3),
-        powder_strength: clouds_data.powder_strength,
-        min_transmittance: MIN_TRANSMITTANCE,
-        forward_scattering: clouds_data.forward_scattering,
-        backward_scattering: clouds_data.backward_scattering,
-        scattering_blend: clouds_data.scattering_blend,
-        view_steps: view_steps.max(1),
-        shadow_steps,
-        day_factor: day,
-    };
+    let uniform = deck_uniform(
+        clouds_data,
+        &DeckFrame {
+            light,
+            transfer,
+            wind_offset: clouds_state.wind_offset,
+            wind_direction: Vec2::new(wind_dir.x, wind_dir.z),
+            morph_offset: Vec2::new(clouds_state.morph_offset.x, clouds_state.morph_offset.z),
+            detail_phase: clouds_state.detail_phase,
+            high_offset: Vec2::new(clouds_state.high_offset.x, clouds_state.high_offset.z),
+            view_steps,
+            shadow_steps,
+        },
+    );
 
     match &clouds_state.material_handle {
         Some(handle) => {
@@ -523,6 +683,7 @@ fn sync_clouds(
                 uniform,
                 base_noise: noise.base.clone(),
                 detail_noise: noise.detail.clone(),
+                cirrus_noise: noise.cirrus.clone(),
             }));
         }
     }
@@ -542,7 +703,7 @@ fn add_to_world_environment(spawned: On<renzora_world_api::WorldEnvironmentSpawn
 /// A compute shader that marches the deck: `clouds.wesl` with `entry`
 /// appended. Both marches are built this way from one text, so the sky and its
 /// reflections cannot drift apart.
-pub(crate) fn compute_shader_source(entry: &str) -> String {
+pub fn compute_shader_source(entry: &str) -> String {
     format!("{}\n{entry}", include_str!("clouds.wesl"))
 }
 
@@ -619,49 +780,96 @@ mod tests {
         assert!(lights_the_scene(Some(&RenderLayers::from_layers(&[0, 17]))));
     }
 
-    /// The deck must be *fully* gone at and below the horizon, and must get
-    /// there gradually rather than snapping. Sunset is the cue, so a partially
-    /// lit deck at 0 is the bug this guards: the sky and stars are driven by
-    /// the atmosphere, which is already night by then.
+    /// The deck loses the sun exactly as the sun's own light does. Keeping it
+    /// longer left clouds glowing red over a sky that had already gone black.
     #[test]
-    fn the_deck_fades_out_by_the_time_the_sun_reaches_the_horizon() {
-        use super::{smoothstep, DAY_ELEVATION, NIGHT_ELEVATION};
-        let day = |elev: f32| smoothstep(NIGHT_ELEVATION, DAY_ELEVATION, elev);
+    fn the_deck_loses_the_sun_with_the_sky() {
+        use super::twilight;
+        use renzora_world_api::sun::horizon_factor;
 
-        // At and below the horizon: nothing. The shader early-outs under
-        // 0.002, so anything at or under that reads as fully gone.
-        for elev in [0.0, -0.5, -2.0, -12.0, -45.0, -90.0] {
-            assert!(
-                day(elev) <= 0.002,
-                "sun at {elev}° should leave no cloud, got {}",
-                day(elev)
-            );
+        for elev in [90.0, 20.0, 5.0, 2.0, 0.0, -1.0, -12.0, -90.0] {
+            assert_eq!(twilight(elev), horizon_factor(elev), "at {elev}");
         }
+        assert_eq!(twilight(20.0), 1.0);
+        assert_eq!(twilight(-1.0), 0.0);
+    }
 
-        // Well up in the sky: full strength.
-        for elev in [DAY_ELEVATION, 20.0, 60.0, 90.0] {
-            assert!(
-                day(elev) > 0.999,
-                "sun at {elev}° should be full daylight, got {}",
-                day(elev)
+    /// By day the deck is lit by the sun where the `Sun` says it is; at night
+    /// by the moon, which is what the scene's light has become. The deck used
+    /// to fade out at sunset instead, so no night had clouds in it.
+    #[test]
+    fn the_moon_lights_the_deck_once_the_sun_has_gone() {
+        use super::lights_of;
+        use bevy::math::Vec3;
+        use renzora_world_api::Sun;
+
+        let noon = Sun { elevation: 60.0, ..Sun::default() };
+        let (sunlight, moonlight) =
+            lights_of(Some(&noon), -noon.direction(), Vec3::ONE, noon.illuminance);
+        assert!(sunlight.power > 0.0 && sunlight.direction.y > 0.0);
+        assert!(moonlight.is_none(), "the light is the sun while the sun is up");
+
+        // Deep night: the scene's light points down from the moon.
+        let night = Sun { elevation: -40.0, ..Sun::default() };
+        let from_moon = Vec3::new(0.3, 0.8, 0.2).normalize();
+        let (sunlight, moonlight) = lights_of(Some(&night), from_moon, Vec3::ONE, 0.5);
+        assert_eq!(sunlight.power, 0.0, "the sun cannot reach the deck from -40");
+        let moon = moonlight.expect("the moon lights a night deck");
+        assert!(moon.power > 0.0 && moon.direction.abs_diff_eq(from_moon, 1e-5));
+
+        // A moonless night has no key light at all.
+        let (_, moonlight) = lights_of(Some(&night), from_moon, Vec3::ONE, 0.0);
+        assert!(moonlight.is_none());
+
+        // A bare light with no `Sun` is taken as it stands.
+        let (light, moonlight) = lights_of(None, Vec3::Y, Vec3::ONE, 40_000.0);
+        assert!((light.power - 1.0).abs() < 1e-6 && moonlight.is_none());
+    }
+
+    /// The fitted phase parameters, against the paper's formulas evaluated by
+    /// hand at 14 micrometres, and the cap on the forward peak.
+    #[test]
+    fn the_droplet_phase_fit_matches_the_paper() {
+        let fit = super::droplet_phase(14.0, 1.0);
+        assert!((fit.x - 0.99200).abs() < 2e-4, "g_hg {}", fit.x);
+        assert!((fit.y - 0.57571).abs() < 2e-4, "g_d {}", fit.y);
+        assert!((fit.z - 24.54).abs() < 0.05, "alpha {}", fit.z);
+        assert!((fit.w - 0.49122).abs() < 2e-4, "w_d {}", fit.w);
+
+        assert_eq!(super::droplet_phase(14.0, 0.85).x, 0.85);
+    }
+
+    /// A scene saved before the cloud kinds and the high layer existed has no
+    /// value for them. Reconstruction by reflection drops the whole component
+    /// if any field is missing and has no default of its own, and the error
+    /// names the type, not the field.
+    #[test]
+    fn a_scene_saved_before_the_new_fields_still_loads() {
+        use bevy::reflect::structs::{DynamicStruct, Struct};
+        use bevy::reflect::{FromReflect, PartialReflect};
+
+        let full = CloudsData::default();
+        let mut old = DynamicStruct::default();
+        for (name, field) in full.iter_fields() {
+            let added = matches!(
+                name,
+                "cloud_type"
+                    | "type_variation"
+                    | "high_coverage"
+                    | "high_altitude"
+                    | "high_type"
+                    | "high_opacity"
+                    | "high_scale"
+                    | "wind_shear"
             );
-        }
-
-        // In between: monotonically increasing, and actually partial — a fade
-        // that jumped straight from 0 to 1 would pass the two checks above.
-        let mut previous = 0.0;
-        let mut saw_partial = false;
-        for step in 0..=64 {
-            let elev = NIGHT_ELEVATION
-                + (DAY_ELEVATION - NIGHT_ELEVATION) * (step as f32 / 64.0);
-            let d = day(elev);
-            assert!(d >= previous, "fade reversed at {elev}°");
-            if d > 0.05 && d < 0.95 {
-                saw_partial = true;
+            if !added {
+                old.insert_boxed(name, field.to_dynamic().expect("a plain field clones"));
             }
-            previous = d;
         }
-        assert!(saw_partial, "fade must pass through partial coverage");
+        let loaded = CloudsData::from_reflect(old.as_partial_reflect())
+            .expect("an old scene's clouds must reconstruct");
+        assert_eq!(loaded.high_coverage, full.high_coverage);
+        assert_eq!(loaded.cloud_type, full.cloud_type);
     }
 
     /// Compile a WGSL module exactly as wgpu will.
@@ -711,8 +919,7 @@ mod tests {
         let fine_step_km = thickness_km * fine_fraction;
 
         // Mirrors `detail_resolved` in the shader.
-        let cycles_per_step =
-            fine_step_km * 1.6 * clouds.scale * clouds.detail_scale / 32.0;
+        let cycles_per_step = fine_step_km * 1.6 * clouds.scale * clouds.detail_scale / 32.0;
 
         assert!(
             cycles_per_step < safe,

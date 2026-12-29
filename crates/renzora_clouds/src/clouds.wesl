@@ -44,6 +44,16 @@ struct CloudsUniform {
     // xy = the warp field's own scroll in km, z = the detail volume's phase in
     // whole turns. Both drive shape evolution; see `shape_warp`.
     morph_offset: vec4<f32>,
+    // xy = unit wind direction over world xz. zw unused.
+    wind_direction: vec4<f32>,
+    // The droplet phase function: x = eccentricity of the forward peak,
+    // y = eccentricity of the Draine lobe, z = its alpha, w = its weight.
+    phase: vec4<f32>,
+    // The high layer: x = altitude in km, y = coverage, z = kind (0 streaky,
+    // 0.5 wispy, 1 round), w = opacity.
+    high: vec4<f32>,
+    // xy = the high layer's own scroll in km, z = its scale, w unused.
+    high_offset: vec4<f32>,
 
     planet_radius: f32,
     bottom_height: f32,
@@ -58,14 +68,17 @@ struct CloudsUniform {
     base_softness: f32,
     powder_strength: f32,
     min_transmittance: f32,
-    forward_scattering: f32,
     backward_scattering: f32,
     scattering_blend: f32,
+    // 0 = low flat sheets, 0.6 = the deck as authored, 1 = clouds that fill
+    // the deck's whole depth.
+    cloud_type: f32,
+    // How far the kind wanders from that across the sky.
+    type_variation: f32,
     view_steps: u32,
     shadow_steps: u32,
-    // 1 in daylight, 0 at night. Fades the deck out rather than leaving an
-    // unlit silhouette punched through the night sky.
-    day_factor: f32,
+    _pad0: u32,
+    _pad1: u32,
 }
 
 @group(0) @binding(0) var<uniform> clouds: CloudsUniform;
@@ -73,6 +86,11 @@ struct CloudsUniform {
 @group(0) @binding(2) var base_sampler: sampler;
 @group(0) @binding(3) var detail_texture: texture_3d<f32>;
 @group(0) @binding(4) var detail_sampler: sampler;
+@group(0) @binding(5) var cirrus_texture: texture_2d<f32>;
+
+// World size of one repeat of the high-cloud atlas at scale 1, in km.
+// Duplicated in `lib.rs`, which needs it to wrap the scroll.
+const HIGH_PERIOD_KM: f32 = 48.0;
 
 // The camera exposure the authored cloud colours were tuned against: EV100 9.7,
 // a new scene camera's default, as `1 / (1.2 * 2^ev100)`. Cloud radiance is
@@ -123,6 +141,12 @@ const COARSE_STEP_RATIO: f32 = 5.0;
 // Clear fine steps before striding again. Long enough not to flip back and forth
 // through a ragged cloud edge, short enough not to waste the budget in a gap.
 const EMPTY_RUN_TO_STRIDE: u32 = 8u;
+// How many fine steps the deck's depth is cut into, per step of the budget,
+// and the most it is ever cut into. The least is `1 / FINE_STEP_FRACTION`,
+// which the default budget of 42 lands on, so the default deck marches
+// exactly as it did before the budget had a say.
+const SLICES_PER_STEP: f32 = 0.4;
+const MAX_SLICES: f32 = 40.0;
 
 // Cycles of erosion detail per march step: the value below which all of it is
 // kept (four samples per cycle), and the value by which none of it is (two, the
@@ -201,6 +225,35 @@ fn hash13(p_in: vec3<f32>) -> f32 {
 fn henyey_greenstein(cos_theta: f32, g: f32) -> f32 {
     let g2 = g * g;
     return (1.0 - g2) / pow(max(1.0 + g2 - 2.0 * g * cos_theta, 1e-4), 1.5);
+}
+
+// Draine's phase function, to the same scale. It is Henyey-Greenstein with a
+// `1 + alpha cos^2` factor, renormalised: the factor is what puts the broad
+// shoulder on a water droplet's scattering that no sum of plain lobes has.
+fn draine(cos_theta: f32, g: f32, alpha: f32) -> f32 {
+    return henyey_greenstein(cos_theta, g) * (1.0 + alpha * cos_theta * cos_theta)
+        / (1.0 + alpha * (1.0 + 2.0 * g * g) / 3.0);
+}
+
+// How strongly a cloud scatters sunlight toward the eye, `spread` narrowing
+// every lobe for the wider octaves of multiple scattering.
+//
+// The forward half is the fit to real water droplets by Jendersie and d'Eon
+// (2023): a tight peak for the silver lining on a much broader body. The back
+// lobe is the authored one, because the fit leaves the glory out and a cloud
+// seen with the sun behind the viewer needs something there.
+fn cloud_phase(cos_theta: f32, spread: f32) -> f32 {
+    let forward = mix(
+        henyey_greenstein(cos_theta, clouds.phase.x * spread),
+        draine(cos_theta, clouds.phase.y * spread, clouds.phase.z),
+        clouds.phase.w,
+    );
+    let backward = henyey_greenstein(cos_theta, clouds.backward_scattering * spread);
+    return mix(forward, backward, clouds.scattering_blend);
+}
+
+fn rotate(v: vec2<f32>, r: vec2<f32>) -> vec2<f32> {
+    return vec2<f32>(v.x * r.x - v.y * r.y, v.x * r.y + v.y * r.x);
 }
 
 // ── Shell geometry ───────────────────────────────────────────────────────────
@@ -299,7 +352,7 @@ fn height_at(a: f32, mu: f32, r0: f32, t: f32) -> f32 {
 //
 // Both textures tile, so the wind offset can grow without ever leaving them and
 // the sample coordinates never need wrapping by hand.
-fn cloud_base(p: vec3<f32>, h: f32, warp: vec2<f32>) -> f32 {
+fn cloud_base(p: vec3<f32>, h: f32, warp: vec2<f32>, kind: f32) -> f32 {
     // The silhouette map is 2D, so without this every column through the deck
     // read the same texel from base to top, and the side of a cloud was the
     // map's grain stretched vertically: curtains of streaks hanging from every
@@ -310,13 +363,21 @@ fn cloud_base(p: vec3<f32>, h: f32, warp: vec2<f32>) -> f32 {
     let n = textureSampleLevel(detail_texture, detail_sampler, q, 0.0).r - 0.5;
     let turn = h * COLUMN_WARP_TURN;
     let column = vec2<f32>(cos(turn), sin(turn)) * (n * COLUMN_WARP_KM);
-    let uv = (p.xz + warp + column + clouds.wind_offset.xz) * (0.05 * clouds.base_scale);
+    // Wind is faster aloft, so the top of the deck is carried ahead of its
+    // base and a tall cloud leans downwind.
+    let shear = clouds.wind_direction.xy * (h * clouds.wind_offset.w);
+    let uv = (p.xz + warp + column + shear + clouds.wind_offset.xz)
+        * (0.05 * clouds.base_scale);
     let c = textureSampleLevel(base_texture, base_sampler, uv, 0.0).rgb;
 
     // Guerrilla's height-remap: subtracting a profile that is small in the
     // middle of the deck and large at both ends before the remap is what makes
     // bases flat and tops cauliflower, from a map with no vertical detail.
-    let profile = h * h * c.b + pow(1.0 - h, 16.0);
+    //
+    // The kind of cloud scales how hard the top is cut back: a low sheet loses
+    // everything above its base, a tower keeps the deck's whole depth. It is 1
+    // at a kind of 0.6, which is the deck as it was before there were kinds.
+    let profile = h * h * c.b * mix(1.9, 0.4, kind) + pow(1.0 - h, 16.0);
     return remap(c.r - profile, c.g, 1.0);
 }
 
@@ -372,19 +433,21 @@ fn deck_gradient(h: f32) -> f32 {
 // folded into `cloud_density`: it varies over tens of km, so it is constant to
 // well inside a texel across the ~150 m the sun march covers, and doing it there
 // would multiply this fetch by seven.
-fn weather(xz: vec2<f32>) -> f32 {
-    let rotated = vec2<f32>(
-        xz.x * WEATHER_ROTATION.x - xz.y * WEATHER_ROTATION.y,
-        xz.x * WEATHER_ROTATION.y + xz.y * WEATHER_ROTATION.x,
-    );
-    let uv = (rotated + clouds.wind_offset.xz)
+//
+// Returns the coverage multiplier in x and the kind of cloud in y. The kind
+// wanders with the same signal, so where the weather piles cloud up it also
+// builds it taller, and a bank is one kind of cloud throughout.
+fn weather(xz: vec2<f32>) -> vec2<f32> {
+    let uv = (rotate(xz, WEATHER_ROTATION) + clouds.wind_offset.xz)
         * (0.05 * clouds.base_scale / WEATHER_SPREAD);
     let c = textureSampleLevel(base_texture, base_sampler, uv, 0.0).r;
     // Centred on 1 so the authored coverage still means what it says on average,
     // but swinging wide enough on either side to open real gaps and pile up real
     // banks. A timid range here leaves an even blanket, which is the look that
     // gives the repeat away however well the noise itself tiles.
-    return clamp(0.35 + 1.3 * c, 0.0, 1.65);
+    let coverage = clamp(0.35 + 1.3 * c, 0.0, 1.65);
+    let kind = clamp(clouds.cloud_type + (c - 0.5) * 2.0 * clouds.type_variation, 0.0, 1.0);
+    return vec2<f32>(coverage, kind);
 }
 
 // The displacement applied to the base silhouette, in km. See the note on
@@ -410,6 +473,7 @@ fn cloud_density(
     p: vec3<f32>,
     h: f32,
     coverage: f32,
+    kind: f32,
     warp: vec2<f32>,
     detail_fade: f32,
     step_km: f32,
@@ -422,7 +486,7 @@ fn cloud_density(
     // shallow angle a row of them was a curtain of vertical streaks over a
     // dead-flat underside. Here a thick column dips lower than a thin one,
     // and the erosion frays the result.
-    var m = cloud_base(p, h, warp) * deck_gradient(h) * min(h / clouds.base_softness, 1.0);
+    var m = cloud_base(p, h, warp, kind) * deck_gradient(h) * min(h / clouds.base_softness, 1.0);
 
     // Erode only where the base shape is thin. Detail carved into a dense core
     // would punch holes through the middle of a cloud rather than fray its rim.
@@ -461,6 +525,7 @@ fn sun_optical_depth(
     origin: vec3<f32>,
     thickness: f32,
     coverage: f32,
+    kind: f32,
     warp: vec2<f32>,
     detail_fade: f32,
 ) -> f32 {
@@ -472,7 +537,10 @@ fn sun_optical_depth(
     // A march of fixed length would sample the same 150 m at every sun angle and
     // throw all of that away — the sun's height would change the light's colour
     // and nothing about its shape.
-    var step_km = thickness * SHADOW_STEP_FRACTION / max(sun.y, SHADOW_MIN_SLOPE);
+    //
+    // `abs`, because after sunset the deck is lit from below the horizon, and
+    // that light climbs through it just as slowly.
+    var step_km = thickness * SHADOW_STEP_FRACTION / max(abs(sun.y), SHADOW_MIN_SLOPE);
     var t = step_km * 0.5;
     var optical_depth = 0.0;
 
@@ -485,7 +553,7 @@ fn sun_optical_depth(
             break;
         }
         optical_depth +=
-            cloud_density(p, h, coverage, warp, detail_fade, step_km) * step_km;
+            cloud_density(p, h, coverage, kind, warp, detail_fade, step_km) * step_km;
         step_km *= SHADOW_STEP_GROWTH;
         t += step_km;
     }
@@ -495,37 +563,163 @@ fn sun_optical_depth(
 
 // ── March ────────────────────────────────────────────────────────────────────
 
-/// The cloud deck along one view ray: premultiplied colour in the authored
-/// (reference-exposure) scale, and coverage. `eye` is in world metres,
-/// `dither` in [0, 1) places the first sample within a fine step.
-///
-/// Shared by the half-resolution sky pass (`lowres.wesl`) and by the sky probe
-/// (`probe.wesl`), which marches the same deck into the environment cubemap so
-/// reflections and sky light see it.
-fn march_clouds(eye: vec3<f32>, dir: vec3<f32>, dither: f32) -> vec4<f32> {
-    let camera_km = eye * 0.001;
-    let altitude = camera_km.y;
-    let r0 = clouds.planet_radius + altitude;
-    let mu = dir.y;
+// One layer of the sky along a view ray: premultiplied colour and coverage,
+// and how far away it is. A negative distance means the ray met none of it.
+struct Layer {
+    color: vec4<f32>,
+    distance: f32,
+}
 
-    if clouds.day_factor < 0.002 {
-        return vec4<f32>(0.0);
+// The haze between the eye and something `distance_km` away, as its colour and
+// how much of it there is. Atmospheric perspective by distance rather than by
+// elevation: distant cloud is seen through more air than near cloud, and the
+// depth of air is what the eye reads as depth in a sky. Keying it to how far
+// the ray travelled before hitting cloud also does the work of hiding the base
+// map's repeat, which only becomes visible at the distances haze is thickest.
+fn haze_at(dir: vec3<f32>, distance_km: f32) -> vec4<f32> {
+    let amount = clamp(
+        (1.0 - exp(-distance_km / HAZE_DISTANCE_KM)) * clouds.haze_sunward.a,
+        0.0,
+        1.0,
+    );
+    // The haze colour is sampled from the atmosphere at two bearings, toward
+    // the sun and away from it, and blended by azimuth, because at sunrise and
+    // sunset the two halves of the horizon are not remotely the same colour and
+    // a single value paints the whole rim the same shade of orange. `dir_xz`
+    // vanishes at the zenith, where haze is thinnest anyway; the max() keeps a
+    // NaN from propagating out of that corner.
+    let dir_xz = vec2<f32>(dir.x, dir.z);
+    let sun_xz = vec2<f32>(clouds.sun_direction.x, clouds.sun_direction.z);
+    let alignment = clamp(
+        dot(dir_xz, sun_xz) / max(length(dir_xz) * length(sun_xz), 1e-4),
+        -1.0,
+        1.0,
+    );
+    let color = mix(clouds.haze_away.rgb, clouds.haze_sunward.rgb, 0.5 + 0.5 * alignment);
+    return vec4<f32>(color, amount);
+}
+
+// The sheet of ice cloud above the deck: cirrus, cirrostratus, altocumulus.
+//
+// Not marched. It is thin enough that one sample where the ray crosses its
+// altitude is the whole of it, and it is most of what stops a sky reading as
+// one deck of cloud against a blank blue backdrop.
+fn high_cloud(camera_km: vec3<f32>, r0: f32, mu: f32, dir: vec3<f32>, phases: array<f32, 3>) -> Layer {
+    let none = Layer(vec4<f32>(0.0), -1.0);
+    if clouds.high.y <= 0.0 || clouds.high.w <= 0.0 {
+        return none;
     }
+    let radius = clouds.planet_radius + clouds.high.x;
+    let shell = sphere_roots(r0, mu, radius);
+    if !shell.hit {
+        return none;
+    }
+    // From under it the ray leaves through the far root; from above, only a
+    // ray angled back down meets the near one.
+    let t = select(shell.near, shell.far, r0 < radius);
+    if t <= 0.0 {
+        return none;
+    }
+    let ground = sphere_roots(r0, mu, clouds.planet_radius);
+    if ground.hit && ground.near > 0.0 && ground.near < t {
+        return none;
+    }
+
+    let xz = camera_km.xz + dir.xz * t;
+    let uv = (xz + clouds.high_offset.xy) * (clouds.high_offset.z / HIGH_PERIOD_KM);
+    let looks = textureSampleLevel(cirrus_texture, base_sampler, uv, 0.0).rgb;
+    // The same atlas read far wider and turned, so the layer comes and goes
+    // across the sky instead of covering it evenly. The scroll is added after
+    // the turn, not before: it wraps at a whole number of this lookup's
+    // periods only along the axes it is stored in.
+    let patchiness = textureSampleLevel(
+        cirrus_texture,
+        base_sampler,
+        (rotate(xz, WEATHER_ROTATION) + clouds.high_offset.xy)
+            * (clouds.high_offset.z / HIGH_PERIOD_KM * 0.19),
+        0.0,
+    ).a;
+
+    // Streaky to wispy across the first half of the range, wispy to round
+    // across the second.
+    let kind = clamp(clouds.high.z, 0.0, 1.0);
+    let look = mix(
+        mix(looks.r, looks.g, linear_step(0.0, 0.5, kind)),
+        looks.b,
+        linear_step(0.5, 1.0, kind),
+    );
+
+    // Coverage bends the texture instead of scaling it: low coverage raises it
+    // to a high power and leaves only its brightest strands, high coverage
+    // flattens it toward a veil.
+    let coverage = clamp(clouds.high.y * mix(0.35, 1.65, patchiness), 0.0, 1.0);
+    var density = pow(max(look, 1e-4), mix(2.6, 0.7, coverage));
+    density *= smoothstep(0.0, 0.7, coverage);
+
+    // Seen at a shallow angle a thin sheet is a long path, which is why high
+    // cloud thickens toward the horizon. `slant` is that path over the sheet's
+    // own depth, capped so the horizon does not turn solid.
+    let incidence = sqrt(max(1.0 - (r0 / radius) * (r0 / radius) * (1.0 - mu * mu), 0.0));
+    let slant = min(1.0 / max(incidence, 0.05), 4.0);
+    let depth = density * clouds.high.w * slant;
+    let alpha = 1.0 - exp(-depth);
+    if alpha < 0.002 {
+        return none;
+    }
+
+    // Lit as a thin slab: the sunlight scattered toward the eye, self-shadowed
+    // by half its own depth, plus the sky above it.
+    var direct = 0.0;
+    var attenuation = 1.0;
+    var extinction = 1.0;
+    for (var octave = 0u; octave < MS_OCTAVES; octave += 1u) {
+        direct += attenuation * exp(-depth * 0.5 * extinction) * phases[octave];
+        attenuation *= MS_ATTENUATION;
+        extinction *= MS_EXTINCTION;
+    }
+    var color = (clouds.sun_color.rgb * direct + clouds.ambient_top.rgb) * alpha;
+    let haze = haze_at(dir, t);
+    color = mix(color, haze.rgb * alpha, haze.a);
+    return Layer(vec4<f32>(color, alpha), t);
+}
+
+// The deck along one view ray. See `march_clouds`.
+fn march_deck(
+    camera_km: vec3<f32>,
+    r0: f32,
+    mu: f32,
+    dir: vec3<f32>,
+    dither: f32,
+    phases: array<f32, 3>,
+) -> Layer {
+    let none = Layer(vec4<f32>(0.0), -1.0);
+    let altitude = camera_km.y;
 
     let span = layer_interval(r0, mu);
     if span.y <= span.x {
-        // Premultiplied transparent black is a true no-op against the blend
-        // equation, and returning it lets the shader leave here — `discard` in
-        // WGSL only flags the invocation, it does not stop it.
-        return vec4<f32>(0.0);
+        return none;
     }
 
     let thickness = clouds.top_height - clouds.bottom_height;
     let march = min(span.y - span.x, MAX_MARCH_KM);
     let steps = max(clouds.view_steps, 1u);
 
-    let fine_km = thickness * FINE_STEP_FRACTION;
-    let coarse_km = fine_km * COARSE_STEP_RATIO;
+    // A bigger step budget buys finer steps inside cloud as well as more
+    // reach. An edge is drawn across one step at its sharpest, and a step that
+    // is wide next to the wisps it crosses catches one in this frame's dither
+    // and misses it in the next, which shows as edges that jump. The stride
+    // through clear air stays the size it was, so the reach does not shrink.
+    let slices = clamp(
+        f32(steps) * SLICES_PER_STEP,
+        1.0 / FINE_STEP_FRACTION,
+        MAX_SLICES,
+    );
+    let fine_km = thickness / slices;
+    let coarse_km = thickness * FINE_STEP_FRACTION * COARSE_STEP_RATIO;
+    // Counted in fine steps, so it grows with them: the run has to outlast
+    // the stride it rewound, or the march strides again from short of the
+    // cloud that stopped it and steps clean over it.
+    let empty_limit = u32(ceil(f32(EMPTY_RUN_TO_STRIDE) * slices * FINE_STEP_FRACTION));
 
     var dt = coarse_km;
     var empty_run = 0u;
@@ -535,21 +729,6 @@ fn march_clouds(eye: vec3<f32>, dir: vec3<f32>, dither: f32) -> vec4<f32> {
     // per-pixel disagreement along every cloud edge, which is where the salt-
     // and-pepper speckle on the rims comes from.
     var t = span.x + fine_km * dither;
-
-    // Frostbite's dual-lobe phase, once per multiple-scattering octave. The
-    // phase depends only on the angle to the sun, so all of it is hoisted out of
-    // the march rather than recomputed at every sample.
-    let cos_theta = dot(dir, clouds.sun_direction.xyz);
-    var phases: array<f32, 3>;
-    var eccentricity = 1.0;
-    for (var octave = 0u; octave < MS_OCTAVES; octave += 1u) {
-        phases[octave] = mix(
-            henyey_greenstein(cos_theta, clouds.forward_scattering * eccentricity),
-            henyey_greenstein(cos_theta, clouds.backward_scattering * eccentricity),
-            clouds.scattering_blend,
-        );
-        eccentricity *= MS_ECCENTRICITY;
-    }
 
     var scattered = vec3<f32>(0.0);
     var transmittance = 1.0;
@@ -569,16 +748,18 @@ fn march_clouds(eye: vec3<f32>, dir: vec3<f32>, dither: f32) -> vec4<f32> {
         let p = vec3<f32>(camera_km.x + dir.x * t, h_km, camera_km.z + dir.z * t);
 
         // All three are constant across this sample's sun march (see `weather`).
-        let coverage = clamp(clouds.coverage * weather(p.xz), 0.0, 1.0);
+        let sky = weather(p.xz);
+        let coverage = clamp(clouds.coverage * sky.x, 0.0, 1.0);
+        let kind = sky.y;
         let warp = shape_warp(p.xz);
         let detail_fade =
             (1.0 - clamp(t / DETAIL_FADE_KM, 0.0, 1.0)) * detail_resolved(dt);
 
-        let density = cloud_density(p, h, coverage, warp, detail_fade, dt);
+        let density = cloud_density(p, h, coverage, kind, warp, detail_fade, dt);
 
         if density <= 0.0 {
             empty_run += 1u;
-            if empty_run >= EMPTY_RUN_TO_STRIDE {
+            if empty_run >= empty_limit {
                 dt = coarse_km;
             }
             t += dt;
@@ -604,7 +785,7 @@ fn march_clouds(eye: vec3<f32>, dir: vec3<f32>, dither: f32) -> vec4<f32> {
 
         let sigma = density * clouds.extinction;
         let step_transmittance = exp(-sigma * dt);
-        let sun_depth = sun_optical_depth(p, thickness, coverage, warp, detail_fade);
+        let sun_depth = sun_optical_depth(p, thickness, coverage, kind, warp, detail_fade);
 
         // Multiple scattering, as a sum of octaves over the one sun path:
         // each carries less light, is extincted less, and scatters more
@@ -668,39 +849,55 @@ fn march_clouds(eye: vec3<f32>, dir: vec3<f32>, dither: f32) -> vec4<f32> {
 
     let alpha = 1.0 - transmittance;
     if alpha < 0.002 {
-        return vec4<f32>(0.0);
+        return none;
     }
 
-    // Atmospheric perspective, by distance rather than by elevation. Distant
-    // cloud is seen through more air than near cloud, and the depth of air is
-    // what the eye reads as depth of field in a sky. Keying it to how far the
-    // ray actually travelled before hitting cloud — rather than to how low in
-    // the sky the pixel is — also does the work of hiding the base map's
-    // repeat, which only becomes visible at the distances haze is thickest at.
     let distance_km = select(march, hit_distance, hit_distance >= 0.0);
-    let haze = clamp(
-        (1.0 - exp(-distance_km / HAZE_DISTANCE_KM)) * clouds.haze_sunward.a,
-        0.0,
-        1.0,
-    );
-
-    // The haze colour is sampled from the atmosphere at two bearings — toward
-    // the sun and away from it — and blended by azimuth, because at sunrise and
-    // sunset the two halves of the horizon are not remotely the same colour and
-    // a single value paints the whole rim the same shade of orange. `dir_xz`
-    // vanishes at the zenith, where haze is thinnest anyway; the max() keeps a
-    // NaN from propagating out of that corner.
-    let dir_xz = vec2<f32>(dir.x, dir.z);
-    let sun_xz = vec2<f32>(clouds.sun_direction.x, clouds.sun_direction.z);
-    let alignment = clamp(
-        dot(dir_xz, sun_xz) / max(length(dir_xz) * length(sun_xz), 1e-4),
-        -1.0,
-        1.0,
-    );
-    let haze_color = mix(clouds.haze_away.rgb, clouds.haze_sunward.rgb, 0.5 + 0.5 * alignment);
-
+    let haze = haze_at(dir, distance_km);
     // The colours are premultiplied, so the haze is scaled by alpha to stay in
-    // that space, and the night fade scales the whole result.
-    let color = mix(scattered, haze_color * alpha, haze);
-    return vec4<f32>(color * clouds.day_factor, alpha * clouds.day_factor);
+    // that space.
+    let color = mix(scattered, haze.rgb * alpha, haze.a);
+    return Layer(vec4<f32>(color, alpha), distance_km);
+}
+
+/// The clouds along one view ray: premultiplied colour in the authored
+/// (reference-exposure) scale, and coverage. `eye` is in world metres,
+/// `dither` in [0, 1) places the first sample within a fine step.
+///
+/// Shared by the half-resolution sky pass (`lowres.wesl`) and by the sky probe
+/// (`probe.wesl`), which marches the same clouds into the environment cubemap
+/// so reflections and sky light see them.
+fn march_clouds(eye: vec3<f32>, dir: vec3<f32>, dither: f32) -> vec4<f32> {
+    let camera_km = eye * 0.001;
+    let r0 = clouds.planet_radius + camera_km.y;
+    let mu = dir.y;
+
+    // The phase depends only on the angle to the sun, so all of it is hoisted
+    // out of the march rather than recomputed at every sample: once per
+    // multiple-scattering octave, each wider than the last.
+    let cos_theta = dot(dir, clouds.sun_direction.xyz);
+    var phases: array<f32, 3>;
+    var spread = 1.0;
+    for (var octave = 0u; octave < MS_OCTAVES; octave += 1u) {
+        phases[octave] = cloud_phase(cos_theta, spread);
+        spread *= MS_ECCENTRICITY;
+    }
+
+    let deck = march_deck(camera_km, r0, mu, dir, dither, phases);
+    let high = high_cloud(camera_km, r0, mu, dir, phases);
+
+    // Nearer over further. The high layer is behind the deck from the ground
+    // and in front of it from above both. Premultiplied transparent black is a
+    // true no-op against the blend equation, so a ray that met neither returns
+    // it rather than discarding.
+    if deck.distance < 0.0 {
+        return high.color;
+    }
+    if high.distance < 0.0 {
+        return deck.color;
+    }
+    let deck_in_front = deck.distance <= high.distance;
+    let front = select(high.color, deck.color, deck_in_front);
+    let back = select(deck.color, high.color, deck_in_front);
+    return front + back * (1.0 - front.a);
 }

@@ -225,9 +225,24 @@ Bevy's `SunDisk` is flat and untextured, so the moon is drawn by
 
 ## Clouds
 
-`renzora_clouds` raymarches a spherical cloud deck: a tileable Perlin-Worley
-base map for the silhouette, a 3D Worley volume to erode it, a height profile
-for flat bases, and a second march toward the sun for self-shadowing.
+`renzora_clouds` raymarches a spherical cloud deck under a sheet of high
+cloud: a tileable Perlin-Worley base map for the silhouette, a 3D Worley
+volume to erode it, a height profile for flat bases, and a second march toward
+the light for self-shadowing. The same base map read eleven times wider is the
+weather: it varies the coverage across the sky and, with `type_variation`, the
+kind of cloud. `cloud_type` scales how hard the height profile cuts a cloud's
+top back, from a low sheet at 0 to the deck's whole depth at 1; 0.6 is the
+deck as it was before there were kinds.
+
+Lighting is Frostbite's energy-conserving integration (Hillaire, 2016) with
+three octaves of multiple scattering. The forward phase is the fit to real
+water droplets by Jendersie and d'Eon (2023), a Henyey-Greenstein peak blended
+with a Draine lobe for a 14 micrometre droplet; `forward_scattering` caps the
+peak, and the authored back lobe is kept.
+
+The high layer is not marched: it is one sample of a 1024x1024 atlas
+(streaky, wispy and round looks, chosen by `high_type`) where the ray crosses
+`high_altitude`, composited in front of or behind the deck by distance.
 
 ### Data
 
@@ -241,8 +256,9 @@ two enabled at once alternate frame to frame, which the crate logs as
 | Group | Fields (default) |
 |---|---|
 | Deck | `bottom_height` (1690 m), `top_height` (2960 m), `planet_radius` (6,371,000 m) |
-| Shape | `coverage` (0.45), `density` (0.021), `scale` (1.5), `detail_scale` (30.5), `detail_strength` (0.27), `edge_softness` (0.1), `base_softness` (0.3) |
-| Wind | `speed` (40 m/s), `wind_direction` (220), `follow_world_wind` (true), `morph_speed` (50) |
+| Shape | `coverage` (0.45), `density` (0.021), `scale` (1.5), `cloud_type` (0.6), `type_variation` (0.5), `detail_scale` (30.5), `detail_strength` (0.27), `edge_softness` (0.1), `base_softness` (0.3) |
+| High cloud | `high_coverage` (0.45), `high_type` (0.2), `high_opacity` (0.5), `high_scale` (1.0), `high_altitude` (9000 m) |
+| Wind | `speed` (40 m/s), `wind_direction` (220), `follow_world_wind` (true), `morph_speed` (50), `wind_shear` (500 m) |
 | Lighting | `color`, `brightness` (5.5), `ambient_color`, `shadow_color`, `ambient_brightness` (2.5), `absorption` (1.0), `forward_scattering` (0.85), `backward_scattering` (-0.35), `scattering_blend` (0.5), `powder_strength` (0.3) |
 | March | `raymarch_steps` (42), `shadow_steps` (6) |
 | Atmosphere | `atmosphere_lighting` (true), `horizon_color`, `atmosphere_strength` (0.8) |
@@ -250,6 +266,16 @@ two enabled at once alternate frame to frame, which the crate logs as
 A freshly spawned World Environment gets the defaults, with `coverage` 0.4
 when the event says `outdoor_daylight`. `follow_world_wind` is not shown in the
 inspector.
+
+`raymarch_steps` sets the march's reach and, above the default, its
+resolution inside cloud: the deck's depth is cut into `0.4 * raymarch_steps`
+fine steps, between 18 and 40. A crisp `edge_softness` on a deep deck needs
+the finer steps, or thin edges are caught in one frame's dither and missed in
+the next.
+
+The fields added with the cloud kinds and the high layer carry
+`#[reflect(default)]`, so a scene saved before them loads and takes their
+defaults.
 
 ### Per frame
 
@@ -260,8 +286,12 @@ re-uploaded every frame:
 - **Light.** The sun is the brightest `DirectionalLight` on the default render
   layer (preview rigs on their own layers are ignored). Radiance scales with
   its illuminance over a 40,000 lux reference, so dimming the sun dims the
-  deck. The deck fades out between 8 degrees of sun elevation and the horizon,
-  matching the sky, which goes to night at 0.
+  deck. With a `Sun` on that light, `lights_of` splits it into the sun (where
+  the `Sun` says it is, fading with `horizon_factor` between 5 and -1
+  degrees, like the sun's own light and the sky) and the moon (the
+  light itself, once the sun has handed over). Whichever reaches the deck
+  brighter lights it. The deck is never faded out: with neither, it is a dark
+  shape against the night sky.
 - **Atmosphere coupling** (`sky.rs`). Bevy's atmosphere LUTs live in the
   render world where a `Material` cannot reach them, so the same physics is
   evaluated on the CPU from the same `ScatteringMedium`, with Bevy's own
@@ -281,9 +311,10 @@ re-uploaded every frame:
 
 ### Rendering
 
-- `noise.rs` bakes both noise volumes once, on the GPU, on the first frame the
-  pipelines are ready. They are static: wind moves the sample position, not
-  the noise.
+- `noise.rs` bakes the three noise fields once, on the GPU, on the first frame
+  the pipelines are ready: the base atlas, the detail volume and the
+  high-cloud atlas. They are static: wind moves the sample position, not the
+  noise.
 - `render.rs` marches the deck per 3D camera that sees the default render
   layer, in two steps: a compute pass named `clouds` marches one ray per 2x2
   pixel block into a half-resolution texture (`lowres.wesl`), after the
@@ -291,7 +322,9 @@ re-uploaded every frame:
   are hidden; then `DrawCloudSky`, a fullscreen item at the front of the
   transparent pass, filters it up (`composite.wesl`) with a depth test that
   passes only where nothing was drawn, so edges against geometry stay at full
-  resolution. The march jitters its start each frame for TAA to average.
+  resolution. The march jitters its start each frame; the composite averages
+  that across a 4x4 tent of texels (leaving out the hidden ones, which are
+  marked with a negative alpha) and TAA averages what is left over frames.
 - `probe.rs` keeps a second cubemap per camera holding the atmosphere's sky
   with the deck marched over it, and points the camera's environment light at
   it, so reflections, image-based light and
@@ -304,6 +337,22 @@ re-uploaded every frame:
 Both marches are built from one source (`clouds.wesl` with an entry point
 appended by `compute_shader_source`), so the sky and its reflection cannot
 drift apart. Clouds cast no shadows on the ground.
+
+### Seeing the march without the editor
+
+`crates/renzora_clouds/tests/render_frames.rs` runs the same bake and the same
+march on a GPU device of its own and writes a set of PNG frames (noon, toward
+the sun, golden hour, dusk, moonlight, towers, sheets, overcast, each high
+cloud look, from above), with the uniform packed by the engine's own
+`deck_uniform`. It is ignored by default:
+
+```sh
+cargo test --profile dist -p renzora_clouds --test render_frames -- --ignored --nocapture
+```
+
+Frames go to `target/cloud-frames/`, or to `RENZORA_CLOUD_FRAMES` if set;
+`RENZORA_CLOUD_SHOT` renders only the shots whose name contains it. The sky
+behind the clouds is a stand-in gradient, not the engine's atmosphere.
 
 ## Skybox
 

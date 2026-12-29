@@ -83,7 +83,85 @@ pub struct CloudSkyProbe {
 /// The deck's uniform and noise this frame, in both worlds. `None` while there
 /// is no deck. Read by the probe and by the sky pass ([`crate::render`]).
 #[derive(Resource, Clone, Default)]
-pub(crate) struct CloudProbeInputs(pub(crate) Option<(CloudsUniform, Handle<Image>, Handle<Image>)>);
+pub(crate) struct CloudProbeInputs(pub(crate) Option<DeckInputs>);
+
+/// The deck's uniform and its three noise fields, as `clouds.wesl` binds them.
+#[derive(Clone)]
+pub(crate) struct DeckInputs {
+    pub(crate) uniform: CloudsUniform,
+    pub(crate) base: Handle<Image>,
+    pub(crate) detail: Handle<Image>,
+    pub(crate) cirrus: Handle<Image>,
+}
+
+/// The deck's three noise fields on the GPU, once all of them are there.
+pub(crate) struct DeckImages<'a> {
+    pub(crate) base: &'a GpuImage,
+    pub(crate) detail: &'a GpuImage,
+    pub(crate) cirrus: &'a GpuImage,
+}
+
+impl DeckInputs {
+    pub(crate) fn images<'a>(&self, gpu_images: &'a RenderAssets<GpuImage>) -> Option<DeckImages<'a>> {
+        Some(DeckImages {
+            base: gpu_images.get(&self.base)?,
+            detail: gpu_images.get(&self.detail)?,
+            cirrus: gpu_images.get(&self.cirrus)?,
+        })
+    }
+}
+
+/// The deck's bind group layout: bindings 0 to 5 of `clouds.wesl`. One
+/// definition, because the sky pass and the probe compile the same shader
+/// text against it and a difference between two copies is a validation error
+/// in only one of them.
+pub(crate) fn deck_layout(label: &'static str) -> BindGroupLayoutDescriptor {
+    let filterable = || TextureSampleType::Float { filterable: true };
+    BindGroupLayoutDescriptor::new(
+        label,
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::COMPUTE,
+            (
+                uniform_buffer::<CloudsUniform>(false),
+                texture_2d(filterable()),
+                sampler(SamplerBindingType::Filtering),
+                texture_3d(filterable()),
+                sampler(SamplerBindingType::Filtering),
+                texture_2d(filterable()),
+            ),
+        ),
+    )
+}
+
+/// The deck's bind group, for [`deck_layout`].
+pub(crate) fn deck_bind_group(
+    render_device: &RenderDevice,
+    pipeline_cache: &PipelineCache,
+    layout: &BindGroupLayoutDescriptor,
+    label: &'static str,
+    uniform: &CloudsUniform,
+    images: &DeckImages,
+) -> Option<BindGroup> {
+    let mut bytes = UniformBuffer::new(Vec::<u8>::new());
+    bytes.write(uniform).ok()?;
+    let buffer = render_device.create_buffer_with_data(&BufferInitDescriptor {
+        label: Some(label),
+        contents: bytes.as_ref(),
+        usage: BufferUsages::UNIFORM,
+    });
+    Some(render_device.create_bind_group(
+        label,
+        &pipeline_cache.get_bind_group_layout(layout),
+        &BindGroupEntries::sequential((
+            buffer.as_entire_binding(),
+            &images.base.texture_view,
+            &images.base.sampler,
+            &images.detail.texture_view,
+            &images.detail.sampler,
+            &images.cirrus.texture_view,
+        )),
+    ))
+}
 
 /// Whether [`sync_cloud_sky_probe`] has anything to do: a deck to march, or a
 /// probe still on a camera to hand back, or inputs still to clear. With none
@@ -162,7 +240,12 @@ fn sync_cloud_sky_probe(
         .material_handle
         .as_ref()
         .and_then(|h| materials.get(h))
-        .map(|m| (m.uniform, m.base_noise.clone(), m.detail_noise.clone()));
+        .map(|m| DeckInputs {
+            uniform: m.uniform,
+            base: m.base_noise.clone(),
+            detail: m.detail_noise.clone(),
+            cirrus: m.cirrus_noise.clone(),
+        });
     let active = deck.is_some();
     inputs.0 = deck;
 
@@ -296,20 +379,7 @@ struct ProbePipeline {
 
 fn init_pipeline(mut commands: Commands, shader: Res<ProbeShader>, pipeline_cache: Res<PipelineCache>) {
     let filterable = || TextureSampleType::Float { filterable: true };
-    // Bindings 0 to 4 as `CloudMaterial`'s `AsBindGroup` lays them out.
-    let clouds_layout = BindGroupLayoutDescriptor::new(
-        "cloud_probe_clouds_layout",
-        &BindGroupLayoutEntries::sequential(
-            ShaderStages::COMPUTE,
-            (
-                uniform_buffer::<CloudsUniform>(false),
-                texture_2d(filterable()),
-                sampler(SamplerBindingType::Filtering),
-                texture_3d(filterable()),
-                sampler(SamplerBindingType::Filtering),
-            ),
-        ),
-    );
+    let clouds_layout = deck_layout("cloud_probe_clouds_layout");
     let probe_layout = BindGroupLayoutDescriptor::new(
         "cloud_probe_layout",
         &BindGroupLayoutEntries::sequential(
@@ -361,10 +431,10 @@ fn prepare(
     gpu_images: Res<RenderAssets<GpuImage>>,
     mut probes: Query<(Entity, &CloudSkyProbe, Option<&mut ProbeCursor>, Has<RenderEnvironmentMap>)>,
 ) {
-    let (Some(pipelines), Some((uniform, base, detail))) = (pipelines, inputs.0.as_ref()) else {
+    let (Some(pipelines), Some(deck)) = (pipelines, inputs.0.as_ref()) else {
         return;
     };
-    let (Some(base), Some(detail)) = (gpu_images.get(base), gpu_images.get(detail)) else {
+    let Some(images) = deck.images(&gpu_images) else {
         return;
     };
 
@@ -373,24 +443,14 @@ fn prepare(
     let mut clouds_made: Option<BindGroup> = None;
     let clouds_group = |made: &mut Option<BindGroup>| -> Option<BindGroup> {
         if made.is_none() {
-            let mut clouds_bytes = UniformBuffer::new(Vec::<u8>::new());
-            clouds_bytes.write(uniform).ok()?;
-            let clouds_buffer = render_device.create_buffer_with_data(&BufferInitDescriptor {
-                label: Some("cloud_probe_clouds"),
-                contents: clouds_bytes.as_ref(),
-                usage: BufferUsages::UNIFORM,
-            });
-            *made = Some(render_device.create_bind_group(
+            *made = deck_bind_group(
+                &render_device,
+                &pipeline_cache,
+                &pipelines.clouds_layout,
                 "cloud_probe_clouds",
-                &pipeline_cache.get_bind_group_layout(&pipelines.clouds_layout),
-                &BindGroupEntries::sequential((
-                    clouds_buffer.as_entire_binding(),
-                    &base.texture_view,
-                    &base.sampler,
-                    &detail.texture_view,
-                    &detail.sampler,
-                )),
-            ));
+                &deck.uniform,
+                &images,
+            );
         }
         made.clone()
     };

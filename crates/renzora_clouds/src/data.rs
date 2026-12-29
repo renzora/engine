@@ -36,6 +36,9 @@ pub struct CloudsData {
     /// 0 = clear sky, 1 = solid overcast.
     pub coverage: f32,
     /// How opaque the cloud material is, 0..1.
+    ///
+    /// Not linear: the extinction goes with its square root, so the low end of
+    /// the slider, where clouds go from haze to solid, has room to be tuned in.
     pub density: f32,
     /// Size of the cloud formations: smaller means larger, broader systems.
     pub scale: f32,
@@ -48,6 +51,37 @@ pub struct CloudsData {
     pub edge_softness: f32,
     /// Fraction of the deck's depth over which density fades in from the base.
     pub base_softness: f32,
+    /// How tall clouds build: 0 is low flat sheets, 1 is clouds that fill the
+    /// deck's whole depth. 0.6 is the deck as it was before there were kinds.
+    #[reflect(default = "default_cloud_type")]
+    pub cloud_type: f32,
+    /// How far the kind wanders from [`cloud_type`](Self::cloud_type) across
+    /// the sky, so one bank is low and flat and the next has built upward. 0
+    /// makes every cloud the same kind.
+    #[reflect(default = "default_type_variation")]
+    pub type_variation: f32,
+
+    // ── High cloud ──
+    /// How much of the sky the high layer covers, 0 to 1. 0 draws none of it.
+    ///
+    /// This is the thin ice cloud far above the deck: cirrus, cirrostratus,
+    /// altocumulus. It is one sheet, not a volume, and costs two texture reads
+    /// a pixel.
+    #[reflect(default = "default_high_coverage")]
+    pub high_coverage: f32,
+    /// Altitude of the high layer, in metres.
+    #[reflect(default = "default_high_altitude")]
+    pub high_altitude: f32,
+    /// What the high layer looks like: 0 is long streaks (cirrus), 0.5 soft
+    /// veils (cirrostratus), 1 fields of small round cells (altocumulus).
+    #[reflect(default = "default_high_type")]
+    pub high_type: f32,
+    /// How much the high layer hides of the sky behind it, 0 to 1.
+    #[reflect(default = "default_high_opacity")]
+    pub high_opacity: f32,
+    /// Size of the high layer's features: smaller means broader.
+    #[reflect(default = "default_high_scale")]
+    pub high_scale: f32,
 
     // ── Wind ──
     /// Wind speed in metres per second. Cloud features are kilometres across, so
@@ -75,6 +109,10 @@ pub struct CloudsData {
     /// whose silhouette never changes reads as a cutout sliding across the sky
     /// however fast it goes. 0 freezes the shapes and leaves pure drift.
     pub morph_speed: f32,
+    /// How far the top of the deck is carried downwind of its base, in metres.
+    /// Wind is faster aloft, so a tall cloud leans the way it is moving.
+    #[reflect(default = "default_wind_shear")]
+    pub wind_shear: f32,
 
     // ── Lighting ──
     /// Tint of the sunlight scattering out of the cloud.
@@ -101,10 +139,13 @@ pub struct CloudsData {
     /// Extinction multiplier: how fast light is absorbed inside the cloud, and
     /// therefore how hard the sun-facing/shadowed contrast is.
     pub absorption: f32,
-    /// Eccentricity of the forward scattering lobe: the silver lining.
+    /// How tight the silver lining is: the ceiling on the eccentricity of the
+    /// forward peak. A real droplet's peak is tighter than any screen can
+    /// show, so this is how much of it survives; the broad body of the
+    /// scattering under it is a fit to real water droplets and is not tuned.
     pub forward_scattering: f32,
-    /// Eccentricity of the backward lobe, which lights clouds seen against the
-    /// sun. Negative by convention.
+    /// Eccentricity of the backward lobe, which lights clouds seen with the
+    /// sun behind the viewer. Negative by convention.
     pub backward_scattering: f32,
     /// Mix between the two lobes, 0 = all forward, 1 = all backward.
     pub scattering_blend: f32,
@@ -113,7 +154,9 @@ pub struct CloudsData {
     pub powder_strength: f32,
 
     // ── March ──
-    /// Samples along each view ray. The dominant cost knob.
+    /// Samples along each view ray. The dominant cost knob. Past the default
+    /// it also takes finer steps inside cloud, up to about 100, which is what
+    /// steadies crisp edges on a deep deck.
     pub raymarch_steps: u32,
     /// Samples along each sun-shadow ray.
     pub shadow_steps: u32,
@@ -130,6 +173,34 @@ pub struct CloudsData {
     pub atmosphere_strength: f32,
 }
 
+// A scene saved before a field existed has no value for it, and the scene
+// loader fills it from these: the same values a new deck starts with, so an
+// old scene gains the high layer and the cloud kinds without being edited.
+fn default_cloud_type() -> f32 {
+    CloudsData::default().cloud_type
+}
+fn default_type_variation() -> f32 {
+    CloudsData::default().type_variation
+}
+fn default_high_coverage() -> f32 {
+    CloudsData::default().high_coverage
+}
+fn default_high_altitude() -> f32 {
+    CloudsData::default().high_altitude
+}
+fn default_high_type() -> f32 {
+    CloudsData::default().high_type
+}
+fn default_high_opacity() -> f32 {
+    CloudsData::default().high_opacity
+}
+fn default_high_scale() -> f32 {
+    CloudsData::default().high_scale
+}
+fn default_wind_shear() -> f32 {
+    CloudsData::default().wind_shear
+}
+
 impl Default for CloudsData {
     fn default() -> Self {
         Self {
@@ -138,6 +209,17 @@ impl Default for CloudsData {
             bottom_height: 1690.0,
             top_height: 2960.0,
             planet_radius: 6_371_000.0,
+
+            cloud_type: 0.6,
+            type_variation: 0.5,
+
+            high_coverage: 0.45,
+            high_altitude: 9000.0,
+            high_type: 0.2,
+            high_opacity: 0.5,
+            high_scale: 1.0,
+
+            wind_shear: 500.0,
 
             coverage: 0.45,
             density: 0.021,

@@ -136,6 +136,18 @@ fn inspector_entry() -> InspectorEntry {
             float_field!("Coverage", coverage, 0.01, 0.0, 1.0),
             float_field!("Density", density, 0.01, 0.0, 1.0),
             float_field!("Scale", scale, 0.05, 0.1, 20.0),
+            float_field!("Cloud Type", cloud_type, 0.01, 0.0, 1.0),
+            float_field!("Type Variation", type_variation, 0.01, 0.0, 1.0),
+            FieldDef::group(
+                "High Cloud",
+                vec![
+                    float_field!("Coverage", high_coverage, 0.01, 0.0, 1.0),
+                    float_field!("Type", high_type, 0.01, 0.0, 1.0),
+                    float_field!("Opacity", high_opacity, 0.01, 0.0, 1.0),
+                    float_field!("Scale", high_scale, 0.05, 0.1, 10.0),
+                    float_field!("Altitude", high_altitude, 50.0, 3000.0, 20000.0),
+                ],
+            ),
             FieldDef::group(
                 "Detail",
                 vec![
@@ -159,6 +171,7 @@ fn inspector_entry() -> InspectorEntry {
                     float_field!("Wind Speed", speed, 0.5, 0.0, 400.0),
                     float_field!("Wind Direction", wind_direction, 1.0, 0.0, 360.0),
                     float_field!("Morph Speed", morph_speed, 0.5, 0.0, 400.0),
+                    float_field!("Wind Shear", wind_shear, 10.0, 0.0, 5000.0),
                 ],
             ),
             FieldDef::group(
@@ -186,7 +199,7 @@ fn inspector_entry() -> InspectorEntry {
             FieldDef::group(
                 "Quality",
                 vec![
-                    int_field!("Raymarch Steps", raymarch_steps, 4.0, 128.0),
+                    int_field!("Raymarch Steps", raymarch_steps, 4.0, 256.0),
                     int_field!("Shadow Steps", shadow_steps, 0.0, 32.0),
                 ],
             ),
