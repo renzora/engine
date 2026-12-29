@@ -18,6 +18,9 @@
 ## 2026-12-29 19:05
 - feat(lighting): Baked Shadows on the Sun keeps the shadows of still objects instead of drawing them every frame
 
+## 2026-12-29 17:50
+- fix(rendering): the picture no longer flashes for one frame, shrunk into a corner with DLSS or without its anti-aliasing and sun glare
+
 ## 2026-12-29 16:16
 - fix(clouds): clouds stay in place as the camera turns while DLSS renders below native resolution
 

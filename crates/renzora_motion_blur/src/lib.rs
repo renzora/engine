@@ -76,5 +76,19 @@ impl Plugin for MotionBlurPlugin {
         info!("[runtime] MotionBlurPlugin");
         app.register_type::<MotionBlurSettings>();
         app.add_systems(Update, (sync_motion_blur, cleanup_motion_blur));
+
+        // HDR passes run before motion blur. Both swap the camera's two colour
+        // textures when they run on the CPU, but their GPU work is submitted in
+        // schedule order. Unordered, the two orders sometimes differed, and
+        // motion blur read the texture from before DLSS or TAA: for one frame
+        // the picture lost those and the sun glare, and with DLSS it showed
+        // small in a corner on black.
+        if let Some(render_app) = app.get_sub_app_mut(bevy::render::RenderApp) {
+            render_app.configure_sets(
+                bevy::core_pipeline::Core3d,
+                renzora_scene_api::RenderPhase::HdrPost
+                    .before(bevy::post_process::motion_blur::motion_blur),
+            );
+        }
     }
 }
