@@ -21,6 +21,9 @@
 ## 2026-12-29 16:16
 - fix(clouds): clouds stay in place as the camera turns while DLSS renders below native resolution
 
+## 2026-12-29 12:58
+- feat(solari): a running game can show the Ray Tracing panel's views and figures in its own debug overlay
+
 ## 2026-12-29 10:07
 - fix(solari): walls and ground no longer turn black and stay black with ray-traced lighting on
 

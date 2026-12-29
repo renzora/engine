@@ -92,15 +92,19 @@ fn debug_view(mode: SolariDebugMode) -> SolariDebugView {
 /// Put the panel's request on the focused viewport's camera as a
 /// `SolariDebug`, and take it off every other camera. The focused camera
 /// carries [`EditorCamera`], so the diagnostics follow whichever viewport the
-/// user is working in.
+/// user is working in. A game has no such camera: there a request, which only a
+/// game's own debug overlay would make, goes to its first camera Solari lights.
 fn apply_request(
     mut commands: Commands,
     request: Option<ResMut<SolariDiagnosticsRequest>>,
     focused: Query<Entity, (With<EditorCamera>, With<SolariLighting>)>,
+    editor_cameras: Query<(), With<EditorCamera>>,
+    lit: Query<Entity, With<SolariLighting>>,
     mut debugged: Query<(Entity, &mut SolariDebug)>,
 ) {
     let wanted = request.as_deref().copied().filter(SolariDiagnosticsRequest::is_active);
-    let target = wanted.and(focused.iter().next());
+    let in_game = || editor_cameras.is_empty().then(|| lit.iter().next()).flatten();
+    let target = wanted.and(focused.iter().next().or_else(in_game));
 
     for (entity, mut debug) in &mut debugged {
         if Some(entity) != target {
@@ -150,6 +154,8 @@ fn collect_diagnostics(
     store: Option<Res<DiagnosticsStore>>,
     coverage: Res<CoverageTally>,
     dlss: Query<(), (With<EditorCamera>, crate::dlss::DlssAttached)>,
+    editor_cameras: Query<(), With<EditorCamera>>,
+    game_dlss: Query<(), crate::dlss::DlssAttached>,
     mut diagnostics: ResMut<SolariDiagnostics>,
 ) {
     if !request.is_some_and(|r| r.stats) {
@@ -202,7 +208,8 @@ fn collect_diagnostics(
             .and_then(|d| d.smoothed());
     }
     diagnostics.coverage = coverage.0;
-    diagnostics.dlss_running = !dlss.is_empty();
+    diagnostics.dlss_running =
+        !dlss.is_empty() || (editor_cameras.is_empty() && !game_dlss.is_empty());
 }
 
 /// Ask the viewport for the rendering Solari needs: every frame while the

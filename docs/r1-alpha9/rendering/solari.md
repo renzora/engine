@@ -410,7 +410,8 @@ checks the hand-over. See [Testing](/docs/r1-alpha9/contributing/testing).
 `SolariDiagnosticsRequest`; `diagnostics.rs` puts the matching `SolariDebug` on
 the first `EditorCamera` with `SolariLighting` and turns the results into
 `SolariDiagnostics`. Both are contract types, so the editor needs nothing from
-the renderer, and a shipped game never has a request.
+the renderer. A game has a request only if its own script inserts one, for a
+debug overlay; with no `EditorCamera` it goes to the first camera Solari lights.
 
 **Show** (`SolariDebugMode`) replaces the viewport image: Final image,
 Raw | Denoised (with a **Divider**), History length, Rejected history, Noise
