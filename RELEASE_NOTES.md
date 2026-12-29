@@ -23,6 +23,7 @@
 
 ## 2026-12-28 03:37
 - fix(scripting): a script's `Ready` runs once its whole scene and UI are there, also after a game switches scene
+- fix(editor): switching between scene tabs no longer shows or saves one scene as another
 
 ## 2026-12-28 01:51
 - fix(ui): game menus no longer flicker or miss button presses on a gamepad

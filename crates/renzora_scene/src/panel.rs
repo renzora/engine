@@ -44,45 +44,20 @@ pub(crate) fn open_scene(world: &mut World, path: &std::path::Path) {
         }
     }
 
-    // Otherwise: save the current tab's scene into its buffer, create a new
-    // tab for this scene, and load it from disk. We perform the work inline
-    // rather than firing a `TabSwitchRequest` because the target tab has no
-    // buffer yet — the standard switch handler would reset to an empty scene.
-    let old_tab_id = world
+    // Otherwise: keep the live scene for its own tab, create a new tab for
+    // this scene, and load it from disk. The work is done here rather than
+    // through a `TabSwitchRequest` so the tab and its scene arrive together.
+    //
+    // Kept under the live scene's tab, not the active one: with a material or
+    // script tab in front, the active tab is not the one the scene belongs to.
+    let live = world.get_resource::<crate::LiveSceneTab>().and_then(|l| l.0);
+    let active = world
         .get_resource::<renzora_shell_api::DocumentTabState>()
         .and_then(|ts| ts.active_tab_id());
-
-    if let Some(old_id) = old_tab_id {
-        let scene_ron = scene_io::serialize_scene_to_string(world)
-            .unwrap_or_else(|_| "(entities: {}, resources: {})".to_string());
-        let (focus, distance, yaw, pitch) =
-            if let Some(orbit) = world.get_resource::<OrbitCameraState>() {
-                (
-                    orbit.focus.to_array(),
-                    orbit.distance,
-                    orbit.yaw,
-                    orbit.pitch,
-                )
-            } else {
-                let def = OrbitCameraState::default();
-                (def.focus.to_array(), def.distance, def.yaw, def.pitch)
-            };
-        let snapshot = renzora_project_api::TabSceneSnapshot {
-            scene_ron,
-            camera_focus: focus,
-            camera_distance: distance,
-            camera_yaw: yaw,
-            camera_pitch: pitch,
-        };
-        if let Some(mut buffers) = world.get_resource_mut::<renzora_project_api::SceneTabBuffers>() {
-            buffers.buffers.insert(old_id, snapshot);
+    if let Some(old_id) = live.or(active) {
+        if crate::tab_kind(world, old_id) == Some(renzora_shell_api::DocTabKind::Scene) {
+            crate::save_live_scene(world, old_id);
         }
-        // Pin assets the leaving tab's entities reference before they
-        // despawn (see the `tab_asset_cache` module doc). Loaded world
-        // partition cells are written back first: their edits live only in
-        // the world.
-        crate::world_partition::before_scene_despawn(world);
-        crate::tab_asset_cache::pin_live_tab_handles(world, old_id);
     }
 
     let name = path
@@ -92,6 +67,8 @@ pub(crate) fn open_scene(world: &mut World, path: &std::path::Path) {
     if let Some(mut tabs) = world.get_resource_mut::<renzora_shell_api::DocumentTabState>() {
         let idx = tabs.add_tab(name, relative.clone());
         tabs.active_tab = idx;
+        let live = tabs.active_tab_id();
+        world.insert_resource(crate::LiveSceneTab(live));
     }
 
     crate::despawn_scene_entities(world);

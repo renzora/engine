@@ -279,16 +279,29 @@ fn save_live_scene(world: &mut World, save_id: u64) {
     tab_asset_cache::pin_live_tab_handles(world, save_id);
 }
 
+/// The scene tab whose entities are in the world right now. Not always the
+/// active tab: a material or script tab opens on top of the scene, which stays.
+///
+/// Everything that swaps the scene has to write it: a tab switch, opening a
+/// file in a new tab, opening a project. It used to be private to
+/// [`handle_tab_switch`], so a scene opened in a new tab left it naming the tab
+/// before. The next switch then either did nothing, showing one scene under
+/// another's tab, or kept this scene as the other tab's contents, and saving
+/// wrote it over the wrong file.
+#[derive(Resource, Default)]
+pub(crate) struct LiveSceneTab(pub(crate) Option<u64>);
+
 /// React to a document-tab switch. Only **scene** tabs own a 3D scene; asset
 /// tabs (material / particle / script / shader) edit assets *on top
 /// of* the current scene, so switching to one must NOT despawn the scene — that
 /// would empty the viewport/hierarchy and (in the bevy_ui shell) despawn the
 /// editor chrome, which the scene-clear query also catches. The live scene
-/// belongs to the most-recently-active scene tab, tracked in `live_scene`.
-fn handle_tab_switch(world: &mut World, mut live_scene: Local<Option<u64>>) {
+/// belongs to the most-recently-active scene tab, tracked in [`LiveSceneTab`].
+fn handle_tab_switch(world: &mut World) {
     let Some(request) = world.remove_resource::<TabSwitchRequest>() else {
         return;
     };
+    let mut live_scene = world.get_resource_or_init::<LiveSceneTab>().0;
 
     let old_id = request.old_tab_id;
     let new_id = request.new_tab_id;
@@ -297,20 +310,21 @@ fn handle_tab_switch(world: &mut World, mut live_scene: Local<Option<u64>>) {
     let new_is_scene = tab_kind(world, new_id) == Some(DocTabKind::Scene);
 
     if live_scene.is_none() && old_is_scene {
-        *live_scene = Some(old_id);
+        live_scene = Some(old_id);
     }
 
     // Switching to an asset tab — keep the current scene loaded; nothing to swap.
     if !new_is_scene {
         if old_is_scene {
-            *live_scene = Some(old_id);
+            live_scene = Some(old_id);
         }
+        world.insert_resource(LiveSceneTab(live_scene));
         return;
     }
 
     // Switching to a scene tab that's already live (e.g. coming back from a
     // material tab) — the scene was never despawned, so there's nothing to do.
-    if *live_scene == Some(new_id) {
+    if live_scene == Some(new_id) {
         remember_last_scene(world, new_id);
         return;
     }
@@ -390,7 +404,7 @@ fn handle_tab_switch(world: &mut World, mut live_scene: Local<Option<u64>>) {
         }
     }
 
-    *live_scene = Some(new_id);
+    world.insert_resource(LiveSceneTab(Some(new_id)));
     remember_last_scene(world, new_id);
 
     renzora_log_api::console_info(
@@ -1754,6 +1768,8 @@ fn load_scene_on_enter_loading(world: &mut World) {
                 .unwrap_or_else(|| tabs.add_tab(scene_name, Some(scene_path)));
             tabs.active_tab = active;
             tabs.touch_scene_mru(active);
+            let live = tabs.active_tab_id();
+            world.insert_resource(LiveSceneTab(live));
         }
     }
 
@@ -2696,6 +2712,7 @@ impl Plugin for ScenePlugin {
                 .add_systems(bevy::render::Render, count_pending_pipelines);
         }
         app.init_resource::<SceneTabBuffers>()
+            .init_resource::<LiveSceneTab>()
             .insert_resource(pending_pipelines)
             .init_resource::<renzora_diagnostics_api::load_timeline::LoadTimeline>()
             .init_resource::<renzora_diagnostics_api::load_timeline::AssetMemory>()
@@ -2875,5 +2892,79 @@ impl Plugin for ScenePlugin {
                 )
                     .run_if(in_state(SplashState::Editor)),
             );
+    }
+}
+
+#[cfg(test)]
+mod tab_tests {
+    use super::*;
+
+    /// A world showing one unsaved scene tab that holds an entity named `first`.
+    fn editor() -> World {
+        let mut world = World::new();
+        let registry = AppTypeRegistry::default();
+        registry.write().register::<Name>();
+        world.insert_resource(registry);
+        world.init_resource::<DocumentTabState>();
+        world.init_resource::<SceneTabBuffers>();
+        world.init_resource::<LiveSceneTab>();
+        world.spawn(Name::new("first"));
+        world
+    }
+
+    /// A scene file holding one entity, named `name`.
+    fn scene_file(name: &str) -> std::path::PathBuf {
+        let mut world = editor();
+        despawn_scene_entities(&mut world);
+        world.spawn(Name::new(name.to_string()));
+        let text = scene_io::serialize_scene_to_string(&mut world).unwrap();
+        let path = std::env::temp_dir().join(format!("renzora_tab_test_{}_{name}.bsn", std::process::id()));
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn names(world: &mut World) -> Vec<String> {
+        world.query::<&Name>().iter(world).map(|n| n.to_string()).collect()
+    }
+
+    fn switch_to(world: &mut World, index: usize) {
+        let (old_tab_id, new_tab_id) =
+            world.resource_mut::<DocumentTabState>().activate_tab(index).expect("a different tab");
+        world.insert_resource(TabSwitchRequest { old_tab_id, new_tab_id });
+        handle_tab_switch(world);
+    }
+
+    /// Opening files in new tabs and switching between them keeps each tab's
+    /// scene its own, also with a script tab in front when one is opened.
+    #[test]
+    fn every_tab_keeps_its_own_scene() {
+        let mut world = editor();
+        let (second, third) = (scene_file("second"), scene_file("third"));
+
+        panel::open_scene(&mut world, &second);
+        assert_eq!(names(&mut world), ["second"]);
+        // Back to the first tab, the switch that used to do nothing.
+        switch_to(&mut world, 0);
+        assert_eq!(names(&mut world), ["first"]);
+        switch_to(&mut world, 1);
+        assert_eq!(names(&mut world), ["second"]);
+
+        // Opened while a script tab is in front: `second` belongs to its own
+        // tab, not to the script's.
+        let script = world.resource_mut::<DocumentTabState>().add_tab_of_kind(
+            "player".into(),
+            Some("scripts/player.rs".into()),
+            DocTabKind::Script,
+        );
+        switch_to(&mut world, script);
+        assert_eq!(names(&mut world), ["second"]);
+        panel::open_scene(&mut world, &third);
+        assert_eq!(names(&mut world), ["third"]);
+
+        for (tab, name) in [(1, "second"), (0, "first"), (3, "third"), (1, "second")] {
+            switch_to(&mut world, tab);
+            assert_eq!(names(&mut world), [name]);
+        }
+        let _ = (std::fs::remove_file(second), std::fs::remove_file(third));
     }
 }
