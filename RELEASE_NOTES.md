@@ -21,6 +21,10 @@
 ## 2026-12-29 16:16
 - fix(clouds): clouds stay in place as the camera turns while DLSS renders below native resolution
 
+## 2026-12-28 14:50
+- fix(materials): node-graph materials keep their colour when Solari is switched on while they are on screen
+- feat(solari): procedural materials bounce and reflect their own colour, roughness and glow
+
 ## 2026-12-28 03:37
 - fix(scripting): a script's `Ready` runs once its whole scene and UI are there, also after a game switches scene
 - fix(editor): switching between scene tabs no longer shows or saves one scene as another

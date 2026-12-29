@@ -212,6 +212,28 @@ pub struct SurfaceGraphExt {
     /// `renzora_virtual_geometry` when deciding which meshes to convert; it
     /// changes nothing about ordinary pipelines, so it stays out of the key.
     pub virtual_geometry: bool,
+
+    /// Which of the base material's values are placeholders, because the graph
+    /// computes them in a way a `StandardMaterial` cannot hold
+    /// (`standard_build::computed_pins`). `surface_probe` measures those for
+    /// the ray tracer. Nothing is drawn from it, so it stays out of the key.
+    pub computed: ComputedPins,
+}
+
+/// Surface values a graph works out per pixel, so that its base
+/// `StandardMaterial` holds only a stand-in number for them.
+#[derive(Reflect, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ComputedPins {
+    pub base_color: bool,
+    pub roughness: bool,
+    pub metallic: bool,
+    pub emissive: bool,
+}
+
+impl ComputedPins {
+    pub fn any(self) -> bool {
+        self.base_color || self.roughness || self.metallic || self.emissive
+    }
 }
 
 /// Parameter buffer mirrored 1:1 in WGSL (see codegen for the matching
@@ -430,6 +452,7 @@ pub fn new_graph_material(fallback: &super::runtime::FallbackTexture) -> GraphMa
             shader_uuid: None,
             writes_gbuffer: false,
             virtual_geometry: false,
+            computed: ComputedPins::default(),
         },
     }
 }

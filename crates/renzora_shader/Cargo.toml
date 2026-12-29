@@ -21,6 +21,8 @@ renzora_material_api = { path = "../api/renzora_material_api" }
 # (`material/video_screen.rs`). The contract only; the decoder is renzora_video.
 renzora_video_api = { path = "../api/renzora_video_api" }
 renzora_shader_api = { path = "../api/renzora_shader_api" }
+# The render layer registry: `surface_probe` draws on a layer of its own.
+renzora_viewport_api = { path = "../api/renzora_viewport_api" }
 # `diagnostics` for the material perf tables, which live in the contract so the
 # debug panels reading them can be a native plugin. This crate populates them;
 # enabling the feature here is what keeps them out of a build that does not

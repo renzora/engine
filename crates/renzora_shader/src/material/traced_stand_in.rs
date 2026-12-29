@@ -6,7 +6,9 @@
 //! ([`TracedStandInsWanted`]), every mesh drawn with a [`GraphMaterial`] gets a
 //! [`TracedStandIn`] holding a copy of that material's base: the
 //! `StandardMaterial` approximation of the graph that the prepass and shadow
-//! passes already shade from (`standard_build::apply_base_approximation`).
+//! passes already shade from (`standard_build::apply_base_approximation`). What
+//! the graph computes in a way that base cannot hold is measured on the GPU and
+//! filled in here (`surface_probe`).
 //!
 //! One stand-in per graph material, shared by every mesh using it, and kept in
 //! step when the graph material changes (a recompile, a parameter edit, a
@@ -18,6 +20,7 @@ use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use renzora_render_api::{TracedStandIn, TracedStandInsWanted};
 
+use super::surface_probe::{run_surface_probes, SurfaceProbeCube, SurfaceProbes};
 use super::GraphMaterial;
 
 pub(crate) struct TracedStandInPlugin;
@@ -25,7 +28,8 @@ pub(crate) struct TracedStandInPlugin;
 impl Plugin for TracedStandInPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<StandIns>()
-            .add_systems(PostUpdate, sync_traced_stand_ins);
+            .init_resource::<SurfaceProbes>()
+            .add_systems(PostUpdate, (run_surface_probes, sync_traced_stand_ins).chain());
     }
 }
 
@@ -46,10 +50,11 @@ fn sync_traced_stand_ins(
     mut commands: Commands,
     wanted: Option<Res<TracedStandInsWanted>>,
     mut stand_ins: ResMut<StandIns>,
+    mut probes: ResMut<SurfaceProbes>,
     graph_materials: Res<Assets<GraphMaterial>>,
     mut standard_materials: ResMut<Assets<StandardMaterial>>,
     mut events: MessageReader<AssetEvent<GraphMaterial>>,
-    meshes: Query<(Entity, &MeshMaterial3d<GraphMaterial>, Option<&TracedStandIn>)>,
+    meshes: Query<(Entity, &MeshMaterial3d<GraphMaterial>, Option<&TracedStandIn>), Without<SurfaceProbeCube>>,
     tagged: Query<Entity, (With<GraphStandIn>, Without<MeshMaterial3d<GraphMaterial>>)>,
 ) {
     if wanted.is_none() {
@@ -67,21 +72,22 @@ fn sync_traced_stand_ins(
         return;
     }
 
+    let mut stale = probes.take_changed();
     for event in events.read() {
         match event {
-            AssetEvent::Modified { id } => {
-                if let (Some(stand_in), Some(graph)) =
-                    (stand_ins.0.get(id), graph_materials.get(*id))
-                {
-                    if let Some(mut standard) = standard_materials.get_mut(stand_in) {
-                        *standard = graph.base.clone();
-                    }
-                }
-            }
+            AssetEvent::Modified { id } => stale.push(*id),
             AssetEvent::Removed { id } => {
                 stand_ins.0.remove(id);
+                probes.forget(*id);
             }
             _ => {}
+        }
+    }
+    for id in stale {
+        if let (Some(stand_in), Some(graph)) = (stand_ins.0.get(&id), graph_materials.get(id)) {
+            if let Some(mut standard) = standard_materials.get_mut(stand_in) {
+                *standard = probes.stand_in(id, graph);
+            }
         }
     }
 
@@ -94,7 +100,7 @@ fn sync_traced_stand_ins(
                 let Some(graph) = graph_materials.get(id) else {
                     continue;
                 };
-                let handle = standard_materials.add(graph.base.clone());
+                let handle = standard_materials.add(probes.stand_in(id, graph));
                 stand_ins.0.insert(id, handle.clone());
                 handle
             }

@@ -82,6 +82,46 @@ pub fn supports_virtual_geometry(fragment_shader: &str) -> bool {
     fragment_shader.contains("resolve_vertex_output(frag_coord)")
 }
 
+/// Turn a generated Surface or Unlit shader into one that writes the values it
+/// computed instead of lighting them, for `surface_probe` to read back.
+///
+/// The three kinds of value alternate along the diagonals: base colour (with
+/// its alpha), roughness and metallic, emissive. One draw then measures all of
+/// them, and every kind samples the whole surface. The last two have alpha 1,
+/// which tells a drawn pixel from a cleared one.
+///
+/// The edit is to the last lines the builders emit, so the graph's own code
+/// runs untouched. Leaving the lighting out is also most of what makes the
+/// probe's pipeline quick to compile. `None` for a shader without those lines
+/// (a sprite, or a hand-written one), which is then not measured.
+pub fn probe_shader(fragment_shader: &str) -> Option<String> {
+    const LIT: &str = "out.color = pbr_functions::apply_pbr_lighting(pbr_input);";
+    const POST: &str = "out.color = pbr_functions::main_pass_post_lighting_processing(pbr_input, out.color);";
+    const MEASURE: &str = "out.color = renzora_probe(in.position.xy, pbr_input.material.base_color, \
+        pbr_input.material.perceptual_roughness, pbr_input.material.metallic, pbr_input.material.emissive.rgb);";
+    const HELPER: &str = "
+fn renzora_probe(at: vec2<f32>, base_color: vec4<f32>, roughness: f32, metallic: f32, emissive: vec3<f32>) -> vec4<f32> {
+    let kind = (u32(at.x) + u32(at.y)) % 3u;
+    if kind == 0u { return base_color; }
+    if kind == 1u { return vec4<f32>(roughness, metallic, 0.0, 1.0); }
+    return vec4<f32>(emissive, 1.0);
+}
+";
+    if !fragment_shader.contains(LIT) || !fragment_shader.contains(POST) {
+        return None;
+    }
+    // Without the alpha step a cut-out's transparent texels are not discarded,
+    // and an opaque material's alpha is not forced to 1. Both are wanted: the
+    // average is weighted by alpha.
+    let body = fragment_shader
+        .replace(shaders::ALPHA_DISCARD, "")
+        .replace(LIT, MEASURE)
+        // Not removed: the line may start with an `@if`, which would then
+        // apply to the `return` after it.
+        .replace(POST, "out.color = out.color;");
+    Some(body + HELPER)
+}
+
 /// Sanitize a function name into a WGSL-identifier-safe string.
 pub(crate) fn safe_fn_ident(name: &str) -> String {
     let mut out = String::with_capacity(name.len());

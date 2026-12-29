@@ -8460,6 +8460,7 @@ dependencies = [
  "renzora_shader_api",
  "renzora_test_harness",
  "renzora_video_api",
+ "renzora_viewport_api",
  "serde",
  "serde_json",
  "thiserror 2.0.18",

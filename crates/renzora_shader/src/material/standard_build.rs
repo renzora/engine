@@ -35,6 +35,7 @@ use bevy::prelude::*;
 use super::graph::{
     AlphaMode as GraphAlphaMode, MaterialDomain, MaterialGraph, MaterialNode, NodeId, PinValue,
 };
+use super::surface_ext::ComputedPins;
 
 /// The base's roughness when the graph computes it in a way a
 /// `StandardMaterial` cannot hold. See [`apply_base_approximation`].
@@ -449,6 +450,46 @@ fn param_default(graph: &MaterialGraph, output_id: NodeId, pin_name: &str) -> Op
         return None;
     }
     src.input_values.get("default").cloned()
+}
+
+/// The surface values [`apply_base_approximation`] can only leave a placeholder
+/// for: pins wired to something other than a parameter or a plain texture.
+///
+/// Must stay the mirror of that function. A pin it fills truthfully is not
+/// listed, so an imported texture keeps its detail in reflections instead of
+/// being flattened to its average.
+pub fn computed_pins(graph: &MaterialGraph) -> ComputedPins {
+    let Some(output) = graph.output_node() else {
+        return ComputedPins::default();
+    };
+    if graph.domain == MaterialDomain::Unlit {
+        // The approximation reads `base_color`, and an Unlit output's colour
+        // pin is called `color`, so its base is white however it was set.
+        let set = graph.connection_to(output.id, "color").is_some() || output.input_values.contains_key("color");
+        return ComputedPins { base_color: set, ..Default::default() };
+    }
+    let source = |pin: &str| {
+        let conn = graph.connection_to(output.id, pin)?;
+        Some((conn.from_pin.as_str(), graph.get_node(conn.from_node)?))
+    };
+    let colour = |pin: &str| {
+        source(pin).is_some_and(|(from, node)| !(is_texture_sample(node) && matches!(from, "color" | "rgb")))
+    };
+    let packed = matches!(
+        (
+            pin_texture_source(graph, output.id, "metallic", "b"),
+            pin_texture_source(graph, output.id, "roughness", "g"),
+        ),
+        (Some(PinSource::Texture(m)), Some(PinSource::Texture(r))) if m == r
+    );
+    ComputedPins {
+        base_color: colour("base_color") && !matches!(param_default(graph, output.id, "base_color"), Some(PinValue::Color(_))),
+        roughness: !packed
+            && source("roughness").is_some()
+            && !matches!(param_default(graph, output.id, "roughness"), Some(PinValue::Float(_))),
+        metallic: !packed && source("metallic").is_some(),
+        emissive: colour("emissive"),
+    }
 }
 
 /// The two settings a material has outside its graph, alpha mode and double
@@ -1128,6 +1169,36 @@ mod tests {
         let mut mat = StandardMaterial::default();
         apply_base_approximation(&mut mat, &graph, app.world().resource::<AssetServer>());
         assert_eq!(mat.perceptual_roughness, 0.0);
+    }
+
+    /// Only what the base cannot hold is measured: a procedural colour is, a
+    /// parameter or an imported texture beside it is not.
+    #[test]
+    fn computed_pins_are_the_ones_the_base_cannot_hold() {
+        let mut graph = MaterialGraph::new("Plaster", MaterialDomain::Surface);
+        let output_id = graph.output_node().unwrap().id;
+        assert_eq!(computed_pins(&graph), ComputedPins::default());
+
+        let noise = graph.add_node("procedural/noise_perlin", [-200.0, 0.0]);
+        graph.connect(noise, "value", output_id, "base_color");
+        let rough = graph.add_node("param/float", [-200.0, 100.0]);
+        if let Some(n) = graph.get_node_mut(rough) {
+            n.input_values.insert("default".into(), PinValue::Float(0.7));
+        }
+        graph.connect(rough, "value", output_id, "roughness");
+        let glow = graph.add_node("texture/sample", [-200.0, 200.0]);
+        graph.connect(glow, "rgb", output_id, "emissive");
+        assert_eq!(computed_pins(&graph), ComputedPins { base_color: true, ..Default::default() });
+    }
+
+    #[test]
+    fn a_packed_metallic_roughness_texture_is_not_computed() {
+        let mut graph = MaterialGraph::new("Imported", MaterialDomain::Surface);
+        let output_id = graph.output_node().unwrap().id;
+        let mr = graph.add_node("texture/sample", [-200.0, 0.0]);
+        graph.connect(mr, "b", output_id, "metallic");
+        graph.connect(mr, "g", output_id, "roughness");
+        assert!(!computed_pins(&graph).any());
     }
 
     /// The ray tracer shades a graph material from its base, so an authored

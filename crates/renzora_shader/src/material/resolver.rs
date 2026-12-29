@@ -1734,6 +1734,7 @@ fn assemble_graph_material(
     // shades from this.
     if let Some(graph) = graph {
         super::standard_build::apply_base_approximation(&mut mat.base, graph, asset_server);
+        mat.extension.computed = super::standard_build::computed_pins(graph);
     }
 
     match domain {

@@ -110,7 +110,9 @@ lit it stores the current `DefaultOpaqueRendererMethod`, sets deferred, gives
 every existing 3D camera the same prepass treatment, marks every
 `StandardMaterial` changed (Bevy caches the forward/deferred choice per prepared
 material and does not revisit it), and inserts `TracedStandInsWanted` and
-`TracedGeometryWanted`. When the last goes it restores the method, removes the
+`TracedGeometryWanted`. Material types it cannot see re-prepare themselves when
+the method changes: `follow_render_method` in `renzora_shader` for node graphs,
+and one of the same name in `renzora_terrain` for the terrain grid. When the last goes it restores the method, removes the
 prepass only from cameras it marked, restores `Msaa`, and removes both
 resources. While Solari is on, the whole editor renders deferred: that is how
 Bevy's Solari works, scoped here to "while active".
@@ -195,6 +197,27 @@ depending on it:
   `TracedGeometry(None)` (leave out) and fills in the full-detail mesh while
   `TracedGeometryWanted` exists; `retrace_changed_geometry` re-traces when it
   arrives or the `Mesh3d` changes.
+
+### Procedural materials
+
+A stand-in can copy a constant, a parameter or a plain texture out of a node
+graph. A value the graph computes (noise, maths, custom code) it cannot, so
+those are measured on the GPU (`renzora_shader`'s `surface_probe`):
+
+- `standard_build::computed_pins` lists which of base colour, roughness,
+  metallic and emissive a graph computes. Only those are replaced; the rest
+  keep their constant or texture.
+- `codegen::probe_shader` turns the graph's compiled shader into one that
+  writes those values instead of lighting them. Up to 32 materials at a time
+  are drawn with it, each on a 2 m cube seen corner-on (a floor and two walls),
+  by an offscreen camera on `SURFACE_PROBE_LAYER`.
+- The image is read back, averaged per material, and put on the stand-ins.
+  Until then a computed colour stands in as middle grey.
+
+A material is measured again when its shader, parameters or textures change, at
+most twice a second. Nothing is drawn while Solari is off. An average is enough
+for bounced light, but a sharp reflection of a procedural surface shows its mean
+colour, not its pattern, and an animated graph is measured at one moment.
 
 ### No BLAS while idle
 
@@ -472,7 +495,8 @@ Smaller behavioural fixes:
 
 - Needs a ray-tracing GPU on Vulkan, DX12 or Metal; never GL, wasm or Android.
 - Ray hits are shaded from `StandardMaterial` data only. Node-graph materials
-  are traced through their stand-in; a custom material with no
+  are traced through their stand-in, so a procedural pattern reflects as its
+  average (see [Procedural materials](#procedural-materials)); a custom material with no
   `StandardMaterial` behind it is not traced.
 - While Solari is on, every 3D camera renders deferred and no camera renders
   suppressed shadow maps.

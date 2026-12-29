@@ -54,7 +54,7 @@ fn supports_virtual_geometry_graph(ctx: &Ctx) -> bool {
 /// Bevy's own alpha step before lighting, called the way `bevy_pbr`'s
 /// `pbr.wesl` calls it. Bevy 0.20 takes the material's flags and cutoff
 /// rather than the whole material.
-const ALPHA_DISCARD: &str = "    pbr_input.material.base_color = pbr_functions::alpha_discard(pbr_input.material.flags, pbr_input.material.alpha_cutoff, pbr_input.material.base_color);\n";
+pub(super) const ALPHA_DISCARD: &str ="    pbr_input.material.base_color = pbr_functions::alpha_discard(pbr_input.material.flags, pbr_input.material.alpha_cutoff, pbr_input.material.base_color);\n";
 
 /// [`AlphaMode::Dithered`]'s step, run just before [`ALPHA_DISCARD`]: sharpen
 /// alpha over `low..high`, then set it to exactly 0 or 1 against per-pixel

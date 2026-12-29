@@ -129,8 +129,9 @@ leaf.
 While a ray tracer asks for stand-ins (`TracedStandInsWanted`), every mesh
 drawn with a `GraphMaterial` carries a `TracedStandIn` holding a copy of its
 base, one per graph material, kept in step when the material recompiles or a
-parameter changes. Solari traces the mesh with that. See
-[Solari](/docs/r1-alpha9/rendering/solari).
+parameter changes. Values the base cannot hold are measured on the GPU and
+filled in. Solari traces the mesh with that. See
+[Solari](/docs/r1-alpha9/rendering/solari#procedural-materials).
 
 ### Vertex colours
 

@@ -20,6 +20,7 @@ pub mod runtime;
 pub mod standard_build;
 pub mod sprite_material;
 pub mod surface_ext;
+mod surface_probe;
 pub mod texture_slots;
 pub mod traced_stand_in;
 // Problems-panel validation: a naga_oil composer over all of bevy_pbr's

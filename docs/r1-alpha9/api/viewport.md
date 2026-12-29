@@ -181,6 +181,7 @@ All are `usize` constants under `renzora::viewport_types::`.
 | `VFX_PREVIEW_LAYER` | constant | 19: the `.vfx` effect editor preview |
 | `VIEWPORT_2D_GRID_LAYER_BASE` | constant | 20: each slot's 2D grid is on `20 + slot` |
 | `VIEWPORT_3D_GIZMO_LAYER_BASE` | constant | 24: each slot's 3D gizmos are on `24 + slot` |
+| `SURFACE_PROBE_LAYER` | constant | 28: the swatches procedural materials are measured on for ray tracing |
 | `RENDER_SCALE_BLIT_LAYER` | constant | 30: the runtime's render-scale upscale |
 | `VIEWPORT_STRETCH_BLIT_LAYER` | constant | 31: the runtime's viewport stretch |
 

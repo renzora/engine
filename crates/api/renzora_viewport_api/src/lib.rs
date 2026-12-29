@@ -372,6 +372,10 @@ pub const SHAPE_THUMBNAIL_LAYER: usize = 15;
 /// The `.vfx` effect editor's live preview (its own 3D and 2D cameras, a
 /// ground, and the effect).
 pub const VFX_PREVIEW_LAYER: usize = 19;
+/// The swatches node-graph materials are measured on for the ray tracer
+/// (`renzora_shader`'s `surface_probe`). 28 because 20 to 27 are the viewport
+/// slots' 2D grids and 3D gizmos.
+pub const SURFACE_PROBE_LAYER: usize = 28;
 /// The runtime's render-scale upscale blit (sprite + present camera).
 pub const RENDER_SCALE_BLIT_LAYER: usize = 30;
 /// The runtime's viewport-stretch blit (sprite + present camera). Distinct from

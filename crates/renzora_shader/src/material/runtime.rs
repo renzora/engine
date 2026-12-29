@@ -5,7 +5,7 @@
 //! This module only owns the plugin that registers it and the fallback-texture
 //! resource used for unused texture slots.
 
-use bevy::pbr::MaterialPlugin as BevyMaterialPlugin;
+use bevy::pbr::{DefaultOpaqueRendererMethod, MaterialPlugin as BevyMaterialPlugin};
 use bevy::prelude::*;
 use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
 
@@ -61,7 +61,30 @@ impl Plugin for GraphMaterialPlugin {
 
         app.add_plugins(BevyMaterialPlugin::<GraphMaterial>::default())
             .init_resource::<GraphMaterialShaderState>()
-            .add_systems(PostStartup, setup_default_shader);
+            .add_systems(PostStartup, setup_default_shader)
+            // Acts only on a change to the default render method.
+            .add_systems(
+                PostUpdate,
+                follow_render_method.run_if(resource_exists_and_changed::<DefaultOpaqueRendererMethod>),
+            );
+    }
+}
+
+/// Re-prepare every node-graph material when the default render method
+/// changes.
+///
+/// Bevy settles a material's forward or deferred choice once, when it is first
+/// prepared, and never looks at the default again. Turning Solari on flips the
+/// default to deferred, but every graph material already on screen stayed
+/// forward: out of the G-buffer Solari lights from, so it lost its colour and
+/// all its bounced light until the scene was loaded again. Solari refreshes
+/// `StandardMaterial`s itself; it cannot see this type.
+fn follow_render_method(
+    method: Res<DefaultOpaqueRendererMethod>,
+    mut materials: ResMut<Assets<GraphMaterial>>,
+) {
+    if !method.is_added() {
+        for _ in materials.iter_mut() {}
     }
 }
 
