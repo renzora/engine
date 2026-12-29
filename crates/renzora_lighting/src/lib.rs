@@ -9,6 +9,8 @@ use bevy::prelude::*;
 // Also under `test`, so its tests run without naming the feature: the
 // workspace's own Bevy always has bevy_pbr.
 #[cfg(any(test, feature = "render_3d"))]
+mod baked;
+#[cfg(any(test, feature = "render_3d"))]
 mod shadows;
 
 // ============================================================================
@@ -246,9 +248,17 @@ impl Plugin for LightingPlugin {
         app.add_systems(Startup, size_light_clusters);
         app.add_systems(Update, sync_sun.run_if(any_with_component::<Sun>));
         #[cfg(any(test, feature = "render_3d"))]
-        shadows::register(app);
+        {
+            shadows::register(app);
+            baked::register(app);
+        }
         app.add_observer(handle_sun_script_actions);
         app.add_observer(handle_light_script_actions);
+    }
+
+    #[cfg(any(test, feature = "render_3d"))]
+    fn finish(&self, app: &mut App) {
+        baked::finish(app);
     }
 }
 

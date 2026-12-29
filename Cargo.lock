@@ -7640,6 +7640,7 @@ name = "renzora_lighting"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "renzora_scene_api",
  "renzora_scripting_api",
  "renzora_world_api",
  "serde",

@@ -9,7 +9,8 @@ edition = "2021"
 [features]
 # The camera-side shadow systems (`src/shadows.rs`): bevy_pbr's
 # `ContactShadows` and the soft-shadow fields Bevy's PCSS feature adds to
-# lights. Not default, because the editor crates depend on this one with
+# lights. And baked sun shadows (`src/baked/`), which hang off bevy_pbr's
+# shadow pass. Not default, because the editor crates depend on this one with
 # default features and would switch it back on in a lean export with no 3D:
 # `renzora_engine/render_3d` forwards it instead.
 render_3d = []
@@ -17,6 +18,7 @@ render_3d = []
 [dependencies]
 bevy = { workspace = true }
 serde = { version = "1", features = ["derive"] }
+renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_scripting_api = { path = "../api/renzora_scripting_api" }
 renzora_world_api = { path = "../api/renzora_world_api" }
 

@@ -60,6 +60,7 @@ and nothing new is saved into it.
 | `color` | (1.0, 0.95, 0.88) | Linear RGB |
 | `illuminance` | 120,000 | Lux |
 | `shadows_enabled` | true | Cleared on the light while nothing is lit |
+| `baked_shadows` | false | See [Shadows](/docs/r1-alpha9/rendering/shadows) |
 | `contact_shadows` | true | See [Shadows](/docs/r1-alpha9/rendering/shadows) |
 | `contact_shadow_length` | 0.8 | Metres |
 | `contact_shadow_thickness` | 0.1 | Metres |

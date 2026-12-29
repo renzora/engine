@@ -6,11 +6,17 @@
 ## 2026-12-29 20:41
 - fix(clouds): a higher Raymarch Steps steadies cloud edges that jumped from frame to frame
 
+## 2026-12-29 19:47
+- fix(lighting): turning Baked Shadows off no longer stops shadows updating
+
 ## 2026-12-29 19:14
 - feat(clouds): Cloud Type sets how tall clouds build, from low flat sheets to the full depth of the deck
 - feat(clouds): a layer of thin high cloud above the deck, as streaks, veils or small round cells
 - feat(clouds): clouds stay in the sky at night lit by the moon
 - feat(clouds): Wind Shear leans tall clouds downwind
+
+## 2026-12-29 19:05
+- feat(lighting): Baked Shadows on the Sun keeps the shadows of still objects instead of drawing them every frame
 
 ## 2026-12-29 16:16
 - fix(clouds): clouds stay in place as the camera turns while DLSS renders below native resolution

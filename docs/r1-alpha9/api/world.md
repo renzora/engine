@@ -91,6 +91,7 @@ fn drift(ctx: &mut ScriptCtx) {
 | `azimuth`, `elevation` | Compass direction (0 to 360) and height above the horizon (-90 to 90), in degrees |
 | `color`, `illuminance` | Light colour (RGB 0 to 1) and brightness in lux (default 120,000) |
 | `shadows_enabled` | Shadow maps |
+| `baked_shadows` | Keep the shadows of still objects instead of drawing them every frame (off by default) |
 | `contact_shadows`, `contact_shadow_length`, `contact_shadow_thickness`, `contact_shadow_steps` | Small screen-space shadows where objects meet surfaces |
 | `angular_diameter`, `sun_disk_intensity` | The sun disc's size in degrees and brightness (0 hides it) |
 | `glare_intensity`, `glare_size` | The haze around the sun when it is in view (0 turns it off) and its spread in degrees |

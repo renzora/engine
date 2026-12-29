@@ -10,6 +10,7 @@ Shadows are Bevy's: shadow maps on directional, point and spot lights, cascades 
 | Cascade layout | `CascadeShadowConfig` on the directional light | Inspector |
 | Shadow map resolution | `DirectionalLightShadowMap` (one global resource) | The graphics quality tier |
 | Filtering method | `ShadowFilteringMethod` on each 3D camera | `renzora_lighting`, automatically |
+| Baked shadows on/off | The Sun (`baked_shadows`) | Inspector |
 | Contact shadow switch | The light (`contact_shadows_enabled`) | Inspector, or the Sun |
 | Contact shadow reach, thickness, steps | `ContactShadows` on each camera | Copied from the Sun by `renzora_lighting` |
 
@@ -56,6 +57,32 @@ Bevy stores only the result of `CascadeShadowConfigBuilder` (each cascade's far 
 ## Resolution: the quality tier
 
 `DirectionalLightShadowMap` is a single resource shared by every cascade of every directional light. `renzora_engine::graphics_quality` sets it from the tier: 2048 on High, 1024 on Medium, 512 on Low. Every cascade allocates and clears a target that size every frame regardless of what is in it, which is pure bandwidth, so halving the size quarters the per-cascade cost. See [Render Pipeline](/docs/r1-alpha9/rendering/pipeline).
+
+## Baked shadows
+
+By default every cascade is drawn from nothing every frame, still objects included. Turn on **Baked Shadows** on the Sun and the shadows of things that stand still are drawn once and kept; each frame then draws only what moves on top of them. It helps most in a scene with many still objects, and does nothing while ray-traced lighting (Solari) replaces shadow maps.
+
+There is no bake button, no UV unwrapping and no file: it happens while the game or the viewport runs (`renzora_lighting::baked`). It works with every material, with virtual geometry, and with forward and deferred cameras.
+
+How each part of the sun's shadow is drawn:
+
+| Part | Drawn |
+|---|---|
+| First cascade | Live every frame, with only the casters near it |
+| Later cascades, still casters | Once, into a box around the camera; again when the camera nears its edge |
+| Later cascades, moving casters | Live every frame, over the bake |
+
+A caster is baked after holding still for 3 seconds. One that moves, changes shape (cloth), is hidden or is removed goes back to being drawn live at once, and its old shadow is cleared within about half a second. Skinned and morphed meshes are always live.
+
+What to know when using it:
+
+- **Shadows past the first cascade are a little softer**, because a box that has to serve every direction the camera could turn is wider than one fitted to the current view. Raise **First Cascade Distance** to keep more of the scene sharp.
+- **A mesh that only its shader moves keeps a still shadow** past the first cascade. `WindSway` foliage is the usual case.
+- **A sun that keeps moving is never baked.** Its shadows are drawn live, so a day and night cycle looks right but gains only the cheaper first cascade. Baking starts half a second after the sun stops.
+- **Memory:** one extra shadow map per baked cascade, plus one spare: about 64 MB on High, 16 MB on Medium.
+- It is not used on the web, or for cameras marked `IsolatedCamera`.
+
+The profiler lists the cost of putting the bakes in place as `baked_shadows`; what is still drawn live stays under `per_view_shadow_pass`.
 
 ## Soft shadows need temporal filtering
 

@@ -29,6 +29,13 @@ pub struct Sun {
     pub illuminance: f32,
     /// Whether this light casts shadows.
     pub shadows_enabled: bool,
+    /// Draw the shadows of things that stand still once and keep them, so each
+    /// frame draws only what moves. Much cheaper in a scene with many still
+    /// objects, and a little softer beyond the first cascade. See
+    /// `renzora_lighting::baked`.
+    #[serde(default)]
+    #[reflect(default)]
+    pub baked_shadows: bool,
     /// Whether this light casts screen-space **contact shadows** — small-scale
     /// shadows where objects meet surfaces, filling in detail shadow maps miss.
     /// Needs the camera's depth prepass + a `ContactShadows` component (the
@@ -221,6 +228,8 @@ impl Default for Sun {
             // street read flat and grey, with weak shadows.
             illuminance: 120_000.0,
             shadows_enabled: true,
+            // Off: a scene has to have enough standing still to gain by it.
+            baked_shadows: false,
             // On: it is what seats small things on the ground (a bollard, a
             // chair leg) where the shadow map is too coarse to reach.
             contact_shadows: true,

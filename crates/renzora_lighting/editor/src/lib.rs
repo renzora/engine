@@ -35,6 +35,7 @@ fn inspector_entry() -> InspectorEntry {
             renzora_editor_api::float_field!("Glare", Sun, glare_intensity, 0.01, 0.0, 10.0),
             renzora_editor_api::float_field!("Glare Size", Sun, glare_size, 0.1, 0.1, 45.0),
             renzora_editor_api::bool_field!("Shadows", Sun, shadows_enabled),
+            renzora_editor_api::bool_field!("Baked Shadows", Sun, baked_shadows),
             // The switch is the group's header; its settings fold under it.
             renzora_editor_api::FieldDef::toggle_group(
                 renzora_editor_api::bool_field!("Contact Shadows", Sun, contact_shadows),
