@@ -15,7 +15,9 @@ use renzora::{
 
 // Prefabs, scene instances and streaming.
 use renzora::prefab::{prefab_bundle, spawn_prefab};
-use renzora::{PartitionCell, PartitionCellPinned, SceneInstance, StreamedContent, WorldPartition};
+use renzora::{
+    PartitionCell, PartitionCellPinned, SceneArrivalSet, SceneArriving, SceneInstance, StreamedContent, WorldPartition,
+};
 
 // Cameras.
 use renzora::{

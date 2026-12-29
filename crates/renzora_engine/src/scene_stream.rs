@@ -27,6 +27,8 @@ use bevy::tasks::{block_on, poll_once, AsyncComputeTaskPool, Task};
 use renzora_log_api::*;
 use renzora_bsn::bsn::{BsnSerializer, SceneSerializer};
 use renzora_bsn::DynamicScene;
+use renzora_scene_api::SceneArriving;
+use renzora_scripting_api::component::ScriptComponent;
 use std::path::Path;
 
 use crate::scene_io::{
@@ -396,6 +398,10 @@ fn spawn_within_budget(
             world.entity_mut(target).remove::<ChildOf>();
             world.entity_mut(target).insert(ChildOf(parent));
         }
+        // Held until `finish_stream`: the rest of its scene may be frames away.
+        if world.get::<ScriptComponent>(target).is_some() {
+            world.entity_mut(target).insert(SceneArriving);
+        }
         *cursor += 1;
     }
 
@@ -514,6 +520,15 @@ fn finish_stream(world: &mut World, stream: SceneStream) {
     // (Streamed nested instances stay collapsed — the distance driver owns
     // them; `expand_scene_instances` skips them while streaming is active.)
     scene_io::expand_scene_instances(world);
+
+    // Everything is here, so its scripts may start.
+    if let StreamStage::Spawning { ref entity_map, .. } = stream.stage {
+        for &entity in entity_map.values() {
+            if world.get::<SceneArriving>(entity).is_some() {
+                world.entity_mut(entity).remove::<SceneArriving>();
+            }
+        }
+    }
 
     if stream.is_main {
         if let Some(mut state) = world.get_resource_mut::<SceneLoadState>() {
@@ -695,6 +710,43 @@ fn fail_stream(world: &mut World, stream: &SceneStream, error: String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A scripted entity is held from the moment it is written until its whole
+    /// scene is, and everything else is left alone.
+    #[test]
+    fn scripts_are_held_until_their_scene_is_whole() {
+        let mut world = World::new();
+        let registry = AppTypeRegistry::default();
+        {
+            let mut r = registry.write();
+            r.register::<Name>();
+            r.register::<ScriptComponent>();
+        }
+        world.insert_resource(registry);
+        world.init_resource::<SceneStreams>();
+        let menu = world.spawn((Name::new("menu"), ScriptComponent::default())).id();
+        let crate_box = world.spawn(Name::new("crate")).id();
+        let scene = renzora_bsn::DynamicSceneBuilder::from_world(&world)
+            .extract_entity(menu)
+            .extract_entity(crate_box)
+            .build();
+        let mut entity_map = EntityHashMap::default();
+        scene.allocate_entities(&mut world, &mut entity_map);
+        let (menu, crate_box) = (entity_map[&menu], entity_map[&crate_box]);
+        let mut stream = SceneStream {
+            path_str: "scenes/level.bsn".into(),
+            stage: StreamStage::Spawning { scene, entity_map, cursor: 0 },
+            spawn_parent: None,
+            is_main: true,
+        };
+
+        spawn_within_budget(&mut world, &mut stream, bevy::platform::time::Instant::now());
+        assert!(world.get::<SceneArriving>(menu).is_some());
+        assert!(world.get::<SceneArriving>(crate_box).is_none());
+
+        finish_stream(&mut world, stream);
+        assert!(world.get::<SceneArriving>(menu).is_none());
+    }
 
     /// A child listed before its parent is moved after it.
     #[test]

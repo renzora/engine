@@ -878,6 +878,22 @@ pub struct PartitionCellPinned;
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct StreamedContent;
 
+/// On a scripted entity whose scene is still arriving. Its scripts wait until
+/// this is gone. Not reflected, so it is never saved.
+///
+/// A stream writes a scene over several frames, parents first, so a script
+/// could otherwise start before the children it looks for exist: a menu that
+/// hid its panel in `Ready` found nothing to hide, and the panel stayed open.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct SceneArriving;
+
+/// The systems in `Update` that bring a requested or streamed scene into the
+/// world. What a scene's own data is built into, such as its UI, is built after
+/// this and before scripts run, so a script finds its scene whole on its first
+/// frame.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct SceneArrivalSet;
+
 /// A 3D Gaussian-splat cloud instance (`.ply` / `.gcloud`).
 ///
 /// Stores the project-relative *path* to the cloud file rather than an asset

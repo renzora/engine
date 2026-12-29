@@ -21,6 +21,9 @@
 ## 2026-12-29 16:16
 - fix(clouds): clouds stay in place as the camera turns while DLSS renders below native resolution
 
+## 2026-12-28 03:37
+- fix(scripting): a script's `Ready` runs once its whole scene and UI are there, also after a game switches scene
+
 ## 2026-12-28 01:51
 - fix(ui): game menus no longer flicker or miss button presses on a gamepad
 - fix(ui): a gamepad no longer lands on buttons in a menu that has been closed

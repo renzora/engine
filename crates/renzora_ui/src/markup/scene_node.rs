@@ -576,7 +576,17 @@ pub fn replace_markup(world: &mut World, parent: Entity, html: &str) -> Result<V
 }
 
 pub(crate) fn plugin(app: &mut App) {
-    app.add_systems(Update, (rebuild_scene_nodes, hide_generated_children).chain());
+    // After a scene arrives and before scripts run. A scene stores its UI as
+    // markup alone, so until this has built it there is no `Node` to hide and
+    // no `Text` to write, and whatever a script did in `Ready` was lost: a
+    // dialogue box came up open whenever a game switched scene.
+    app.add_systems(
+        Update,
+        (rebuild_scene_nodes, hide_generated_children)
+            .chain()
+            .after(renzora_scene_api::SceneArrivalSet)
+            .before(renzora_scripting::ScriptingSet::PreScript),
+    );
 }
 
 #[cfg(test)]
@@ -592,6 +602,34 @@ mod tests {
             .init_resource::<TemplateHandles>()
             .add_plugins(plugin);
         app
+    }
+
+    /// UI that arrives with a scene is built by the time scripts run in that
+    /// same frame, so a script that hides its panel in `Ready` finds the panel.
+    #[test]
+    fn a_scenes_ui_is_built_before_its_scripts_run() {
+        #[derive(Resource, Default)]
+        struct Seen(Option<bool>);
+
+        let mut app = app();
+        app.init_resource::<Seen>()
+            .add_systems(
+                Update,
+                (|mut commands: Commands| {
+                    commands.spawn(UiMarkup { tag: "node".into(), attrs: Vec::new(), text: String::new() });
+                })
+                .in_set(renzora_scene_api::SceneArrivalSet)
+                .run_if(run_once),
+            )
+            .add_systems(
+                Update,
+                (|parts: Query<Has<Node>, With<UiMarkup>>, mut seen: ResMut<Seen>| {
+                    seen.0 = parts.iter().next();
+                })
+                .in_set(renzora_scripting::ScriptingSet::PreScript),
+            );
+        app.update();
+        assert_eq!(app.world().resource::<Seen>().0, Some(true));
     }
 
     #[test]

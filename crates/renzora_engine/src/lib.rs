@@ -1014,7 +1014,8 @@ impl Plugin for RuntimePlugin {
                 scene_stream::drive_scene_streams
                     .run_if(scene_stream::scene_streams_pending),
             )
-                .chain(),
+                .chain()
+                .in_set(renzora_scene_api::SceneArrivalSet),
         );
         // A world partition's cells carry their own copy of its radii (a game
         // streams them as plain instances); keep it in step when it is edited.

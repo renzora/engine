@@ -34,6 +34,8 @@ A scene load requested by a game (a script, a load group, `PendingSceneLoad`) de
 
 Only one main stream exists; starting another cancels it. Instance streams run alongside. Entities that arrive by streaming carry `StreamedContent` (not saved) before any of their components do.
 
+Scripts in a streaming scene do not start one by one as their entities land. Each scripted entity carries `SceneArriving` until the whole scene is in the world, and no script runs on it until then. A scene's UI is built between the scene arriving (`SceneArrivalSet`) and scripts running in the same frame, so a script's `Ready` finds every entity and every UI part of its scene.
+
 The editor and the boot load use the synchronous `scene_io::load_scene` instead, so they jump from 0 to 1.
 
 ## Streamed scene instances

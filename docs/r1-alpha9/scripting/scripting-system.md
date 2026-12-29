@@ -66,7 +66,7 @@ In `FixedUpdate`, `ScriptExecution` (running `run_fixed_scripts`) and `CommandPr
 
 `run_scripts` and `run_fixed_scripts` are one exclusive pass (`run_pass`) with a frame and a fixed mode, so the context a fixed hook sees cannot drift from the one `on_update` sees.
 
-For each entity with something to run, the pass:
+For each entity with something to run, except one whose scene is still streaming in (`SceneArriving`), the pass:
 
 1. Snapshots the frame's shared state once: `Time`, `ScriptInput`, finished timers, the input action map (`ActionState`), the parent and children transforms, and (frame pass only) the event inboxes.
 2. **Takes** the `ScriptComponent` off the entity for the duration of the run and reinserts it afterwards, so scripts can be given world access without aliasing it.

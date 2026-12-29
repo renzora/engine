@@ -46,7 +46,7 @@ pub struct ReadiedScripts(HashSet<(Entity, String)>);
 /// `GameEventQueue` is filled by the very scripts this module calls: a Rust
 /// script that emits from inside a hook pushes onto it during
 /// [`dispatch_hooks`], and one that emits from `update` pushes during
-/// [`crate::dispatch`], which is not ordered against this at all. Either way the
+/// [`crate::dispatch`], which runs after this. Either way the
 /// executor's drain in `ScriptExecution` took the event before any Rust hook had
 /// read it, so an event sent from one Rust script to another never arrived
 /// (a coin's `coin` never reached the script keeping score).
@@ -72,9 +72,10 @@ pub fn collect_game_event(ev: On<renzora_scripting_api::GameEvent>, mut inbox: R
 }
 
 /// Every Rust script attached to a live entity this frame, as
-/// `(entity, file name)`.
+/// `(entity, file name)`. One whose scene is still arriving waits; see
+/// [`SceneArriving`](renzora_scene_api::SceneArriving).
 fn attached(world: &mut World) -> Vec<(Entity, String)> {
-    let mut q = world.query::<(Entity, &ScriptComponent)>();
+    let mut q = world.query_filtered::<(Entity, &ScriptComponent), Without<renzora_scene_api::SceneArriving>>();
     q.iter(world)
         .flat_map(|(entity, sc)| {
             sc.scripts

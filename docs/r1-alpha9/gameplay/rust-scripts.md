@@ -364,7 +364,7 @@ Always keep the `_ => {}` line at the end: new hooks may be added later, and it 
 
 | Hook | When it fires |
 |---|---|
-| `Ready` | Once, on the first frame the script runs on this entity, before its first `update` |
+| `Ready` | Once, on the first frame the script runs on this entity, before its first `update`. The rest of its scene is there by then, UI included, so this is the place to hide a panel or fill in a label |
 | `FixedUpdate { delta }` | On the fixed physics clock. The place for forces and velocities, so they do not depend on frame rate |
 | `SceneLoaded { path, error }` | A scene finished loading, or failed to. Only scripts that survive the load hear it, such as those in a global scene, which is how a loading screen works |
 | `Ui { name, .. }` | A button or other control in your game UI fired a callback. See [Game UI](/docs/r1-alpha9/gameplay/game-ui) |

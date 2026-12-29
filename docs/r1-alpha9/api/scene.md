@@ -72,6 +72,8 @@ A prefab instance is an entity with a `SceneInstance`; the engine fills in its c
 | `renzora::PartitionCell` | component | Marks a streamed `SceneInstance` as cell `x`, `z` of the partition. `has_hlod` says a distant stand-in exists. `PartitionCell::new(x, z)`, `coord()`, and `PartitionCell::hlod_path(cell_source)` |
 | `renzora::PartitionCellPinned` | component | Keeps a cell loaded in the editor however far the camera is. Editor state, not saved |
 | `renzora::StreamedContent` | component | On every entity a stream spawned. Not saved. Caches use it to let streamed content release its assets |
+| `renzora::SceneArriving` | component | On a scripted entity whose scene is still streaming in. Its scripts, in any language, wait until it is gone. Not saved |
+| `renzora::SceneArrivalSet` | system set | The systems in `Update` that bring a requested or streamed scene into the world. Order after it, and before scripts, what builds something out of a scene's data |
 
 ```rust
 use renzora::bevy::prelude::*;

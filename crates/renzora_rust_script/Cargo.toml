@@ -51,6 +51,8 @@ renzora_net_api = { path = "../api/renzora_net_api" }
 renzora_diagnostics_api = { path = "../api/renzora_diagnostics_api" }
 renzora_platform_api = { path = "../api/renzora_platform_api" }
 renzora_scripting_api = { path = "../api/renzora_scripting_api" }
+# `SceneArriving`: a script waits until its whole scene is here.
+renzora_scene_api = { path = "../api/renzora_scene_api" }
 renzora_physics_api = { path = "../api/renzora_physics_api" }
 # The same compiler driver the native-plugin loader uses. A script and a plugin
 # are built identically — the difference is only what the engine does with the

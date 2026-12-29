@@ -204,6 +204,8 @@ impl Plugin for RustScriptPlugin {
                     Update,
                     dispatch
                         .run_if(scripts_should_run)
+                        // `Ready` comes before a script's first `update`.
+                        .after(hooks::dispatch_hooks)
                         .after(renzora_scripting::ScriptingSet::PreScript),
                 )
                 .add_systems(
@@ -313,6 +315,8 @@ impl Plugin for RustScriptPlugin {
             .add_systems(
                 Update,
                 dispatch
+                    // `Ready` comes before a script's first `update`.
+                    .after(hooks::dispatch_hooks)
                     .after(renzora_scripting::ScriptingSet::PreScript)
                     .run_if(scripts_should_run),
             )
@@ -767,7 +771,11 @@ pub fn dispatch(
     // runs each frame of play mode in a scene with thousands of them — paid to
     // rediscover an answer that changes only when an archetype is created.
     // `Local` keeps one across frames and `iter` updates it incrementally.
-    mut q: Local<bevy::ecs::query::QueryState<(Entity, &'static ScriptComponent)>>,
+    //
+    // One whose scene is still arriving waits, as it does for its hooks.
+    mut q: Local<
+        bevy::ecs::query::QueryState<(Entity, &'static ScriptComponent), Without<renzora_scene_api::SceneArriving>>,
+    >,
 ) {
     // Edit-mode preview: the run condition let us through because at least one
     // script has its inspector play button on, not because play mode started. Run
@@ -866,6 +874,42 @@ mod tests {
 
     fn update(_: &mut World, _: Entity) {}
     fn hook(_: &mut World, _: Entity, _: &renzora_scripting_api::ScriptHook<'_>) {}
+
+    /// What the script under test was called with, in order.
+    #[derive(Resource, Default)]
+    struct Calls(Vec<&'static str>);
+
+    fn noted_update(world: &mut World, _: Entity) {
+        world.resource_mut::<Calls>().0.push("update");
+    }
+    fn noted_hook(world: &mut World, _: Entity, hook: &renzora_scripting_api::ScriptHook<'_>) {
+        world.resource_mut::<Calls>().0.push(hook.name());
+    }
+
+    /// A scene that streams in over several frames starts no script until the
+    /// whole of it is here, and then `Ready` comes before `update`.
+    #[test]
+    fn a_script_waits_for_the_rest_of_its_scene() {
+        let mut app = App::new();
+        app.init_resource::<Calls>()
+            .init_resource::<hooks::ReadiedScripts>()
+            .init_resource::<LoadedScripts>()
+            .add_systems(Update, (hooks::dispatch_hooks, dispatch).chain());
+        app.world_mut()
+            .resource_mut::<LoadedScripts>()
+            .alias("menu.rs".into(), noted_update, Some(noted_hook));
+        let menu = app
+            .world_mut()
+            .spawn((ScriptComponent::from_file("menu.rs".into()), renzora_scene_api::SceneArriving))
+            .id();
+        app.update();
+        assert!(app.world().resource::<Calls>().0.is_empty());
+
+        app.world_mut().entity_mut(menu).remove::<renzora_scene_api::SceneArriving>();
+        app.update();
+        let ready = renzora_scripting_api::ScriptHook::Ready.name();
+        assert_eq!(app.world().resource::<Calls>().0, [ready, "update"]);
+    }
 
     /// A shipped script is indexed by path and by file name, and looked up by
     /// file name. Both names must reach its hooks, or it never hears `Ready`.

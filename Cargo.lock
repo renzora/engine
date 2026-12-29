@@ -8281,6 +8281,7 @@ dependencies = [
  "renzora_platform_api",
  "renzora_plugin_build",
  "renzora_project_api",
+ "renzora_scene_api",
  "renzora_scripting",
  "renzora_scripting_api",
  "renzora_static_scripts",

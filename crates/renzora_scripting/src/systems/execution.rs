@@ -422,14 +422,16 @@ fn run_pass(world: &mut World, pass: Pass) {
         // script the identity transform — `position_x/y/z` etc. read as 0
         // which matches the convention scripts already see for entities that
         // happen to sit at the origin.
-        let mut query = world.query::<(
+        //
+        // One whose scene is still arriving waits until all of it is here.
+        let mut query = world.query_filtered::<(
             Entity,
             &ScriptComponent,
             Option<&Transform>,
             Option<&Name>,
             Option<&ChildOf>,
             Option<&Children>,
-        )>();
+        ), Without<renzora_scene_api::SceneArriving>>();
         // Which hook this pass would call, for the "anything to run" test below.
         let hook = if frame { renzora_scripting_api::ANY_HOOK } else { "on_fixed_update" };
         let engine = world.get_resource::<ScriptEngine>();
@@ -1057,6 +1059,20 @@ mod tests {
         let state = state.lock().unwrap();
         assert_eq!(state.ready_paths.len(), 1);
         assert_eq!(state.fixed_update_paths, vec![PathBuf::from("player.fake")]);
+    }
+
+    /// A script whose scene is still streaming in starts once all of it is
+    /// here, not when its own entity is.
+    #[test]
+    fn a_script_waits_for_the_rest_of_its_scene() {
+        let (mut world, entity, state) = world();
+        world.entity_mut(entity).insert(renzora_scene_api::SceneArriving);
+        run_scripts(&mut world);
+        assert!(state.lock().unwrap().ready_paths.is_empty());
+
+        world.entity_mut(entity).remove::<renzora_scene_api::SceneArriving>();
+        run_scripts(&mut world);
+        assert_eq!(state.lock().unwrap().ready_paths.len(), 1);
     }
 
     /// A script that has no `on_fixed_update` is not handed to the backend on a
