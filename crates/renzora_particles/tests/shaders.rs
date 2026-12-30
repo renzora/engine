@@ -18,6 +18,10 @@ const LIQUID_SHADE: &str = include_str!("../src/shaders/liquid_shade.wesl");
 const GAS_DRAW: &str = include_str!("../src/shaders/gas_draw.wesl");
 const GAS_MARCH: &str = include_str!("../src/shaders/gas_march.wesl");
 const GAS_REFLECT: &str = include_str!("../src/shaders/gas_reflect.wesl");
+const MIRROR: &str = include_str!("../src/shaders/mirror.wesl");
+const PARTICLE_REFLECT: &str = include_str!("../src/shaders/particle_reflect.wesl");
+const MIRROR_TILES: &str = include_str!("../src/shaders/mirror_tiles.wesl");
+const LIQUID_REFLECT:&str = include_str!("../src/shaders/liquid_reflect.wesl");
 
 /// Libraries the particle shaders import, waited for the way the material
 /// validator's own test waits: they stream in over several frames.
@@ -401,6 +405,8 @@ fn the_gas_shader_compiles_and_agrees_with_the_solver() {
     };
     let validator = validator().with_extra_modules([
         ("renzora_particles::shaders::gas_march".to_string(), GAS_MARCH.to_string()),
+        ("renzora_particles::shaders::mirror".to_string(), MIRROR.to_string()),
+        ("renzora_particles::shaders::particle3d".to_string(), SHADER_3D.to_string()),
         solari("scene/bindings"),
         solari("scene/ray_cone"),
         solari("realtime/gbuffer_utils"),
@@ -408,6 +414,22 @@ fn the_gas_shader_compiles_and_agrees_with_the_solver() {
     validator
         .check_module("renzora_particles::shaders::gas_reflect", GAS_REFLECT, &["RAY_TRACED"], &[])
         .unwrap_or_else(|e| panic!("in reflections: {e}"));
+    let particles: [&[&str]; 4] =
+        [&["GATHER"], &["GATHER", "GPU_PARTICLES"], &["REFLECTED"], &["REFLECTED", "MESH_PARTICLES"]];
+    for flags in particles {
+        validator
+            .check_module("renzora_particles::shaders::particle_reflect", PARTICLE_REFLECT, flags, &[])
+            .unwrap_or_else(|e| panic!("particles in reflections, under {flags:?}: {e}"));
+    }
+    validator
+        .check_module("renzora_particles::shaders::liquid_reflect", LIQUID_REFLECT, &[], &[])
+        .unwrap_or_else(|e| panic!("a liquid in reflections: {e}"));
+    validator
+        .check_module("renzora_particles::shaders::mirror_tiles", MIRROR_TILES, &[], &[])
+        .unwrap_or_else(|e| panic!("where the mirrors are: {e}"));
+    for (from, to) in [("// BEGIN POINT STRUCT", "// END POINT STRUCT"), ("// BEGIN LOOK STRUCT", "// END LOOK STRUCT")] {
+        assert_eq!(between(PARTICLE_REFLECT, from, to), between(LIQUID_REFLECT, from, to), "the two have drifted apart");
+    }
     let configs: [&[&str]; 5] = [
         &[],
         &["DEPTH_PREPASS"],

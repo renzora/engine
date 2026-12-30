@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-30 06:17
+- feat(solari): sprites, ribbons, mesh particles and liquids show in mirrors and polished surfaces
+
 ## 2026-12-30 05:18
 - feat(solari): a Particle Reflections switch turns fire and smoke in reflections on or off
 

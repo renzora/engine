@@ -114,8 +114,8 @@ pub struct SolariGi {
     #[reflect(default = "glass_reflections_default")]
     pub glass_reflections: bool,
     /// Show particles in the reflections of polished surfaces. Solari traces
-    /// only meshes, so `renzora_particles` adds them in a pass of its own, which
-    /// this turns off. Simulated fire and smoke only, so far.
+    /// only meshes, so `renzora_particles` adds them in passes of its own, which
+    /// this turns off.
     #[serde(default = "particle_reflections_default")]
     #[reflect(default = "particle_reflections_default")]
     pub particle_reflections: bool,

@@ -350,6 +350,10 @@ struct VertexOut {
     @location(3) extra: vec4<f32>,
 };
 
+fn sprite_texel(uv: vec2<f32>) -> vec4<f32> {
+    return textureSample(particle_texture, particle_sampler, uv);
+}
+
 // BEGIN SHARED
 
 // The blend code as an integer; see the table at the top of the file.
@@ -388,7 +392,7 @@ fn sheet_uv(corner: vec2<f32>, frame: f32) -> vec2<f32> {
 // over the particle's life holds its last frame.
 fn sample_sprite(corner: vec2<f32>, frame: f32, uv: vec2<f32>) -> vec4<f32> {
     if params.shading.w < 0.5 {
-        return textureSample(particle_texture, particle_sampler, uv);
+        return sprite_texel(uv);
     }
     let frames = max(params.sheet.x, 1.0) * max(params.sheet.y, 1.0);
     let f0 = floor(frame);
@@ -398,8 +402,8 @@ fn sample_sprite(corner: vec2<f32>, frame: f32, uv: vec2<f32>) -> vec4<f32> {
     } else {
         f1 = min(f1, frames - 1.0);
     }
-    let a = textureSample(particle_texture, particle_sampler, sheet_uv(corner, f0));
-    let b = textureSample(particle_texture, particle_sampler, sheet_uv(corner, f1));
+    let a = sprite_texel(sheet_uv(corner, f0));
+    let b = sprite_texel(sheet_uv(corner, f1));
     return mix(a, b, clamp(frame - f0, 0.0, 1.0));
 }
 

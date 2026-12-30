@@ -10,6 +10,8 @@
 //! It runs before the transparent phase, so that glass, the gas itself and other
 //! particles in front of a mirror still cover it. Only what is in the G-buffer
 //! reflects a gas: not glass, and not a mirror seen in another mirror.
+//!
+//! `super::particle_reflect` does the same for ordinary particles.
 
 use bevy::asset::AssetServer;
 use bevy::camera::visibility::RenderLayers;
@@ -44,7 +46,7 @@ struct GasReflectShader(Handle<Shader>);
 /// Made the first time a camera with Solari sees a gas: on a GPU that cannot
 /// ray trace, and in a project without Solari, it never is.
 #[derive(Resource, Default)]
-struct Reflector(Option<(BindGroupLayoutDescriptor, CachedComputePipelineId)>);
+pub(super) struct Reflector(Option<(BindGroupLayoutDescriptor, CachedComputePipelineId)>);
 
 pub(super) fn build(app: &mut App) {
     if app.get_sub_app(RenderApp).is_none() {
@@ -67,7 +69,7 @@ pub(super) fn build(app: &mut App) {
 /// [`ReflectsParticles`] on the camera's render-world half, which keeps its
 /// components from frame to frame.
 #[derive(Component)]
-struct Reflecting;
+pub(super) struct Reflecting;
 
 fn extract_reflecting(
     mut commands: Commands,
@@ -133,7 +135,7 @@ type MirroringView = (
 );
 
 #[allow(clippy::too_many_arguments)]
-fn reflect_gases(
+pub(super) fn reflect_gases(
     view: ViewQuery<MirroringView, (With<SolariLighting>, With<Reflecting>)>,
     reflector: Res<Reflector>,
     gases: Res<Gases>,

@@ -141,13 +141,21 @@ impl Plugin for ParticlesPlugin {
 
         #[cfg(feature = "render_3d")]
         {
-            bevy::asset::embedded_asset!(app, "shaders/particle3d.wesl");
+            // A library as well as a material's shader: the reflections colour
+            // particles with it.
+            bevy::shader::load_shader_library!(app, "shaders/particle3d.wesl");
             bevy::asset::embedded_asset!(app, "shaders/liquid_splat.wesl");
             bevy::asset::embedded_asset!(app, "shaders/liquid_shade.wesl");
             bevy::shader::load_shader_library!(app, "shaders/gas_march.wesl");
             bevy::asset::embedded_asset!(app, "shaders/gas_draw.wesl");
             #[cfg(feature = "solari")]
-            bevy::asset::embedded_asset!(app, "shaders/gas_reflect.wesl");
+            {
+                bevy::shader::load_shader_library!(app, "shaders/mirror.wesl");
+                bevy::asset::embedded_asset!(app, "shaders/gas_reflect.wesl");
+                bevy::asset::embedded_asset!(app, "shaders/particle_reflect.wesl");
+                bevy::asset::embedded_asset!(app, "shaders/liquid_reflect.wesl");
+                bevy::asset::embedded_asset!(app, "shaders/mirror_tiles.wesl");
+            }
             app.add_plugins(bevy::pbr::MaterialPlugin::<render::ParticleMaterial3d>::default());
             app.add_systems(
                 PostUpdate,

@@ -164,11 +164,15 @@ pub(super) struct Gases {
     records: DynamicUniformBuffer<GasUniform>,
 }
 
-type SunItem<'a> = (&'a DirectionalLight, &'a GlobalTransform, &'a InheritedVisibility, Option<&'a RenderLayers>);
+pub(super) type SunItem<'a> = (&'a DirectionalLight, &'a GlobalTransform, &'a InheritedVisibility, Option<&'a RenderLayers>);
 
 /// The light an effect on `layers` stands in: the brightest sun it shares a
 /// layer with, and a sky to go with it.
-fn light_on<'a>(layers: &RenderLayers, suns: impl Iterator<Item = SunItem<'a>>, ambient: Option<&GlobalAmbientLight>) -> GasLight {
+pub(super) fn light_on<'a>(
+    layers: &RenderLayers,
+    suns: impl Iterator<Item = SunItem<'a>>,
+    ambient: Option<&GlobalAmbientLight>,
+) -> GasLight {
     let brightest = suns
         .filter(|(sun, _, visible, on)| visible.get() && sun.illuminance > 0.0 && on.cloned().unwrap_or_default().intersects(layers))
         .max_by(|a, b| a.0.illuminance.total_cmp(&b.0.illuminance));

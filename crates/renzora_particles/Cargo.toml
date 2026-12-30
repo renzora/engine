@@ -26,9 +26,9 @@ render_2d = []
 # `shader_graph` capability) strips this with it, and particles that name a
 # material draw with the particle shader instead.
 material_graph = ["dep:renzora_shader", "render_3d"]
-# Fire and smoke in the reflections of a camera Solari lights. Needs Bevy's
+# Particles in the reflections of a camera Solari lights. Needs Bevy's
 # `bevy_solari`, so an export that strips the Solari capability strips this too.
-solari = ["render_3d", "dep:renzora_render_api"]
+solari = ["render_3d", "dep:renzora_render_api", "dep:wgpu"]
 
 [dependencies]
 # `ReflectsParticles`, which says whether a Solari camera wants them.
@@ -46,6 +46,8 @@ renzora_world_api = { path = "../api/renzora_world_api" }
 renzora_material_api = { path = "../api/renzora_material_api" }
 renzora_shader_api = { path = "../api/renzora_shader_api" }
 renzora_shader = { path = "../renzora_shader", optional = true }
+# Ray tracing against boxes, which Bevy's `render_resource` does not re-export.
+wgpu = { version = "31", default-features = false, optional = true }
 serde = { version = "1", features = ["derive"] }
 ron = "0.12"
 

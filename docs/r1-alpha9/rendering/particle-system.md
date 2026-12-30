@@ -542,7 +542,8 @@ so the liquid has the scene's lights, shadows, environment map and fog.
 It writes depth, so glass and smoke sort against it. Its limits:
 
 - Transparent things behind the liquid are not seen through it.
-- It casts no shadow, and ray traced lighting does not see it.
+- It casts no shadow, and ray traced lighting does not see it. It does show in
+  polished surfaces under [Solari](solari.md#particles-in-reflections).
 - Screen space reflections do not show in it, only the environment map.
 - Without a depth prepass, something standing in front of the liquid can show at
   the edge of its refraction.
@@ -603,7 +604,7 @@ Console line saying why. Limits:
   [Particle Pusher](#pushers) are solid.
 - It casts no shadow and gives no light. Give the emitter a `PerEmitter` light for
   a fire that lights its surroundings.
-- With [Solari](solari.md#fire-and-smoke-in-reflections) on, it shows in polished
+- With [Solari](solari.md#particles-in-reflections) on, it shows in polished
   opaque surfaces. It does not show in glass, in a mirror seen in another mirror,
   or in any reflection without Solari.
 - It is lit by the brightest directional light (with the scene's shadows, when

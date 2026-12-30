@@ -62,7 +62,7 @@ away in the Inspector, and inert on a GPU that cannot ray trace.
 | `quality` | `High` | Quality | Preset, see [Quality](#quality). |
 | `restir` | `None` | ReSTIR | Override of the preset's ReSTIR choice. Picking a preset resets it to `None`. Read through `restir_enabled()`. |
 | `glass_reflections` | `true` | Glass Reflections | Ray trace blended materials (see [See-through surfaces](#see-through-surfaces)). |
-| `particle_reflections` | `true` | Particle Reflections | Show simulated fire and smoke in polished surfaces (see [Fire and smoke in reflections](#fire-and-smoke-in-reflections)). |
+| `particle_reflections` | `true` | Particle Reflections | Show particles, liquids, fire and smoke in polished surfaces (see [Particles in reflections](#particles-in-reflections)). |
 | `denoiser` | `Auto` | Denoiser | `Auto` (DLSS if available), `BuiltIn`, `Off`. Read through `denoiser_choice()`. |
 | `dlss_mode` | `Balanced` | DLSS Mode | Shown only while DLSS Ray Reconstruction is running. See [DLSS](/docs/r1-alpha9/rendering/dlss). |
 | `resolution` | `Quality` | Resolution | Lighting scale under the built-in denoiser, see [Resolution](#resolution). Shown only while the built-in denoiser runs. |
@@ -261,22 +261,46 @@ draw) skip it. A mesh still waiting for its BLAS is drawn the ordinary way.
 Limits: no refraction; four layers; the reflection is not denoised; reflected
 surfaces are lit from the coarser world cache, which this pass only reads.
 
-## Fire and smoke in reflections
+## Particles in reflections
 
-Solari traces meshes, and a particle emitter's [gas](particle-system.md) is not
-one. `renzora_particles` adds it to the reflections itself: a compute pass
-(`gpu/gas_reflect.rs`, `shaders/gas_reflect.wesl`), after the opaque image is lit
-and before anything transparent is drawn. Each polished pixel looks along its
-mirror ray through the gas, up to the first traced surface in the way, and lays
-what it sees over Solari's reflection. It binds Solari's own scene bind group and
-changes nothing in it. The profiler shows it as `gas_reflect`. It runs on cameras
+Solari traces meshes, and [particles](particle-system.md) are not meshes in its
+scene. `renzora_particles` adds them to the reflections itself, in compute passes
+after the opaque image is lit and before anything transparent is drawn. Each
+polished pixel looks along its mirror ray for particles, up to the first traced
+surface in the way, and lays what it sees over Solari's reflection. The passes
+bind Solari's own scene bind group and change nothing in it. They run on cameras
 with the `ReflectsParticles` marker, which `sync_solari_cameras` keeps in step with
-`particle_reflections`; off, it costs nothing.
+`particle_reflections`; off, they cost nothing.
 
-Limits: the reflection is sharp, and fades out between perceptual roughness 0.12
-and 0.35 instead of blurring; glass, clear coats on see-through shells and
-reflections inside reflections do not show the gas. Ordinary particles (sparks,
-embers) and liquids are not in reflections at all.
+| What | Where | In the profiler |
+|---|---|---|
+| Simulated fire and smoke | `gpu/gas_reflect.rs`, `shaders/gas_reflect.wesl` | `gas_reflect` |
+| Sprites, ribbons, tubes and mesh particles, on either backend | `gpu/particle_reflect.rs`, `shaders/particle_reflect.wesl` | `particle_reflect_build`, `particle_reflect` |
+| Liquids | `gpu/particle_reflect.rs`, `shaders/liquid_reflect.wesl` | the same two |
+
+A gas is one box, which a ray is marched through. Everything else is written out
+before the cameras draw, with a box round each particle, and the GPU builds a ray
+tracing structure of those boxes for each emitter. What a ray meets in a box is
+worked out in the shader and not taken from triangles, since a sprite turns to
+face whoever looks at it, and a mirror looks from somewhere else than the camera.
+The shiny parts of the picture are found once (`shaders/mirror_tiles.wesl`), and
+each emitter is looked for only there. On an RTX 3060 at 1280 by 720, with a
+mirror across nearly half the picture, one emitter took 0.2 ms, thirty 4.5 ms and
+a liquid of 8000 particles 1.2 ms; with nothing shiny in view, thirty took 0.24 ms.
+
+Limits:
+
+- The reflection is sharp, and fades out between perceptual roughness 0.12 and
+  0.35 instead of blurring.
+- Glass, clear coats on see-through shells and reflections inside reflections do
+  not show particles.
+- A lit particle or a liquid is lit there by the sun and the sky only, not by
+  point and spot lights.
+- A particle wearing a project material shows the material's base colour and
+  texture, not what its graph works out.
+- What is seen through a liquid is tinted but not bent.
+- Only the first 131,072 particles of an emitter are reflected.
+- Sizes in pixels follow the first camera that reflects.
 
 ## Quality
 

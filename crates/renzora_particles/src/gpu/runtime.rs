@@ -261,7 +261,10 @@ pub fn plugin(app: &mut App) {
         super::gas::build(app);
         super::gas_draw::build(app);
         #[cfg(feature = "solari")]
-        super::gas_reflect::build(app);
+        {
+            super::gas_reflect::build(app);
+            super::particle_reflect::build(app);
+        }
     }
 }
 

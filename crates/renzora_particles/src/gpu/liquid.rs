@@ -19,7 +19,8 @@
 //! it, since that has not been drawn yet.
 //!
 //! The liquid has no mesh in the scene, so it casts no shadow, and the ray
-//! traced renderer does not see it.
+//! traced renderer does not see it: `super::particle_reflect` puts it in that
+//! one's reflections.
 
 use std::collections::HashMap;
 use std::num::NonZeroU64;

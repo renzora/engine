@@ -70,6 +70,8 @@ pub mod gas;
 pub mod gas_draw;
 #[cfg(all(not(target_arch = "wasm32"), feature = "solari"))]
 pub mod gas_reflect;
+#[cfg(all(not(target_arch = "wasm32"), feature = "solari"))]
+pub mod particle_reflect;
 #[cfg(all(not(target_arch = "wasm32"), any(feature = "render_3d", feature = "render_2d")))]
 pub mod level;
 #[cfg(all(not(target_arch = "wasm32"), feature = "render_3d"))]
@@ -101,6 +103,9 @@ mod pusher_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32"), feature = "solari"))]
 mod gas_reflect_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32"), feature = "solari"))]
+mod particle_reflect_tests;
 
 pub use select::{ActiveBackend, BackendChoice, GpuCaps, AUTO_GPU_MIN_CAPACITY};
 

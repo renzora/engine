@@ -75,8 +75,8 @@
 
 import bevy_pbr::render::mesh_functions;
 import bevy_pbr::render::mesh_view_bindings::view;
-@if(!PREPASS_PIPELINE) import bevy_pbr::render::mesh_view_bindings::globals;
-@if(PREPASS_PIPELINE) import bevy_render::globals::Globals;
+@if(!PREPASS_PIPELINE && !REFLECTED) import bevy_pbr::render::mesh_view_bindings::globals;
+@if(PREPASS_PIPELINE || REFLECTED) import bevy_render::globals::Globals;
 @if(PREPASS_PIPELINE && MOTION_VECTOR_PREPASS) import bevy_pbr::prepass::bindings::previous_view_uniforms;
 @if(PREPASS_PIPELINE && PREPASS_FRAGMENT) import bevy_pbr::prepass::io::FragmentOutput;
 @if(PREPASS_PIPELINE && DEFERRED_PREPASS) import bevy_pbr::deferred::functions::deferred_gbuffer_from_pbr_input;
@@ -88,6 +88,12 @@ import bevy_pbr::render::mesh_types::MESH_FLAGS_SHADOW_RECEIVER_BIT;
 @if(TONEMAP_IN_SHADER) import bevy_core_pipeline::tonemapping::tone_mapping;
 
 @if(PREPASS_PIPELINE) @group(0) @binding(1) var<uniform> globals: Globals;
+// REFLECTED: this file as a library of particle_reflect.wesl, a compute shader
+// that draws the same particles in Solari's reflections. It has none of a mesh
+// pipeline's bindings, and no derivatives to choose a texture's mip by.
+@if(REFLECTED) @group(1) @binding(4) var<uniform> globals: Globals;
+// The mip to read, which the reflection works out from the way the ray came.
+@if(REFLECTED) var<private> texel_mip: f32;
 
 struct ParticleParams {
     // x columns, y rows of the sprite sheet, z 1 for a fixed-rate sheet
@@ -452,6 +458,16 @@ struct VertexOut {
     @location(7) unclipped_depth: f32,
 };
 
+@if(!REFLECTED)
+fn sprite_texel(uv: vec2<f32>) -> vec4<f32> {
+    return textureSample(particle_texture, particle_sampler, uv);
+}
+
+@if(REFLECTED)
+fn sprite_texel(uv: vec2<f32>) -> vec4<f32> {
+    return textureSampleLevel(particle_texture, particle_sampler, uv, texel_mip);
+}
+
 // BEGIN SHARED
 
 // The blend code as an integer; see the table at the top of the file.
@@ -490,7 +506,7 @@ fn sheet_uv(corner: vec2<f32>, frame: f32) -> vec2<f32> {
 // over the particle's life holds its last frame.
 fn sample_sprite(corner: vec2<f32>, frame: f32, uv: vec2<f32>) -> vec4<f32> {
     if params.shading.w < 0.5 {
-        return textureSample(particle_texture, particle_sampler, uv);
+        return sprite_texel(uv);
     }
     let frames = max(params.sheet.x, 1.0) * max(params.sheet.y, 1.0);
     let f0 = floor(frame);
@@ -500,8 +516,8 @@ fn sample_sprite(corner: vec2<f32>, frame: f32, uv: vec2<f32>) -> vec4<f32> {
     } else {
         f1 = min(f1, frames - 1.0);
     }
-    let a = textureSample(particle_texture, particle_sampler, sheet_uv(corner, f0));
-    let b = textureSample(particle_texture, particle_sampler, sheet_uv(corner, f1));
+    let a = sprite_texel(sheet_uv(corner, f0));
+    let b = sprite_texel(sheet_uv(corner, f1));
     return mix(a, b, clamp(frame - f0, 0.0, 1.0));
 }
 
