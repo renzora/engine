@@ -416,6 +416,9 @@ mod tests {
         assert_eq!(set_setting(&mut c, "rendering.render_scale", Value::Float(0.75)), Ok(true));
         assert_eq!(c.rendering.render_scale, 0.75);
 
+        assert_eq!(set_setting(&mut c, "rendering.max_pixels", Value::Integer(2_073_600)), Ok(true));
+        assert_eq!(c.rendering.max_pixels, 1920 * 1080);
+
         assert_eq!(
             set_setting(&mut c, "rendering.graphics_quality", Value::String("High".into())),
             Ok(true)

@@ -2269,6 +2269,7 @@ version = "1.0"
 "settings.opt.unlimited" = "ללא הגבלה"
 # Game-only: the editor viewport sets its resolution per camera instead.
 "settings.row.render_scale" = "קנה מידה של הרינדור (משחק)"
+"settings.row.max_pixels" = "רזולוציה מרבית (משחק)"
 "settings.row.physics_backend_3d" = "מנוע 3D"
 "settings.row.physics_backend_2d" = "מנוע 2D"
 "settings.row.graphics_quality" = "איכות גרפיקה"

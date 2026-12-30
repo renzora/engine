@@ -2270,6 +2270,7 @@ version = "1.0"
 "settings.opt.unlimited" = "Ubegrænset"
 # Game-only: the editor viewport sets its resolution per camera instead.
 "settings.row.render_scale" = "Renderskala (spil)"
+"settings.row.max_pixels" = "Maksimal opløsning (spil)"
 "settings.row.physics_backend_3d" = "3D-backend"
 "settings.row.physics_backend_2d" = "2D-backend"
 "settings.row.graphics_quality" = "Grafikkvalitet"

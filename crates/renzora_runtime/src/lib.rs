@@ -76,6 +76,8 @@ mod frame_limit;
 pub mod server;
 mod plugins;
 mod render_scale;
+/// The shader that stretches a picture drawn smaller than the window.
+mod upscale;
 pub mod script_hold;
 /// While a scene loads only global (`Persistent`) content is drawn.
 pub mod load_cover;

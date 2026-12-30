@@ -1,5 +1,10 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-30 15:40
+- feat(rendering): a Maximum Resolution setting keeps a game's frame rate the same however large its window is
+- feat(rendering): a game drawn smaller than its window is stretched with an edge-aware upscaler and looks sharper
+- fix(runtime): the picture no longer freezes when the render scale or window size changes in a game
+
 ## 2026-12-30 14:33
 - perf(particles): simulated fire and smoke cost less at low frame rates, and next to nothing out of view
 

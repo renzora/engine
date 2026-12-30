@@ -2269,6 +2269,7 @@ version = "1.0"
 "settings.opt.unlimited" = "Rajoittamaton"
 # Game-only: the editor viewport sets its resolution per camera instead.
 "settings.row.render_scale" = "Renderöintiskaala (peli)"
+"settings.row.max_pixels" = "Enimmäistarkkuus (peli)"
 "settings.row.physics_backend_3d" = "3D-taustajärjestelmä"
 "settings.row.physics_backend_2d" = "2D-taustajärjestelmä"
 "settings.row.graphics_quality" = "Grafiikan laatu"

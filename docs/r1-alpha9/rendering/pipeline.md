@@ -239,9 +239,20 @@ At startup `renzora_runtime` records whether the adapter is integrated (`GpuIsIn
 ```toml
 [rendering]
 render_scale = 1.0   # fraction of the logical window
+max_pixels = 0       # most pixels drawn per frame, 0 for no limit
 ```
 
 A game renders its 3D camera into an offscreen image sized `render_scale` times the **logical** window and upscales it into the window, with the UI composited on top at native resolution (`renzora_runtime::render_scale`). Because it is the logical size, `1.0` already renders at design resolution on a high-DPI display, where the physical framebuffer is larger, and is a plain render to the window on a 1.0-DPI display. Below `1.0` it is a performance slider; at or above the display's scale factor it saturates to native and never supersamples.
+
+`render_scale` alone makes a bigger window cost more. `max_pixels` stops that: once the image holds that many pixels, enlarging the window only stretches it, so resizing, maximising or going fullscreen leaves the frame rate alone. It limits the total rather than the height, so an ultrawide window costs the same as a 16:9 one. The editor sets it as **Maximum Resolution** in the project's rendering settings, and a settings menu can change it while the game runs:
+
+```lua
+set_setting("rendering.max_pixels", "2073600")   -- as many as 1920x1080
+```
+
+The stretch keeps edges crisp: one pass corrects the bilinear blend towards an edge-aware Lanczos filter (`renzora_runtime`'s `upscale.wesl`). It works on every graphics card, and runs after everything the camera does, DLSS included: DLSS rebuilds the picture at the drawn size, not the window's.
+
+A new size takes effect once it has held for 0.15 seconds. Until then, while a window edge is being dragged, the picture is stretched.
 
 It is game-only (the editor has per-camera render resolution instead) and stands down while a non-`Disabled` `[viewport] stretch_mode` owns the present pass. `RenderingConfig`'s `Default` is written by hand so that a project with no `[rendering]` table gets `1.0`, not a zero-pixel target.
 

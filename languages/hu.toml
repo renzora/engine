@@ -2270,6 +2270,7 @@ version = "1.0"
 "settings.opt.unlimited" = "Korlátlan"
 # Game-only: the editor viewport sets its resolution per camera instead.
 "settings.row.render_scale" = "Renderelési méretarány (játék)"
+"settings.row.max_pixels" = "Maximális felbontás (játék)"
 "settings.row.physics_backend_3d" = "3D háttérrendszer"
 "settings.row.physics_backend_2d" = "2D háttérrendszer"
 "settings.row.graphics_quality" = "Grafikai minőség"

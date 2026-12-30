@@ -469,6 +469,40 @@ pub(crate) fn tab_project(
     );
     settings_row(commands, fonts, body, 2, &tr("settings.row.render_scale"), dv);
 
+    // The ceiling on that: the most pixels the game draws however large its
+    // window gets. Named by the 16:9 size with as many pixels, which is how
+    // people know resolutions. A number typed into project.toml that is none of
+    // these shows as Custom, and stays until a preset is picked.
+    const PIXEL_PRESETS: [(u32, u32); 7] =
+        [(0, 0), (1280, 720), (1600, 900), (1920, 1080), (2560, 1440), (3200, 1800), (3840, 2160)];
+    let px_opts: Vec<String> = PIXEL_PRESETS
+        .iter()
+        .map(|&(w, h)| if w == 0 { tr("settings.opt.unlimited") } else { format!("{w} x {h}") })
+        .chain(std::iter::once(tr("common.custom")))
+        .collect();
+    let px_refs: Vec<&str> = px_opts.iter().map(|s| s.as_str()).collect();
+    let dd = ctl_dropdown(
+        commands,
+        fonts,
+        &px_refs,
+        0,
+        |w| {
+            let max_pixels = w
+                .get_resource::<CurrentProject>()
+                .map(|c| c.config.rendering.max_pixels)
+                .unwrap_or(0);
+            PIXEL_PRESETS.iter().position(|&(w, h)| w * h == max_pixels).unwrap_or(PIXEL_PRESETS.len())
+        },
+        |w, &i| {
+            let Some(&(width, height)) = PIXEL_PRESETS.get(i) else { return };
+            if let Some(mut cp) = w.get_resource_mut::<CurrentProject>() {
+                cp.config.rendering.max_pixels = width * height;
+            }
+            save_project(w);
+        },
+    );
+    settings_row(commands, fonts, body, 3, &tr("settings.row.max_pixels"), dd);
+
     // The GAME's graphics backend, `[rendering] backend`. Separate from the
     // editor's own (Settings > Editor > Renderer): the game ships with this
     // one, where it used to inherit the editor user's preference. Every
@@ -504,7 +538,7 @@ pub(crate) fn tab_project(
             save_project(w);
         },
     );
-    settings_row(commands, fonts, body, 3, &tr("settings.row.game_backend"), dd);
+    settings_row(commands, fonts, body, 4, &tr("settings.row.game_backend"), dd);
     note_row(commands, fonts, body, &tr("settings.hint.game_backend"));
 
     note_row(commands, fonts, body, &tr("settings.hint.restart_rendering"));

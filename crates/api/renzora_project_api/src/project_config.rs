@@ -1185,6 +1185,15 @@ pub struct RenderingConfig {
     /// non-`Disabled` `[viewport] stretch_mode` is active.
     #[serde(default = "default_render_scale")]
     pub render_scale: f32,
+    /// The most pixels the **shipped game** draws per frame, whatever the size
+    /// of its window; `0` is no limit. `render_scale` is a fraction of the
+    /// window, so a bigger window costs more. Past this many pixels the picture
+    /// is stretched instead, so resizing or maximising the window leaves the
+    /// frame rate alone. A total rather than a width and height, because the
+    /// window may be any shape: `2073600` is as many pixels as 1920x1080. The
+    /// UI stays at the window's own resolution. Game only, like `render_scale`.
+    #[serde(default)]
+    pub max_pixels: u32,
     /// Render models as virtual geometry where they have it (an `.rvg` beside
     /// the `.glb`), and let the editor build it for every model in the project.
     /// On by default; off renders every model as ordinary geometry and leaves
@@ -1225,6 +1234,7 @@ impl Default for RenderingConfig {
             mode: RenderingMode::default(),
             graphics_quality: crate::GraphicsQuality::default(),
             render_scale: default_render_scale(),
+            max_pixels: 0,
             virtual_geometry: true,
             virtual_geometry_budget_mb: default_virtual_geometry_budget_mb(),
             backend: RendererBackend::Auto,

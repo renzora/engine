@@ -102,6 +102,7 @@ The resolution the game camera renders at, separate from the window size. Used f
 | `rendering.mode` | `RenderingMode` | `auto` | `auto`, `forward` or `deferred`. `auto` currently resolves to `forward`; choose `deferred` explicitly |
 | `rendering.graphics_quality` | `GraphicsQuality` | `Medium` | The game's quality tier (`Low`, `Medium`, `High`). Applied live to the game's cameras and to the editor viewport. See "Graphics quality" below |
 | `rendering.render_scale` | `f32` | `1.0` | 3D render scale against the logical window size. `1.0` renders at design resolution (which also undoes high-DPI cost); lower values trade sharpness for speed. Game only, and ignored while a `viewport` stretch mode is active |
+| `rendering.max_pixels` | `u32` | `0` | The most pixels a frame is drawn with, whatever the window's size; `0` is no limit. `2073600` is as many as 1920x1080. Past it the picture is stretched, so a bigger window does not lower the frame rate. Game only, and ignored while a `viewport` stretch mode is active |
 | `rendering.virtual_geometry` | `bool` | `true` | Render models as virtual geometry where they have it |
 | `rendering.virtual_geometry_budget_mb` | `u32` | `512` | GPU memory virtual geometry may keep resident |
 | `rendering.backend` | `RendererBackend` | `auto` | The game's graphics backend: `auto`, `dx12`, `vulkan`, `metal`, `gl`. Takes effect at the next launch |
