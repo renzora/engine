@@ -38,6 +38,9 @@
 //! one surface by passes of its own (`liquid`) instead of the particle material.
 //! With a Collide Scene it is given the level's geometry to run into (`level`).
 //!
+//! A gas emitter ([`crate::gas`]) steps like any other, and then its particles
+//! feed a grid of smoke and fire (`gas`), which is what is drawn (`gas_draw`).
+//!
 //! ## Buffers
 //!
 //! Per emitter: the particle pool (one packed struct per slot), the state
@@ -61,6 +64,12 @@ pub mod select;
 
 #[cfg(all(not(target_arch = "wasm32"), any(feature = "render_3d", feature = "render_2d")))]
 pub mod fluid;
+#[cfg(all(not(target_arch = "wasm32"), feature = "render_3d"))]
+pub mod gas;
+#[cfg(all(not(target_arch = "wasm32"), feature = "render_3d"))]
+pub mod gas_draw;
+#[cfg(all(not(target_arch = "wasm32"), feature = "solari"))]
+pub mod gas_reflect;
 #[cfg(all(not(target_arch = "wasm32"), any(feature = "render_3d", feature = "render_2d")))]
 pub mod level;
 #[cfg(all(not(target_arch = "wasm32"), feature = "render_3d"))]
@@ -83,6 +92,15 @@ mod fluid_tests;
 
 #[cfg(all(test, not(target_arch = "wasm32"), feature = "render_3d"))]
 mod liquid_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32"), feature = "render_3d"))]
+mod gas_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32"), feature = "render_3d"))]
+mod pusher_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32"), feature = "solari"))]
+mod gas_reflect_tests;
 
 pub use select::{ActiveBackend, BackendChoice, GpuCaps, AUTO_GPU_MIN_CAPACITY};
 

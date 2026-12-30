@@ -515,3 +515,46 @@ fn a_fire_lights_the_scene_with_a_hidden_point_light_child() {
     frames(&mut app, 2);
     assert!(app.world().get_entity(light).is_err(), "the light goes with the effect");
 }
+
+#[test]
+fn scripts_reach_other_effects_and_make_new_ones() {
+    let mut app = app();
+    let e = spawn_preset(&mut app, 0);
+    app.world_mut().entity_mut(e).insert(Name::new("Fire"));
+    let script = app.world_mut().spawn_empty().id();
+    frames(&mut app, 10);
+    let action = |name: &str, args: &[(&str, ScriptActionValue)]| ScriptAction {
+        name: name.to_string(),
+        entity: script,
+        target_entity: None,
+        args: args.iter().map(|(k, v)| (k.to_string(), v.clone())).collect(),
+    };
+    let fire = ("entity", ScriptActionValue::String("Fire".into()));
+    let playback = |app: &App| app.world().get::<ParticlePlayback>(e).unwrap().clone();
+
+    app.world_mut().trigger(action("vfx_pause", std::slice::from_ref(&fire)));
+    app.world_mut().trigger(action("vfx_set_time_scale", &[fire.clone(), ("scale", ScriptActionValue::Float(2.0))]));
+    frames(&mut app, 1);
+    assert_eq!((playback(&app).state, playback(&app).time_scale), (PlayState::Paused, 2.0));
+
+    let water = PRESETS[4].path;
+    app.world_mut().trigger(action("vfx_set_effect", &[fire, ("effect", ScriptActionValue::String(water.into()))]));
+    frames(&mut app, 1);
+    assert_eq!(app.world().get::<ParticleSystem>(e).unwrap().path, water);
+
+    let at = ("position", ScriptActionValue::Vec3([1.0, 2.0, 3.0]));
+    let sparks = ("effect", ScriptActionValue::String(PRESETS[1].path.into()));
+    app.world_mut().trigger(action("vfx_spawn", &[sparks.clone(), at]));
+    app.world_mut().trigger(action("vfx_spawn", &[sparks]));
+    frames(&mut app, 1);
+    let mut made = app.world_mut().query::<(&ParticleSystem, &Transform, &ParticlePlayback)>();
+    let made: Vec<_> = made.iter(app.world()).filter(|(s, ..)| s.path == PRESETS[1].path).collect();
+    assert_eq!(made.len(), 1, "one without a place is not made");
+    assert_eq!(made[0].1.translation, Vec3::new(1.0, 2.0, 3.0));
+    assert_eq!(made[0].2.one_shot, OneShot::Despawn);
+
+    let extensions = app.world().resource::<renzora_scripting_api::script_extension::ScriptExtensions>();
+    for name in ["vfx_spawn", "vfx_set_effect", "vfx_set_effect_on", "vfx_play_on", "vfx_burst_on", "vfx_clear_param_on"] {
+        assert!(extensions.bindings().iter().any(|b| b.name == name), "{name} is not declared");
+    }
+}

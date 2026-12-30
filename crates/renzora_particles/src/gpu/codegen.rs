@@ -685,6 +685,7 @@ fn write_update(
     for (n, c) in compiled.colliders.iter().enumerate() {
         write_collider(src, n, c, space);
     }
+    src.push_str("    push_out(&p1, &v, dt);\n");
     // Last, whatever the node order, so no other collider can put a particle
     // through the level after it was checked.
     if config.fluid {

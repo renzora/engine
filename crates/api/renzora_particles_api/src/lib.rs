@@ -239,6 +239,29 @@ impl ParticleParams {
     }
 }
 
+/// A sphere that pushes particles, smoke and flames out of its way as it moves.
+///
+/// Put it on anything an effect should give way to: a character, a vehicle, a
+/// ball. Every effect near it feels it, whatever its settings. The sphere is
+/// centred on the entity and grows with its scale; the default fits the
+/// built-in sphere shape. Hiding the entity turns it off.
+#[derive(Component, Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
+#[reflect(Component, Serialize, Deserialize, Default)]
+#[type_path = "renzora_particles::component"]
+#[require(Transform)]
+#[serde(default)]
+pub struct ParticlePusher {
+    pub enabled: bool,
+    /// In metres, at a scale of 1.
+    pub radius: f32,
+}
+
+impl Default for ParticlePusher {
+    fn default() -> Self {
+        Self { enabled: true, radius: 0.5 }
+    }
+}
+
 /// Live numbers for one effect, refreshed every frame by the runtime. Not
 /// saved.
 #[derive(Component, Clone, Copy, Debug, Default)]

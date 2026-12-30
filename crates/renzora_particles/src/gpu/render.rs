@@ -286,7 +286,7 @@ struct GroupDispatch {
 }
 
 #[derive(Resource, Default)]
-struct GpuDispatches {
+pub(super) struct GpuDispatches {
     pipelines: Pipelines,
     steps: DynamicUniformBuffer<GpuStep>,
     sort_passes: DynamicUniformBuffer<SortPass>,
@@ -566,7 +566,7 @@ fn prepare_dispatches(
     d.list = list;
 }
 
-fn dispatch(mut ctx: RenderContext, dispatches: Res<GpuDispatches>, cache: Res<PipelineCache>) {
+pub(super) fn dispatch(mut ctx: RenderContext, dispatches: Res<GpuDispatches>, cache: Res<PipelineCache>) {
     if dispatches.list.is_empty() {
         return;
     }

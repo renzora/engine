@@ -120,6 +120,8 @@ pub struct FrameInput {
     pub wind: Vec3,
     /// The world wind's turbulence, 0..1.
     pub wind_turbulence: f32,
+    /// What pushes the particles out of its way, in the world.
+    pub pushers: crate::pusher::Pushers,
 }
 
 impl Default for FrameInput {
@@ -129,6 +131,7 @@ impl Default for FrameInput {
             emitter_velocity: Vec3::ZERO,
             wind: Vec3::ZERO,
             wind_turbulence: 0.0,
+            pushers: Default::default(),
         }
     }
 }
@@ -345,6 +348,8 @@ pub struct GpuStepPlan {
     pub frame: FrameInput,
     /// The world wind in the emitter's simulation space.
     pub wind: Vec3,
+    /// `frame`'s pushers in the emitter's simulation space.
+    pub pushers: crate::pusher::Pushers,
     /// A script burst: spawn, but do not step. The CPU's `burst` spawns
     /// without updating, and so does this.
     pub spawn_only: bool,
@@ -581,6 +586,7 @@ impl EmitterSim {
         for (slot, v) in params.iter_mut().zip(&self.params) {
             *slot = *v;
         }
+        let pushers = self.sim_pushers(frame);
         if let Some(g) = &mut self.gpu {
             g.plans.push(GpuStepPlan {
                 dt,
@@ -590,6 +596,7 @@ impl EmitterSim {
                 params,
                 frame: *frame,
                 wind,
+                pushers,
                 spawn_only,
             });
         }
@@ -651,6 +658,15 @@ impl EmitterSim {
             return sanitize3(frame.wind);
         }
         sanitize3(frame.transform.inverse().transform_vector3(frame.wind))
+    }
+
+    /// The frame's pushers in this emitter's simulation space.
+    fn sim_pushers(&self, frame: &FrameInput) -> crate::pusher::Pushers {
+        if self.space == SimulationSpace::World {
+            frame.pushers
+        } else {
+            frame.pushers.within(frame.transform.inverse())
+        }
     }
 
     fn step(&mut self, timing: &StepTiming, frame: &FrameInput, segments: &mut Vec<(f32, f32)>) {
@@ -871,6 +887,8 @@ impl EmitterSim {
         // every shape however the entity is turned or scaled. `None` is the
         // identity; an entity that cannot be inverted collides with nothing
         // that needs the inverse.
+        let pushers = self.sim_pushers(frame);
+        let pushed = !pushers.is_empty();
         let colliders = &compiled.colliders;
         let inverse = if colliders.is_empty() {
             None
@@ -972,6 +990,9 @@ impl EmitterSim {
                     if dead {
                         self.killed.push(i);
                     }
+                }
+                if pushed {
+                    pushers.push_out(&mut p1, &mut v, dt);
                 }
                 if let Some(c) = scene_collider {
                     if let Some(s) = p.scene.get_mut(i) {

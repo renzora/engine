@@ -15,6 +15,9 @@ const SHADER_2D: &str = include_str!("../src/shaders/particle2d.wesl");
 const SHADER_SURFACE: &str = include_str!("../src/shaders/particle_surface.wesl");
 const LIQUID_SPLAT: &str = include_str!("../src/shaders/liquid_splat.wesl");
 const LIQUID_SHADE: &str = include_str!("../src/shaders/liquid_shade.wesl");
+const GAS_DRAW: &str = include_str!("../src/shaders/gas_draw.wesl");
+const GAS_MARCH: &str = include_str!("../src/shaders/gas_march.wesl");
+const GAS_REFLECT: &str = include_str!("../src/shaders/gas_reflect.wesl");
 
 /// Libraries the particle shaders import, waited for the way the material
 /// validator's own test waits: they stream in over several frames.
@@ -386,6 +389,43 @@ fn the_liquid_shaders_compile_and_agree() {
     let smooth = include_str!("../src/gpu/liquid_smooth.wgsl");
     assert_eq!(fields(LIQUID_SPLAT), fields(smooth));
     assert_eq!(fields(LIQUID_SPLAT), fields(LIQUID_SHADE));
+}
+
+/// The gas's picture, and what it shares with the solver.
+#[test]
+fn the_gas_shader_compiles_and_agrees_with_the_solver() {
+    // Solari's libraries come from disk: its plugin needs a GPU to register them.
+    let solari = |module: &str| {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../bevy/crates/bevy_solari/src/");
+        (format!("bevy_solari::{}", module.replace('/', "::")), std::fs::read_to_string(format!("{path}{module}.wesl")).unwrap())
+    };
+    let validator = validator().with_extra_modules([
+        ("renzora_particles::shaders::gas_march".to_string(), GAS_MARCH.to_string()),
+        solari("scene/bindings"),
+        solari("scene/ray_cone"),
+        solari("realtime/gbuffer_utils"),
+    ]);
+    validator
+        .check_module("renzora_particles::shaders::gas_reflect", GAS_REFLECT, &["RAY_TRACED"], &[])
+        .unwrap_or_else(|e| panic!("in reflections: {e}"));
+    let configs: [&[&str]; 5] = [
+        &[],
+        &["DEPTH_PREPASS"],
+        &["DEPTH_PREPASS", "MULTISAMPLED"],
+        &["TONEMAP_IN_SHADER"],
+        &["DEFERRED_LIGHTING_PIPELINE", "DEFERRED_PREPASS", "DEPTH_PREPASS", "NORMAL_PREPASS", "MOTION_VECTOR_PREPASS"],
+    ];
+    for flags in configs {
+        validator
+            .check_module("renzora_particles::shaders::gas_draw", GAS_DRAW, flags, &[])
+            .unwrap_or_else(|e| panic!("under {flags:?}: {e}"));
+    }
+    let solver = include_str!("../src/gpu/gas.wgsl");
+    for (begin, end) in [("// BEGIN GAS STRUCT", "// END GAS STRUCT"), ("// BEGIN FLAME", "// END FLAME")] {
+        assert_eq!(between(GAS_MARCH, begin, end), between(solver, begin, end));
+    }
+    let particle = |s| between(s, "// BEGIN PARTICLE STRUCT", "// END PARTICLE STRUCT");
+    assert_eq!(particle(solver), particle(SHADER_3D), "the gas's Particle differs from the simulation's");
 }
 
 /// The surface shader carries copies of particle3d.wesl's fetch, expansion,

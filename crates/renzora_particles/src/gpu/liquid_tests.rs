@@ -10,8 +10,7 @@ use bevy::core_pipeline::prepass::{DeferredPrepass, DepthPrepass};
 use bevy::diagnostic::DiagnosticsStore;
 use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
-use bevy::render::render_resource::{CachedPipelineState, PipelineCache, PipelineDescriptor, TextureFormat, TextureUsages};
-use bevy::render::RenderApp;
+use bevy::render::render_resource::{TextureFormat, TextureUsages};
 
 use super::fluid_tests::{dam, step, Tank};
 use super::liquid::*;
@@ -62,10 +61,10 @@ fn the_smoothing_kernels_validate() {
 
 // ── The picture, on a GPU ───────────────────────────────────────────────
 
-struct Shot {
-    tank: Tank,
-    target: Handle<Image>,
-    camera: Entity,
+pub(super) struct Shot {
+    pub(super) tank: Tank,
+    pub(super) target: Handle<Image>,
+    pub(super) camera: Entity,
 }
 
 impl Shot {
@@ -114,7 +113,7 @@ impl Shot {
     }
 
     /// The target's pixels, once the GPU has caught up.
-    fn picture(&mut self, name: &str) -> Vec<[u8; 4]> {
+    pub(super) fn picture(&mut self, name: &str) -> Vec<[u8; 4]> {
         let got: Arc<Mutex<Option<Vec<u8>>>> = default();
         let sink = got.clone();
         let app = &mut self.tank.app;
@@ -152,22 +151,15 @@ impl Shot {
     }
 
     /// Why there is nothing to see: the harness has no log to read it in.
-    fn broken_pipelines(&self) -> String {
-        let cache = self.tank.app.sub_app(RenderApp).world().resource::<PipelineCache>();
-        let label = |d: &PipelineDescriptor| match d {
-            PipelineDescriptor::RenderPipelineDescriptor(d) => d.label.clone(),
-            PipelineDescriptor::ComputePipelineDescriptor(d) => d.label.clone(),
-            PipelineDescriptor::MeshPipelineDescriptor(d) => d.label.clone(),
-        };
-        let stuck = cache.pipelines().filter(|p| !matches!(p.state, CachedPipelineState::Ok(_)));
-        stuck.map(|p| format!("\n{:?}: {:?}", label(&p.descriptor), p.state)).collect()
+    pub(super) fn broken_pipelines(&self) -> String {
+        self.tank.app.world().resource::<super::gas::GasProbe>().0.lock().unwrap().broken.clone()
     }
 
     fn gpu_ms(&self) -> Option<f64> {
         self.stage_ms("liquid_surface")
     }
 
-    fn stage_ms(&self, stage: &str) -> Option<f64> {
+    pub(super) fn stage_ms(&self, stage: &str) -> Option<f64> {
         let store = self.tank.app.world().resource::<DiagnosticsStore>();
         let path = format!("{stage}/elapsed_gpu");
         store.iter().find(|d| d.path().as_str().ends_with(&path)).and_then(|d| d.value())
@@ -299,4 +291,129 @@ fn liquid_frame_times() {
             println!("{count} particles, {stage}: median {:.2?} ms of GPU a frame", ms.get(ms.len() / 2));
         }
     }
+}
+
+// ── Gas, which shares the camera and its surroundings ───────────────────
+
+impl Shot {
+    /// A gas in the same surroundings, `frames` after it began.
+    fn gas(asset: VfxAsset, eye: Vec3, looking_at: Vec3, frames: usize) -> Option<Self> {
+        let mut shot = Self::of(asset, UVec2::new(1280, 720), eye, looking_at)?;
+        shot.tank.app.world_mut().entity_mut(shot.camera).insert(DepthPrepass);
+        let begun = std::time::Instant::now();
+        while shot.stage_ms("gas_draw").is_none() {
+            assert!(begun.elapsed().as_secs() < 30, "the gas never drew: {}", shot.broken_pipelines());
+            shot.tank.run(1);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        shot.tank.run(frames);
+        Some(shot)
+    }
+
+    fn print_gas_times(&mut self, name: &str) {
+        self.print_times(name, &["gas_solve", "gas_draw"]);
+    }
+
+    pub(super) fn print_times(&mut self, name: &str, stages: &[&str]) {
+        for stage in stages {
+            let mut ms = Vec::new();
+            for _ in 0..60 {
+                step(&mut self.tank.app);
+                ms.extend(self.stage_ms(stage));
+            }
+            ms.sort_by(f64::total_cmp);
+            println!("{name}, {stage}: median {:.2?} ms of GPU a frame", ms.get(ms.len() / 2));
+        }
+    }
+}
+
+#[test]
+fn a_gas_fire_glows() {
+    let asset = parse_vfx(include_str!("../presets/gas_fire.vfx")).unwrap();
+    let Some(mut shot) = Shot::gas(asset, Vec3::new(0.0, 1.4, 5.0), Vec3::new(0.0, 1.3, 0.0), 240) else { return };
+    shot.picture("gas_fire_early");
+    shot.tank.run(45);
+    let lit = shot.picture("gas_fire");
+    shot.print_gas_times("fire");
+    let warm = |p: &[[u8; 4]]| p.iter().filter(|p| p[0] > 200 && p[2] < 150 && p[0] > p[2] + 70).count() as f32 / p.len() as f32;
+    let (fire, dry) = (warm(&lit), warm(&shot.dry()));
+    println!("fire coloured: {fire} of the picture, {dry} without");
+    assert!(fire > dry + 0.005, "the flames show: {fire} against {dry}");
+    assert!(fire < 0.4, "{fire}");
+}
+
+/// Bevy draws the atmosphere over everything without depth, which a flame is.
+#[test]
+fn the_sky_stays_behind_a_gas_flame() {
+    use bevy::light::Atmosphere;
+    use bevy::pbr::AtmosphereSettings;
+    let asset = parse_vfx(include_str!("../presets/gas_fire.vfx")).unwrap();
+    // From low down, so that there is nothing but sky behind the flames.
+    let Some(mut shot) = Shot::gas(asset, Vec3::new(0.0, 0.3, 4.0), Vec3::new(0.0, 1.9, 0.0), 60) else { return };
+    let world = shot.tank.app.world_mut();
+    let medium = world.resource_mut::<Assets<bevy::light::atmosphere::ScatteringMedium>>().add(bevy::light::atmosphere::ScatteringMedium::default());
+    world.spawn(Atmosphere::earth(medium));
+    world.entity_mut(shot.camera).insert(AtmosphereSettings::default());
+    shot.tank.run(90);
+    let lit = shot.picture("gas_fire_sky");
+    let share = changed(&lit, &shot.dry());
+    println!("against the sky, the fire covers {:.1}% of the picture", share * 100.0);
+    assert!(share > 0.02, "{share}");
+}
+
+#[test]
+fn gas_smoke_is_seen_and_shaded() {
+    let asset = parse_vfx(include_str!("../presets/gas_smoke.vfx")).unwrap();
+    let Some(mut shot) = Shot::gas(asset, Vec3::new(0.0, 2.5, 9.0), Vec3::new(0.0, 3.2, 0.0), 420) else { return };
+    let smoke = shot.picture("gas_smoke");
+    shot.print_gas_times("smoke");
+    let share = changed(&smoke, &shot.dry());
+    println!("the smoke covers {:.1}% of the picture", share * 100.0);
+    assert!((0.03..0.6).contains(&share), "{share}");
+}
+
+/// Smoke takes the sun's shadows from what stands around it.
+#[test]
+fn a_roof_darkens_the_smoke_under_it() {
+    let asset = parse_vfx(include_str!("../presets/gas_smoke.vfx")).unwrap();
+    let Some(mut shot) = Shot::gas(asset, Vec3::new(0.0, 2.5, 9.0), Vec3::new(0.0, 3.2, 0.0), 300) else { return };
+    let sunny = shot.picture("gas_smoke_sun");
+    // Between the smoke and the sun, and above what the camera sees.
+    let world = shot.tank.app.world_mut();
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(Cuboid::new(16.0, 0.2, 16.0));
+    let material = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::from(Color::BLACK));
+    world.spawn((Mesh3d(mesh), MeshMaterial3d(material), Transform::from_xyz(5.0, 13.0, 2.5)));
+    shot.tank.run(5);
+    let shaded = shot.picture("gas_smoke_roof");
+    let dry = shot.dry();
+    let light = |p: &[[u8; 4]]| {
+        let on_smoke = p.iter().zip(&dry).filter(|(a, b)| (0..3).any(|i| a[i].abs_diff(b[i]) > 24));
+        let (n, sum) = on_smoke.fold((0u32, 0u64), |(n, s), (a, _)| (n + 1, s + u64::from(a[1])));
+        sum as f32 / n.max(1) as f32
+    };
+    println!("the smoke's brightness: {:.1} in the sun, {:.1} under a roof", light(&sunny), light(&shaded));
+    assert!(light(&shaded) < light(&sunny) * 0.9);
+}
+
+#[test]
+fn a_sphere_through_a_gas_fire() {
+    let asset = parse_vfx(include_str!("../presets/gas_fire.vfx")).unwrap();
+    let Some(mut shot) = Shot::gas(asset, Vec3::new(0.0, 1.4, 5.0), Vec3::new(0.0, 1.3, 0.0), 240) else { return };
+    let whole = shot.picture("gas_pusher_before");
+    let world = shot.tank.app.world_mut();
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(Sphere::new(0.4));
+    let material = world.resource_mut::<Assets<StandardMaterial>>().add(StandardMaterial::from(Color::srgb(0.6, 0.6, 0.6)));
+    let ball = world
+        .spawn((Mesh3d(mesh), MeshMaterial3d(material), crate::component::ParticlePusher { radius: 0.45, ..default() }, Transform::from_xyz(-2.0, 0.8, 0.0)))
+        .id();
+    let mut middle = Vec::new();
+    for i in 0..=40 {
+        shot.tank.app.world_mut().entity_mut(ball).insert(Transform::from_xyz(-2.0 + i as f32 * 0.07, 0.8, 0.0));
+        shot.tank.run(1);
+        if i == 30 {
+            middle = shot.picture("gas_pusher_middle");
+        }
+    }
+    shot.picture("gas_pusher_after");
+    assert!(changed(&whole, &middle) > 0.01);
 }

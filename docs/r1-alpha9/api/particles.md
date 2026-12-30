@@ -93,6 +93,25 @@ fn fire_intensity(ctx: &mut ScriptCtx, heat: f32) {
 }
 ```
 
+A value named `gas.` and a setting changes a simulated fire or smoke instead of a Parameter node: `gas.lift`, `gas.heat`, `gas.smoke_color`. See [Gas](/docs/r1-alpha9/rendering/particle-system) for the settings.
+
+## Pushing particles aside
+
+| Name | Kind | What it is |
+|---|---|---|
+| `renzora::particles::ParticlePusher` | component | A sphere that particles, smoke and flames get out of the way of as it moves. `enabled`, and `radius` in metres at a scale of 1 (default 0.5). An effect feels the eight nearest. Saved in scenes |
+
+```rust
+use bevy::prelude::*;
+use renzora::particles::ParticlePusher;
+use renzora::ScriptCtx;
+
+fn part_the_smoke(ctx: &mut ScriptCtx) {
+    let me = ctx.entity();
+    ctx.world().entity_mut(me).insert(ParticlePusher { radius: 0.8, ..default() });
+}
+```
+
 ## Drawing an effect flat
 
 An effect drawn by a 2D camera that is not the scene's, such as an effect in game UI, is marked so the 2D renderer draws it whatever it was made as. Neither component is saved.

@@ -113,6 +113,12 @@ pub struct SolariGi {
     #[serde(default = "glass_reflections_default")]
     #[reflect(default = "glass_reflections_default")]
     pub glass_reflections: bool,
+    /// Show particles in the reflections of polished surfaces. Solari traces
+    /// only meshes, so `renzora_particles` adds them in a pass of its own, which
+    /// this turns off. Simulated fire and smoke only, so far.
+    #[serde(default = "particle_reflections_default")]
+    #[reflect(default = "particle_reflections_default")]
+    pub particle_reflections: bool,
     /// How many of the view's pixels the built-in denoiser's lighting is traced
     /// at; it upsamples the rest. See [`SolariResolution`].
     #[serde(default)]
@@ -121,6 +127,10 @@ pub struct SolariGi {
 }
 
 fn glass_reflections_default() -> bool {
+    true
+}
+
+fn particle_reflections_default() -> bool {
     true
 }
 
@@ -410,6 +420,7 @@ impl Default for SolariGi {
             dlss: legacy_toggle_default(),
             dlss_mode: default_solari_dlss_mode(),
             glass_reflections: true,
+            particle_reflections: true,
             resolution: SolariResolution::default(),
         }
     }

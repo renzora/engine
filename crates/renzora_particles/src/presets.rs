@@ -58,6 +58,21 @@ pub const PRESETS: &[Preset] = &[
         path: "embedded://renzora_particles/presets/water_pour.vfx",
         source: include_str!("presets/water_pour.vfx"),
     },
+    Preset {
+        name: "Gas Fire",
+        path: "embedded://renzora_particles/presets/gas_fire.vfx",
+        source: include_str!("presets/gas_fire.vfx"),
+    },
+    Preset {
+        name: "Gas Smoke",
+        path: "embedded://renzora_particles/presets/gas_smoke.vfx",
+        source: include_str!("presets/gas_smoke.vfx"),
+    },
+    Preset {
+        name: "Wind Dust",
+        path: "embedded://renzora_particles/presets/wind_dust.vfx",
+        source: include_str!("presets/wind_dust.vfx"),
+    },
 ];
 
 /// Register every preset with the embedded asset source.
@@ -70,4 +85,7 @@ pub fn embed(app: &mut bevy::app::App) {
     bevy::asset::embedded_asset!(app, "presets/sparkles.vfx");
     bevy::asset::embedded_asset!(app, "presets/water.vfx");
     bevy::asset::embedded_asset!(app, "presets/water_pour.vfx");
+    bevy::asset::embedded_asset!(app, "presets/gas_fire.vfx");
+    bevy::asset::embedded_asset!(app, "presets/gas_smoke.vfx");
+    bevy::asset::embedded_asset!(app, "presets/wind_dust.vfx");
 }

@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::curve::{CurvePoint, GradientStop};
 pub use crate::fluid::Fluid;
+pub use crate::gas::Gas;
 
 /// The version this engine writes. Bump it together with a [`MIGRATIONS`] entry
 /// when the meaning of an existing field changes.
@@ -140,6 +141,10 @@ pub struct Emitter {
     /// while untouched, like `light`.
     #[serde(skip_serializing_if = "is_default")]
     pub fluid: Fluid,
+    /// Particles that feed smoke and fire instead of being drawn ([`Gas`]).
+    /// Skipped while untouched, like `light`.
+    #[serde(skip_serializing_if = "is_default")]
+    pub gas: Gas,
 }
 
 /// Which simulation runs an emitter.
@@ -182,11 +187,18 @@ impl Default for Emitter {
             backend: Backend::Auto,
             inherit_velocity: 0.0,
             fluid: Fluid::default(),
+            gas: Gas::default(),
         }
     }
 }
 
 impl Emitter {
+    /// Whether the emitter is a gas. One set to be both is a liquid: the solver
+    /// moves the particles, where a gas only reads them.
+    pub fn is_gas(&self) -> bool {
+        self.gas.enabled && !self.fluid.enabled
+    }
+
     /// The velocity share a newborn takes from the entity, as the simulation
     /// applies it: 0 for a `Local` emitter (see [`Self::inherit_velocity`])
     /// and for a value that is not a number.

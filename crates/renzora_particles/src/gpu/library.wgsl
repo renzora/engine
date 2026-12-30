@@ -56,6 +56,9 @@ struct Step {
     // x this emitter's inbox in the event buffer (NO_INBOX for none), y its
     // capacity, z the sort mode, w the next spawn index
     sub: vec4<u32>,
+    // spheres in simulation space, two rows each: a centre with its radius (0
+    // for none), then a velocity with the seconds it took to come
+    pushers: array<vec4<f32>, 16>,
 };
 
 // The counters sit in front of the lists so one binding carries both.
@@ -823,4 +826,40 @@ fn point3(m: mat4x4<f32>, p: vec3<f32>) -> vec3<f32> {
 
 fn vector3(m: mat4x4<f32>, v: vec3<f32>) -> vec3<f32> {
     return (m * vec4<f32>(v, 0.0)).xyz;
+}
+
+// As Pushers::push_out in pusher.rs.
+const MAX_PUSHERS: u32 = 8u;
+const PUSHER_WAKE: f32 = 0.6;
+const PUSHER_GRIP: f32 = 10.0;
+
+fn push_out(position: ptr<function, vec3<f32>>, velocity: ptr<function, vec3<f32>>, dt: f32) {
+    for (var i = 0u; i < MAX_PUSHERS; i = i + 1u) {
+        let sphere = step.pushers[2u * i];
+        if !(sphere.w > 0.0) {
+            continue;
+        }
+        let moving = step.pushers[2u * i + 1u].xyz;
+        let came = moving * max(step.pushers[2u * i + 1u].w, dt);
+        let from_center = *position - sphere.xyz;
+        let back = clamp(-dot(from_center, came) / max(dot(came, came), 1e-12), 0.0, 1.0);
+        let off = from_center + came * back;
+        let away = length(off);
+        let wake = sphere.w * (1.0 + PUSHER_WAKE);
+        if away >= wake {
+            continue;
+        }
+        if away < sphere.w {
+            var n = vec3<f32>(0.0, 1.0, 0.0);
+            if away > 1e-6 {
+                n = off / away;
+            }
+            *position = sphere.xyz + n * sphere.w;
+            *velocity = *velocity - n * min(dot(*velocity - moving, n), 0.0);
+        }
+        if any(moving != vec3<f32>(0.0)) {
+            let near = clamp((wake - away) / (wake - sphere.w), 0.0, 1.0);
+            *velocity = *velocity + (moving - *velocity) * (1.0 - exp(-PUSHER_GRIP * near * dt));
+        }
+    }
 }

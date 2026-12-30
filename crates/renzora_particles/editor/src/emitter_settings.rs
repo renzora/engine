@@ -35,6 +35,7 @@ use renzora_particles::asset::{
     RenderMethod, RibbonKind, RibbonShape, Shading, SheetMode, SimulationSpace, SubEmitter, SubEmitterTrigger, VfxAsset, DEFAULT_PARTICLE_LIGHTS,
     MAX_PARTICLE_LIGHTS, MAX_TRAIL_POINTS, MAX_TUBE_SEGMENTS, MIN_TUBE_SEGMENTS,
 };
+use renzora_particles::gas::{Gas, MAX_GAS_CYCLES, MAX_GAS_DETAIL, MAX_GAS_RESOLUTION, MIN_GAS_RESOLUTION};
 use renzora_particles::fluid::{LiquidSurface, MAX_FLUID_ITERATIONS, MAX_FLUID_RADIUS, MAX_FLUID_SUBSTEPS, MIN_FLUID_RADIUS};
 use renzora_particles::gpu::layout::MAX_GPU_CAPACITY;
 use renzora_particles::gpu::ActiveBackend;
@@ -114,10 +115,11 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     let effect = effect_section(commands, fonts);
     let emitter = emitter_section(commands, fonts);
     let fluid = fluid_section(commands, fonts);
+    let gas = gas_section(commands, fonts);
     let render = render_section(commands, fonts);
     let light = light_section(commands, fonts);
     let subs = sub_section(commands, fonts);
-    commands.entity(body).add_children(&[effect, emitter, fluid, render, light, subs]);
+    commands.entity(body).add_children(&[effect, emitter, fluid, gas, render, light, subs]);
     let scroll = scroll_view(commands, body);
     bind_display(commands, scroll, |w| w.get_resource::<VfxEditorState>().is_some_and(VfxEditorState::is_open));
     commands.entity(root).add_children(&[empty, scroll]);
@@ -296,6 +298,90 @@ fn fluid_section(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     }
     let enabled = inspector_row(commands, &fonts.ui, "Enabled", enabled);
     commands.entity(body).add_child(enabled).add_children(&settings).add_child(surface).add_children(&look);
+    root
+}
+
+/// One number of a gas: how it is read and written, and what it may be.
+fn gas_row(commands: &mut Commands, fonts: &EmberFonts, label: &str, drag: f32, (lo, hi): (f32, f32), field: fn(&mut Gas) -> &mut f32) -> Entity {
+    // Read through a copy, so one accessor serves both ways.
+    let read = move |e: &Emitter| *field(&mut e.gas.clone());
+    let value = num(commands, fonts, drag, Some((lo, hi)), move |w| em_get(w, read), move |w, v| {
+        let v = v.clamp(lo, hi);
+        em_set(w, read, v, |e| *field(&mut e.gas) = v);
+    });
+    inspector_row(commands, &fonts.ui, label, value)
+}
+
+/// As [`gas_row`], for a whole number.
+fn gas_count(commands: &mut Commands, fonts: &EmberFonts, label: &str, (lo, hi): (u32, u32), field: fn(&mut Gas) -> &mut u32) -> Entity {
+    let read = move |e: &Emitter| *field(&mut e.gas.clone());
+    let range = Some((lo as f32, hi as f32));
+    let value = num(commands, fonts, 1.0, range, move |w| em_get(w, |e| read(e) as f32), move |w, v| {
+        let v = (v.round() as u32).clamp(lo, hi);
+        em_set(w, read, v, |e| *field(&mut e.gas) = v);
+    });
+    inspector_row(commands, &fonts.ui, label, value)
+}
+
+fn gas_color(commands: &mut Commands, fonts: &EmberFonts, label: &str, field: fn(&mut Gas) -> &mut [f32; 3]) -> Entity {
+    let read = move |e: &Emitter| *field(&mut e.gas.clone());
+    let value = color_field_rgba(
+        commands,
+        move |w| {
+            let [r, g, b] = em_get(w, read);
+            linear_to_srgb([r, g, b, 1.0])
+        },
+        move |w, c| {
+            let [r, g, b, _] = srgb_to_linear(c);
+            em_set(w, read, [r, g, b], |e| *field(&mut e.gas) = [r, g, b]);
+        },
+    );
+    inspector_row(commands, &fonts.ui, label, value)
+}
+
+/// Particles that feed smoke and fire. 3D only, like the solver, and hidden for
+/// a fluid, which an emitter set to be both is.
+fn gas_section(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    let (root, body) = section(commands, fonts, "flame", "Gas", (235, 120, 60));
+    bind_display(commands, root, |w| doc_get(w, |d| d.dimension == Dimension::ThreeD) && !em_get(w, |e| e.fluid.enabled));
+    let enabled = check(commands, |w| em_get(w, |e| e.gas.enabled), |w, v| em_set(w, |e| e.gas.enabled, v, |e| e.gas.enabled = v));
+    let enabled = inspector_row(commands, &fonts.ui, "Enabled", enabled);
+    let floor = check(commands, |w| em_get(w, |e| e.gas.floor), |w, v| em_set(w, |e| e.gas.floor, v, |e| e.gas.floor = v));
+    let (size, place) = ((0.01, 1000.0), (-1000.0, 1000.0));
+    let c = &mut *commands;
+    let rows = [
+        gas_row(c, fonts, "Size X", 0.05, size, |g| &mut g.size.x),
+        gas_row(c, fonts, "Size Y", 0.05, size, |g| &mut g.size.y),
+        gas_row(c, fonts, "Size Z", 0.05, size, |g| &mut g.size.z),
+        gas_row(c, fonts, "Center X", 0.05, place, |g| &mut g.center.x),
+        gas_row(c, fonts, "Center Y", 0.05, place, |g| &mut g.center.y),
+        gas_row(c, fonts, "Center Z", 0.05, place, |g| &mut g.center.z),
+        gas_count(c, fonts, "Resolution", (MIN_GAS_RESOLUTION, MAX_GAS_RESOLUTION), |g| &mut g.resolution),
+        gas_count(c, fonts, "Detail", (1, MAX_GAS_DETAIL), |g| &mut g.detail),
+        gas_count(c, fonts, "Pressure Cycles", (1, MAX_GAS_CYCLES), |g| &mut g.cycles),
+        inspector_row(c, &fonts.ui, "Solid Floor", floor),
+        gas_row(c, fonts, "Fuel", 0.01, (0.0, 4.0), |g| &mut g.fuel),
+        gas_row(c, fonts, "Heat", 0.01, (0.0, 2.0), |g| &mut g.heat),
+        gas_row(c, fonts, "Smoke", 0.01, (0.0, 4.0), |g| &mut g.smoke),
+        gas_row(c, fonts, "Burn Rate", 0.05, (0.0, 60.0), |g| &mut g.burn_rate),
+        gas_row(c, fonts, "Soot", 0.01, (0.0, 4.0), |g| &mut g.soot),
+        gas_row(c, fonts, "Expansion", 0.05, (0.0, 20.0), |g| &mut g.expansion),
+        gas_row(c, fonts, "Cooling", 0.05, (0.0, 60.0), |g| &mut g.cooling),
+        gas_row(c, fonts, "Fade", 0.01, (0.0, 60.0), |g| &mut g.fade),
+        gas_row(c, fonts, "Lift", 0.1, (-200.0, 200.0), |g| &mut g.lift),
+        gas_row(c, fonts, "Weight", 0.1, (-200.0, 200.0), |g| &mut g.weight),
+        gas_row(c, fonts, "Swirl", 0.01, (0.0, 1.0), |g| &mut g.swirl),
+        gas_row(c, fonts, "Turbulence", 0.1, (0.0, 200.0), |g| &mut g.turbulence),
+        gas_row(c, fonts, "Wind", 0.01, (0.0, 1.0), |g| &mut g.wind),
+        gas_color(c, fonts, "Smoke Color", |g| &mut g.smoke_color),
+        gas_row(c, fonts, "Density", 0.1, (0.0, 1000.0), |g| &mut g.density),
+        gas_color(c, fonts, "Flame Color", |g| &mut g.flame_color),
+        gas_row(c, fonts, "Flame Brightness", 100.0, (0.0, 1.0e7), |g| &mut g.flame_brightness),
+    ];
+    for row in rows {
+        bind_display(commands, row, |w| em_get(w, |e| e.gas.enabled));
+    }
+    commands.entity(body).add_child(enabled).add_children(&rows);
     root
 }
 

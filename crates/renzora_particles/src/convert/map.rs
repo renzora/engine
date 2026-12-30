@@ -82,6 +82,7 @@ pub fn convert_definition(def: &HanabiEffectDefinition) -> Conversion {
         // adds Emitter Velocity, as before.
         inherit_velocity: 0.0,
         fluid: Default::default(),
+        gas: Default::default(),
     };
     Conversion {
         asset: VfxAsset {

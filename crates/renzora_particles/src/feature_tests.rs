@@ -734,3 +734,19 @@ fn new_emitter_fields_are_not_written_until_used() {
     let back = parse_vfx(&write_vfx(&asset).expect("write")).expect("parse");
     assert_eq!(back, asset);
 }
+
+#[test]
+fn wind_dust_goes_where_the_wind_blows() {
+    let preset = crate::presets::PRESETS.iter().find(|p| p.name == "Wind Dust").expect("preset");
+    let asset = parse_vfx(preset.source).expect("parse");
+    for wind in [Vec3::new(5.0, 0.0, 0.0), Vec3::new(0.0, 0.0, -5.0)] {
+        let mut sim = sim_of(&asset);
+        steps(&mut sim, 1.0 / 60.0, 240, &FrameInput { wind, ..Default::default() });
+        for name in ["dust", "leaves"] {
+            let p = layer(&sim, &asset, name);
+            let mean = p.velocity.iter().copied().sum::<Vec3>() / p.velocity.len() as f32;
+            assert!(p.velocity.len() > 10, "{name}: {}", p.velocity.len());
+            assert!(mean.dot(wind.normalize()) > 1.5, "{name} in {wind}: {mean}");
+        }
+    }
+}

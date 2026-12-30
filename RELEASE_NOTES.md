@@ -1,5 +1,20 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-30 05:18
+- feat(solari): a Particle Reflections switch turns fire and smoke in reflections on or off
+
+## 2026-12-30 05:00
+- feat(particles): simulated smoke and fire show in mirrors and polished surfaces under Solari
+
+## 2026-12-30 04:14
+- feat(particles): a Particle Pusher component shoves particles, smoke and flames aside as it moves
+- feat(particles): a Wind Dust effect whose dust and leaves follow the scene's wind
+- feat(scripting): scripts can spawn effects, swap them, drive them by name and change a simulated fire's settings
+- fix(particles): simulated smoke is dark where a building shades it from the sun
+
+## 2026-12-30 03:26
+- feat(particles): an emitter can feed simulated smoke and fire, with Gas Fire and Gas Smoke effects to start from
+
 ## 2026-12-30 02:41
 - fix(particles): a pool of liquid settles and lies still instead of bobbing
 

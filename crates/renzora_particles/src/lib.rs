@@ -43,6 +43,7 @@ pub mod component;
 pub mod convert;
 pub mod curve;
 pub mod fluid;
+pub mod gas;
 pub mod gpu;
 pub mod ir;
 pub mod legacy;
@@ -51,6 +52,7 @@ pub mod noise;
 pub mod nodes;
 pub mod params;
 pub mod presets;
+pub mod pusher;
 pub mod random;
 pub mod render;
 pub mod scene;
@@ -71,12 +73,12 @@ mod parity_tests;
 mod emission_and_order_tests;
 
 pub use asset::{
-    Backend, BlendMode, Dimension, DrawOrder, Emitter, Facing, Fluid, LightMode, Lighting, MeshOrient, ParticleLight, ParticleMesh,
+    Backend, BlendMode, Dimension, DrawOrder, Emitter, Facing, Fluid, Gas, LightMode, Lighting, MeshOrient, ParticleLight, ParticleMesh,
     PinValue, RenderMethod, RenderSettings, Ribbon, RibbonKind, RibbonShape,
     Shading, SimulationSpace, SubEmitter, SubEmitterTrigger, VfxAsset, VfxAssetLoader, VfxGraph, VfxNode,
 };
 pub use component::{
-    from_handle, OneShot, ParticleAsset, ParticleParams, ParticlePlayback, ParticleStats, ParticleSystem, PlayState,
+    from_handle, OneShot, ParticleAsset, ParticleParams, ParticlePlayback, ParticlePusher, ParticleStats, ParticleSystem, PlayState,
     DEFAULT_EFFECT,
 };
 pub use systems::ParticleRuntime;
@@ -104,7 +106,8 @@ impl Plugin for ParticlesPlugin {
             .register_type::<ParticleSystem>()
             .register_type::<ParticlePlayback>()
             .register_type::<PlayState>()
-            .register_type::<OneShot>();
+            .register_type::<OneShot>()
+            .register_type::<ParticlePusher>();
         // The contract type cannot name these, so they are attached here: the
         // loaded handle every effect needs, and the pick proxy that makes an
         // effect clickable in the viewport (nothing about one can be hit by the
@@ -141,6 +144,10 @@ impl Plugin for ParticlesPlugin {
             bevy::asset::embedded_asset!(app, "shaders/particle3d.wesl");
             bevy::asset::embedded_asset!(app, "shaders/liquid_splat.wesl");
             bevy::asset::embedded_asset!(app, "shaders/liquid_shade.wesl");
+            bevy::shader::load_shader_library!(app, "shaders/gas_march.wesl");
+            bevy::asset::embedded_asset!(app, "shaders/gas_draw.wesl");
+            #[cfg(feature = "solari")]
+            bevy::asset::embedded_asset!(app, "shaders/gas_reflect.wesl");
             app.add_plugins(bevy::pbr::MaterialPlugin::<render::ParticleMaterial3d>::default());
             app.add_systems(
                 PostUpdate,
@@ -176,6 +183,8 @@ impl Plugin for ParticlesPlugin {
                 .after(TransformSystems::Propagate)
                 .before(VisibilitySystems::CheckVisibility),
         );
+        app.init_resource::<pusher::ScenePushers>();
+        app.add_systems(PostUpdate, pusher::gather_pushers.before(systems::step_effects).in_set(ParticleSystems));
         app.add_systems(
             PostUpdate,
             (

@@ -56,6 +56,7 @@ use bevy::render::render_resource::ShaderType;
 
 use crate::curve::Ease;
 use crate::ir::CompiledEmitter;
+use crate::pusher::MAX_PUSHERS;
 use crate::sim::{FrameInput, GpuStepPlan};
 
 /// Bytes per particle; `Particle` in `library.wgsl`.
@@ -226,8 +227,8 @@ pub fn sorted_word(capacity: u32) -> u32 {
     STATE_HEADER_WORDS + 2 * capacity + sort_size(capacity)
 }
 
-/// One step as the kernels read it; `Step` in `library.wgsl`. 496 bytes,
-/// which a dynamic uniform buffer pads to 512.
+/// One step as the kernels read it; `Step` in `library.wgsl`. 752 bytes,
+/// which a dynamic uniform buffer pads to 768.
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
 pub struct GpuStep {
     /// x step length, y seconds into the cycle, z wind turbulence.
@@ -248,6 +249,8 @@ pub struct GpuStep {
     /// z the sort mode (`SORT_*`), w the next spawn index (a `Connect`
     /// ribbon's newest particle is the one before it).
     pub sub: UVec4,
+    /// [`crate::pusher::Pushers::rows`] in simulation space.
+    pub pushers: [Vec4; 2 * MAX_PUSHERS],
 }
 
 /// What every step of one emitter shares.
@@ -294,6 +297,7 @@ impl GpuStep {
             s.counts.w |= FLAG_LAST;
         }
         s.wind = plan.wind.extend(0.0);
+        s.pushers = plan.pushers.rows();
         for (slot, value) in s.params.iter_mut().zip(&plan.params) {
             *slot = *value;
         }
@@ -320,6 +324,7 @@ impl GpuStep {
                 Some((base, cap)) => UVec4::new(base, cap, consts.sort_mode, 0),
                 None => UVec4::new(NO_INBOX, 0, consts.sort_mode, 0),
             },
+            pushers: [Vec4::ZERO; 2 * MAX_PUSHERS],
         }
     }
 }

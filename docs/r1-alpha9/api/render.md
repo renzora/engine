@@ -24,6 +24,7 @@ Desktop and editor builds turn all four on, through the engine's rendering crate
 | `renzora::GpuRaytracing` | resource | `enabled`: whether the GPU can ray trace. Decided once at startup, before any plugin builds; Solari stays off when it is false |
 | `renzora::GpuIsIntegrated` | resource | `yes`: whether the GPU is integrated (or a software fallback) rather than a discrete card. Only a hint, for suggesting a lower graphics quality tier; nothing changes on its own |
 | `renzora::SolariLit` | component | On a camera that Solari is lighting right now, added and removed by the Solari plugin. Never on a camera where ray tracing fell back. Use it to stand aside for Solari, as SSAO does |
+| `renzora::ReflectsParticles` | component | On a `SolariLit` camera whose reflections show particles, added and removed by the Solari plugin from `SolariGi::particle_reflections` |
 | `renzora::SsilLit` | component | On a camera drawing screen-space indirect lighting right now |
 
 ```rust

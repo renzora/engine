@@ -145,6 +145,7 @@ field) by treating a zero capacity as `DEFAULT_CAPACITY`.
 | `backend` | `Auto` | `Auto`, `Cpu` or `Gpu`; see [Choosing a backend](#choosing-a-backend). |
 | `inherit_velocity` | `0.0` | `World` emitters only: the share of the entity's world velocity each particle adds at birth. Ignored (read as 0) on a `Local` emitter, whose particles already move with the entity. |
 | `fluid` | off | `Fluid`; see [Fluids](#fluids). Omitted when untouched. |
+| `gas` | off | `Gas`; see [Gas](#gas). Omitted when untouched. |
 
 A node is `(id, node_type, position, input_values)`; `node_type` is a catalog
 key such as `"math/multiply"`, `position` is canvas-only, and `input_values`
@@ -549,11 +550,99 @@ It writes depth, so glass and smoke sort against it. Its limits:
 An edit to these five values alone is applied while the effect plays on. Any
 other edit replays it. The profiler shows the cost as `liquid_surface`.
 
+## Gas
+
+With `gas: (enabled: true)` an emitter's particles are not drawn. They feed a
+grid of smoke and fire that fills a box around the effect, so the graph shapes
+the gas: where a particle is, its size, its alpha (how much it lets in) and its
+velocity (which pushes the air). Its colour does not matter to the gas, only to
+the emitter's light. An emitter that is a fluid as well is a fluid.
+
+For flames that sit on something, keep the particles still on its surface and let
+the gas do the rising: a particle that flies up carries a ball of fire with it.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `size`, `center` | `(2, 4, 2)`, `(0, 2, 0)` | The box, in the effect's space. There is no gas outside it, and it thins out near the open sides. |
+| `resolution` | `64` | Cells of air along the longest side, 16 to 160. The cost grows with its cube. |
+| `detail` | `2` | Cells of gas to one of air each way, 1 or 2. |
+| `cycles` | `2` | Rounds of the pressure solve a step, 1 to 8. |
+| `floor` | `true` | The bottom of the box is solid. |
+| `fuel`, `heat`, `smoke` | `1`, `1`, `0` | What a particle fills the gas with at full alpha. Fuel only burns where there is heat, and below about 0.8 the foot of a flame does not glow. |
+| `burn_rate` | `2` | How fast fuel burns. High is a short, fierce flame. |
+| `soot` | `0.35` | Smoke left by a unit of burnt fuel. |
+| `expansion` | `0.5` | How much burning gas swells. High is an explosion. |
+| `cooling` | `1.5` | How fast hot gas cools. High is a short flame. |
+| `fade` | `0.2` | How fast smoke and warmth thin away, as a share a second. |
+| `lift`, `weight` | `10`, `0.5` | How hard full heat lifts and smoke pulls down, in m/s². |
+| `swirl` | `0.4` | 0..1: how much of the small swirls lost to the grid is put back. |
+| `turbulence` | `5` | How hard the gas is stirred, in m/s². |
+| `wind` | `0.25` | 0..1: how much of the world's wind it feels. At 1 an ordinary breeze lays a small fire flat. |
+| `smoke_color`, `density` | grey, `6` | The smoke's colour, and how much light a metre of it stops. |
+| `flame_color`, `flame_brightness` | orange, `220000` | A tint over the black body colour of hot gas, and its brightness in cd/m². Brighter than a real flame, to show in daylight; turn it down for a dark scene. |
+
+The solver (`gpu/gas.wgsl`, run by `gpu/gas.rs`) steps in sixtieths of a second,
+four a frame at most. Each step carries the gas along with a sharpened
+(MacCormack) advection, burns and cools it, pushes the air (heat, weight,
+swirl, stirring, wind, the particles), and solves the pressure by multigrid on
+a staggered grid. Then once a frame it works out how much sun and sky reach each
+part of the smoke, and how far the fire lights it.
+
+A `World` gas stays where it is when the effect moves, so a carried torch trails
+its smoke. A `Local` one is carried along.
+
+It is drawn by walking each pixel's ray through the box
+(`shaders/gas_draw.wesl`), as one of the scene's transparent things: after the sky
+and any liquid, and sorted with glass and other particles by the middle of its box. The profiler shows `gas_solve` and `gas_draw`.
+
+It is a GPU solver for 3D effects, at any capacity. Where it cannot run (2D, no
+compute, or `backend: Cpu`), the emitter plays as ordinary particles, with a
+Console line saying why. Limits:
+
+- It passes through the level; only the floor of its box and a
+  [Particle Pusher](#pushers) are solid.
+- It casts no shadow and gives no light. Give the emitter a `PerEmitter` light for
+  a fire that lights its surroundings.
+- With [Solari](solari.md#fire-and-smoke-in-reflections) on, it shows in polished
+  opaque surfaces. It does not show in glass, in a mirror seen in another mirror,
+  or in any reflection without Solari.
+- It is lit by the brightest directional light (with the scene's shadows, when
+  that light casts them), a sky guessed from it, and its own fire, not by other
+  lights.
+- Without a depth prepass, something standing inside the box does not cut into it.
+- A seek, or an edit that replays the effect, starts it from clear air. Changing
+  any gas setting but the box, `resolution` and `detail` applies while it burns.
+
+### Setting a gas from code
+
+A value named `gas.` and a field in `ParticleParams` replaces that setting while
+it is there: `gas.lift`, `gas.flame_brightness`, `gas.smoke_color`. All of them
+work but the box, `resolution`, `detail`, `cycles` and `floor`, which would start
+the gas again. It applies to every gas in the effect.
+
+## Pushers
+
+A `ParticlePusher { enabled, radius }` on any entity is a sphere that effects
+give way to, at most the eight nearest per effect. `pusher::gather_pushers` finds
+them each frame, with their speed from where they were the frame before, and
+`FrameInput::pushers` carries them to the simulations. The way a sphere came over
+the frame counts, so a fast one leaves no gaps; past 100 m/s it is taken to have
+been put somewhere else.
+
+- **Particles** (`Pushers::push_out`, and `push_out` in `gpu/library.wgsl`) are
+  moved out of the sphere, and those within 1.6 radii are dragged along with it.
+  It is applied after the graph's colliders.
+- **Gas** (`pusher_at` in `gpu/gas.wgsl`) is cleared from the sphere, whose
+  inside moves at its speed both before and after the pressure solve. The
+  particles that feed a gas are not moved, or a sphere would carry the fire off.
+
+The editor's effect preview does not feel the scene's pushers.
+
 ## Rendering
 
 ### One mesh per emitter
 
-Only a [liquid surface](#liquid-surface) has render passes of its own. Any other emitter gets a hidden child entity holding
+Only a [liquid surface](#liquid-surface) and a [gas](#gas) have render passes of their own. Any other emitter gets a hidden child entity holding
 an ordinary `Mesh3d` + `ParticleMaterial3d` (or `Mesh2d` + `ParticleMaterial2d`),
 so particles are culled, sorted against the scene and drawn by Bevy's own mesh
 pipelines. On the CPU path each particle is four vertices that all carry its
@@ -758,6 +847,9 @@ export without copying files:
 | Realistic Fire | `embedded://renzora_particles/presets/realistic_fire.vfx` |
 | Water | `embedded://renzora_particles/presets/water.vfx` |
 | Pouring Water | `embedded://renzora_particles/presets/water_pour.vfx` |
+| Gas Fire | `embedded://renzora_particles/presets/gas_fire.vfx` |
+| Gas Smoke | `embedded://renzora_particles/presets/gas_smoke.vfx` |
+| Wind Dust | `embedded://renzora_particles/presets/wind_dust.vfx` |
 
 New presets are appended, so existing indices stay stable.
 
@@ -817,7 +909,9 @@ backends (see [Script Extensions](/docs/r1-alpha9/scripting/script-extensions)):
 `vfx_play`, `vfx_pause`, `vfx_stop`, `vfx_restart`, `vfx_burst(count)`,
 `vfx_set_time_scale(scale)`, `vfx_set_param(name, value)`,
 `vfx_set_param_vec3(name, value)`, `vfx_set_param_color(name, r, g, b, a)`,
-`vfx_clear_param(name)`, and `_on(entity, ...)` forms of the three setters.
+`vfx_clear_param(name)`, `vfx_set_effect(effect)`, each with an `_on(entity, ...)`
+form, and `vfx_spawn(effect, position)`, which plays an effect at a place and
+removes it when it has finished.
 Each fires a `ScriptAction` that `handle_script_actions` observes. A call acts on
 the script's own entity when it has a `ParticlePlayback`, otherwise on its
 direct children that do; the `_on` forms name the entity as the hierarchy shows
@@ -895,4 +989,4 @@ The fluid solver's own tests need a GPU, and pass without running unless
 `RENZORA_GPU_TESTS=1` is set. `fluid_frame_times` among them prints what a frame
 costs at 20,000, 50,000 and 100,000 particles, and `liquid_frame_times` what the
 surface costs at 1080p. Set `RENZORA_LIQUID_PICTURES` to a folder to have the
-surface's tests save what they drew there.
+surface's tests, and the gas's, save what they drew there.

@@ -12,7 +12,7 @@ description = "Renzora's own particle system: node-graph effects (.vfx) compiled
 crate-type = ["rlib"]
 
 [features]
-default = ["render_3d", "render_2d", "material_graph"]
+default = ["render_3d", "render_2d", "material_graph", "solari"]
 # The two renderers, gated separately because a lean export strips `bevy_pbr`
 # for a 2D game and `bevy_sprite_render` for a 3D one, and an always-on module
 # would fail that build. The asset format, compiler and simulation do not touch
@@ -26,8 +26,13 @@ render_2d = []
 # `shader_graph` capability) strips this with it, and particles that name a
 # material draw with the particle shader instead.
 material_graph = ["dep:renzora_shader", "render_3d"]
+# Fire and smoke in the reflections of a camera Solari lights. Needs Bevy's
+# `bevy_solari`, so an export that strips the Solari capability strips this too.
+solari = ["render_3d", "dep:renzora_render_api"]
 
 [dependencies]
+# `ReflectsParticles`, which says whether a Solari camera wants them.
+renzora_render_api = { path = "../api/renzora_render_api", optional = true }
 renzora_scene_api = { path = "../api/renzora_scene_api" }
 # The authored components (`ParticleSystem`, `ParticlePlayback`, ...), which
 # moved to the contract so scripts and plugins can spawn effects.
@@ -50,6 +55,8 @@ ron = "0.12"
 # way renzora_solari checks its fork.
 renzora_shader = { path = "../renzora_shader", features = ["editor"] }
 renzora_test_harness = { path = "../renzora_test_harness" }
+# gpu/gas_tests.rs reads the gas back, which is held in half floats.
+half = "2"
 # gpu/tests.rs validates every generated compute shader and measures the
 # WGSL structs' layout against the Rust sizes, with the naga the contract
 # crate already links (`renzora::wgsl`).

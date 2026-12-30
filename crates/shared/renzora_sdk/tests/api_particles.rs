@@ -58,6 +58,18 @@ mod params {
     }
 }
 
+mod pushing {
+    use super::{bevy, renzora};
+    use bevy::prelude::*;
+    use renzora::particles::ParticlePusher;
+    use renzora::ScriptCtx;
+
+    fn part_the_smoke(ctx: &mut ScriptCtx) {
+        let me = ctx.entity();
+        ctx.world().entity_mut(me).insert(ParticlePusher { radius: 0.8, ..default() });
+    }
+}
+
 // Names the page mentions in prose.
 fn mentioned(mut playback: ParticlePlayback, mut params: ParticleParams, stats: ParticleStats) {
     use bevy::prelude::*;

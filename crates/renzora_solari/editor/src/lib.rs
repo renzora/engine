@@ -134,6 +134,22 @@ fn solari_inspector_entry() -> InspectorEntry {
                     }
                 },
             },
+            // Particles are no part of the traced scene; a pass of the particle
+            // system's adds them to polished surfaces, and this is its switch.
+            FieldDef {
+                name: "Particle Reflections",
+                field_type: FieldType::Bool,
+                get_fn: |world, entity| {
+                    world
+                        .get::<SolariGi>(entity)
+                        .map(|s| FieldValue::Bool(s.particle_reflections))
+                },
+                set_fn: |world, entity, value| {
+                    if let (FieldValue::Bool(on), Some(mut s)) = (value, world.get_mut::<SolariGi>(entity)) {
+                        s.particle_reflections = on;
+                    }
+                },
+            },
             // One choice of what removes the noise. DLSS Ray Reconstruction is
             // itself a denoiser, so a DLSS toggle beside a denoiser toggle read
             // as two settings where there was one, and the denoiser toggle did

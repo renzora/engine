@@ -951,6 +951,7 @@ fn every_preset_compiles_and_simulates_three_seconds_in_wind_without_nans() {
                 emitter_velocity: Vec3::new(t.cos() * 3.0, 0.0, -t.sin()),
                 wind: Vec3::new(6.0, 0.0, 2.0) * (1.0 + 0.5 * (t * 1.3).sin()),
                 wind_turbulence: 0.6,
+                ..Default::default()
             };
             sim.step(1.0 / 60.0, &frame);
             peak = peak.max(sim.alive());

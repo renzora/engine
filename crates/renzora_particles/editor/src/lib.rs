@@ -58,7 +58,7 @@ use bevy::prelude::*;
 use renzora_editor_api::{AppEditorExt, EntityPreset, FieldDef, FieldType, FieldValue, InspectorEntry};
 use renzora_shell_api::RenzoraShellExt;
 use renzora_editor_framework::SplashState;
-use renzora_particles::{OneShot, ParticlePlayback, ParticleSystem, PlayState};
+use renzora_particles::{OneShot, ParticlePlayback, ParticlePusher, ParticleSystem, PlayState};
 
 /// The Effect slot. It also takes a `.particle`, because that is what a
 /// project made before this system is full of: the drop converts it beside
@@ -237,6 +237,38 @@ fn particle_system_entry() -> InspectorEntry {
     }
 }
 
+fn particle_pusher_entry() -> InspectorEntry {
+    InspectorEntry {
+        type_id: "particle_pusher",
+        display_name: "Particle Pusher",
+        icon: "wind",
+        category: "effects",
+        has_fn: |world, entity| world.get::<ParticlePusher>(entity).is_some(),
+        add_fn: Some(|world, entity| {
+            world.entity_mut(entity).insert(ParticlePusher::default());
+        }),
+        remove_fn: Some(|world, entity| {
+            world.entity_mut(entity).remove::<ParticlePusher>();
+        }),
+        is_enabled_fn: Some(|world, entity| world.get::<ParticlePusher>(entity).is_some_and(|p| p.enabled)),
+        set_enabled_fn: Some(|world, entity, on| {
+            if let Some(mut p) = world.get_mut::<ParticlePusher>(entity) {
+                p.enabled = on;
+            }
+        }),
+        fields: vec![FieldDef {
+            name: "Radius",
+            field_type: FieldType::Float { speed: 0.01, min: 0.0, max: 1000.0 },
+            get_fn: |world, entity| world.get::<ParticlePusher>(entity).map(|p| FieldValue::Float(p.radius)),
+            set_fn: |world, entity, value| {
+                if let (FieldValue::Float(v), Some(mut p)) = (value, world.get_mut::<ParticlePusher>(entity)) {
+                    p.radius = v.max(0.0);
+                }
+            },
+        }],
+    }
+}
+
 fn particle_system_preset() -> EntityPreset {
     EntityPreset {
         id: "particle_system",
@@ -261,6 +293,7 @@ impl Plugin for ParticlesEditorPlugin {
         app.register_inspector(particle_system_entry())
             .inspector_reads::<ParticleSystem>("particle_system")
             .inspector_reads::<ParticlePlayback>("particle_system");
+        app.register_inspector(particle_pusher_entry()).inspector_reads::<ParticlePusher>("particle_pusher");
         // The drawn layout; the declarative fields stay registered under it
         // for search, keyframing and anything else that reads them.
         app.register_native_inspector_ui("particle_system", inspector_ui::particle_system_ui);

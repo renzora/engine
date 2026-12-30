@@ -312,7 +312,7 @@ fn on_solari_lighting_removed(
     let Ok(mut ec) = commands.get_entity(trigger.entity) else {
         return;
     };
-    ec.try_remove::<renzora_render_api::SolariLit>();
+    ec.try_remove::<(renzora_render_api::SolariLit, renzora_render_api::ReflectsParticles)>();
     if let Ok(probe) = probes.get(trigger.entity) {
         if !probe.filtered {
             ec.try_insert(AtmosphereEnvironmentMapLight {
@@ -403,6 +403,7 @@ fn sync_solari_cameras(
     mut commands: Commands,
     sources: Query<&SolariGi>,
     mut cameras: Query<&mut SolariLighting>,
+    reflecting: Query<(), With<renzora_render_api::ReflectsParticles>>,
     routing: Res<EffectRouting>,
 ) {
     for (target, source_list) in routing.iter() {
@@ -420,6 +421,19 @@ fn sync_solari_cameras(
         // full size wherever it does not run (see `SolariLighting::lighting_scale`).
         let lighting_scale = gi.map_or(1.0, |gi| gi.resolution.scale());
         let present = cameras.get(target).is_ok();
+
+        // A marker and not part of `SolariLighting`, which is Bevy's.
+        // `on_solari_lighting_removed` takes it away with the lighting.
+        let particles = gi.is_none_or(|gi| gi.particle_reflections);
+        if enabled && particles != reflecting.contains(target) {
+            if let Ok(mut ec) = commands.get_entity(target) {
+                if particles {
+                    ec.try_insert(renzora_render_api::ReflectsParticles);
+                } else {
+                    ec.try_remove::<renzora_render_api::ReflectsParticles>();
+                }
+            }
+        }
 
         if enabled && !present {
             if let Ok(mut ec) = commands.get_entity(target) {
@@ -2692,6 +2706,30 @@ mod tests {
         app.update();
         assert!(app.world().resource::<TracedTwins>().0.is_empty());
         assert!(app.world().get_entity(twin).is_err(), "the twin outlived Solari");
+    }
+
+    /// The camera's marker follows the setting while Solari lights it, and goes
+    /// with the lighting.
+    #[test]
+    fn particle_reflections_follow_the_setting() {
+        let mut app = App::new();
+        app.add_observer(on_solari_lighting_removed).add_systems(Update, sync_solari_cameras);
+        let source = app.world_mut().spawn(SolariGi::default()).id();
+        let camera = app.world_mut().spawn_empty().id();
+        let mut routing = EffectRouting::default();
+        routing.routes.push((camera, vec![source]));
+        app.insert_resource(routing);
+
+        let marked = |app: &mut App, change: fn(&mut SolariGi)| {
+            change(&mut app.world_mut().get_mut::<SolariGi>(source).unwrap());
+            app.update();
+            app.world().get::<renzora_render_api::ReflectsParticles>(camera).is_some()
+        };
+        assert!(marked(&mut app, |_| {}), "on by default");
+        assert!(!marked(&mut app, |s| s.particle_reflections = false));
+        assert!(app.world().get::<SolariLighting>(camera).is_some(), "Solari itself stays on");
+        assert!(marked(&mut app, |s| s.particle_reflections = true));
+        assert!(!marked(&mut app, |s| s.enabled = false), "gone with Solari");
     }
 
     /// With nothing traced, a new mesh stops asking for a BLAS (Solari would

@@ -41,6 +41,8 @@
 //! A fluid emitter ([`crate::fluid`]) is treated as `Gpu` whatever its size,
 //! because the GPU has the only solver. It is kept off by a little more than
 //! others are ([`fluid_blockers`]), and on the CPU plays as ordinary particles.
+//! A gas emitter ([`crate::gas`]) is the same, but its particles are ordinary
+//! ones, so only 2D is closed to it beside what is to any.
 
 use crate::asset::{Backend, Dimension, Emitter, LightMode, RibbonKind};
 use crate::fluid::MAX_FLUID_CAPACITY;
@@ -150,9 +152,9 @@ impl BackendChoice {
 }
 
 /// The choice for an emitter set to the CPU: nothing to say, unless it is a
-/// fluid, which the CPU can only play as ordinary particles.
+/// fluid or a gas, which the CPU can only play as ordinary particles.
 fn on_cpu(emitter: &Emitter) -> BackendChoice {
-    if emitter.fluid.enabled {
+    if emitter.fluid.enabled || emitter.is_gas() {
         BackendChoice { active: ActiveBackend::Cpu, reason: Some("its Backend is set to CPU".to_string()), fell_back: true }
     } else {
         BackendChoice::default()
@@ -160,9 +162,9 @@ fn on_cpu(emitter: &Emitter) -> BackendChoice {
 }
 
 /// Whether `emitter` belongs on the GPU at any size: it says so, or it is a
-/// fluid, which has no other solver.
+/// fluid or a gas, which have no other solver.
 pub fn wants_gpu(emitter: &Emitter) -> bool {
-    emitter.backend == Backend::Gpu || emitter.fluid.enabled
+    emitter.backend == Backend::Gpu || emitter.fluid.enabled || emitter.is_gas()
 }
 
 /// What keeps a fluid emitter from being solved, beside what keeps any emitter
@@ -245,6 +247,9 @@ pub fn gpu_blockers(emitter: &Emitter, compiled: &CompiledEmitter, driven: bool,
     }
     if emitter.fluid.enabled {
         out.extend(fluid_blockers(emitter, driven, two_d, caps));
+    }
+    if emitter.is_gas() && two_d {
+        out.push("a gas is 3D only".to_string());
     }
     out
 }

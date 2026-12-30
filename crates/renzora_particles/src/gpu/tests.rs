@@ -199,10 +199,10 @@ fn the_step_struct_matches_the_rust_record() {
     let (size, members) = struct_layout(&module, "Step");
     assert_eq!(u64::from(size), GpuStep::min_size().get(), "WGSL Step and Rust GpuStep disagree");
     let names: Vec<&str> = members.iter().map(|(n, _)| n.as_str()).collect();
-    assert_eq!(names, ["time", "counts", "seed", "emitter_velocity", "wind", "camera", "transform", "inverse", "params", "sub"]);
-    assert_eq!(size, 496);
-    // A dynamic uniform pads each record to 256-byte offsets: two of them.
-    assert!(size <= 512);
+    assert_eq!(names, ["time", "counts", "seed", "emitter_velocity", "wind", "camera", "transform", "inverse", "params", "sub", "pushers"]);
+    assert_eq!(size, 752);
+    // A dynamic uniform pads each record to 256-byte offsets: three of them.
+    assert!(size <= 768);
 }
 
 /// The smallest buffer a binding of type `ty` accepts, the way wgpu works it

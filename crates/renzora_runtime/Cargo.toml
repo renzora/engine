@@ -187,7 +187,7 @@ scripting = [
 # probes the adapter and requests the ray-tracing features itself. It records
 # the verdict in `renzora::GpuRaytracing`, which is what the plugin reads to
 # decide whether to build its pipelines at all.
-solari = ["dep:renzora_solari"]
+solari = ["dep:renzora_solari", "renzora_particles?/solari"]
 # Virtual geometry: models with an `.rvg` beside their GLB are drawn by a
 # cluster renderer with per-cluster LOD. The exporter's capability drops it for
 # a game with no `.rvg` files, which then renders every model as ordinary

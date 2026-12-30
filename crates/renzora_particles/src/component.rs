@@ -17,7 +17,7 @@ use bevy::prelude::*;
 use crate::asset::VfxAsset;
 
 pub use renzora_particles_api::{
-    OneShot, ParticleParams, ParticlePlayback, ParticleStats, ParticleSystem, PlayState,
+    OneShot, ParticleParams, ParticlePlayback, ParticlePusher, ParticleStats, ParticleSystem, PlayState,
     DEFAULT_EFFECT,
 };
 

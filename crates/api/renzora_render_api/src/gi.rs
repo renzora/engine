@@ -62,6 +62,14 @@ pub struct GpuIsIntegrated {
 #[derive(Component, Clone, Copy, Debug, Default)]
 pub struct SolariLit;
 
+/// On a [`SolariLit`] camera whose reflections should show particles: added and
+/// removed by the Solari plugin, from `SolariGi::particle_reflections`.
+///
+/// Here because the pass that draws them is the particle system's, which does
+/// not know Solari's settings.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct ReflectsParticles;
+
 /// On a camera drawing screen-space indirect lighting right now: added and
 /// removed by the SSIL plugin with its own per-camera component.
 ///

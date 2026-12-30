@@ -2,7 +2,8 @@
 //! `vfx_burst(count)`, `vfx_set_time_scale(scale)`, and the effect's exposed
 //! parameters: `vfx_set_param(name, value)`, `vfx_set_param_vec3(name, x, y,
 //! z)`, `vfx_set_param_color(name, r, g, b, a)`, `vfx_clear_param(name)`, and
-//! the `_on(entity, ...)` forms of the three setters.
+//! `vfx_set_effect(effect)`, each with an `_on(entity, ...)` form, and
+//! `vfx_spawn(effect, position)` for one that is not in the scene yet.
 //!
 //! Declared, not written: [`ParticleScriptExtension`] describes each function
 //! and every language backend builds it, firing a [`renzora::ScriptAction`]
@@ -23,13 +24,14 @@
 //! A parameter is a Parameter node in the effect's graph, found by its Name.
 //! Its value goes into the entity's [`ParticleParams`], which the runtime
 //! copies into the simulation every frame, so it holds across a hot reload
-//! and applies to every emitter with a node of that name.
+//! and applies to every emitter with a node of that name. A name such as
+//! `gas.lift` is a gas's own setting instead ([`crate::Gas::with_parameters`]).
 
 use bevy::prelude::*;
 use renzora_scripting_api::script_extension::{Bind, Binding, ParamKind, ScriptExtension};
 use renzora_scripting_api::{ScriptAction, ScriptActionValue};
 
-use crate::component::{ParticleParams, ParticlePlayback};
+use crate::component::{ParticleParams, ParticlePlayback, ParticleSystem};
 
 pub struct ParticleScriptExtension;
 
@@ -103,6 +105,51 @@ impl ScriptExtension for ParticleScriptExtension {
                 .arg("a", ParamKind::Float)
                 .doc("vfx_set_param_color on the named entity's effect.")
                 .build(),
+            Bind::action("vfx_clear_param_on", "vfx_clear_param")
+                .arg("entity", ParamKind::Str)
+                .arg("name", ParamKind::Str)
+                .doc("vfx_clear_param on the named entity's effect.")
+                .build(),
+            Bind::action("vfx_play_on", "vfx_play")
+                .arg("entity", ParamKind::Str)
+                .doc("vfx_play on the named entity's effect.")
+                .build(),
+            Bind::action("vfx_pause_on", "vfx_pause")
+                .arg("entity", ParamKind::Str)
+                .doc("vfx_pause on the named entity's effect.")
+                .build(),
+            Bind::action("vfx_stop_on", "vfx_stop")
+                .arg("entity", ParamKind::Str)
+                .doc("vfx_stop on the named entity's effect.")
+                .build(),
+            Bind::action("vfx_restart_on", "vfx_restart")
+                .arg("entity", ParamKind::Str)
+                .doc("vfx_restart on the named entity's effect.")
+                .build(),
+            Bind::action("vfx_burst_on", "vfx_burst")
+                .arg("entity", ParamKind::Str)
+                .arg("count", ParamKind::Int)
+                .doc("vfx_burst on the named entity's effect.")
+                .build(),
+            Bind::action("vfx_set_time_scale_on", "vfx_set_time_scale")
+                .arg("entity", ParamKind::Str)
+                .arg("scale", ParamKind::Float)
+                .doc("vfx_set_time_scale on the named entity's effect.")
+                .build(),
+            Bind::action("vfx_set_effect", "vfx_set_effect")
+                .arg("effect", ParamKind::Str)
+                .doc("Play another .vfx file on this entity's effect.")
+                .build(),
+            Bind::action("vfx_set_effect_on", "vfx_set_effect")
+                .arg("entity", ParamKind::Str)
+                .arg("effect", ParamKind::Str)
+                .doc("vfx_set_effect on the named entity's effect.")
+                .build(),
+            Bind::action("vfx_spawn", "vfx_spawn")
+                .arg("effect", ParamKind::Str)
+                .vec3("position")
+                .doc("Play a .vfx file at a place in the world. It goes once it has finished; a looping one stays.")
+                .build(),
         ]
     }
 }
@@ -148,11 +195,28 @@ pub fn handle_script_actions(
     mut commands: Commands,
     mut playbacks: Query<&mut ParticlePlayback>,
     mut params: Query<&mut ParticleParams>,
+    mut systems: Query<&mut ParticleSystem>,
     children: Query<&Children>,
     names: Query<(Entity, &Name)>,
 ) {
     let action = trigger.event();
     if !action.name.starts_with("vfx_") {
+        return;
+    }
+    if action.name == "vfx_spawn" {
+        let effect = text(action, "effect").map(str::trim).filter(|e| !e.is_empty());
+        let at = match action.args.get("position") {
+            Some(ScriptActionValue::Vec3(v)) => Some(Vec3::from_array(*v)),
+            _ => None,
+        };
+        if let (Some(effect), Some(at)) = (effect, at.filter(|a| a.is_finite())) {
+            commands.spawn((
+                Name::new("vfx_spawn"),
+                Transform::from_translation(at),
+                ParticleSystem::from_path(effect),
+                ParticlePlayback::one_shot(),
+            ));
+        }
         return;
     }
     // Whose effect: a named entity (the `_on` forms, or the action's own
@@ -209,6 +273,15 @@ pub fn handle_script_actions(
                             .and_modify(move |mut p| p.set(name, v));
                     }
                     (Err(_), None) => {}
+                }
+                continue;
+            }
+            "vfx_set_effect" => {
+                let effect = text(action, "effect").map(str::trim).filter(|e| !e.is_empty());
+                if let (Some(effect), Ok(mut system)) = (effect, systems.get_mut(target)) {
+                    if system.path != effect {
+                        system.path = effect.to_string();
+                    }
                 }
                 continue;
             }

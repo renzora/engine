@@ -354,7 +354,7 @@ fn shade_layout() -> BindGroupLayoutDescriptor {
 ///
 /// Built from Bevy's own descriptor because the shader defines have to match
 /// the camera's bind group exactly, and that list is Bevy's to change.
-fn shade_pipeline(
+pub(super) fn shade_pipeline(
     lighting: &DeferredLightingLayout,
     layout: &BindGroupLayoutDescriptor,
     shader: &Handle<Shader>,
@@ -418,7 +418,7 @@ struct LiquidDraw {
 
 /// A camera's liquids this frame, and the textures they take turns in.
 #[derive(Component)]
-struct ViewLiquids {
+pub(super) struct ViewLiquids {
     draws: Vec<LiquidDraw>,
     fixed: FixedPipelines,
     shade: CachedRenderPipelineId,
@@ -590,7 +590,7 @@ type DrawnView = (
     Option<&'static MainPassResolutionOverride>,
 );
 
-fn draw_liquids(view: ViewQuery<DrawnView>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
+pub(super) fn draw_liquids(view: ViewQuery<DrawnView>, cache: Res<PipelineCache>, mut ctx: RenderContext) {
     let (camera, liquids, view_offset, lighting, target, view_depth, drawn_at) = view.into_inner();
     let fixed = &liquids.fixed;
     // All or nothing: they compile in the background, and half a liquid is

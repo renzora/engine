@@ -70,14 +70,17 @@ fn is_default_surface(s: &LiquidSurface) -> bool {
     *s == LiquidSurface::default()
 }
 
-/// `asset` with its liquids' looks set aside, or `None` when it has no liquid.
-/// Two versions of an effect that agree on this simulate alike, so going from
+/// `asset` with its liquids' looks set aside, and what of its gases may change
+/// while they burn, or `None` when it has neither. Two versions of an effect that agree on this simulate alike, so going from
 /// one to the other needs no replay: with a fluid that is hundreds of solver
 /// steps, at every notch of a dragged slider.
 pub fn without_looks(asset: &VfxAsset) -> Option<Box<VfxAsset>> {
-    asset.emitters.iter().any(|e| e.fluid.draws_surface()).then(|| {
+    asset.emitters.iter().any(|e| e.fluid.draws_surface() || e.is_gas()).then(|| {
         let mut plain = Box::new(asset.clone());
         for e in &mut plain.emitters {
+            if e.is_gas() {
+                e.gas = e.gas.shape();
+            }
             e.fluid.surface = LiquidSurface { enabled: e.fluid.surface.enabled, ..Default::default() };
         }
         plain
@@ -261,6 +264,35 @@ pub struct FluidPace {
     halvings: u32,
 }
 
+impl FluidPace {
+    /// How many steps to take for `time` more seconds, and how long each is:
+    /// `whole_step`, or less in slow motion.
+    pub fn steps(&mut self, time: f32, whole_step: f32) -> (u32, f32) {
+        // Slow motion would show each step: shorter ones, changed only when the
+        // frames are well outside what the present length suits.
+        let mut dt = whole_step / (1u32 << self.halvings) as f32;
+        while time < 0.4 * dt && self.halvings < MAX_HALVINGS {
+            self.halvings += 1;
+            dt *= 0.5;
+        }
+        while time > 1.6 * dt && self.halvings > 0 {
+            self.halvings -= 1;
+            dt *= 2.0;
+        }
+        let mut n = (time / dt).round();
+        let owed = self.owed + time - n * dt;
+        // The slack is for rounding, which must not add a step on its own.
+        if owed > dt * 1.001 {
+            n += 1.0;
+        } else if owed < -dt * 1.001 && n > 0.0 {
+            n -= 1.0;
+        }
+        let n = n.min(MAX_SPLIT);
+        self.owed = (self.owed + time - n * dt).clamp(-dt, dt);
+        (n as u32, dt)
+    }
+}
+
 /// Cut planned steps into substeps of one fixed length, a 60th of a second over
 /// `substeps`. A step's births are spread over its substeps, so a jet leaves its
 /// shape as a stream and not in clumps.
@@ -278,28 +310,7 @@ pub fn split_steps(plans: &mut Vec<GpuStepPlan>, substeps: u32, pace: &mut Fluid
             plans.push(plan);
             continue;
         }
-        // Slow motion would show each step: shorter ones, changed only when the
-        // frames are well outside what the present length suits.
-        let mut dt = whole_step / (1u32 << pace.halvings) as f32;
-        while plan.dt < 0.4 * dt && pace.halvings < MAX_HALVINGS {
-            pace.halvings += 1;
-            dt *= 0.5;
-        }
-        while plan.dt > 1.6 * dt && pace.halvings > 0 {
-            pace.halvings -= 1;
-            dt *= 2.0;
-        }
-        let mut n = (plan.dt / dt).round();
-        let owed = pace.owed + plan.dt - n * dt;
-        // The slack is for rounding, which must not add a step on its own.
-        if owed > dt * 1.001 {
-            n += 1.0;
-        } else if owed < -dt * 1.001 && n > 0.0 {
-            n -= 1.0;
-        }
-        let n = n.min(MAX_SPLIT);
-        pace.owed = (pace.owed + plan.dt - n * dt).clamp(-dt, dt);
-        let n = n as u32;
+        let (n, dt) = pace.steps(plan.dt, whole_step);
         if n == 0 {
             if plan.spawn_count > 0 {
                 plans.push(GpuStepPlan { dt: 0.0, spawn_only: true, ..plan });

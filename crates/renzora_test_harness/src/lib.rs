@@ -166,6 +166,35 @@ pub fn gpu_app_with(add: impl FnOnce(&mut App)) -> Option<App> {
     Some(app)
 }
 
+/// [`gpu_app_with`] on a device asked for `features`, for what does not work on
+/// every GPU: ray tracing, mostly. Panics where the GPU has not got them, so it
+/// is for tests of the thing that needs them.
+///
+/// Vulkan, unlike the others: it is the backend the engine ray traces on.
+pub fn gpu_app_with_features(features: bevy::render::settings::WgpuFeatures, add: impl FnOnce(&mut App)) -> Option<App> {
+    use bevy::render::{
+        settings::{Backends, RenderCreation, WgpuSettings},
+        RenderPlugin,
+    };
+
+    if !gpu_tests_enabled() {
+        return None;
+    }
+    let mut app = App::new();
+    app.add_plugins(gpu_plugins().set(RenderPlugin {
+        render_creation: RenderCreation::Automatic(Box::new(WgpuSettings {
+            backends: Some(Backends::VULKAN),
+            features,
+            ..default()
+        })),
+        ..default()
+    }));
+    add(&mut app);
+    app.finish();
+    app.cleanup();
+    Some(app)
+}
+
 /// True when this run opted into GPU-backed tests.
 ///
 /// Useful for a test that wants to *assert* rather than skip when the lane is

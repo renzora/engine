@@ -7917,6 +7917,7 @@ name = "renzora_particles"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "half",
  "naga 31.0.1",
  "renzora_bsn",
  "renzora_log_api",
@@ -7924,6 +7925,7 @@ dependencies = [
  "renzora_particles_api",
  "renzora_physics_api",
  "renzora_project_api",
+ "renzora_render_api",
  "renzora_scene_api",
  "renzora_scripting_api",
  "renzora_shader",

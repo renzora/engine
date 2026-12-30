@@ -62,6 +62,7 @@ away in the Inspector, and inert on a GPU that cannot ray trace.
 | `quality` | `High` | Quality | Preset, see [Quality](#quality). |
 | `restir` | `None` | ReSTIR | Override of the preset's ReSTIR choice. Picking a preset resets it to `None`. Read through `restir_enabled()`. |
 | `glass_reflections` | `true` | Glass Reflections | Ray trace blended materials (see [See-through surfaces](#see-through-surfaces)). |
+| `particle_reflections` | `true` | Particle Reflections | Show simulated fire and smoke in polished surfaces (see [Fire and smoke in reflections](#fire-and-smoke-in-reflections)). |
 | `denoiser` | `Auto` | Denoiser | `Auto` (DLSS if available), `BuiltIn`, `Off`. Read through `denoiser_choice()`. |
 | `dlss_mode` | `Balanced` | DLSS Mode | Shown only while DLSS Ray Reconstruction is running. See [DLSS](/docs/r1-alpha9/rendering/dlss). |
 | `resolution` | `Quality` | Resolution | Lighting scale under the built-in denoiser, see [Resolution](#resolution). Shown only while the built-in denoiser runs. |
@@ -259,6 +260,23 @@ draw) skip it. A mesh still waiting for its BLAS is drawn the ordinary way.
 
 Limits: no refraction; four layers; the reflection is not denoised; reflected
 surfaces are lit from the coarser world cache, which this pass only reads.
+
+## Fire and smoke in reflections
+
+Solari traces meshes, and a particle emitter's [gas](particle-system.md) is not
+one. `renzora_particles` adds it to the reflections itself: a compute pass
+(`gpu/gas_reflect.rs`, `shaders/gas_reflect.wesl`), after the opaque image is lit
+and before anything transparent is drawn. Each polished pixel looks along its
+mirror ray through the gas, up to the first traced surface in the way, and lays
+what it sees over Solari's reflection. It binds Solari's own scene bind group and
+changes nothing in it. The profiler shows it as `gas_reflect`. It runs on cameras
+with the `ReflectsParticles` marker, which `sync_solari_cameras` keeps in step with
+`particle_reflections`; off, it costs nothing.
+
+Limits: the reflection is sharp, and fades out between perceptual roughness 0.12
+and 0.35 instead of blurring; glass, clear coats on see-through shells and
+reflections inside reflections do not show the gas. Ordinary particles (sparks,
+embers) and liquids are not in reflections at all.
 
 ## Quality
 

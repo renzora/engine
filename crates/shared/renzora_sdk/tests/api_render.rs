@@ -11,7 +11,7 @@ use renzora_sdk as renzora;
 use renzora::bevy;
 
 // GPU and lighting markers, ray tracer contracts.
-use renzora::{GpuIsIntegrated, GpuRaytracing, SolariLit, SsilLit, TracedGeometry, TracedGeometryWanted, TracedStandInsWanted};
+use renzora::{GpuIsIntegrated, GpuRaytracing, ReflectsParticles, SolariLit, SsilLit, TracedGeometry, TracedGeometryWanted, TracedStandInsWanted};
 // Auto exposure, post effects, viewport environment.
 use renzora::{is_effect_file, is_effect_source, AutoExposureSettings, PostEffect, PostEffectValue, PostEffects};
 use renzora::EnvironmentSuppressed;

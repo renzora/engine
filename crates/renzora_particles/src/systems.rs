@@ -39,6 +39,7 @@ use crate::component::{OneShot, ParticleAsset, ParticlePlayback, ParticleStats, 
 use renzora_particles_api::{DrawFlat, FlatUnitScale, FLAT_PX_PER_METRE};
 use crate::light::{LightRig, LightSample};
 use crate::render::{sim_to_mesh, spawn_renderer, write_mesh, write_mesh_sorted, ParticleRenderer, RendererAssets};
+use crate::pusher::{Pushers, ScenePushers};
 use crate::sim::{EffectSim, FrameInput, ParticleBuffer};
 
 /// The live state behind a [`ParticleSystem`]. Not saved; rebuilt from the
@@ -89,7 +90,7 @@ impl ParticleRuntime {
 }
 
 impl ParticleRuntime {
-    fn frame_input(&self, global: &GlobalTransform, dt: f32, wind: &WindState) -> FrameInput {
+    fn frame_input(&self, global: &GlobalTransform, dt: f32, wind: &WindState, pushers: Pushers) -> FrameInput {
         let translation = global.translation();
         let emitter_velocity = match self.last_translation {
             Some(last) if dt > 0.0 => (translation - last) / dt,
@@ -98,6 +99,7 @@ impl ParticleRuntime {
         FrameInput {
             transform: global.affine(),
             emitter_velocity: if emitter_velocity.is_finite() { emitter_velocity } else { Vec3::ZERO },
+            pushers,
             ..Default::default()
         }
         .with_wind(wind)
@@ -338,15 +340,22 @@ pub fn step_effects(
         &mut ParticleRuntime,
         Option<&mut ParticleStats>,
         Option<&crate::component::ParticleParams>,
+        Has<crate::scene::FlatGround>,
     )>,
     wind: Option<Res<WindState>>,
+    pushers: Option<Res<ScenePushers>>,
 ) {
     let dt = time.delta_secs();
     // Dead calm when the wind plugin is not in the build, per the contract on
     // `WindState`.
     let wind = wind.map(|w| *w).unwrap_or_default();
-    for (entity, global, mut playback, mut runtime, stats, params) in &mut effects {
-        let frame = runtime.frame_input(global, dt, &wind);
+    for (entity, global, mut playback, mut runtime, stats, params, preview) in &mut effects {
+        // The editor's preview shares the scene's world but is not in it.
+        let near = match &pushers {
+            Some(p) if !preview => Pushers::near(&p.0, global.translation()),
+            _ => Pushers::default(),
+        };
+        let frame = runtime.frame_input(global, dt, &wind, near);
         let runtime = &mut *runtime;
         // Every frame, not on change: a hot reload rebuilds the simulation
         // with no script values, and this is what puts them back.

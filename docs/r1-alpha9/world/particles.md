@@ -32,6 +32,9 @@ The templates in the gallery:
 | Realistic Fire | 3D | A log fire in five layers: flame tongues, smoke, embers and glowing coals |
 | Water | 3D | A jet filling an invisible tank, whose particles push on each other like a liquid |
 | Pouring Water | 3D | A jet of the same liquid that lands on your level and runs downhill |
+| Gas Fire | 3D | Fire simulated as gas, with flames that lick and break off; see **Gas** in the emitter settings |
+| Gas Smoke | 3D | A column of thick smoke simulated as gas, shaded by the sun and by itself |
+| Wind Dust | 3D | Dust and leaves that go where the scene's Wind blows them |
 | Sparks Burst | 3D | A single burst of stretched sparks falling under gravity |
 | Smoke | 3D | Slow, swirling puffs that grow and fade |
 | Confetti | 2D | Spinning paper that bursts up and tumbles down |
@@ -155,6 +158,16 @@ Hover a node in the search list to read what it does.
 
 Right-click a value field on a node and choose **Animate**. The field turns the accent colour and gets keys on the **Timeline** panel, so the value changes over the effect's duration. Right-click it again for **Remove Animation**. Use this for a fire that flares up and then dies down.
 
+## Pushing smoke and particles aside
+
+Add a **Particle Pusher** component to anything that should shove effects out of its way: a character, a car, a ball. Drag it through a fire and the flames and smoke part round it and close behind; embers, sparks, dust and leaves are swept along. It works while you move things in the editor, too.
+
+| Field | What it does |
+|---|---|
+| Radius | The size of the sphere, in metres. It grows with the object's scale, and the default fits the built-in sphere shape. |
+
+An effect feels the eight nearest pushers. Hide the object or switch the component off to stop it.
+
 ## Controlling effects from a script
 
 A Rust script can play, stop and burst an effect, and spawn new ones. The types live in `renzora::particles`.
@@ -197,6 +210,24 @@ fn spawn_explosion(world: &mut World, at: Vec3) {
 `ParticlePlayback` also has `play`, `pause`, `stop`, `burst(count)` for a handful of extra particles, `seek(seconds)` to jump in time, and a `time_scale` field.
 
 If your graph uses a **Parameter** node, a script can feed it a value by name through the `ParticleParams` component: `set_float`, `set_vec3` or `set_color`. A magic effect can then change colour with the spell, or a fire can grow with a `"strength"` value your game controls.
+
+The settings of a simulated fire or smoke can be set the same way, with no Parameter node: `gas.` and the setting's name.
+
+```rust
+use bevy::prelude::*;
+use renzora::particles::ParticleParams;
+
+/// `strength` from 0 to 1.
+fn feed_fire(world: &mut World, fire: Entity, strength: f32) {
+    let mut params = world.get::<ParticleParams>(fire).cloned().unwrap_or_default();
+    params.set_float("gas.lift", 4.0 + 8.0 * strength);
+    params.set_float("gas.heat", 0.6 + 0.4 * strength);
+    params.set_vec3("gas.flame_color", Vec3::new(1.0, 0.5, 0.06));
+    world.entity_mut(fire).insert(params);
+}
+```
+
+In Lua the same is `vfx_set_param("gas.lift", 12)`. Every `vfx_` function has an `_on` form that takes the name of the object with the effect first, as `vfx_pause_on("Campfire")`, and `vfx_spawn("effects/explosion.vfx", x, y, z)` plays an effect anywhere and removes it when it has finished.
 
 See [Rust Scripts](/docs/r1-alpha9/gameplay/rust-scripts) for how scripts are written and attached.
 

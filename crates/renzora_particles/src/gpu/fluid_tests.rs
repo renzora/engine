@@ -134,6 +134,7 @@ fn uneven_frames_are_stepped_evenly() {
         params: [Vec4::ZERO; crate::gpu::layout::MAX_GPU_PARAMS],
         frame: FrameInput::default(),
         wind: Vec3::ZERO,
+        pushers: Default::default(),
         spawn_only: false,
     };
     // Frames in ms, the fewest and most steps a frame may take, and the step's
@@ -305,13 +306,18 @@ pub(super) struct Tank {
 
 impl Tank {
     pub(super) fn new(asset: VfxAsset) -> Option<Self> {
-        let mut app = renzora_test_harness::gpu_app_with(|app| {
+        let app = renzora_test_harness::gpu_app_with(|app| {
             app.add_plugins((crate::ParticlesPlugin, bevy::render::diagnostic::RenderDiagnosticsPlugin));
         })?;
+        Some(Self::with(app, asset))
+    }
+
+    /// `asset` playing in an app that has the plugins already.
+    pub(super) fn with(mut app: App, asset: VfxAsset) -> Self {
         renzora_test_harness::with_manual_time(&mut app, 60.0);
         let handle = app.world_mut().resource_mut::<Assets<VfxAsset>>().add(asset);
         app.world_mut().spawn(crate::from_handle(handle));
-        Some(Self { app })
+        Self { app }
     }
 
     pub(super) fn run(&mut self, frames: usize) {
@@ -322,7 +328,7 @@ impl Tank {
 
     /// Run until something is born: nothing is until the kernels have compiled,
     /// however many frames that takes.
-    fn start(&mut self) {
+    pub(super) fn start(&mut self) {
         let begun = std::time::Instant::now();
         self.run(10);
         while self.particles().is_empty() {
@@ -337,7 +343,7 @@ impl Tank {
     }
 
     /// Put the effect at `place`.
-    fn place(&mut self, place: Transform) {
+    pub(super) fn place(&mut self, place: Transform) {
         let world = self.app.world_mut();
         let effect = world.query_filtered::<Entity, With<crate::component::ParticlePlayback>>().single(world).expect("one effect");
         world.entity_mut(effect).insert(place);
@@ -360,7 +366,7 @@ impl Tank {
     }
 
     /// Live particles' positions and velocities.
-    fn particles(&mut self) -> Vec<(Vec3, Vec3)> {
+    pub(super) fn particles(&mut self) -> Vec<(Vec3, Vec3)> {
         let world = self.app.world_mut();
         let pool = world.query::<&GpuEmitterLink>().single(world).expect("one GPU emitter").particles.clone();
         let got: Arc<Mutex<Option<Vec<u8>>>> = default();

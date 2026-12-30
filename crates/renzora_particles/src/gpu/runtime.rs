@@ -47,8 +47,10 @@ use super::level::{Level, LevelWatch};
 use super::material::GpuParticleMaterial2d;
 #[cfg(feature = "render_3d")]
 use super::material::GpuParticleMaterial3d;
-use crate::asset::{Dimension, DrawOrder, Fluid, RenderSettings, RibbonKind, SimulationSpace};
+use crate::asset::{Dimension, DrawOrder, Fluid, Gas, RenderSettings, RibbonKind, SimulationSpace};
+use crate::gas::{GasFrame, MAX_GAS_STEPS};
 use crate::render::{material::ParticleMaterialParams, sim_to_mesh, sort_eye, spawn_renderer, RendererAssets};
+use crate::pusher::{Pushers, ScenePushers};
 use crate::sim::{FrameInput, GpuStepPlan};
 use crate::systems::ParticleRuntime;
 
@@ -100,6 +102,10 @@ pub struct GpuEmitterLink {
     /// What a liquid with a Collide Scene runs into, kept by
     /// [`super::level::follow_level`].
     pub level: Level,
+    /// `Some` when the particles feed a gas, with what this frame asks of it.
+    pub gas: Option<(Gas, GasFrame)>,
+    /// Where the effect was when its gas last stepped.
+    pub gas_was: Affine3A,
 }
 
 /// The newest readback of a GPU emitter's counters.
@@ -250,7 +256,13 @@ pub fn plugin(app: &mut App) {
     app.add_observer(on_readback);
     super::render::build(app);
     #[cfg(feature = "render_3d")]
-    super::liquid::build(app);
+    {
+        super::liquid::build(app);
+        super::gas::build(app);
+        super::gas_draw::build(app);
+        #[cfg(feature = "solari")]
+        super::gas_reflect::build(app);
+    }
 }
 
 /// Everything spawning a GPU render child takes, beside the mesh assets it
@@ -308,6 +320,7 @@ pub struct GpuEmitterSpawn<'a> {
     pub order: u32,
     pub inbox: Option<(u32, u32)>,
     pub fluid: Option<Fluid>,
+    pub gas: Option<Gas>,
     /// Its kernels read the level.
     pub level: bool,
 }
@@ -341,7 +354,7 @@ pub fn spawn_gpu_renderer(
     layers: Option<&RenderLayers>,
     spawn: GpuEmitterSpawn,
 ) -> Option<Entity> {
-    let GpuEmitterSpawn { program, data, capacity, seed, events, group, order, inbox, fluid, level } = spawn;
+    let GpuEmitterSpawn { program, data, capacity, seed, events, group, order, inbox, fluid, gas, level } = spawn;
     let capacity = capacity.clamp(1, layout::MAX_GPU_CAPACITY);
     let shader = match assets.shader_cache.0.get(&program.hash) {
         Some(h) => h.clone(),
@@ -407,7 +420,8 @@ pub fn spawn_gpu_renderer(
         .as_deref()
         .filter(|p| !p.trim().is_empty())
         .map(|p| assets.asset_server.load::<Image>(p.to_string()));
-    let sort_mode = sort_mode(render, dimension);
+    // A gas emitter's particles are never drawn, so their order is nobody's.
+    let sort_mode = if gas.is_some() { layout::SORT_NONE } else { sort_mode(render, dimension) };
     let mut params = ParticleMaterialParams::for_dimension(render, texture.is_some(), dimension);
     let sorted_quads = matches!(sort_mode, layout::SORT_DEPTH | layout::SORT_OLDEST | layout::SORT_YOUNGEST);
     // What the shader's ribbon fetch reads (see `RibbonMesh` and the GPU
@@ -455,6 +469,8 @@ pub fn spawn_gpu_renderer(
         fluid,
         pace: Default::default(),
         level: if level { Level::Waiting } else { Level::Unused },
+        gas: gas.map(|g| (g, GasFrame::default())),
+        gas_was: Affine3A::IDENTITY,
     };
     let common = (
         Name::new(format!("vfx gpu emitter {name}")),
@@ -469,9 +485,10 @@ pub fn spawn_gpu_renderer(
         Readback::buffer_range(state.clone(), 0, u64::from(layout::READBACK_WORDS) * 4),
     );
     let entity = match dimension {
-        // A liquid surface is drawn from the pool by `super::liquid`, so there
-        // is no mesh for the particles themselves.
-        Dimension::ThreeD if cfg!(feature = "render_3d") && fluid.is_some_and(|f| f.draws_surface()) => {
+        // A liquid surface is drawn from the pool by `super::liquid`, and a gas
+        // from its grid by `super::gas_draw`, so there is no mesh for the
+        // particles themselves.
+        Dimension::ThreeD if cfg!(feature = "render_3d") && (fluid.is_some_and(|f| f.draws_surface()) || gas.is_some()) => {
             commands.spawn((common, Transform::default())).id()
         }
         Dimension::ThreeD => {
@@ -665,6 +682,7 @@ pub fn attach_gpu_renderers(
                 order: plan.order.get(slot).copied().unwrap_or(0),
                 inbox: plan.events.inboxes.get(slot).copied().flatten(),
                 fluid: emitter.fluid.enabled.then(|| emitter.fluid.sanitized()),
+                gas: emitter.is_gas().then(|| emitter.gas.sanitized()),
                 level: meets_level(&e.compiled, emitter.fluid.enabled),
             };
             let render = runtime.render[slot].clone();
@@ -734,17 +752,22 @@ pub fn on_readback(event: On<ReadbackComplete>, mut cells: Query<&mut GpuReadout
 /// readback.
 pub fn sync_gpu_emitters(
     mut counter: ResMut<GpuFrameCounter>,
-    mut effects: Query<(&mut ParticleRuntime, &GlobalTransform, Option<&RenderLayers>)>,
+    mut effects: Query<(&mut ParticleRuntime, &GlobalTransform, Option<&RenderLayers>, Has<crate::scene::FlatGround>, Option<&crate::component::ParticleParams>)>,
     mut links: Query<(&mut GpuEmitterLink, &Transform, &mut Aabb)>,
     cameras: Query<(&Camera, &GlobalTransform, Option<&RenderLayers>), With<Camera3d>>,
     wind: Option<Res<renzora_world_api::wind::WindState>>,
     vfx: Res<Assets<crate::asset::VfxAsset>>,
+    pushers: Option<Res<ScenePushers>>,
 ) {
     counter.0 = counter.0.wrapping_add(1);
     let frame_index = counter.0;
     let wind = wind.map(|w| *w).unwrap_or_default();
-    for (mut runtime, global, layers) in &mut effects {
+    for (mut runtime, global, layers, preview, params) in &mut effects {
         let runtime = &mut *runtime;
+        let near = match &pushers {
+            Some(p) if !preview => Pushers::near(&p.0, global.translation()),
+            _ => Pushers::default(),
+        };
         let eye_world = sort_eye(cameras.iter(), layers);
         let asset = vfx.get(runtime.asset_id);
         for (slot, e) in runtime.sim.emitters.iter_mut().enumerate() {
@@ -772,6 +795,7 @@ pub fn sync_gpu_emitters(
                 }
             }
             link.frame_input = FrameInput::at(global.affine()).with_wind(&wind);
+            link.frame_input.pushers = near;
             link.to_mesh = sim_to_mesh(space, global, local).unwrap_or(Affine3A::IDENTITY);
             let sim_from_world = match space {
                 SimulationSpace::World => Affine3A::IDENTITY,
@@ -781,12 +805,81 @@ pub fn sync_gpu_emitters(
                 .map(|eye| sim_from_world.transform_point3(eye))
                 .filter(|eye| eye.is_finite())
                 .unwrap_or(Vec3::ZERO);
+            if link.gas.is_some() {
+                let settings = authored.map(|a| match params {
+                    Some(p) => a.gas.with_parameters(&p.values),
+                    None => a.gas.sanitized(),
+                });
+                sync_gas(&mut link, settings, global.affine(), space);
+                // The gas is wherever its box is, whether or not a particle is.
+                if let Some((gas, _)) = &link.gas {
+                    let grid = gas.grid();
+                    let next = Aabb::from_min_max(grid.origin, grid.origin + grid.size());
+                    if *aabb != next {
+                        *aabb = next;
+                    }
+                }
+                continue;
+            }
             if let Some(next) = gpu_aabb(&g.readout, link.to_mesh, link.bounds_pad) {
                 if *aabb != next {
                     *aabb = next;
                 }
             }
         }
+    }
+}
+
+/// What this frame asks of an emitter's gas: the steps its time is worth, and
+/// where its box is and was. The box is the effect's own space, whatever space
+/// the particles move in.
+fn sync_gas(
+    link: &mut GpuEmitterLink,
+    settings: Option<Gas>,
+    world_from_box: Affine3A,
+    space: SimulationSpace,
+) {
+    let (reset, wind, pushers) = (link.reset, link.frame_input.wind, link.frame_input.pushers);
+    // The sources stay on what burns: it is their gas that gives way, and a
+    // sphere that took them along would come out of a fire alight.
+    for step in &mut link.steps {
+        step.pushers = Default::default();
+    }
+    let Some((gas, frame)) = &mut link.gas else { return };
+    // Its settings may be edited without the effect being rebuilt.
+    if let Some(settings) = settings {
+        *gas = settings;
+    }
+    if reset {
+        link.pace = Default::default();
+        link.gas_was = world_from_box;
+        frame.time = 0.0;
+    }
+    let time: f32 = link.steps.iter().filter(|s| !s.spawn_only).map(|s| s.dt).sum();
+    let (steps, dt) = if time > 0.0 { link.pace.steps(time, crate::sim::SEEK_STEP) } else { (0, frame.dt) };
+    let steps = steps.min(MAX_GAS_STEPS);
+    let box_from_world = world_from_box.inverse();
+    let in_world = space == SimulationSpace::World && box_from_world.is_finite();
+    let was_from_box = if in_world && link.gas_was != world_from_box {
+        Mat4::from(link.gas_was.inverse() * world_from_box)
+    } else {
+        // A Local gas is carried along with the effect, as its particles are.
+        Mat4::IDENTITY
+    };
+    *frame = GasFrame {
+        steps,
+        dt,
+        // Its own clock: the emitter's starts again with every cycle, at which
+        // the stirring would jump.
+        time: frame.time + steps as f32 * dt,
+        world_from_box: Mat4::from(world_from_box),
+        box_from_sim: if in_world { Mat4::from(box_from_world) } else { Mat4::IDENTITY },
+        was_from_box: if was_from_box.is_finite() { was_from_box } else { Mat4::IDENTITY },
+        wind,
+        pushers,
+    };
+    if steps > 0 {
+        link.gas_was = world_from_box;
     }
 }
 
