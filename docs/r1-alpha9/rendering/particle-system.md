@@ -583,11 +583,19 @@ the gas do the rising: a particle that flies up carries a ball of fire with it.
 | `flame_color`, `flame_brightness` | orange, `220000` | A tint over the black body colour of hot gas, and its brightness in cd/m². Brighter than a real flame, to show in daylight; turn it down for a dark scene. |
 
 The solver (`gpu/gas.wgsl`, run by `gpu/gas.rs`) steps in sixtieths of a second,
-four a frame at most. Each step carries the gas along with a sharpened
+or thirtieths where the frames are that long, and two a frame at most. Each step carries the gas along with a sharpened
 (MacCormack) advection, burns and cools it, pushes the air (heat, weight,
 swirl, stirring, wind, the particles), and solves the pressure by multigrid on
 a staggered grid. Then once a frame it works out how much sun and sky reach each
 part of the smoke, and how far the fire lights it.
+
+Clear air costs little: the kernels that move the gas skip the parts of the box
+with none in or near them. A gas no camera has in view costs less still. One in a
+looping effect stops after its first eight seconds and goes on from there when it
+is looked at again. One in an effect that ends, such as an explosion, runs on in
+coarse steps, fifteen a second, so that it is as far along as it should be. So does
+a looping one within 30 m of a camera with Particle Reflections on, since a mirror
+may show it.
 
 A `World` gas stays where it is when the effect moves, so a carried torch trails
 its smoke. A `Local` one is carried along.

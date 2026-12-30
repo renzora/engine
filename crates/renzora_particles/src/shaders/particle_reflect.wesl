@@ -52,18 +52,40 @@ struct Gathering {
     // the camera, w a pixel's size a metre from it, for sizes in pixels (0 for
     // sizes in metres)
     eye: vec4<f32>,
-    // x how many to write, y what they are, z a ribbon's rows
+    // x how many to write, y what they are, z a ribbon's rows, w which emitter
     counts: vec4<u32>,
     // x how far a mesh reaches at size 1, or a liquid's particle at all; y the
     // radius of a liquid's balls
     reach: vec4<f32>,
 };
 
+// The box round all of an emitter's boxes, for mirror_tiles.wesl: the highest
+// corner, and then the lowest negated, so that both are the highest of something.
+struct Bounds {
+    corners: array<atomic<u32>, 6>,
+};
+
 @group(0) @binding(0) var<uniform> gathering: Gathering;
+@group(0) @binding(1) var<storage, read_write> bounds: array<Bounds>;
 // Bits and not floats, for a box that is no box is one that starts at NaN, and
 // a compiler may assume that arithmetic never makes one.
 @group(1) @binding(0) var<storage, read_write> boxes: array<u32>;
 @group(2) @binding(0) var<storage, read_write> points: array<Point>;
+
+// This group's share of `bounds`, so that thousands of particles do not queue
+// for the same six numbers.
+var<workgroup> reached: array<atomic<u32>, 6>;
+
+// A float as a number that sorts the same way, for there are no atomic floats.
+// 0 is below them all.
+fn ordered(x: f32) -> u32 {
+    let bits = bitcast<u32>(x);
+    return select(bits | 0x80000000u, ~bits, bits >= 0x80000000u);
+}
+
+fn finite(x: f32) -> bool {
+    return (bitcast<u32>(x) & 0x7fffffffu) < 0x7f800000u;
+}
 }
 @if(GATHER && !GPU_PARTICLES) @group(3) @binding(0) var<storage, read> given: array<Point>;
 
@@ -131,12 +153,28 @@ fn write_box(item: u32, low: vec3<f32>, high: vec3<f32>, there: bool) {
     boxes[at + 3u] = bitcast<u32>(high.x);
     boxes[at + 4u] = bitcast<u32>(high.y);
     boxes[at + 5u] = bitcast<u32>(high.z);
+    // One lost particle must not spoil the box round them all.
+    if !there || !finite(low.x + low.y + low.z) || !finite(high.x + high.y + high.z) {
+        return;
+    }
+    for (var i = 0u; i < 3u; i = i + 1u) {
+        atomicMax(&reached[i], ordered(high[i]));
+        atomicMax(&reached[i + 3u], ordered(-low[i]));
+    }
 }
 
 @if(GATHER)
 @compute @workgroup_size(64)
-fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
-    let item = id.x;
+fn gather(@builtin(global_invocation_id) id: vec3<u32>, @builtin(local_invocation_index) index: u32) {
+    gather_one(id.x);
+    workgroupBarrier();
+    if index < 6u {
+        atomicMax(&bounds[gathering.counts.w].corners[index], atomicLoad(&reached[index]));
+    }
+}
+
+@if(GATHER)
+fn gather_one(item: u32) {
     if item >= gathering.counts.x {
         return;
     }
@@ -184,7 +222,7 @@ struct Look {
     tint: vec4<f32>,
     // a mesh particle turns with the entity
     turn: mat4x4<f32>,
-    // x what the points are
+    // x what the points are, y which emitter
     what: vec4<u32>,
 };
 // END LOOK STRUCT
@@ -545,10 +583,11 @@ fn all_particles(farthest: f32) -> RayDesc {
 
 @compute @workgroup_size(8, 8, 1)
 fn reflect_particles(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
-    // Only where mirror_tiles.wesl found something shiny: a quarter of a tile.
-    let tile = tiles[group.x];
-    let id = vec2<u32>(tile & 0xffffu, tile >> 16u) * 16u + vec2<u32>(group.y & 1u, group.y >> 1u) * 8u + local.xy;
+    // Only where mirror_tiles.wesl found this emitter may show: a quarter of a tile.
     let size = vec2<u32>(viewport.zw);
+    let across = (size + 15u) / 16u;
+    let tile = tiles[look.what.y * across.x * across.y + group.x];
+    let id = vec2<u32>(tile & 0xffffu, tile >> 16u) * 16u + vec2<u32>(group.y & 1u, group.y >> 1u) * 8u + local.xy;
     if any(id >= size) {
         return;
     }

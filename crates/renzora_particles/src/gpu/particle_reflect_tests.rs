@@ -15,6 +15,7 @@ use crate::tests::simple_effect;
 use crate::PinValue;
 
 const WIDE: usize = 1280;
+const STAGES: [&str; 3] = ["particle_reflect_build", "particle_reflect_find", "particle_reflect"];
 
 /// A few pink particles in an arc, one behind another.
 fn arc(backend: Backend, change: &dyn Fn(&mut RenderSettings)) -> VfxAsset {
@@ -168,7 +169,7 @@ fn a_mirror_shows_a_pool_of_liquid() {
     let (eye, at) = (Vec3::new(-0.4, 1.6, 0.6), Vec3::new(0.0, 1.0, MIRROR_FACE));
     let behind = |p: Vec3| Vec3::new(p.x, p.y, 2.0 * MIRROR_FACE - p.z);
     let (mirrored, middle) = seen_from(&mut room, eye, at, "reflect_liquid");
-    room.shot.print_times("a liquid of 8000", &["particle_reflect_build", "particle_reflect"]);
+    room.shot.print_times("a liquid of 8000", &STAGES);
     room.put(room.wall, Vec3::new(0.0, -30.0, 0.0));
     let (direct, from_there) = seen_from(&mut room, behind(eye), behind(at), "reflect_liquid_direct");
     let off = middle.distance(Vec2::new(WIDE as f32 - 1.0 - from_there.x, from_there.y));
@@ -184,7 +185,7 @@ fn a_mirror_does_not_see_particles_through_a_wall_or_switched_off() {
     room.wait_for("particle_reflect");
     let clear = seen_from(&mut room, EYE, LOOKS_AT, "reflect_clear").0;
     assert!(clear > 200.0, "it sees them at all: {clear}");
-    room.shot.print_times("one emitter", &["particle_reflect_build", "particle_reflect"]);
+    room.shot.print_times("one emitter", &STAGES);
 
     room.reflecting(false);
     let off = pink(&room.shot.picture("reflect_off")).0;
@@ -196,9 +197,53 @@ fn a_mirror_does_not_see_particles_through_a_wall_or_switched_off() {
     many.emitters = vec![many.emitters[0].clone(); 30];
     play(&mut room, many);
     room.shot.tank.run(120);
-    room.shot.print_times("30 emitters and no mirror", &["particle_reflect_build", "particle_reflect"]);
+    room.shot.print_times("30 emitters and no mirror", &STAGES);
     room.finish_wall(0.05);
-    room.shot.print_times("30 emitters", &["particle_reflect_build", "particle_reflect"]);
+    room.shot.print_times("30 emitters", &STAGES);
+
+    // As a level has them: about the place, and few in any one mirror. The one
+    // that is must still be there, whichever list is its own.
+    let mut about = arc(Backend::Gpu, &|_| {});
+    let one = about.emitters[0].clone();
+    about.emitters = (0..30)
+        .map(|i| {
+            let mut e = one.clone();
+            let x = if i == 17 { -0.5 } else { 40.0 + 3.0 * i as f32 };
+            if let Some(out) = e.graph.nodes.iter_mut().find(|n| n.id == 1) {
+                out.input_values.insert("position".into(), PinValue::Vec3([x, 0.6, 0.0]));
+            }
+            e
+        })
+        .collect();
+    play(&mut room, about);
+    let among = seen_from(&mut room, EYE, LOOKS_AT, "reflect_among").0;
+    room.shot.print_times("30 emitters about the place", &STAGES);
+    assert!((among / clear - 1.0).abs() < 0.3, "the one in front of the mirror: {among} of {clear}");
+
+    // More than there are lists. Any of them may be the ones that share, so each
+    // has a place of its own in a row, and none may be missing from it.
+    let mut crowd = arc(Backend::Gpu, &|_| {});
+    let one = crowd.emitters[0].clone();
+    crowd.emitters = (0..300)
+        .map(|i| {
+            let mut e = one.clone();
+            if let Some(out) = e.graph.nodes.iter_mut().find(|n| n.id == 1) {
+                let at = Vec3::new((i % 25) as f32 * 0.12 - 1.44, (i / 25) as f32 * 0.12 + 0.8, 0.0);
+                out.input_values.insert("position".into(), PinValue::Vec3(at.to_array()));
+                out.input_values.insert("velocity".into(), PinValue::Vec3([0.0; 3]));
+                out.input_values.insert("gravity".into(), PinValue::Vec3([0.0; 3]));
+                out.input_values.insert("size".into(), PinValue::Vec2([0.12, 0.12]));
+            }
+            e
+        })
+        .collect();
+    play(&mut room, crowd);
+    let crowded = seen_from(&mut room, EYE, LOOKS_AT, "reflect_crowd").0;
+    room.shot.print_times("300 emitters", &STAGES);
+    println!("{crowded} pink pixels of a crowd. {}", room.shot.broken_pipelines());
+    // 15,500 with every dot there, some 52 each. Without the 44 that share a
+    // list it would be 13,200.
+    assert!(crowded > 14_500.0, "some of the crowd are missing: {crowded}");
 
     room.put(room.screen, Vec3::new(0.0, 3.0, 2.2));
     room.shot.tank.run(60);

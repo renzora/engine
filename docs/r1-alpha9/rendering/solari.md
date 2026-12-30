@@ -275,18 +275,34 @@ with the `ReflectsParticles` marker, which `sync_solari_cameras` keeps in step w
 | What | Where | In the profiler |
 |---|---|---|
 | Simulated fire and smoke | `gpu/gas_reflect.rs`, `shaders/gas_reflect.wesl` | `gas_reflect` |
-| Sprites, ribbons, tubes and mesh particles, on either backend | `gpu/particle_reflect.rs`, `shaders/particle_reflect.wesl` | `particle_reflect_build`, `particle_reflect` |
-| Liquids | `gpu/particle_reflect.rs`, `shaders/liquid_reflect.wesl` | the same two |
+| Sprites, ribbons, tubes and mesh particles, on either backend | `gpu/particle_reflect.rs`, `shaders/particle_reflect.wesl` | `particle_reflect_build`, `particle_reflect` (which includes `particle_reflect_find`) |
+| Liquids | `gpu/particle_reflect.rs`, `shaders/liquid_reflect.wesl` | the same |
 
 A gas is one box, which a ray is marched through. Everything else is written out
 before the cameras draw, with a box round each particle, and the GPU builds a ray
 tracing structure of those boxes for each emitter. What a ray meets in a box is
 worked out in the shader and not taken from triangles, since a sprite turns to
 face whoever looks at it, and a mirror looks from somewhere else than the camera.
-The shiny parts of the picture are found once (`shaders/mirror_tiles.wesl`), and
-each emitter is looked for only there. On an RTX 3060 at 1280 by 720, with a
-mirror across nearly half the picture, one emitter took 0.2 ms, thirty 4.5 ms and
-a liquid of 8000 particles 1.2 ms; with nothing shiny in view, thirty took 0.24 ms.
+
+The same pass finds the box round all of each emitter's particles. The picture is
+then gone over once (`shaders/mirror_tiles.wesl`): every shiny pixel's mirror ray
+is tested against those boxes, and each emitter is given a list of the 16 by 16
+pixel tiles it may show in and looked for only there. So an effect costs by how
+much of the mirrors it may show in. Past 256 emitters, the rest are looked for in
+every shiny tile.
+
+On an RTX 3060 at 1280 by 720, with a mirror across nearly half the picture,
+`particle_reflect` took:
+
+| In the scene | Time |
+|---|---|
+| One emitter | 0.10 ms |
+| Thirty, all in the mirror | 0.80 ms |
+| Thirty, one of them in the mirror | 0.44 ms |
+| Thirty, nothing shiny in view | 0.14 ms |
+| A liquid of 8000 particles | 1.1 ms |
+
+`particle_reflect_build` took another 0.24 ms for thirty emitters.
 
 Limits:
 

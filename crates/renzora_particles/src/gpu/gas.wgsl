@@ -81,6 +81,10 @@ struct Level {
 @group(0) @binding(4) var<storage, read_write> wanted: array<f32>;
 @group(0) @binding(5) var smooth_sampler: sampler;
 @group(0) @binding(6) var<uniform> level: Level;
+// A word a block of BLOCK cells of air, twice over: which blocks have gas in
+// them, then which are near enough to one that it could come there in a step.
+// Most of a box is clear air, and this is how the kernels know to leave it.
+@group(0) @binding(7) var<storage, read_write> busy: array<atomic<u32>>;
 
 @group(1) @binding(0) var air_in: texture_3d<f32>;
 @group(1) @binding(1) var gas_in: texture_3d<f32>;
@@ -104,6 +108,14 @@ const SWIRL: f32 = 14.0;
 // How soon the air takes on the speed of what is in it, and of the wind.
 const SOURCE_GRIP: f32 = 25.0;
 const WIND_GRIP: f32 = 1.2;
+
+// Cells of air a block of `busy` is wide, as in gas.rs.
+const BLOCK: u32 = 4u;
+// Blocks gas may come from in a step: FASTEST, and a cell for the blending.
+const BLOCK_REACH: i32 = 2;
+// Less than this of everything is clear air. A quarter of what the picture
+// leaves out, or thin smoke would keep the whole box busy for minutes.
+const CLEAR: f32 = 0.0005;
 
 fn cells() -> vec3<f32> {
     return vec3<f32>(gas.air.xyz);
@@ -266,6 +278,50 @@ fn gather(@builtin(global_invocation_id) id: vec3<u32>) {
     textureStore(out, id, vec4<f32>(speed, clamp(amount, 0.0, 1.0)));
 }
 
+// ── Where there is gas ──────────────────────────────────────────────────
+
+fn block_index(c: vec3<u32>) -> u32 {
+    let n = gas.air.xyz / BLOCK;
+    return c.x + n.x * (c.y + n.y * c.z);
+}
+
+fn block_count() -> u32 {
+    let n = gas.air.xyz / BLOCK;
+    return n.x * n.y * n.z;
+}
+
+// Whether gas could be in this cell of air, or beside it.
+fn near_gas(c: vec3<u32>) -> bool {
+    return atomicLoad(&busy[block_count() + block_index(c / BLOCK)]) != 0u;
+}
+
+@compute @workgroup_size(4, 4, 4)
+fn reach(@builtin(global_invocation_id) id: vec3<u32>) {
+    let n = gas.air.xyz / BLOCK;
+    if any(id >= n) {
+        return;
+    }
+    let low = max(vec3<i32>(id) - BLOCK_REACH, vec3<i32>(0));
+    let high = min(vec3<i32>(id) + BLOCK_REACH, vec3<i32>(n) - 1);
+    var found = 0u;
+    for (var z = low.z; z <= high.z; z = z + 1) {
+        for (var y = low.y; y <= high.y; y = y + 1) {
+            for (var x = low.x; x <= high.x; x = x + 1) {
+                found = found | atomicLoad(&busy[block_index(vec3<u32>(vec3<i32>(x, y, z)))]);
+            }
+        }
+    }
+    atomicStore(&busy[block_count() + block_index(id)], found);
+}
+
+// Forget where the gas is, for `react` to say again.
+@compute @workgroup_size(4, 4, 4)
+fn forget(@builtin(global_invocation_id) id: vec3<u32>) {
+    if all(id < gas.air.xyz / BLOCK) {
+        atomicStore(&busy[block_index(id)], 0u);
+    }
+}
+
 // ── The gas ─────────────────────────────────────────────────────────────
 
 fn gas_cell(id: vec3<u32>) -> vec3<f32> {
@@ -275,6 +331,11 @@ fn gas_cell(id: vec3<u32>) -> vec3<f32> {
 @compute @workgroup_size(4, 4, 4)
 fn carry(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id >= gas.air.xyz * gas.air.w) {
+        return;
+    }
+    // A box that moved may bring gas from anywhere in it.
+    if gas.flags.z == 0u && !near_gas(id / gas.air.w) {
+        textureStore(out, id, vec4<f32>(0.0));
         return;
     }
     textureStore(out, id, held_at(gas_in, came_from(gas_cell(id))));
@@ -291,6 +352,11 @@ fn sharpen(@builtin(global_invocation_id) id: vec3<u32>) {
         return;
     }
     let carried = textureLoad(extra_in, id, 0);
+    // Clear air came from clear air, which there is nothing to sharpen in.
+    if all(carried == vec4<f32>(0.0)) {
+        textureStore(out, id, carried);
+        return;
+    }
     let g = gas_cell(id);
     let r = cells_a_step();
     let half = g + 0.5 * r * speed_at(g);
@@ -329,9 +395,14 @@ fn react(@builtin(global_invocation_id) id: vec3<u32>) {
     }
     // A source fills its cells rather than adding to them, so how much gas
     // there is does not follow the frame rate or how many particles overlap.
+    var full = held_at(source_in, gas_cell(id)).w;
+    if full <= 0.0 && all(held == vec4<f32>(0.0)) {
+        textureStore(out, id, held);
+        return;
+    }
     let clear = 1.0 - pusher_at(gas_cell(id)).w;
     held = held * clear;
-    let full = held_at(source_in, gas_cell(id)).w * clear;
+    full = full * clear;
     var heat = max(held.x, gas.feed.y * full);
     var fuel = max(held.y, gas.feed.x * full);
     var smoke = max(held.z, gas.feed.z * full);
@@ -350,7 +421,13 @@ fn react(@builtin(global_invocation_id) id: vec3<u32>) {
     heat = heat * pow(cooled, -1.0 / 3.0) * thin;
     let most = vec4<f32>(HOTTEST, MOST_GAS, MOST_GAS, 60.0);
     // Fuel that never met a flame thins out as smoke does.
-    textureStore(out, id, min(vec4<f32>(heat, fuel * thin, smoke * thin, burnt / dt), most));
+    let left = min(vec4<f32>(heat, fuel * thin, smoke * thin, burnt / dt), most);
+    if all(left < vec4<f32>(CLEAR)) {
+        textureStore(out, id, vec4<f32>(0.0));
+        return;
+    }
+    atomicStore(&busy[block_index(id / gas.air.w / BLOCK)], 1u);
+    textureStore(out, id, left);
 }
 
 // ── The air ─────────────────────────────────────────────────────────────
@@ -428,7 +505,7 @@ fn force(@builtin(global_invocation_id) id: vec3<u32>) {
         push = push + gas.motion.z * SWIRL * gas.origin.w * cross(slope / steep, curl.xyz);
     }
 
-    if gas.motion.w > 0.0 {
+    if gas.motion.w > 0.0 && held.x + held.z > 0.0 {
         // Waves a few to the box's width, whatever its size, and only where
         // there is gas: stirring clear air moves nothing that is seen.
         let width = min(gas.size.x, min(gas.size.y, gas.size.z));
@@ -691,6 +768,11 @@ fn clear_way(g: vec3<f32>, way: vec3<f32>, steps: i32, stride_in: f32) -> f32 {
 @compute @workgroup_size(4, 4, 4)
 fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id >= gas.air.xyz / 2u) {
+        return;
+    }
+    // Nobody asks what light falls where there is no smoke for it to fall on.
+    if !near_gas(id * 2u) {
+        textureStore(out, id, vec4<f32>(1.0, 1.0, 0.0, 0.0));
         return;
     }
     let g = (vec3<f32>(id) + 0.5) * 2.0;

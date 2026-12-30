@@ -23,6 +23,7 @@ use bevy::math::{Affine3A, Mat4, UVec3, UVec4, Vec3, Vec4};
 use bevy::render::render_resource::ShaderType;
 use serde::{Deserialize, Serialize};
 
+use crate::fluid::FluidPace;
 use crate::pusher::{Pushers, MAX_PUSHERS};
 use crate::sim::SEEK_STEP;
 
@@ -39,7 +40,20 @@ const MAX_GAS_CELLS: u32 = 1 << 23;
 const COARSEST: u32 = 3;
 /// Steps of gas in one frame. A frame longer than this slows the gas down
 /// rather than making the next frame longer still.
-pub const MAX_GAS_STEPS: u32 = 4;
+pub const MAX_GAS_STEPS: u32 = 2;
+/// A step is a sixtieth of a second, or two of them where the frames are that
+/// long. It was always one, up to four a frame, so the slower a game ran the
+/// more of each frame went on its gas: a scene with nine of them spent 12 ms at
+/// 16 frames a second and 6 at 32.
+const SIXTIETHS_A_STEP: u32 = 2;
+/// The step of a gas no camera looks at. Too coarse to watch, but it leaves the
+/// smoke about where it would have been.
+const UNSEEN_STEP: f32 = 1.0 / 15.0;
+/// How long a looping gas has to have run before it may rest, so that a fire
+/// first looked at is already burning and not just being lit.
+const WARM: f32 = 8.0;
+/// How near a camera whose reflections show gas a gas has to be to matter there.
+pub const MIRROR_RANGE: f32 = 30.0;
 /// The most source cells a particle reaches each way, as in `gas.wgsl`.
 pub const MAX_SOURCE_REACH: f32 = 4.0;
 
@@ -325,12 +339,77 @@ pub struct GasUniform {
     pub pushers: [Vec4; 2 * MAX_PUSHERS],
 }
 
+/// Who could see a gas this frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum GasSeen {
+    Not,
+    /// Not in any view, but near enough to one to show in a mirror.
+    Mirrored,
+    #[default]
+    InView,
+}
+
+/// Turns frame time into steps of gas.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GasPace {
+    sixtieths: FluidPace,
+    /// Time an unseen gas has not stepped yet.
+    owed: f32,
+    seen: GasSeen,
+}
+
+/// The steps one frame takes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct GasSteps {
+    pub steps: u32,
+    pub dt: f32,
+    /// Nobody can see it and it is not kept going.
+    pub resting: bool,
+}
+
+impl GasPace {
+    /// `time` more seconds of a gas that has run for `age`. A `looping` one that
+    /// nobody sees may stop where it is, as it looks much the same whenever it
+    /// is looked at again. An explosion may not: it would still be a ball of
+    /// fire when the player turned round a minute later. `apart` (0..1) keeps
+    /// unseen gases from all stepping in the same frame.
+    pub fn steps(&mut self, time: f32, age: f32, seen: GasSeen, looping: bool, apart: f32) -> GasSteps {
+        let was = std::mem::replace(&mut self.seen, seen);
+        if seen == GasSeen::InView {
+            self.owed = 0.0;
+            if time <= 0.0 {
+                return GasSteps::default();
+            }
+            let (n, short) = self.sixtieths.steps(time, SEEK_STEP);
+            let n = n.min(MAX_GAS_STEPS * SIXTIETHS_A_STEP);
+            let steps = n.div_ceil(SIXTIETHS_A_STEP);
+            return GasSteps { steps, dt: short * n as f32 / steps.max(1) as f32, resting: false };
+        }
+        if seen == GasSeen::Not && looping && age >= WARM {
+            return GasSteps { resting: true, ..Default::default() };
+        }
+        if was == GasSeen::InView {
+            self.owed = apart * UNSEEN_STEP;
+        }
+        self.owed += time.max(0.0);
+        if self.owed < UNSEEN_STEP {
+            return GasSteps::default();
+        }
+        // One step whatever is owed: what a long frame has over is let go, as it
+        // is in view.
+        self.owed = (self.owed - UNSEEN_STEP).min(UNSEEN_STEP);
+        GasSteps { steps: 1, dt: UNSEEN_STEP, resting: false }
+    }
+}
+
 /// What a frame asks of the gas beside its settings.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GasFrame {
     /// Steps to run, all this long.
     pub steps: u32,
     pub dt: f32,
+    /// Nobody can see it, so not even its light is kept up to date.
+    pub resting: bool,
     pub time: f32,
     pub world_from_box: Mat4,
     pub box_from_sim: Mat4,
@@ -347,6 +426,7 @@ impl Default for GasFrame {
         Self {
             steps: 0,
             dt: SEEK_STEP,
+            resting: false,
             time: 0.0,
             world_from_box: Mat4::IDENTITY,
             box_from_sim: Mat4::IDENTITY,

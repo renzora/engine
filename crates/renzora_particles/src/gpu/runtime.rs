@@ -31,7 +31,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy::asset::RenderAssetUsages;
-use bevy::camera::primitives::Aabb;
+use bevy::camera::primitives::{Aabb, Frustum};
 use bevy::camera::visibility::RenderLayers;
 use bevy::ecs::system::SystemParam;
 use bevy::math::Affine3A;
@@ -48,7 +48,9 @@ use super::material::GpuParticleMaterial2d;
 #[cfg(feature = "render_3d")]
 use super::material::GpuParticleMaterial3d;
 use crate::asset::{Dimension, DrawOrder, Fluid, Gas, RenderSettings, RibbonKind, SimulationSpace};
-use crate::gas::{GasFrame, MAX_GAS_STEPS};
+use crate::gas::{GasFrame, GasPace, GasSeen, MIRROR_RANGE};
+use renzora_render_api::ReflectsParticles;
+
 use crate::render::{material::ParticleMaterialParams, sim_to_mesh, sort_eye, spawn_renderer, RendererAssets};
 use crate::pusher::{Pushers, ScenePushers};
 use crate::sim::{FrameInput, GpuStepPlan};
@@ -106,6 +108,7 @@ pub struct GpuEmitterLink {
     pub gas: Option<(Gas, GasFrame)>,
     /// Where the effect was when its gas last stepped.
     pub gas_was: Affine3A,
+    pub gas_pace: GasPace,
 }
 
 /// The newest readback of a GPU emitter's counters.
@@ -474,6 +477,7 @@ pub fn spawn_gpu_renderer(
         level: if level { Level::Waiting } else { Level::Unused },
         gas: gas.map(|g| (g, GasFrame::default())),
         gas_was: Affine3A::IDENTITY,
+        gas_pace: GasPace::default(),
     };
     let common = (
         Name::new(format!("vfx gpu emitter {name}")),
@@ -758,6 +762,7 @@ pub fn sync_gpu_emitters(
     mut effects: Query<(&mut ParticleRuntime, &GlobalTransform, Option<&RenderLayers>, Has<crate::scene::FlatGround>, Option<&crate::component::ParticleParams>)>,
     mut links: Query<(&mut GpuEmitterLink, &Transform, &mut Aabb)>,
     cameras: Query<(&Camera, &GlobalTransform, Option<&RenderLayers>), With<Camera3d>>,
+    watching: Query<GasWatcher, With<Camera3d>>,
     wind: Option<Res<renzora_world_api::wind::WindState>>,
     vfx: Res<Assets<crate::asset::VfxAsset>>,
     pushers: Option<Res<ScenePushers>>,
@@ -773,6 +778,7 @@ pub fn sync_gpu_emitters(
         };
         let eye_world = sort_eye(cameras.iter(), layers);
         let asset = vfx.get(runtime.asset_id);
+        let looping = runtime.sim.looping;
         for (slot, e) in runtime.sim.emitters.iter_mut().enumerate() {
             let space = e.space;
             let authored = asset.and_then(|a| a.emitters.get(e.emitter_index));
@@ -813,7 +819,12 @@ pub fn sync_gpu_emitters(
                     Some(p) => a.gas.with_parameters(&p.values),
                     None => a.gas.sanitized(),
                 });
-                sync_gas(&mut link, settings, global.affine(), space);
+                let grid = settings.or(link.gas.map(|(gas, _)| gas)).unwrap_or_default().grid();
+                let bounds = Aabb::from_min_max(grid.origin, grid.origin + grid.size());
+                let seen = who_sees(watching.iter(), layers, &bounds, &global.affine());
+                // Spread by the golden ratio, which leaves no two of them close.
+                let apart = (renderer.index_u32() as f32 * 0.618_034).fract();
+                sync_gas(&mut link, settings, global.affine(), space, (seen, looping, apart));
                 // The gas is wherever its box is, whether or not a particle is.
                 if let Some((gas, _)) = &link.gas {
                     let grid = gas.grid();
@@ -833,6 +844,37 @@ pub fn sync_gpu_emitters(
     }
 }
 
+type GasWatcher = (&'static Camera, &'static GlobalTransform, &'static Frustum, Option<&'static RenderLayers>, Has<ReflectsParticles>);
+
+/// Whether any camera could show a gas that fills `bounds`. With no camera at
+/// all there is nobody to say it is out of view.
+fn who_sees<'a>(
+    cameras: impl Iterator<Item = (&'a Camera, &'a GlobalTransform, &'a Frustum, Option<&'a RenderLayers>, bool)>,
+    layers: Option<&RenderLayers>,
+    bounds: &Aabb,
+    world_from_box: &Affine3A,
+) -> GasSeen {
+    let everyone = RenderLayers::default();
+    let layers = layers.unwrap_or(&everyone);
+    let middle = world_from_box.transform_point3a(bounds.center);
+    let radius = world_from_box.transform_vector3a(bounds.half_extents).length();
+    cameras
+        .filter(|(camera, _, _, on, _)| camera.is_active && on.unwrap_or(&everyone).intersects(layers))
+        .map(|(_, at, frustum, _, mirrors)| {
+            // The frustum is the last frame's. A gas it misses for that one frame
+            // is drawn all the same, only not stepped.
+            if frustum.intersects_obb(bounds, world_from_box, true, true) {
+                GasSeen::InView
+            } else if mirrors && middle.distance(at.translation_vec3a()) < MIRROR_RANGE + radius {
+                GasSeen::Mirrored
+            } else {
+                GasSeen::Not
+            }
+        })
+        .max()
+        .unwrap_or_default()
+}
+
 /// What this frame asks of an emitter's gas: the steps its time is worth, and
 /// where its box is and was. The box is the effect's own space, whatever space
 /// the particles move in.
@@ -841,6 +883,7 @@ fn sync_gas(
     settings: Option<Gas>,
     world_from_box: Affine3A,
     space: SimulationSpace,
+    (seen, looping, apart): (GasSeen, bool, f32),
 ) {
     let (reset, wind, pushers) = (link.reset, link.frame_input.wind, link.frame_input.pushers);
     // The sources stay on what burns: it is their gas that gives way, and a
@@ -854,13 +897,13 @@ fn sync_gas(
         *gas = settings;
     }
     if reset {
-        link.pace = Default::default();
+        link.gas_pace = Default::default();
         link.gas_was = world_from_box;
         frame.time = 0.0;
     }
     let time: f32 = link.steps.iter().filter(|s| !s.spawn_only).map(|s| s.dt).sum();
-    let (steps, dt) = if time > 0.0 { link.pace.steps(time, crate::sim::SEEK_STEP) } else { (0, frame.dt) };
-    let steps = steps.min(MAX_GAS_STEPS);
+    let planned = link.gas_pace.steps(time, frame.time, seen, looping, apart);
+    let (steps, dt) = (planned.steps, if planned.steps > 0 { planned.dt } else { frame.dt });
     let box_from_world = world_from_box.inverse();
     let in_world = space == SimulationSpace::World && box_from_world.is_finite();
     let was_from_box = if in_world && link.gas_was != world_from_box {
@@ -872,6 +915,7 @@ fn sync_gas(
     *frame = GasFrame {
         steps,
         dt,
+        resting: planned.resting,
         // Its own clock: the emitter's starts again with every cycle, at which
         // the stirring would jump.
         time: frame.time + steps as f32 * dt,

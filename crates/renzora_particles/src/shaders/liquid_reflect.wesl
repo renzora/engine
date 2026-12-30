@@ -40,7 +40,7 @@ struct Look {
     tint: vec4<f32>,
     // a mesh particle turns with the entity
     turn: mat4x4<f32>,
-    // x what the points are
+    // x what the points are, y which emitter
     what: vec4<u32>,
 };
 // END LOOK STRUCT
@@ -119,10 +119,11 @@ fn highlight(normal: vec3<f32>, to_eye: vec3<f32>, roughness: f32) -> f32 {
 
 @compute @workgroup_size(8, 8, 1)
 fn reflect_liquid(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_id) local: vec3<u32>) {
-    // Only where mirror_tiles.wesl found something shiny: a quarter of a tile.
-    let tile = tiles[group.x];
-    let id = vec2<u32>(tile & 0xffffu, tile >> 16u) * 16u + vec2<u32>(group.y & 1u, group.y >> 1u) * 8u + local.xy;
+    // Only where mirror_tiles.wesl found this liquid may show: a quarter of a tile.
     let size = vec2<u32>(viewport.zw);
+    let across = (size + 15u) / 16u;
+    let tile = tiles[look.what.y * across.x * across.y + group.x];
+    let id = vec2<u32>(tile & 0xffffu, tile >> 16u) * 16u + vec2<u32>(group.y & 1u, group.y >> 1u) * 8u + local.xy;
     if any(id >= size) {
         return;
     }

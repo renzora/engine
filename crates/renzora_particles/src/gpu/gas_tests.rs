@@ -255,6 +255,73 @@ fn a_box_moved_by_nothing_is_not_moved() {
     assert_eq!(GasUniform::new(&Gas::default(), &GasFrame { world_from_box: at.into(), ..default() }, &default(), 1).flags.z, 0);
 }
 
+/// Steps and seconds of gas in `seconds` at `fps`, once it has run for `age`.
+fn paced(seconds: f32, fps: f32, age: f32, seen: GasSeen, looping: bool) -> (u32, f32, GasPace) {
+    let mut pace = GasPace::default();
+    let (mut steps, mut time) = (0, 0.0);
+    for _ in 0..(seconds * fps).round() as u32 {
+        let s = pace.steps(1.0 / fps, age, seen, looping, 0.3);
+        assert!(s.steps <= MAX_GAS_STEPS && s.dt <= 1.0 / 14.9, "{s:?}");
+        steps += s.steps;
+        time += s.steps as f32 * s.dt;
+    }
+    (steps, time, pace)
+}
+
+#[test]
+fn a_gas_keeps_time_at_any_frame_rate_in_no_more_steps_than_frames() {
+    for fps in [20.0, 25.0, 30.0, 32.0, 45.0, 60.0, 75.0, 144.0, 240.0] {
+        let (steps, time, _) = paced(10.0, fps, 0.0, GasSeen::InView, true);
+        assert!((time - 10.0).abs() < 0.1, "{fps}: {time}");
+        if fps >= 30.0 {
+            assert!(steps as f32 <= 10.0 * fps + 1.0, "{fps}: {steps}");
+        }
+    }
+    let (steps, time, _) = paced(10.0, 10.0, 0.0, GasSeen::InView, true);
+    assert_eq!(steps, 200, "a frame that long gets all it may have");
+    assert!(time < 10.0, "and the gas slows down");
+}
+
+#[test]
+fn a_gas_nobody_sees_steps_seldom_and_a_warm_looping_one_not_at_all() {
+    let (young, time, _) = paced(6.0, 60.0, 0.0, GasSeen::Not, true);
+    assert!((85..=95).contains(&young) && (time - 6.0).abs() < 0.2, "{young}, {time}");
+    assert_eq!(paced(6.0, 60.0, 20.0, GasSeen::Not, true).0, 0, "a fire that has burnt for a while rests");
+    assert!(paced(6.0, 60.0, 20.0, GasSeen::Not, false).0 > 80, "an explosion goes on, or it would wait for the player");
+    assert!(paced(6.0, 60.0, 20.0, GasSeen::Mirrored, true).0 > 80, "one in a mirror goes on");
+    let mut pace = paced(6.0, 60.0, 20.0, GasSeen::Not, true).2;
+    let back = pace.steps(1.0 / 60.0, 20.0, GasSeen::InView, true, 0.3);
+    assert!(back.steps == 1 && back.dt < 0.02, "looked at again it goes on at once, with nothing to catch up: {back:?}");
+}
+
+/// The frames' part of it: a camera that turns away stops the solver, and one
+/// that turns back starts it where it was.
+#[test]
+fn a_fire_behind_the_camera_rests() {
+    let Some(mut tank) = burning(preset("Gas Fire"), 0) else { return };
+    let towards = Transform::from_xyz(0.0, 1.0, 5.0).looking_at(Vec3::Y, Vec3::Y);
+    let away = Transform::from_xyz(0.0, 1.0, 5.0).looking_at(Vec3::new(0.0, 1.0, 20.0), Vec3::Y);
+    let camera = tank.app.world_mut().spawn((Camera3d::default(), towards)).id();
+    let changes = |tank: &mut Tank| {
+        let before = Inside::read(tank).unwrap().gas;
+        tank.run(20);
+        Inside::read(tank).unwrap().gas != before
+    };
+    tank.run(500);
+    assert!(changes(&mut tank), "it burns while it is looked at");
+    tank.app.world_mut().entity_mut(camera).insert(away);
+    tank.run(4);
+    assert!(!changes(&mut tank), "and rests while it is not");
+    tank.app.world_mut().entity_mut(camera).insert(renzora_render_api::ReflectsParticles);
+    assert!(changes(&mut tank), "but not where a mirror could show it");
+    tank.app.world_mut().entity_mut(camera).remove::<renzora_render_api::ReflectsParticles>();
+    tank.run(4);
+    assert!(!changes(&mut tank));
+    tank.app.world_mut().entity_mut(camera).insert(towards);
+    tank.run(2);
+    assert!(changes(&mut tank), "it burns again when it is looked at");
+}
+
 #[test]
 fn a_script_sets_a_gas_by_name_without_starting_it_again() {
     let gas = Gas { enabled: true, ..default() };

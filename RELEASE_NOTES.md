@@ -1,5 +1,11 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-30 14:33
+- perf(particles): simulated fire and smoke cost less at low frame rates, and next to nothing out of view
+
+## 2026-12-30 13:21
+- perf(solari): particle reflections cost several times less in scenes with many effects
+
 ## 2026-12-30 06:17
 - feat(solari): sprites, ribbons, mesh particles and liquids show in mirrors and polished surfaces
 

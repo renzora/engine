@@ -4,7 +4,7 @@
 //!
 //! It runs once a frame, after the particles have stepped and before any camera
 //! draws. The particles are read where the frame left them, so every step of a
-//! frame is fed from the same places: at most [`MAX_GAS_STEPS`] a sixtieth of a
+//! frame is fed from the same places: at most [`MAX_GAS_STEPS`] a thirtieth of a
 //! second long, which nobody sees.
 //!
 //! A seek or an edit replays the particles from the start but not the gas,
@@ -43,6 +43,8 @@ use crate::gas::{Gas, GasFrame, GasGrid, GasLight, GasUniform, MAX_GAS_STEPS};
 const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 /// Workgroup edge of the grid kernels.
 const EDGE: u32 = 4;
+/// `BLOCK` in `gas.wgsl`. Every side of the grid is a multiple of it.
+const BLOCK: u32 = 4;
 /// Rounds on the smallest pressure grid, which is a few cells across.
 const COARSEST_ROUNDS: usize = 8;
 
@@ -51,9 +53,9 @@ pub fn gas_source() -> &'static str {
 }
 
 /// The kernels by entry point. The order is the one [`Kernel`] counts in.
-const KERNELS: [&str; 19] = [
+const KERNELS: [&str; 21] = [
     "scatter", "gather", "carry", "sharpen", "react", "turning", "force", "move_air", "gathering", "relax_red", "relax_black",
-    "coarsen", "refine", "settle", "light", "spread_x", "spread_y", "spread_z", "empty",
+    "coarsen", "refine", "settle", "light", "spread_x", "spread_y", "spread_z", "empty", "reach", "forget",
 ];
 
 #[derive(Clone, Copy)]
@@ -77,6 +79,8 @@ enum Kernel {
     SpreadY,
     SpreadZ,
     Empty,
+    Reach,
+    Forget,
 }
 
 #[derive(Resource, Clone)]
@@ -266,6 +270,7 @@ impl Shared {
                     storage_buffer_sized(false, word),
                     sampler(SamplerBindingType::Filtering),
                     uniform_buffer::<LevelUniform>(true),
+                    storage_buffer_sized(false, word),
                 ),
             ),
         );
@@ -341,6 +346,8 @@ pub(super) struct GasVolume {
     pressure: Buffer,
     wanted: Buffer,
     deposits: Buffer,
+    /// Which blocks have gas in or near them.
+    busy: Buffer,
     levels: DynamicUniformBuffer<LevelUniform>,
     level_offsets: Vec<u32>,
     groups: Groups,
@@ -348,6 +355,8 @@ pub(super) struct GasVolume {
     pub uniform: UniformBuffer<GasUniform>,
     /// Group 0 against this frame's records, their offsets, and the light's.
     work: Option<Work>,
+    /// What the light in it was last worked out for.
+    lit: Option<GasUniform>,
     /// Whether the grids have held anything worth drawing.
     pub filled: bool,
 }
@@ -432,11 +441,13 @@ impl GasVolume {
             pressure: buffer("gas_pressure", cells),
             wanted: buffer("gas_wanted", cells),
             deposits: buffer("gas_deposits", grid.air.element_product() * 4),
+            busy: buffer("gas_busy", (grid.air / BLOCK).element_product() * 2),
             levels: level_uniforms,
             level_offsets,
             groups,
             uniform: UniformBuffer::default(),
             work: None,
+            lit: None,
             filled: false,
         }
     }
@@ -472,7 +483,7 @@ fn prepare_gases(
             g.volume = Some(GasVolume::new(&device, &render_queue, &cache, shared, &g.gas));
         }
         let mut frame = g.frame;
-        let steps = (0..frame.steps.min(MAX_GAS_STEPS))
+        let steps: Vec<u32> = (0..frame.steps.min(MAX_GAS_STEPS))
             .map(|i| {
                 if i > 0 {
                     // The box has made its move.
@@ -483,11 +494,18 @@ fn prepare_gases(
             })
             .collect();
         let uniform = GasUniform::new(&g.gas, &frame, &g.light, g.capacity);
-        let light = records.push(&uniform);
         if let Some(v) = &mut g.volume {
+            // The picture's, which a camera or a mirror may draw even from a gas
+            // that rests.
             v.uniform.set(uniform);
             v.uniform.write_buffer(&device, &render_queue);
+            // Nothing moved and nothing shines on it differently.
+            if steps.is_empty() && !g.reset && (frame.resting || v.lit == Some(uniform)) {
+                continue;
+            }
+            v.lit = Some(uniform);
         }
+        let light = records.push(&uniform);
         planned.push((*entity, steps, light));
     }
     records.write_buffer(&device, &render_queue);
@@ -507,6 +525,7 @@ fn prepare_gases(
                 v.wanted.as_entire_binding(),
                 &shared.sampler,
                 level,
+                v.busy.as_entire_binding(),
             )),
         );
         let reset = std::mem::take(&mut g.reset);
@@ -574,6 +593,7 @@ fn solve(mut ctx: RenderContext, gases: Res<Gases>, cache: Res<PipelineCache>) {
     for v in volumes().filter(|v| v.work.as_ref().is_some_and(|w| w.reset)) {
         encoder.clear_buffer(&v.pressure, 0, None);
         encoder.clear_buffer(&v.deposits, 0, None);
+        encoder.clear_buffer(&v.busy, 0, None);
     }
     let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("gas"), timestamp_writes: None });
     let span = diagnostics.pass_span(&mut pass, "gas_solve");
@@ -598,7 +618,9 @@ fn solve(mut ctx: RenderContext, gases: Res<Gases>, cache: Res<PipelineCache>) {
             e.record = *step;
             e.run(Kernel::Carry, &g.carry, fine);
             e.run(Kernel::Sharpen, &g.sharpen, fine);
+            e.run(Kernel::Forget, &g.react, air / BLOCK);
             e.run(Kernel::React, &g.react, fine);
+            e.run(Kernel::Reach, &g.react, air / BLOCK);
             e.run(Kernel::Turning, &g.turning, air);
             e.run(Kernel::Force, &g.force, air);
             e.run(Kernel::MoveAir, &g.move_air, air + 1);

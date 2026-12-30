@@ -33,7 +33,13 @@
 //! - An emitter's particles past [`MOST_BOXES`] are left out.
 //! - What is seen through a liquid is tinted but not bent.
 //!
-//! It is all skipped while no camera asks for it.
+//! ## What it costs
+//!
+//! It is all skipped while no camera asks for it. While one does, `gather` also
+//! finds the box round all of each emitter's particles, and `mirror_tiles.wesl`
+//! goes over the picture once and lists, for each emitter, the tiles with a
+//! mirror ray that meets its box. So an effect costs by how much of the mirrors
+//! it is seen in, and not by how many mirrors there are.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -106,6 +112,18 @@ const TILE: u32 = 16;
 
 /// Threads in a workgroup of `gather`.
 const GATHER_THREADS: u32 = 64;
+
+/// Bytes of a `Bounds` in the shaders: two corners.
+const BOUNDS_SIZE: u64 = 24;
+
+/// Emitters with a list of tiles of their own: 32 * WORDS in `mirror_tiles.wesl`.
+/// The rest share the one after, which has every shiny tile in it. A list has
+/// room for the whole picture, so one each for all that a script may spawn could
+/// come to a gigabyte.
+const TOLD_APART: u32 = 256;
+
+/// Bytes of a `Found` in `mirror_tiles.wesl`: an indirect dispatch, and a count.
+const FOUND_SIZE: u64 = 16;
 
 /// A particle, or one end of a stretch of ribbon: `Point` in the shader.
 #[derive(Clone, Copy, Debug, Default, PartialEq, ShaderType)]
@@ -255,6 +273,26 @@ struct Reflected {
     /// By the template's address, which the template held in each keeps from
     /// being used again.
     meshes: HashMap<usize, OneMesh>,
+    /// The box round each emitter's particles, by [`Ready::slot`].
+    bounds: Option<Bounds>,
+}
+
+/// Room for a box round each of `slots` emitters.
+struct Bounds {
+    slots: u32,
+    buffer: Buffer,
+}
+
+impl Bounds {
+    fn new(device: &RenderDevice, slots: u32) -> Self {
+        let buffer = device.create_buffer(&BufferDescriptor {
+            label: Some("boxes round reflected emitters"),
+            size: u64::from(slots) * BOUNDS_SIZE,
+            usage: BufferUsages::STORAGE | BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        Self { slots, buffer }
+    }
 }
 
 /// How an emitter's particles look.
@@ -608,6 +646,8 @@ impl OneMesh {
 
 /// An emitter's bind groups for this frame.
 struct Ready {
+    /// Which of the lists and boxes are its own.
+    slot: u32,
     count: u32,
     pooled: bool,
     gather: [BindGroup; 4],
@@ -645,8 +685,10 @@ impl MadePipelines {
         let layout = |name: &str, entries: &[_]| BindGroupLayoutDescriptor::new(format!("renzora_particles:reflect:{name}"), entries);
         let compute = ShaderStages::COMPUTE;
         let read = || storage_buffer_read_only_sized(false, None);
-        let gathering = layout("gathering", &BindGroupLayoutEntries::single(compute, uniform_buffer::<Gathering>(false)));
-        let written = layout("written", &BindGroupLayoutEntries::single(compute, storage_buffer_sized(false, None)));
+        let write = || storage_buffer_sized(false, None);
+        let gathering =
+            layout("gathering", &BindGroupLayoutEntries::sequential(compute, (uniform_buffer::<Gathering>(false), write())));
+        let written = layout("written", &BindGroupLayoutEntries::single(compute, write()));
         let given = layout("given", &BindGroupLayoutEntries::single(compute, read()));
         // The places the particle materials bind them, for the fetch they share.
         let pool = layout(
@@ -671,8 +713,7 @@ impl MadePipelines {
         let listed_mirror = layout("listed_mirror", &mirrors);
         // Without the list, which is being written then.
         let mirror = layout("mirror", &mirrors[..6]);
-        let written_too = || storage_buffer_sized(false, None);
-        let tiles = layout("tiles", &BindGroupLayoutEntries::sequential(compute, (written_too(), written_too())));
+        let tiles = layout("tiles", &BindGroupLayoutEntries::sequential(compute, (write(), write(), read())));
         let look = layout(
             "look",
             &BindGroupLayoutEntries::sequential(compute, (acceleration_structure(), read(), uniform_buffer::<Look>(false))),
@@ -702,6 +743,10 @@ impl MadePipelines {
                 shader: shader.clone(),
                 shader_defs: defs.iter().map(|&def| def.into()).collect(),
                 entry_point: Some(entry.into()),
+                // Not Bevy's default, and without it what was in the memory last
+                // is a mirror here and a particle there: every emitter was listed
+                // for tiles it was nowhere near, which nothing but the time showed.
+                zero_initialize_workgroup_memory: true,
                 ..default()
             })
         };
@@ -766,10 +811,18 @@ fn prepare_particles(
     let pixel = 2.0 / (view.clip_from_view.y_axis.y * view.main_pass_viewport(drawn_at).w.max(1) as f32);
     let eye = view.world_from_view.translation();
 
-    let Reflected { emitters, meshes } = &mut *reflected;
+    let Reflected { emitters, meshes, bounds } = &mut *reflected;
     meshes.retain(|&at, _| emitters.values().any(|e| e.template.as_ref().is_some_and(|t| Arc::as_ptr(t) as usize == at)));
-    for e in emitters.values_mut() {
-        e.ready = prepare_emitter(e, meshes, made, (eye, pixel), &cache, &device, &queue, &buffers, &images, &fallback);
+    let slots = (emitters.len() as u32).min(TOLD_APART + 1);
+    if bounds.as_ref().is_none_or(|b| b.slots < slots) {
+        // By doubling, so that a script spawning effects is not given a new one
+        // for each.
+        *bounds = Some(Bounds::new(&device, slots.next_power_of_two().clamp(16, TOLD_APART + 1)));
+    }
+    let Some(bounds) = bounds else { return };
+    for (slot, e) in (0..).zip(emitters.values_mut()) {
+        let place = (u32::min(slot, TOLD_APART), &bounds.buffer);
+        e.ready = prepare_emitter(e, meshes, made, place, (eye, pixel), &cache, &device, &queue, &buffers, &images, &fallback);
     }
 }
 
@@ -778,6 +831,7 @@ fn prepare_emitter(
     e: &mut Emitter,
     meshes: &mut HashMap<usize, OneMesh>,
     made: &MadePipelines,
+    (slot, bounds): (u32, &Buffer),
     (eye, pixel): (Vec3, f32),
     cache: &PipelineCache,
     device: &RenderDevice,
@@ -815,7 +869,7 @@ fn prepare_emitter(
     let mut gathering = UniformBuffer::from(Gathering {
         world_from_mesh: Mat4::from(e.world),
         eye: eye.extend(if e.params.shape.y > 0.5 { pixel } else { 0.0 }),
-        counts: UVec4::new(count, e.kind as u32, rows, 0),
+        counts: UVec4::new(count, e.kind as u32, rows, slot),
         reach: match &e.template {
             Some(template) => Vec4::splat(template.radius),
             None => e.liquid.extend(0.0).extend(0.0),
@@ -830,7 +884,7 @@ fn prepare_emitter(
         sky: e.light.sky.extend(0.0),
         tint: e.tint,
         turn: Mat4::from_cols(turned(m.x_axis), turned(m.y_axis), turned(m.z_axis), Vec4::W),
-        what: UVec4::new(e.kind as u32, 0, 0, 0),
+        what: UVec4::new(e.kind as u32, slot, 0, 0),
     });
     look.write_buffer(device, queue);
 
@@ -855,7 +909,11 @@ fn prepare_emitter(
         }
     };
     let gather = [
-        group("reflected_gathering", &made.gathering, &BindGroupEntries::single(gathering.binding()?)),
+        group(
+            "reflected_gathering",
+            &made.gathering,
+            &BindGroupEntries::sequential((gathering.binding()?, bounds.as_entire_binding())),
+        ),
         group("reflected_boxes", &made.written, &BindGroupEntries::single(boxes.boxes.as_entire_binding())),
         group("reflected_points", &made.written, &BindGroupEntries::single(boxes.points.as_entire_binding())),
         source,
@@ -881,7 +939,7 @@ fn prepare_emitter(
         &made.worn,
         &BindGroupEntries::sequential((worn_params.binding()?, &image.texture_view, &image.sampler)),
     );
-    Some(Ready { count, pooled: matches!(e.source, Source::Pool { .. }), gather, look, worn })
+    Some(Ready { slot, count, pooled: matches!(e.source, Source::Pool { .. }), gather, look, worn })
 }
 
 /// Write out where every particle is, and build the structures of their boxes.
@@ -892,7 +950,8 @@ fn gather_particles(mut ctx: RenderContext, mut reflected: ResMut<Reflected>, pi
     else {
         return;
     };
-    let Reflected { emitters, meshes } = &mut *reflected;
+    let Reflected { emitters, meshes, bounds } = &mut *reflected;
+    let Some(bounds) = bounds else { return };
     let ready: Vec<_> = emitters.values().filter_map(|e| Some((e.ready.as_ref()?, e.boxes.as_ref()?))).collect();
     if ready.is_empty() {
         return;
@@ -901,6 +960,8 @@ fn gather_particles(mut ctx: RenderContext, mut reflected: ResMut<Reflected>, pi
     let diagnostics = diagnostics.as_deref();
     let encoder = ctx.command_encoder();
     let span = diagnostics.time_span(encoder, "particle_reflect_build");
+    // All of it: a slot nobody has now must not keep the last one's box.
+    encoder.clear_buffer(&bounds.buffer, 0, None);
     {
         let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("gather_particles"), timestamp_writes: None });
         for (r, _) in &ready {
@@ -960,17 +1021,22 @@ type MirroringView = (
     Option<&'static RenderLayers>,
 );
 
-/// Where a camera's mirrors are, in tiles. One is enough for every camera: they
-/// draw one after another, and each lists its own before it looks.
+/// Which of a camera's mirrors each emitter may show in, in tiles. One is enough
+/// for every camera: they draw one after another, and each lists its own before
+/// it looks.
 struct MirrorTiles {
+    /// Tiles, for every slot together.
     room: u32,
+    slots: u32,
     tiles: Buffer,
-    /// The indirect dispatch, and after it how many tiles were found.
+    /// To each slot an indirect dispatch, and after it how many tiles were found.
     args: Buffer,
+    /// `args` before any are found.
+    none: Buffer,
 }
 
 impl MirrorTiles {
-    fn new(device: &RenderDevice, queue: &RenderQueue, room: u32) -> Self {
+    fn new(device: &RenderDevice, queue: &RenderQueue, room: u32, slots: u32) -> Self {
         let buffer = |label, size, usage| {
             device.create_buffer(&BufferDescriptor {
                 label: Some(label),
@@ -979,10 +1045,18 @@ impl MirrorTiles {
                 mapped_at_creation: false,
             })
         };
-        let args = buffer("mirror tile counts", 16, BufferUsages::INDIRECT);
+        let size = u64::from(slots) * FOUND_SIZE;
+        let none = buffer("no mirror tiles", size, BufferUsages::COPY_SRC);
         // Four groups to a tile.
-        queue.write_buffer(&args, 0, UVec4::new(0, 4, 1, 0).to_array().map(u32::to_le_bytes).as_flattened());
-        Self { room, tiles: buffer("mirror tiles", u64::from(room) * 4, BufferUsages::empty()), args }
+        let one = [0u32, 4, 1, 0].map(u32::to_le_bytes);
+        queue.write_buffer(&none, 0, &one.as_flattened().repeat(slots as usize));
+        Self {
+            room,
+            slots,
+            tiles: buffer("mirror tiles", u64::from(room) * 4, BufferUsages::empty()),
+            args: buffer("mirror tile counts", size, BufferUsages::INDIRECT),
+            none,
+        }
     }
 }
 
@@ -1034,12 +1108,13 @@ fn reflect_particles(
     order.sort_by(|a, b| b.0.total_cmp(&a.0));
 
     let across = UVec2::new(rect.z, rect.w).map(|side| side.div_ceil(TILE));
-    let room = across.x * across.y;
+    let Some(bounds) = &reflected.bounds else { return };
+    let room = across.x * across.y * bounds.slots;
     if room == 0 {
         return;
     }
-    if mirrors.as_ref().is_none_or(|m| m.room < room) {
-        *mirrors = Some(MirrorTiles::new(&device, &queue, room));
+    if mirrors.as_ref().is_none_or(|m| m.room < room || m.slots != bounds.slots) {
+        *mirrors = Some(MirrorTiles::new(&device, &queue, room, bounds.slots));
     }
     let Some(mirrors) = &*mirrors else { return };
     let entries = BindGroupEntries::sequential((
@@ -1056,20 +1131,24 @@ fn reflect_particles(
     let find_to = device.create_bind_group(
         "mirror_tiles",
         &cache.get_bind_group_layout(&made.tiles),
-        &BindGroupEntries::sequential((mirrors.tiles.as_entire_binding(), mirrors.args.as_entire_binding())),
+        &BindGroupEntries::sequential((
+            mirrors.tiles.as_entire_binding(),
+            mirrors.args.as_entire_binding(),
+            bounds.buffer.as_entire_binding(),
+        )),
     );
     let diagnostics = ctx.diagnostic_recorder();
     let diagnostics = diagnostics.as_deref();
     let encoder = ctx.command_encoder();
-    // The counts, and not the ones between them.
-    encoder.clear_buffer(&mirrors.args, 0, Some(4));
-    encoder.clear_buffer(&mirrors.args, 12, Some(4));
+    encoder.copy_buffer_to_buffer(&mirrors.none, 0, &mirrors.args, 0, u64::from(mirrors.slots) * FOUND_SIZE);
     let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("particle_reflect"), timestamp_writes: None });
     let span = diagnostics.time_span(&mut pass, "particle_reflect");
+    let finding = diagnostics.time_span(&mut pass, "particle_reflect_find");
     pass.set_pipeline(find);
     pass.set_bind_group(0, &find_to, &[]);
     pass.set_bind_group(1, &find_in, &[view_offset.offset]);
     pass.dispatch_workgroups(across.x, across.y, 1);
+    finding.end(&mut pass);
     for (_, kind, ready) in order {
         pass.set_pipeline(match kind {
             Kind::Meshes => solid,
@@ -1080,7 +1159,7 @@ fn reflect_particles(
         pass.set_bind_group(1, &group, &[view_offset.offset]);
         pass.set_bind_group(2, &ready.look, &[]);
         pass.set_bind_group(3, &ready.worn, &[]);
-        pass.dispatch_workgroups_indirect(&mirrors.args, 0);
+        pass.dispatch_workgroups_indirect(&mirrors.args, u64::from(ready.slot) * FOUND_SIZE);
     }
     span.end(&mut pass);
 }
