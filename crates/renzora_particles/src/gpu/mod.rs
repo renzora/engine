@@ -33,6 +33,11 @@
 //!   flame and smoke, soft particles, blending, tonemapping) is the very
 //!   shader the CPU path draws with, so the two cannot drift.
 //!
+//! A fluid emitter ([`crate::fluid`]) runs a solver between `update` and the
+//! next step (`fluid`), which moves crowded particles apart, and is drawn as
+//! one surface by passes of its own (`liquid`) instead of the particle material.
+//! With a Collide Scene it is given the level's geometry to run into (`level`).
+//!
 //! ## Buffers
 //!
 //! Per emitter: the particle pool (one packed struct per slot), the state
@@ -55,6 +60,12 @@ pub mod plan;
 pub mod select;
 
 #[cfg(all(not(target_arch = "wasm32"), any(feature = "render_3d", feature = "render_2d")))]
+pub mod fluid;
+#[cfg(all(not(target_arch = "wasm32"), any(feature = "render_3d", feature = "render_2d")))]
+pub mod level;
+#[cfg(all(not(target_arch = "wasm32"), feature = "render_3d"))]
+pub mod liquid;
+#[cfg(all(not(target_arch = "wasm32"), any(feature = "render_3d", feature = "render_2d")))]
 pub mod material;
 #[cfg(all(not(target_arch = "wasm32"), any(feature = "render_3d", feature = "render_2d")))]
 pub mod render;
@@ -66,6 +77,12 @@ mod tests;
 
 #[cfg(test)]
 mod trail_and_event_tests;
+
+#[cfg(all(test, feature = "render_3d"))]
+mod fluid_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32"), feature = "render_3d"))]
+mod liquid_tests;
 
 pub use select::{ActiveBackend, BackendChoice, GpuCaps, AUTO_GPU_MIN_CAPACITY};
 

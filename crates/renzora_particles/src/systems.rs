@@ -59,6 +59,9 @@ pub struct ParticleRuntime {
     last_translation: Option<Vec3>,
     /// Particles changed since the meshes were last written.
     dirty: bool,
+    /// What this was built from, for an effect with a liquid in it: see
+    /// [`crate::fluid::without_looks`].
+    built_from: Option<Box<VfxAsset>>,
 }
 
 /// The `PointLight` children of one emitter ([`crate::light`]).
@@ -182,6 +185,12 @@ pub fn sync_instances(
         if up_to_date {
             continue;
         }
+        let built_from = crate::fluid::without_looks(asset);
+        // Only a liquid's look changed: `sync_gpu_emitters` hands that over
+        // while the effect plays on.
+        if !caps_changed && built_from.is_some() && runtime.is_some_and(|r| r.asset_id == id && r.built_from == built_from) {
+            continue;
+        }
 
         // An effect drawn by a 2D camera (`DrawFlat`, game UI) is built as a
         // 2D effect whatever it was made as: simulated flat and drawn by the
@@ -212,12 +221,15 @@ pub fn sync_instances(
         let (mut sim, failures) = EffectSim::with_backends(asset, &caps);
         let label = if system.path.is_empty() { asset.name.as_str() } else { system.path.as_str() };
         for e in sim.emitters.iter().filter(|e| e.backend.fell_back) {
-            let name = &asset.emitters[e.emitter_index].name;
+            let emitter = &asset.emitters[e.emitter_index];
+            let name = &emitter.name;
             let why = e.backend.reason.as_deref().unwrap_or("the GPU backend is unavailable");
-            renzora_log_api::console_warn(
-                "Particles",
-                format!("{label}: emitter `{name}` is set to the GPU but runs on the CPU, because {why}"),
-            );
+            let what = if emitter.fluid.enabled {
+                "is a fluid but plays as ordinary particles on the CPU"
+            } else {
+                "is set to the GPU but runs on the CPU"
+            };
+            renzora_log_api::console_warn("Particles", format!("{label}: emitter `{name}` {what}, because {why}"));
         }
         for failure in &failures {
             for error in &failure.errors {
@@ -285,6 +297,7 @@ pub fn sync_instances(
                 lights,
                 last_translation: Some(global.translation()),
                 dirty: true,
+                built_from,
             },
             ParticleStats::default(),
         ));

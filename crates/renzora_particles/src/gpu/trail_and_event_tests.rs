@@ -50,6 +50,7 @@ fn every_trigger_space_and_role_generates_valid_wgsl() {
                             trail: Some((12, 0.05)),
                             rules: vec![rule(trigger, tint, target_space)],
                             target,
+                            fluid: false,
                         };
                         let p = generate_with(&compiled, &config).expect("codegen");
                         renzora_shader_api::wgsl::check(&p.source)
@@ -76,6 +77,7 @@ fn a_collider_kill_and_every_rule_together_validate() {
             rule(SubEmitterTrigger::Interval(0.25), false, SimulationSpace::Local),
         ],
         target: true,
+        fluid: false,
     };
     let p = generate_with(&compiled, &config).unwrap();
     check(&p.source);

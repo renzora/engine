@@ -30,6 +30,8 @@ The templates in the gallery:
 | Blank 2D | Start | One emitter for a 2D scene, measured in pixels |
 | Campfire | 3D | Bright flames with embers drifting off them |
 | Realistic Fire | 3D | A log fire in five layers: flame tongues, smoke, embers and glowing coals |
+| Water | 3D | A jet filling an invisible tank, whose particles push on each other like a liquid |
+| Pouring Water | 3D | A jet of the same liquid that lands on your level and runs downhill |
 | Sparks Burst | 3D | A single burst of stretched sparks falling under gravity |
 | Smoke | 3D | Slow, swirling puffs that grow and fade |
 | Confetti | 2D | Spinning paper that bursts up and tumbles down |
@@ -102,6 +104,26 @@ The Emitter Settings panel is split into sections.
 | Backend | **Auto**, **CPU** or **GPU**. Auto picks for you; large emitters run much faster on the GPU. **Running On** shows which one is actually in use. |
 | Space | **Local** particles move with the entity. **World** particles stay where they were born, so a moving torch leaves a trail of smoke behind it. |
 | Seed | Changes the random pattern while keeping the same look |
+
+**Fluid** makes the particles push on each other like a liquid, so they pour, splash and fill a space instead of falling through each other. It works in 3D effects and needs the GPU. The liquid is drawn as one smooth surface you can see through, in the particles' colour. Turn **Liquid Surface** off to see the particles themselves.
+
+| Setting | What it does |
+|---|---|
+| Enabled | Turn the liquid on |
+| Particle Radius | How much room each particle takes. Halving it needs eight times the particles to fill the same space. |
+| Stiffness | How firmly the liquid resists being squashed. Lower is springier. |
+| Viscosity | How thick it is: near 0 for water, near 1 for honey |
+| Surface Tension | How strongly it holds together in drops and strands |
+| Iterations | Higher keeps a deep pool from squashing, and costs more |
+| Substeps | Higher keeps fast or small liquids steady, and costs more |
+| Liquid Surface | Draw the liquid as one surface instead of as particles |
+| Clarity | How deep you can see into it, in metres, before it takes on its own colour |
+| Cloudiness | 0 for clean water, 1 for milk, mud or paint |
+| Refraction | How much things behind it bend. 1 is water. |
+| Roughness | How blurred its reflections are |
+| Smoothing | How much the particles are blended together. Too little looks lumpy, too much loses small drops. |
+
+Give the liquid something to land on with a **Collide** node in the graph. **Collide Scene** makes it run over your level: anything with a collider that does not move, within 48 metres of the emitter. It passes through things that move, such as crates and characters. A Plane gives it a flat floor, and a Box set to **Inside** gives it a tank. Set the emitter's **Space** to **World** if the tank will turn or move: the liquid then sloshes and stays level like water in a container, while in **Local** space it is fixed to the tank and gravity turns with it. The preview does not show your level, so a liquid with Collide Scene lands on a flat floor there.
 
 **Render** decides what each particle looks like: a **Texture** (with **Sheet Columns** and **Sheet Rows** for a flipbook animation), how it **Blends** with what is behind it (**Additive** for glowing fire and magic, **Alpha** for smoke and dust), which way it **Faces** (towards the camera, along its direction of travel, or as a **Ribbon** trail), and whether it **Casts Shadows**. A particle can also be a small 3D model instead of a flat sprite, for debris or leaves.
 

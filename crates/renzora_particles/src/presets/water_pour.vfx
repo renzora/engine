@@ -1,0 +1,53 @@
+// Pouring Water: a jet that lands on the level and runs wherever it slopes, as
+// a fluid. The Collide Scene node is what it runs into. In world space, so
+// moving the emitter leaves the water that has already landed where it is.
+(
+  version: 1,
+  name: "Pouring Water",
+  dimension: ThreeD,
+  duration: 8.0,
+  looping: true,
+  emitters: [
+    (
+      name: "water",
+      capacity: 24000,
+      space: World,
+      seed: 7,
+      graph: (
+        nodes: [
+          // The nozzle is as wide as the rate needs at this speed: a narrower
+          // one births the jet already crowded, and it sprays.
+          (id: 1, node_type: "output/particle", position: (600.0, 0.0), input_values: {
+            "spawn_rate": Float(2000.0),
+            "lifetime": Float(11.0),
+            "velocity": Vec3((2.4, 0.0, 0.0)),
+            "gravity": Vec3((0.0, -9.81, 0.0)),
+            "size": Vec2((0.075, 0.075)),
+            "color": Color((0.12, 0.42, 0.85, 1.0)),
+          }),
+          (id: 2, node_type: "shape/box", position: (0.0, 0.0), input_values: {
+            "size": Vec3((0.1, 0.45, 0.45)),
+          }),
+          (id: 3, node_type: "math/add", position: (300.0, 0.0), input_values: {
+            "b": Vec3((0.0, 1.5, 0.0)),
+          }),
+          (id: 4, node_type: "collide/scene", position: (300.0, 300.0), input_values: {
+            "bounce": Float(0.0),
+            "friction": Float(0.05),
+          }),
+        ],
+        connections: [
+          (from_node: 2, from_pin: "position", to_node: 3, to_pin: "a"),
+          (from_node: 3, from_pin: "value", to_node: 1, to_pin: "position"),
+        ],
+      ),
+      render: (
+        blend: AlphaMask,
+      ),
+      fluid: (
+        enabled: true,
+        radius: 0.03,
+      ),
+    ),
+  ],
+)

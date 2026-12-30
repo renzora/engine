@@ -474,6 +474,7 @@ fn sync_effect(mut commands: Commands, state: Res<VfxEditorState>, mut effects: 
                     Transform::default(),
                     RenderLayers::layer(VFX_PREVIEW_LAYER),
                     PreviewEffect,
+                    renzora_particles::scene::FlatGround,
                     HideInHierarchy,
                     EditorLocked,
                     Name::new("VFX Preview Effect"),

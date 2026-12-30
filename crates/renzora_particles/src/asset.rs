@@ -33,6 +33,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::curve::{CurvePoint, GradientStop};
+pub use crate::fluid::Fluid;
 
 /// The version this engine writes. Bump it together with a [`MIGRATIONS`] entry
 /// when the meaning of an existing field changes.
@@ -135,6 +136,10 @@ pub struct Emitter {
     /// per particle; this is the one-number version. Skipped while 0.
     #[serde(skip_serializing_if = "is_default")]
     pub inherit_velocity: f32,
+    /// Particles that push on each other like a liquid ([`Fluid`]). Skipped
+    /// while untouched, like `light`.
+    #[serde(skip_serializing_if = "is_default")]
+    pub fluid: Fluid,
 }
 
 /// Which simulation runs an emitter.
@@ -176,6 +181,7 @@ impl Default for Emitter {
             sub_emitters: Vec::new(),
             backend: Backend::Auto,
             inherit_velocity: 0.0,
+            fluid: Fluid::default(),
         }
     }
 }

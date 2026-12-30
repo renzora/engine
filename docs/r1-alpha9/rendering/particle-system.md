@@ -144,6 +144,7 @@ field) by treating a zero capacity as `DEFAULT_CAPACITY`.
 | `sub_emitters` | `[]` | `SubEmitter` rules; see [Sub-emitters](#sub-emitters). |
 | `backend` | `Auto` | `Auto`, `Cpu` or `Gpu`; see [Choosing a backend](#choosing-a-backend). |
 | `inherit_velocity` | `0.0` | `World` emitters only: the share of the entity's world velocity each particle adds at birth. Ignored (read as 0) on a `Local` emitter, whose particles already move with the entity. |
+| `fluid` | off | `Fluid`; see [Fluids](#fluids). Omitted when untouched. |
 
 A node is `(id, node_type, position, input_values)`; `node_type` is a catalog
 key such as `"math/multiply"`, `position` is canvas-only, and `input_values`
@@ -329,7 +330,8 @@ casts every particle's motion since it was last checked in one batch, at most
 `MAX_SCENE_RAYS_PER_FRAME` (4096) rays a frame. Past that, particles take turns,
 and a particle that waited is swept over its whole path, so waiting never lets
 it through a wall. The costs: a hit lands at the end of the frame rather than of
-the step, a seek replays without scene hits, and the GPU backend cannot use it.
+the step, a seek replays without scene hits, and the GPU backend cannot use it,
+except for a [fluid](#fluids-in-the-level), which does it another way.
 
 ### Sub-emitters
 
@@ -408,7 +410,7 @@ a renderer for the effect's dimension, and the emitter uses none of:
 
 - a `BrightestN` light (it follows single particles, which would need positions
   read back; `PerEmitter` needs only a sum and is supported),
-- a `collide/scene` node,
+- a `collide/scene` node, unless it is a fluid,
 - more keyed pins and parameters than a step record carries
   (`MAX_GPU_PARAMS` = 16),
 - a capacity past the device's storage binding or `MAX_GPU_CAPACITY`
@@ -442,11 +444,116 @@ functions and noise, in which slot a particle lands in, in which spawn indices
 are dropped once the pool is full, and in the spawn indices of sub-emitter
 children (hashed from the parent's event on the GPU, counted on the CPU).
 
+## Fluids
+
+With `fluid: (enabled: true)` an emitter's particles push on each other like a
+liquid, by position based fluids. It is a GPU solver for 3D effects, drawn as
+one [liquid surface](#liquid-surface).
+
+| Field | Default | Meaning |
+|---|---|---|
+| `enabled` | `false` | |
+| `radius` | `0.05` | Half the distance particles settle at, in simulation units. It sets the density: a litre holds `0.001 / (2 * radius)^3` particles. |
+| `stiffness` | `0.9` | 0..1: how firmly crowding is corrected. |
+| `viscosity` | `0.05` | 0..1: the share of its difference from its neighbours' velocity a particle loses in a 60th of a second. |
+| `surface_tension` | `4.0` | How hard neighbours pull together, roughly m/s². |
+| `iterations` | `4` | Solver passes per substep, 1 to 16. |
+| `substeps` | `2` | Substeps per 60th of a second, 1 to 8. |
+| `surface` | on | `LiquidSurface`; see below. Omitted when untouched. |
+
+`fluid::split_steps` cuts each planned step into substeps of one fixed length, a
+60th of a second over `substeps`, and carries what is left over to a later
+frame. The length does not follow the frame rate because how far a pool gives
+under its own weight depends on it: with uneven frames, a deep one would bob.
+Slow motion halves the length as often as it takes to stay smooth. Liquid that
+is almost still is slowed further, so a pool comes to rest. In each substep the
+emitter's ordinary `spawn` and `update` run first, so forces, drag and noise work
+as on any emitter. Then `gpu/fluid.wgsl` sorts the particles into a grid of
+cells, moves crowded ones apart over `iterations` passes, and turns the
+correction into velocity. The grid repeats in space, so a fluid needs no box
+around it and may go anywhere.
+
+The emitter's `collide/*` nodes are applied after every pass by a generated
+kernel, `fluid_apply`. They also count as liquid (`gpu/fluid_walls.wgsl`):
+without that, particles pack against a wall, having no neighbours behind it, and
+a small pool loses a third of its depth. A collider set to `kill` only kills.
+
+A fluid runs on the GPU at any capacity, whatever `Auto` would pick. It plays as
+ordinary particles on the CPU, with a line in the Console, when the backend is
+`Cpu`, the effect is 2D, the capacity is past `MAX_FLUID_CAPACITY` (262,144), the
+emitter has a sub-emitter rule or is the target of one, it is drawn as a ribbon,
+or the device cannot bind eight storage buffers in a compute kernel.
+
+Two things differ from other GPU emitters. A seek is worked off over several
+frames, because running hundreds of solver steps in one frame could make the
+driver reset the GPU. And a replay is not identical to the last one, because
+the order particles land in within a cell is not.
+
+### Fluids in the level
+
+A fluid with a `collide/scene` node runs into the level without leaving the GPU
+(`gpu/level.rs`, `gpu/fluid_level.wgsl`). The `ResolvedCollider`s near the liquid
+become triangles in a hashed grid, built on a worker thread and uploaded. That
+happens again when a collider there changes, or when the liquid nears the edge of
+what was gathered. The emitter waits for the first grid, so nothing falls through
+a floor that has not arrived. Every move is swept from the particle's last good
+place, so even a wall of no thickness stops a fast jet.
+
+Its limits:
+
+- Only what does not move: a collider on a `RigidBody` or `KinematicBody` is left
+  out, and so are sensors.
+- Only within 48 m of the emitter on each axis (`LEVEL_REACH`). Beyond that the
+  liquid falls freely.
+- A small part of a mesh with more than 256 triangles in one grid cell can be
+  missed; the largest triangles are kept.
+- A `Local` fluid is carried along by its entity, and that motion is not swept.
+  Use `World` space for an emitter that moves.
+- The device must bind nine storage buffers in a compute kernel, or the emitter
+  runs on the CPU as ordinary particles.
+
+The editor's effect preview is not in the scene. A fluid with this node meets a
+flat floor at y = 0 there (`scene::FlatGround`).
+
+### Liquid surface
+
+A fluid is drawn as one surface instead of as its particles (`gpu/liquid.rs`).
+Its colour is the particles' own colour, and Size Over Life thins it. The
+emitter's other render settings (blend, texture, facing, and so on) apply only
+with `surface.enabled` off, which draws the particles.
+
+| Field | Default | Meaning |
+|---|---|---|
+| `enabled` | `true` | |
+| `clarity` | `0.6` | Metres light travels in the liquid before it has taken on the liquid's colour. |
+| `cloudiness` | `0.15` | 0..1: how much light the liquid scatters back. 1 hides what is behind it. |
+| `refraction` | `1.0` | 0..1: how much what is behind bends; 1 is water. |
+| `roughness` | `0.08` | 0..1: how blurred its reflections are. |
+| `smoothing` | `0.5` | 0..1: how far the particles are blended together. |
+
+It works in screen space, per camera, between the opaque and the transparent
+pass: the particles are drawn as balls into a half-size distance map and a
+quarter-size thickness map, compute passes smooth the distances into a sheet,
+and a fullscreen draw rebuilds the normals and shades it over a copy of the
+scene. That last draw is Bevy's deferred lighting pipeline with another shader,
+so the liquid has the scene's lights, shadows, environment map and fog.
+
+It writes depth, so glass and smoke sort against it. Its limits:
+
+- Transparent things behind the liquid are not seen through it.
+- It casts no shadow, and ray traced lighting does not see it.
+- Screen space reflections do not show in it, only the environment map.
+- Without a depth prepass, something standing in front of the liquid can show at
+  the edge of its refraction.
+
+An edit to these five values alone is applied while the effect plays on. Any
+other edit replays it. The profiler shows the cost as `liquid_surface`.
+
 ## Rendering
 
 ### One mesh per emitter
 
-There is no render-graph code. Each emitter gets a hidden child entity holding
+Only a [liquid surface](#liquid-surface) has render passes of its own. Any other emitter gets a hidden child entity holding
 an ordinary `Mesh3d` + `ParticleMaterial3d` (or `Mesh2d` + `ParticleMaterial2d`),
 so particles are culled, sorted against the scene and drawn by Bevy's own mesh
 pipelines. On the CPU path each particle is four vertices that all carry its
@@ -649,6 +756,8 @@ export without copying files:
 | Confetti | `embedded://renzora_particles/presets/confetti.vfx` |
 | Magic Sparkles | `embedded://renzora_particles/presets/sparkles.vfx` |
 | Realistic Fire | `embedded://renzora_particles/presets/realistic_fire.vfx` |
+| Water | `embedded://renzora_particles/presets/water.vfx` |
+| Pouring Water | `embedded://renzora_particles/presets/water_pour.vfx` |
 
 New presets are appended, so existing indices stay stable.
 
@@ -781,3 +890,9 @@ per crate:
 ```sh
 cargo test --profile dist -p renzora_particles
 ```
+
+The fluid solver's own tests need a GPU, and pass without running unless
+`RENZORA_GPU_TESTS=1` is set. `fluid_frame_times` among them prints what a frame
+costs at 20,000, 50,000 and 100,000 particles, and `liquid_frame_times` what the
+surface costs at 1080p. Set `RENZORA_LIQUID_PICTURES` to a folder to have the
+surface's tests save what they drew there.

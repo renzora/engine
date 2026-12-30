@@ -42,6 +42,7 @@ pub mod compile;
 pub mod component;
 pub mod convert;
 pub mod curve;
+pub mod fluid;
 pub mod gpu;
 pub mod ir;
 pub mod legacy;
@@ -70,7 +71,7 @@ mod parity_tests;
 mod emission_and_order_tests;
 
 pub use asset::{
-    Backend, BlendMode, Dimension, DrawOrder, Emitter, Facing, LightMode, Lighting, MeshOrient, ParticleLight, ParticleMesh,
+    Backend, BlendMode, Dimension, DrawOrder, Emitter, Facing, Fluid, LightMode, Lighting, MeshOrient, ParticleLight, ParticleMesh,
     PinValue, RenderMethod, RenderSettings, Ribbon, RibbonKind, RibbonShape,
     Shading, SimulationSpace, SubEmitter, SubEmitterTrigger, VfxAsset, VfxAssetLoader, VfxGraph, VfxNode,
 };
@@ -138,6 +139,8 @@ impl Plugin for ParticlesPlugin {
         #[cfg(feature = "render_3d")]
         {
             bevy::asset::embedded_asset!(app, "shaders/particle3d.wesl");
+            bevy::asset::embedded_asset!(app, "shaders/liquid_splat.wesl");
+            bevy::asset::embedded_asset!(app, "shaders/liquid_shade.wesl");
             app.add_plugins(bevy::pbr::MaterialPlugin::<render::ParticleMaterial3d>::default());
             app.add_systems(
                 PostUpdate,

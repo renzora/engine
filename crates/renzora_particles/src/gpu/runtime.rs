@@ -40,13 +40,14 @@ use bevy::prelude::*;
 use bevy::render::gpu_readback::{Readback, ReadbackComplete};
 use bevy::render::storage::ShaderBuffer;
 
-use super::codegen::{generate_with, GpuProgram};
+use super::codegen::{generate_with, meets_level, GpuProgram};
 use super::layout::{self, GpuReadout};
+use super::level::{Level, LevelWatch};
 #[cfg(feature = "render_2d")]
 use super::material::GpuParticleMaterial2d;
 #[cfg(feature = "render_3d")]
 use super::material::GpuParticleMaterial3d;
-use crate::asset::{Dimension, DrawOrder, RenderSettings, RibbonKind, SimulationSpace};
+use crate::asset::{Dimension, DrawOrder, Fluid, RenderSettings, RibbonKind, SimulationSpace};
 use crate::render::{material::ParticleMaterialParams, sim_to_mesh, sort_eye, spawn_renderer, RendererAssets};
 use crate::sim::{FrameInput, GpuStepPlan};
 use crate::systems::ParticleRuntime;
@@ -92,6 +93,13 @@ pub struct GpuEmitterLink {
     /// How much further than a quad a particle reaches, for the culling
     /// bounds: 1 for quads, more for mesh copies.
     pub bounds_pad: f32,
+    /// `Some` when the particles are a liquid.
+    pub fluid: Option<Fluid>,
+    /// Frame time its fixed steps have still to cover.
+    pub pace: crate::fluid::FluidPace,
+    /// What a liquid with a Collide Scene runs into, kept by
+    /// [`super::level::follow_level`].
+    pub level: Level,
 }
 
 /// The newest readback of a GPU emitter's counters.
@@ -231,12 +239,18 @@ pub fn plugin(app: &mut App) {
         PostUpdate,
         (
             (attach_gpu_renderers, apply_gpu_readouts).chain().after(sync_instances).before(step_effects),
+            super::level::follow_level
+                .after(step_effects)
+                .before(sync_gpu_emitters)
+                .run_if(any_with_component::<LevelWatch>),
             sync_gpu_emitters.after(step_effects).before(write_meshes),
         )
             .in_set(crate::ParticleSystems),
     );
     app.add_observer(on_readback);
     super::render::build(app);
+    #[cfg(feature = "render_3d")]
+    super::liquid::build(app);
 }
 
 /// Everything spawning a GPU render child takes, beside the mesh assets it
@@ -293,6 +307,9 @@ pub struct GpuEmitterSpawn<'a> {
     pub group: Option<Entity>,
     pub order: u32,
     pub inbox: Option<(u32, u32)>,
+    pub fluid: Option<Fluid>,
+    /// Its kernels read the level.
+    pub level: bool,
 }
 
 /// The `SORT_*` mode for `render`: the draw order for quads and meshes, the
@@ -324,7 +341,7 @@ pub fn spawn_gpu_renderer(
     layers: Option<&RenderLayers>,
     spawn: GpuEmitterSpawn,
 ) -> Option<Entity> {
-    let GpuEmitterSpawn { program, data, capacity, seed, events, group, order, inbox } = spawn;
+    let GpuEmitterSpawn { program, data, capacity, seed, events, group, order, inbox, fluid, level } = spawn;
     let capacity = capacity.clamp(1, layout::MAX_GPU_CAPACITY);
     let shader = match assets.shader_cache.0.get(&program.hash) {
         Some(h) => h.clone(),
@@ -435,6 +452,9 @@ pub fn spawn_gpu_renderer(
         // unit mesh copy reaches up to its own radius times the largest
         // size, which twice the quad's covers for every built-in shape.
         bounds_pad: if draws_mesh { 2.0 } else { 1.0 },
+        fluid,
+        pace: Default::default(),
+        level: if level { Level::Waiting } else { Level::Unused },
     };
     let common = (
         Name::new(format!("vfx gpu emitter {name}")),
@@ -449,6 +469,11 @@ pub fn spawn_gpu_renderer(
         Readback::buffer_range(state.clone(), 0, u64::from(layout::READBACK_WORDS) * 4),
     );
     let entity = match dimension {
+        // A liquid surface is drawn from the pool by `super::liquid`, so there
+        // is no mesh for the particles themselves.
+        Dimension::ThreeD if cfg!(feature = "render_3d") && fluid.is_some_and(|f| f.draws_surface()) => {
+            commands.spawn((common, Transform::default())).id()
+        }
         Dimension::ThreeD => {
             #[cfg(feature = "render_3d")]
             {
@@ -531,6 +556,9 @@ pub fn spawn_gpu_renderer(
     };
     if let Some(layers) = layers {
         commands.entity(entity).insert(layers.clone());
+    }
+    if level {
+        commands.entity(entity).insert(LevelWatch::default());
     }
     // Sizes in pixels have no world-space box to cull by, and a trail's
     // history reaches back past the live particles the readback bounds,
@@ -636,6 +664,8 @@ pub fn attach_gpu_renderers(
                 group: linked.then_some(entity),
                 order: plan.order.get(slot).copied().unwrap_or(0),
                 inbox: plan.events.inboxes.get(slot).copied().flatten(),
+                fluid: emitter.fluid.enabled.then(|| emitter.fluid.sanitized()),
+                level: meets_level(&e.compiled, emitter.fluid.enabled),
             };
             let render = runtime.render[slot].clone();
             runtime.renderers[slot] = spawn_gpu_renderer(
@@ -708,6 +738,7 @@ pub fn sync_gpu_emitters(
     mut links: Query<(&mut GpuEmitterLink, &Transform, &mut Aabb)>,
     cameras: Query<(&Camera, &GlobalTransform, Option<&RenderLayers>), With<Camera3d>>,
     wind: Option<Res<renzora_world_api::wind::WindState>>,
+    vfx: Res<Assets<crate::asset::VfxAsset>>,
 ) {
     counter.0 = counter.0.wrapping_add(1);
     let frame_index = counter.0;
@@ -715,8 +746,10 @@ pub fn sync_gpu_emitters(
     for (mut runtime, global, layers) in &mut effects {
         let runtime = &mut *runtime;
         let eye_world = sort_eye(cameras.iter(), layers);
+        let asset = vfx.get(runtime.asset_id);
         for (slot, e) in runtime.sim.emitters.iter_mut().enumerate() {
             let space = e.space;
+            let authored = asset.and_then(|a| a.emitters.get(e.emitter_index));
             let Some(g) = e.gpu.as_mut() else { continue };
             let Some(Some(renderer)) = runtime.renderers.get(slot) else { continue };
             let Ok((mut link, local, mut aabb)) = links.get_mut(*renderer) else { continue };
@@ -725,6 +758,19 @@ pub fn sync_gpu_emitters(
             link.serial = g.serial;
             link.steps.clear();
             link.steps.append(&mut g.plans);
+            if let Some(mut fluid) = link.fluid {
+                let link = &mut *link;
+                if link.reset {
+                    // So a replay runs the same steps every time.
+                    link.pace = Default::default();
+                }
+                crate::fluid::split_steps(&mut link.steps, fluid.substeps, &mut link.pace);
+                // Its look may be edited without the effect being rebuilt.
+                if let Some(authored) = authored {
+                    fluid.surface = authored.fluid.surface.sanitized();
+                    link.fluid = Some(fluid);
+                }
+            }
             link.frame_input = FrameInput::at(global.affine()).with_wind(&wind);
             link.to_mesh = sim_to_mesh(space, global, local).unwrap_or(Affine3A::IDENTITY);
             let sim_from_world = match space {

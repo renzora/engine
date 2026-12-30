@@ -678,8 +678,9 @@ pub static NODES: &[NodeDef] = &[
             "Collision",
             "The scene's own physics colliders: the level, props, anything with a collider. \
              Particles bounce off them (or die with Kill On Hit); Particle Radius keeps a fat one's \
-             edge on the surface. Runs on the CPU, so an emitter using it stays there. Acts without \
-             being wired.",
+             edge on the surface. Runs on the CPU, so an emitter using it stays there, unless it is a \
+             fluid: that stays on the GPU and runs into everything solid that does not move. Acts \
+             without being wired.",
             &[
                 float("radius", "Particle Radius", 0.0),
                 float("bounce", "Bounce", 0.4),

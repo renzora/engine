@@ -13,6 +13,8 @@ use renzora_shader::material::validate::{library_count, ShaderValidator};
 const SHADER_3D: &str = include_str!("../src/shaders/particle3d.wesl");
 const SHADER_2D: &str = include_str!("../src/shaders/particle2d.wesl");
 const SHADER_SURFACE: &str = include_str!("../src/shaders/particle_surface.wesl");
+const LIQUID_SPLAT: &str = include_str!("../src/shaders/liquid_splat.wesl");
+const LIQUID_SHADE: &str = include_str!("../src/shaders/liquid_shade.wesl");
 
 /// Libraries the particle shaders import, waited for the way the material
 /// validator's own test waits: they stream in over several frames.
@@ -353,6 +355,37 @@ fn the_gpu_fetch_and_particle_struct_are_shared() {
     let particle = |s| between(s, "// BEGIN PARTICLE STRUCT", "// END PARTICLE STRUCT");
     assert_eq!(particle(SHADER_3D), particle(library), "the shader's Particle differs from the simulation's");
     assert_eq!(particle(SHADER_2D), particle(library), "the 2D shader's Particle differs from the simulation's");
+}
+
+/// The liquid's two WESL shaders, the last one under the defines Bevy's
+/// lighting pipeline can hand it, and the structs they share with other files.
+#[test]
+fn the_liquid_shaders_compile_and_agree() {
+    let validator = validator();
+    validator.check_module("renzora_particles::shaders::liquid_splat", LIQUID_SPLAT, &[], &[]).unwrap_or_else(|e| panic!("splat: {e}"));
+    let configs: [&[&str]; 6] = [
+        &[],
+        &["DEPTH_PREPASS"],
+        &["DEPTH_PREPASS", "MULTISAMPLED"],
+        &["TONEMAP_IN_SHADER"],
+        &["DEFERRED_LIGHTING_PIPELINE", "DEFERRED_PREPASS", "DEPTH_PREPASS", "NORMAL_PREPASS", "MOTION_VECTOR_PREPASS"],
+        &["ENVIRONMENT_MAP", "DISTANCE_FOG", "DEPTH_PREPASS", "STANDARD_MATERIAL_CLEARCOAT"],
+    ];
+    for flags in configs {
+        validator
+            .check_module("renzora_particles::shaders::liquid_shade", LIQUID_SHADE, flags, &[])
+            .unwrap_or_else(|e| panic!("shade under {flags:?}: {e}"));
+    }
+    let particle = |s| between(s, "// BEGIN PARTICLE STRUCT", "// END PARTICLE STRUCT");
+    assert_eq!(particle(LIQUID_SPLAT), particle(SHADER_3D), "the liquid's Particle differs from the simulation's");
+    let fields = |s: &str| -> Vec<String> {
+        let start = s.find("struct Liquid {").expect("the Liquid struct");
+        let body = &s[start..start + s[start..].find('}').expect("its end")];
+        body.lines().map(str::trim).filter(|l| !l.starts_with("//")).map(String::from).collect()
+    };
+    let smooth = include_str!("../src/gpu/liquid_smooth.wgsl");
+    assert_eq!(fields(LIQUID_SPLAT), fields(smooth));
+    assert_eq!(fields(LIQUID_SPLAT), fields(LIQUID_SHADE));
 }
 
 /// The surface shader carries copies of particle3d.wesl's fetch, expansion,

@@ -1130,7 +1130,7 @@ impl EffectSim {
             sim.emitters.iter().enumerate().flat_map(|(from, e)| e.rules.iter().map(move |r| (from, r.target))).collect();
         let names: Vec<&str> = sim.emitters.iter().map(|e| asset.emitters[e.emitter_index].name.as_str()).collect();
         let explicit: Vec<bool> =
-            sim.emitters.iter().map(|e| asset.emitters[e.emitter_index].backend == crate::asset::Backend::Gpu).collect();
+            sim.emitters.iter().map(|e| select::wants_gpu(&asset.emitters[e.emitter_index])).collect();
         select::link_backends(&mut choices, &edges, &names, &explicit, &promotable);
         for (e, choice) in sim.emitters.iter_mut().zip(choices) {
             e.set_gpu(choice.active == crate::gpu::select::ActiveBackend::Gpu);

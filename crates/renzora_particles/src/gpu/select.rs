@@ -15,6 +15,7 @@
 //!   reading positions back),
 //! - a Collide Scene node (the scene's colliders are asked through
 //!   `renzora::scene_query` with the world in hand, which a kernel has not),
+//!   except on a fluid, which is given the level's geometry (`super::level`),
 //! - more keyed pins than a step record carries
 //!   ([`super::layout::MAX_GPU_PARAMS`]),
 //! - a pool, with its trail history, larger than the device's storage
@@ -36,8 +37,13 @@
 //!
 //! `Auto` then takes the GPU only from [`AUTO_GPU_MIN_CAPACITY`] particles up,
 //! where it pays for its dispatches; `Gpu` takes it at any size; `Cpu` never.
+//!
+//! A fluid emitter ([`crate::fluid`]) is treated as `Gpu` whatever its size,
+//! because the GPU has the only solver. It is kept off by a little more than
+//! others are ([`fluid_blockers`]), and on the CPU plays as ordinary particles.
 
 use crate::asset::{Backend, Dimension, Emitter, LightMode, RibbonKind};
+use crate::fluid::MAX_FLUID_CAPACITY;
 use crate::ir::{ColliderShape, CompiledEmitter};
 
 use super::layout::{state_bytes_with_trail, MAX_GPU_CAPACITY, MAX_GPU_PARAMS, MAX_GPU_RIBBON_GROUPS, PARTICLE_STRIDE};
@@ -64,6 +70,10 @@ pub struct GpuCaps {
     /// ribbon's history, so a long trail on a big pool can pass it while the
     /// particles alone would not. 0 means "as much as `max_capacity` implies".
     pub max_binding: u64,
+    /// The eight storage buffers in one kernel the fluid solver needs.
+    pub fluid: bool,
+    /// One more, for the level a fluid's Collide Scene runs into.
+    pub level: bool,
 }
 
 impl GpuCaps {
@@ -74,7 +84,15 @@ impl GpuCaps {
 
     /// Everything, for tests that need the GPU path chosen.
     pub fn all() -> Self {
-        Self { compute: true, max_capacity: MAX_GPU_CAPACITY, renderer_3d: true, renderer_2d: true, max_binding: u64::MAX }
+        Self {
+            compute: true,
+            max_capacity: MAX_GPU_CAPACITY,
+            renderer_3d: true,
+            renderer_2d: true,
+            max_binding: u64::MAX,
+            fluid: true,
+            level: true,
+        }
     }
 
     /// The pool a device with `max_binding` bytes per storage binding can hold.
@@ -125,10 +143,50 @@ impl BackendChoice {
     /// choice, which carries no reason.
     pub fn cpu_because(emitter: &Emitter, why: String) -> Self {
         if emitter.backend == Backend::Cpu {
-            return Self::default();
+            return on_cpu(emitter);
         }
-        Self { active: ActiveBackend::Cpu, reason: Some(why), fell_back: emitter.backend == Backend::Gpu }
+        Self { active: ActiveBackend::Cpu, reason: Some(why), fell_back: wants_gpu(emitter) }
     }
+}
+
+/// The choice for an emitter set to the CPU: nothing to say, unless it is a
+/// fluid, which the CPU can only play as ordinary particles.
+fn on_cpu(emitter: &Emitter) -> BackendChoice {
+    if emitter.fluid.enabled {
+        BackendChoice { active: ActiveBackend::Cpu, reason: Some("its Backend is set to CPU".to_string()), fell_back: true }
+    } else {
+        BackendChoice::default()
+    }
+}
+
+/// Whether `emitter` belongs on the GPU at any size: it says so, or it is a
+/// fluid, which has no other solver.
+pub fn wants_gpu(emitter: &Emitter) -> bool {
+    emitter.backend == Backend::Gpu || emitter.fluid.enabled
+}
+
+/// What keeps a fluid emitter from being solved, beside what keeps any emitter
+/// off the GPU.
+fn fluid_blockers(emitter: &Emitter, driven: bool, two_d: bool, caps: &GpuCaps) -> Vec<String> {
+    let mut out = Vec::new();
+    if caps.compute && !caps.fluid {
+        out.push("this device cannot bind the buffers a fluid needs".to_string());
+    }
+    if two_d {
+        out.push("a fluid is 3D only".to_string());
+    }
+    if emitter.capacity > MAX_FLUID_CAPACITY {
+        out.push(format!("its capacity of {} is past the fluid limit of {MAX_FLUID_CAPACITY}", emitter.capacity));
+    }
+    if driven || !emitter.sub_emitters.is_empty() {
+        out.push("a fluid cannot take part in sub-emitters".to_string());
+    }
+    // The ribbon records where `update` left the particle, before the solver
+    // moves it.
+    if emitter.render.draws_ribbon(Dimension::ThreeD) {
+        out.push("a fluid cannot be drawn as a ribbon".to_string());
+    }
+    out
 }
 
 /// Everything that keeps `emitter` off the GPU, in a fixed order, each a
@@ -162,7 +220,11 @@ pub fn gpu_blockers(emitter: &Emitter, compiled: &CompiledEmitter, driven: bool,
         out.push("its Brightest N light follows single particles".to_string());
     }
     if compiled.colliders.iter().any(|c| c.shape == ColliderShape::Scene) {
-        out.push("it collides with the scene, which only the CPU can query".to_string());
+        if !emitter.fluid.enabled {
+            out.push("it collides with the scene, which only the CPU can query".to_string());
+        } else if caps.compute && caps.fluid && !caps.level {
+            out.push("this device cannot bind the buffers a fluid needs to collide with the scene".to_string());
+        }
     }
     let params = super::codegen::param_count(compiled);
     if params > MAX_GPU_PARAMS {
@@ -180,6 +242,9 @@ pub fn gpu_blockers(emitter: &Emitter, compiled: &CompiledEmitter, driven: bool,
                 bytes.div_ceil(1 << 20)
             ));
         }
+    }
+    if emitter.fluid.enabled {
+        out.extend(fluid_blockers(emitter, driven, two_d, caps));
     }
     out
 }
@@ -272,10 +337,10 @@ pub fn choose(emitter: &Emitter, compiled: &CompiledEmitter, driven: bool, caps:
 /// own; [`link_backends`] then joins it to the emitters it shares rules with.
 pub fn choose_in(emitter: &Emitter, compiled: &CompiledEmitter, driven: bool, two_d: bool, caps: &GpuCaps) -> BackendChoice {
     if emitter.backend == Backend::Cpu {
-        return BackendChoice::default();
+        return on_cpu(emitter);
     }
     let blockers = gpu_blockers(emitter, compiled, driven, two_d, caps);
-    let explicit = emitter.backend == Backend::Gpu;
+    let explicit = wants_gpu(emitter);
     if blockers.is_empty() && (explicit || emitter.capacity >= AUTO_GPU_MIN_CAPACITY) {
         return BackendChoice { active: ActiveBackend::Gpu, reason: None, fell_back: false };
     }

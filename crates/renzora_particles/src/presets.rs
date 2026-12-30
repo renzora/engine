@@ -48,6 +48,16 @@ pub const PRESETS: &[Preset] = &[
         path: "embedded://renzora_particles/presets/realistic_fire.vfx",
         source: include_str!("presets/realistic_fire.vfx"),
     },
+    Preset {
+        name: "Water",
+        path: "embedded://renzora_particles/presets/water.vfx",
+        source: include_str!("presets/water.vfx"),
+    },
+    Preset {
+        name: "Pouring Water",
+        path: "embedded://renzora_particles/presets/water_pour.vfx",
+        source: include_str!("presets/water_pour.vfx"),
+    },
 ];
 
 /// Register every preset with the embedded asset source.
@@ -58,4 +68,6 @@ pub fn embed(app: &mut bevy::app::App) {
     bevy::asset::embedded_asset!(app, "presets/smoke.vfx");
     bevy::asset::embedded_asset!(app, "presets/confetti.vfx");
     bevy::asset::embedded_asset!(app, "presets/sparkles.vfx");
+    bevy::asset::embedded_asset!(app, "presets/water.vfx");
+    bevy::asset::embedded_asset!(app, "presets/water_pour.vfx");
 }

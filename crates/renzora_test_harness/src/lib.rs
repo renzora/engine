@@ -148,12 +148,21 @@ pub fn headless_app_with_assets(asset_root: &str) -> App {
 /// display server, and none of the render-graph work under test draws to one.
 /// Render-to-texture targets work exactly as they do in the editor's viewport.
 pub fn gpu_app() -> Option<App> {
-    if std::env::var(GPU_TESTS_ENV).unwrap_or_default() != "1" {
+    gpu_app_with(|_| {})
+}
+
+/// [`gpu_app`] with the plugins under test, which `add` installs. They have to
+/// go in here: Bevy refuses a plugin once the app is finished, and an app is
+/// not usable until it is.
+pub fn gpu_app_with(add: impl FnOnce(&mut App)) -> Option<App> {
+    if !gpu_tests_enabled() {
         return None;
     }
     let mut app = App::new();
     app.add_plugins(gpu_plugins());
+    add(&mut app);
     app.finish();
+    app.cleanup();
     Some(app)
 }
 

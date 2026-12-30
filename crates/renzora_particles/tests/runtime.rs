@@ -139,11 +139,12 @@ fn a_saved_path_loads_and_plays() {
     let mut app = app();
     // The default effect is an embedded path, exactly what a scene stores.
     let e = app.world_mut().spawn(ParticleSystem::default()).id();
-    for _ in 0..400 {
+    // By the clock and not by frames: the file loads on another thread, which
+    // on a busy machine can take longer than any number of empty frames.
+    let begun = std::time::Instant::now();
+    while alive(&app, e) == 0 && begun.elapsed().as_secs() < 20 {
         app.update();
-        if alive(&app, e) > 0 {
-            break;
-        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert!(app.world().get::<ParticleRuntime>(e).is_some(), "the path never resolved to a runtime");
     assert!(alive(&app, e) > 0);

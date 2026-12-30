@@ -2,7 +2,7 @@
 //! node. The effect's own fields (name, 2D or 3D, duration, looping) and, for
 //! the emitter whose tab is showing, its simulation settings (enabled,
 //! capacity, backend and what it is running on, space and inherited velocity,
-//! seed) and how it is drawn (shading, the mesh shape, model and orientation
+//! seed), whether its particles are a fluid, and how it is drawn (shading, the mesh shape, model and orientation
 //! of mesh particles, the project material any 3D particle may wear, texture,
 //! sprite sheet and frame blending, blend, the cutoff, which particles cast
 //! shadows, the render method (forward or the deferred G-buffer), scene
@@ -35,6 +35,7 @@ use renzora_particles::asset::{
     RenderMethod, RibbonKind, RibbonShape, Shading, SheetMode, SimulationSpace, SubEmitter, SubEmitterTrigger, VfxAsset, DEFAULT_PARTICLE_LIGHTS,
     MAX_PARTICLE_LIGHTS, MAX_TRAIL_POINTS, MAX_TUBE_SEGMENTS, MIN_TUBE_SEGMENTS,
 };
+use renzora_particles::fluid::{LiquidSurface, MAX_FLUID_ITERATIONS, MAX_FLUID_RADIUS, MAX_FLUID_SUBSTEPS, MIN_FLUID_RADIUS};
 use renzora_particles::gpu::layout::MAX_GPU_CAPACITY;
 use renzora_particles::gpu::ActiveBackend;
 
@@ -112,10 +113,11 @@ fn build(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
         .id();
     let effect = effect_section(commands, fonts);
     let emitter = emitter_section(commands, fonts);
+    let fluid = fluid_section(commands, fonts);
     let render = render_section(commands, fonts);
     let light = light_section(commands, fonts);
     let subs = sub_section(commands, fonts);
-    commands.entity(body).add_children(&[effect, emitter, render, light, subs]);
+    commands.entity(body).add_children(&[effect, emitter, fluid, render, light, subs]);
     let scroll = scroll_view(commands, body);
     bind_display(commands, scroll, |w| w.get_resource::<VfxEditorState>().is_some_and(VfxEditorState::is_open));
     commands.entity(root).add_children(&[empty, scroll]);
@@ -226,6 +228,86 @@ fn emitter_section(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
     ];
     commands.entity(body).add_children(&rows);
     root
+}
+
+/// Particles as a liquid. 3D only, like the solver, so the section hides in a
+/// 2D effect, and the settings hide until the fluid is on.
+fn fluid_section(commands: &mut Commands, fonts: &EmberFonts) -> Entity {
+    let (root, body) = section(commands, fonts, "drop", "Fluid", (70, 150, 235));
+    bind_display(commands, root, |w| doc_get(w, |d| d.dimension == Dimension::ThreeD));
+    let enabled = check(commands, |w| em_get(w, |e| e.fluid.enabled), |w, v| em_set(w, |e| e.fluid.enabled, v, |e| e.fluid.enabled = v));
+    let radius = num(commands, fonts, 0.001, Some((MIN_FLUID_RADIUS, MAX_FLUID_RADIUS)), |w| em_get(w, |e| e.fluid.radius), |w, v| {
+        let v = v.clamp(MIN_FLUID_RADIUS, MAX_FLUID_RADIUS);
+        em_set(w, |e| e.fluid.radius, v, |e| e.fluid.radius = v);
+    });
+    let stiffness = num(commands, fonts, 0.01, Some((0.0, 1.0)), |w| em_get(w, |e| e.fluid.stiffness), |w, v| {
+        let v = v.clamp(0.0, 1.0);
+        em_set(w, |e| e.fluid.stiffness, v, |e| e.fluid.stiffness = v);
+    });
+    let viscosity = num(commands, fonts, 0.01, Some((0.0, 1.0)), |w| em_get(w, |e| e.fluid.viscosity), |w, v| {
+        let v = v.clamp(0.0, 1.0);
+        em_set(w, |e| e.fluid.viscosity, v, |e| e.fluid.viscosity = v);
+    });
+    let tension = num(commands, fonts, 0.1, Some((0.0, 100.0)), |w| em_get(w, |e| e.fluid.surface_tension), |w, v| {
+        let v = v.clamp(0.0, 100.0);
+        em_set(w, |e| e.fluid.surface_tension, v, |e| e.fluid.surface_tension = v);
+    });
+    let most = MAX_FLUID_ITERATIONS as f32;
+    let iterations = num(commands, fonts, 1.0, Some((1.0, most)), |w| em_get(w, |e| e.fluid.iterations as f32), move |w, v| {
+        let v = v.round().clamp(1.0, most) as u32;
+        em_set(w, |e| e.fluid.iterations, v, |e| e.fluid.iterations = v);
+    });
+    let most = MAX_FLUID_SUBSTEPS as f32;
+    let substeps = num(commands, fonts, 1.0, Some((1.0, most)), |w| em_get(w, |e| e.fluid.substeps as f32), move |w, v| {
+        let v = v.round().clamp(1.0, most) as u32;
+        em_set(w, |e| e.fluid.substeps, v, |e| e.fluid.substeps = v);
+    });
+    let settings = [
+        inspector_row(commands, &fonts.ui, "Particle Radius", radius),
+        inspector_row(commands, &fonts.ui, "Stiffness", stiffness),
+        inspector_row(commands, &fonts.ui, "Viscosity", viscosity),
+        inspector_row(commands, &fonts.ui, "Surface Tension", tension),
+        inspector_row(commands, &fonts.ui, "Iterations", iterations),
+        inspector_row(commands, &fonts.ui, "Substeps", substeps),
+    ];
+    for row in settings {
+        bind_display(commands, row, |w| em_get(w, |e| e.fluid.enabled));
+    }
+    let surface = check(
+        commands,
+        |w| em_get(w, |e| e.fluid.surface.enabled),
+        |w, v| em_set(w, |e| e.fluid.surface.enabled, v, |e| e.fluid.surface.enabled = v),
+    );
+    let surface = inspector_row(commands, &fonts.ui, "Liquid Surface", surface);
+    bind_display(commands, surface, |w| em_get(w, |e| e.fluid.enabled));
+    let clarity = num(commands, fonts, 0.05, Some((0.001, 1000.0)), |w| em_get(w, |e| e.fluid.surface.clarity), |w, v| {
+        let v = v.clamp(0.001, 1000.0);
+        em_set(w, |e| e.fluid.surface.clarity, v, |e| e.fluid.surface.clarity = v);
+    });
+    let look = [
+        inspector_row(commands, &fonts.ui, "Clarity", clarity),
+        unit_row(commands, fonts, "Cloudiness", |s| &mut s.cloudiness),
+        unit_row(commands, fonts, "Refraction", |s| &mut s.refraction),
+        unit_row(commands, fonts, "Roughness", |s| &mut s.roughness),
+        unit_row(commands, fonts, "Smoothing", |s| &mut s.smoothing),
+    ];
+    for row in look {
+        bind_display(commands, row, |w| em_get(w, |e| e.fluid.draws_surface()));
+    }
+    let enabled = inspector_row(commands, &fonts.ui, "Enabled", enabled);
+    commands.entity(body).add_child(enabled).add_children(&settings).add_child(surface).add_children(&look);
+    root
+}
+
+/// A 0..1 setting of the liquid's surface.
+fn unit_row(commands: &mut Commands, fonts: &EmberFonts, label: &str, field: fn(&mut LiquidSurface) -> &mut f32) -> Entity {
+    // Read through a copy, so one accessor serves both ways.
+    let read = move |e: &Emitter| *field(&mut e.fluid.surface.clone());
+    let value = num(commands, fonts, 0.01, Some((0.0, 1.0)), move |w| em_get(w, read), move |w, v| {
+        let v = v.clamp(0.0, 1.0);
+        em_set(w, read, v, |e| *field(&mut e.fluid.surface) = v);
+    });
+    inspector_row(commands, &fonts.ui, label, value)
 }
 
 const BACKENDS: [Backend; 3] = [Backend::Auto, Backend::Cpu, Backend::Gpu];

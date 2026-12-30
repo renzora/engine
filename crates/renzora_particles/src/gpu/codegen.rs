@@ -75,12 +75,14 @@ pub struct GpuEmitterConfig {
     pub rules: Vec<GpuRule>,
     /// Another GPU emitter's rules spawn this one: generate `deliver`.
     pub target: bool,
+    /// The particles are a liquid ([`crate::fluid`]): generate `fluid_apply`.
+    pub fluid: bool,
 }
 
 impl GpuEmitterConfig {
     /// An emitter with nothing beyond its graph and space.
     pub fn plain(space: SimulationSpace) -> Self {
-        Self { space, inherit_velocity: 0.0, trail: None, rules: Vec::new(), target: false }
+        Self { space, inherit_velocity: 0.0, trail: None, rules: Vec::new(), target: false, fluid: false }
     }
 }
 
@@ -103,6 +105,16 @@ pub struct GpuRule {
 pub const LIBRARY: &str = include_str!("library.wgsl");
 /// The fixed kernels (reset, stats, sort), appended to [`LIBRARY`].
 pub const KERNELS: &str = include_str!("kernels.wgsl");
+/// What the fluid solver binds, for its own kernels and a fluid emitter's
+/// generated `fluid_apply`.
+pub const FLUID_BINDINGS: &str = include_str!("fluid_bindings.wgsl");
+/// Colliders as part of the liquid, for `fluid_apply` alone.
+pub const FLUID_WALLS: &str = include_str!("fluid_walls.wgsl");
+/// The level's geometry and moving through it, for a fluid that collides with
+/// the scene.
+pub const FLUID_LEVEL: &str = include_str!("fluid_level.wgsl");
+/// The fluid solver's fixed kernels.
+pub const FLUID_KERNELS: &str = include_str!("fluid.wgsl");
 
 /// Threads per workgroup in every particle kernel. The dispatch arithmetic in
 /// the render world divides by it.
@@ -141,6 +153,11 @@ impl std::fmt::Display for CodegenError {
 /// The fixed kernels' whole source.
 pub fn kernels_source() -> String {
     format!("{LIBRARY}\n{KERNELS}")
+}
+
+/// The fluid solver's whole source.
+pub fn fluid_source() -> String {
+    format!("{LIBRARY}\n{FLUID_BINDINGS}\n{FLUID_KERNELS}")
 }
 
 /// FNV-1a, 64 bit.
@@ -264,11 +281,24 @@ pub fn generate_with(compiled: &CompiledEmitter, config: &GpuEmitterConfig) -> R
     let mut src = String::with_capacity(LIBRARY.len() + 8192);
     src.push_str(LIBRARY);
     src.push_str("\n// ── Generated from the emitter's graph ──\n\n");
+    if meets_level(compiled, config.fluid) {
+        src.push_str(FLUID_LEVEL);
+        src.push('\n');
+    }
     write_spawn(&mut src, &compiled.init, &mut pool, &tables, config, &extras);
     write_update(&mut src, compiled, &mut pool, &tables, config, &extras);
     write_deliver(&mut src, config);
+    if config.fluid {
+        write_fluid_apply(&mut src, compiled, &mut pool, &tables, config.space);
+    }
     let hash = fnv1a(src.as_bytes());
     Ok(GpuProgram { source: src, hash, consts: pool.values })
+}
+
+/// Whether the emitter's kernels read the level (`super::level`): a fluid with
+/// a Collide Scene.
+pub fn meets_level(compiled: &CompiledEmitter, fluid: bool) -> bool {
+    fluid && compiled.colliders.iter().any(|c| c.shape == ColliderShape::Scene)
 }
 
 fn reg_name(ctx: Context, r: Reg) -> String {
@@ -312,8 +342,20 @@ fn attr_expr(a: Attribute, ctx: Context) -> String {
 
 /// One `let` per instruction.
 fn write_program(src: &mut String, program: &Program, ctx: Context, pool: &mut ConstPool, tables: &Tables) {
+    write_instructions(src, program, ctx, pool, tables, |_| true);
+}
+
+/// One `let` for each instruction `keep` wants, by its index.
+fn write_instructions(
+    src: &mut String,
+    program: &Program,
+    ctx: Context,
+    pool: &mut ConstPool,
+    tables: &Tables,
+    keep: impl Fn(usize) -> bool,
+) {
     let r = |reg: Reg| reg_name(ctx, reg);
-    for (i, instr) in program.instrs.iter().enumerate() {
+    for (i, instr) in program.instrs.iter().enumerate().filter(|(i, _)| keep(*i)) {
         let expr = match instr.op {
             Op::Const(bits) => format!("data[{}u]", pool.index(bits)),
             Op::Attr(a) => attr_expr(a, ctx),
@@ -643,6 +685,13 @@ fn write_update(
     for (n, c) in compiled.colliders.iter().enumerate() {
         write_collider(src, n, c, space);
     }
+    // Last, whatever the node order, so no other collider can put a particle
+    // through the level after it was checked.
+    if config.fluid {
+        for c in compiled.colliders.iter().filter(|c| c.shape == ColliderShape::Scene) {
+            write_level_collider(src, c, space, "p0");
+        }
+    }
     src.push_str("    p.velocity = v;\n    p.position = p1;\n    p.rotation = p.rotation + p.angular_velocity * dt;\n");
     let _ = writeln!(src, "    p.size = p.base_size * {}.xy;", o(SinkPin::SizeOverLife, "vec4<f32>(1.0)"));
     let _ = writeln!(src, "    let lit = p.base_color * {};", o(SinkPin::ColorOverLife, "vec4<f32>(1.0)"));
@@ -676,6 +725,203 @@ fn write_update(
     );
 }
 
+/// `fluid_apply`, for a fluid: take the pass's new positions, and put back out
+/// any the crowd has pushed into a collider. Inside the solver's loop, or the
+/// weight of a pool would press its lowest layer through the floor.
+///
+/// Only the instructions the colliders read are evaluated: this runs several
+/// times a step, and an update program may hold noise. A `kill` collider is
+/// left to `update`, which owns the pool's free list.
+fn write_fluid_apply(src: &mut String, compiled: &CompiledEmitter, pool: &mut ConstPool, tables: &Tables, space: SimulationSpace) {
+    let colliders: Vec<_> = compiled.colliders.iter().filter(|c| !c.kill).collect();
+    let program = &compiled.update;
+    let mut needed = vec![false; program.instrs.len()];
+    for c in &colliders {
+        for reg in [c.a, c.b, c.bounce, c.friction] {
+            needed[reg.0 as usize] = true;
+        }
+    }
+    // An instruction reads only lower registers, so one walk down marks all.
+    for i in (0..needed.len()).rev() {
+        if needed[i] {
+            for reg in program.instrs[i].op.operands() {
+                needed[reg.0 as usize] = true;
+            }
+        }
+    }
+    src.push('\n');
+    src.push_str(FLUID_BINDINGS);
+    src.push('\n');
+    src.push_str(FLUID_WALLS);
+    src.push_str(
+        "\n@compute @workgroup_size(64)\n\
+         fn fluid_apply(@builtin(global_invocation_id) gid: vec3<u32>) {\n\
+         \x20   let i = gid.x;\n\
+         \x20   if i >= fluid_count() {\n\
+         \x20       return;\n\
+         \x20   }\n\
+         \x20   let p = particles[links[step.counts.z + i]];\n",
+    );
+    write_instructions(src, program, Context::Update, pool, tables, |i| needed[i]);
+    // From and to are the same point, so a solid shape puts out what is inside
+    // it by the nearest face. A sweep from the old position would miss a
+    // particle that was already resting on the surface.
+    src.push_str(
+        "    var p1 = fpos[step.counts.z + i].xyz;\n    let p0 = p1;\n\
+         \x20   let a = vec3<f32>(0.0);\n    let dt = 0.0;\n    var v = vec3<f32>(0.0);\n    var dead = false;\n",
+    );
+    // The walls are found twice: where the pass left the particle, to push it,
+    // and where it ends up, for the density the next pass measures.
+    src.push_str("    walls_begin();\n");
+    // How much room the particle has is measured once a substep, in the run
+    // before the first pass, and kept beside the place it was measured from.
+    // Most have more than the passes will use, and never search again.
+    let level = colliders.iter().any(|c| c.shape == ColliderShape::Scene);
+    if level {
+        let from = match space {
+            SimulationSpace::World => "fpos[2u * step.counts.z + i].xyz",
+            SimulationSpace::Local => "point3(step.transform, fpos[2u * step.counts.z + i].xyz)",
+        };
+        let _ = writeln!(
+            src,
+            "    let known = fpos[2u * step.counts.z + i].w;\n    level_open = vec4<f32>({from}, known);"
+        );
+    }
+    for c in &colliders {
+        write_walls(src, c, space);
+    }
+    if level {
+        src.push_str("    if known == 0.0 {\n        fpos[2u * step.counts.z + i].w = max(level_open.w, 1e-9);\n    }\n");
+    }
+    src.push_str("    p1 = p1 + wall_shift(fpos[i].w);\n");
+    for (n, c) in colliders.iter().enumerate() {
+        write_collider(src, n, c, space);
+    }
+    // From where `update` left the particle, which was on the right side of
+    // every wall: the passes since may have carried it through a thin one.
+    for c in colliders.iter().filter(|c| c.shape == ColliderShape::Scene) {
+        write_level_collider(src, c, space, "fpos[2u * step.counts.z + i].xyz");
+    }
+    src.push_str("    walls_begin();\n");
+    for c in &colliders {
+        write_walls(src, c, space);
+    }
+    src.push_str(
+        "    fpos[i] = vec4<f32>(p1, fpos[i].w);\n    fpos[step.counts.z + i] = vec4<f32>(p1, 1.0 - wall_open);\n}\n",
+    );
+}
+
+/// The matrices into a collider's space and back out, or `None` when the
+/// particle is already in it: entity geometry for a Local emitter, world
+/// geometry for a World one.
+fn collider_space(c: &crate::ir::ColliderIr, space: SimulationSpace) -> Option<(&'static str, &'static str)> {
+    match (c.world, space) {
+        (false, SimulationSpace::Local) | (true, SimulationSpace::World) => None,
+        (false, SimulationSpace::World) => Some(("step.inverse", "step.transform")),
+        (true, SimulationSpace::Local) => Some(("step.transform", "step.inverse")),
+    }
+}
+
+/// Add one collider's walls near `p1` to the running sums of
+/// `fluid_walls.wgsl`.
+fn write_walls(src: &mut String, c: &crate::ir::ColliderIr, space: SimulationSpace) {
+    let shape = match c.shape {
+        ColliderShape::Plane => 0,
+        ColliderShape::Sphere => 1,
+        ColliderShape::Box => 2,
+        ColliderShape::Scene => {
+            let (guard, near, at, out) = match space {
+                SimulationSpace::World => ("true", "p1", "level_at[k]", "level_out[k]"),
+                SimulationSpace::Local => (
+                    "(step.counts.w & FLAG_INVERSE_OK) != 0u",
+                    "point3(step.transform, p1)",
+                    "point3(step.inverse, level_at[k])",
+                    "vector3(step.inverse, level_out[k])",
+                ),
+            };
+            let _ = writeln!(
+                src,
+                "    if {guard} {{\n\
+                 \x20       level_walls({near});\n\
+                 \x20       for (var k = 0u; k < level_count; k = k + 1u) {{\n\
+                 \x20           wall_add(p1, {at}, {out});\n\
+                 \x20       }}\n\
+                 \x20   }}"
+            );
+            return;
+        }
+    };
+    let contain = c.contain;
+    let (a, b) = (reg_name(Context::Update, c.a), reg_name(Context::Update, c.b));
+    let (guard, near, at, out) = match collider_space(c, space) {
+        None => ("true", "p1".to_string(), "w.at".to_string(), "w.out".to_string()),
+        Some((there, back)) => (
+            "(step.counts.w & FLAG_INVERSE_OK) != 0u",
+            format!("point3({there}, p1)"),
+            format!("point3({back}, w.at)"),
+            format!("vector3({back}, w.out)"),
+        ),
+    };
+    let _ = writeln!(
+        src,
+        "    if {guard} {{\n\
+         \x20       let near = {near};\n\
+         \x20       for (var k = 0u; k < wall_count({shape}u, {contain}); k = k + 1u) {{\n\
+         \x20           let w = wall_of({shape}u, {contain}, {a}.xyz, {b}.xyz, near, k);\n\
+         \x20           wall_add(p1, {at}, {out});\n\
+         \x20       }}\n\
+         \x20   }}"
+    );
+}
+
+/// A fluid's Collide Scene: sweep the particle to `p1` from `from`, a place it
+/// was at rightly (`fluid_level.wgsl`), and take its velocity off what it met.
+/// The level is in the world, so a Local emitter goes there and back.
+fn write_level_collider(src: &mut String, c: &crate::ir::ColliderIr, space: SimulationSpace, from: &str) {
+    let r = |reg: Reg| reg_name(Context::Update, reg);
+    let _ = writeln!(src, "    // the level (node {})", c.node);
+    let (radius, bounce, friction) = (r(c.b), r(c.bounce), r(c.friction));
+    let there = |f: &str, x: &str| match space {
+        SimulationSpace::World => x.to_string(),
+        SimulationSpace::Local => format!("{f}(step.transform, {x})"),
+    };
+    let back = |f: &str, x: &str| match space {
+        SimulationSpace::World => x.to_string(),
+        SimulationSpace::Local => format!("{f}(step.inverse, {x})"),
+    };
+    let (guard, scale) = match space {
+        SimulationSpace::World => ("", "1.0"),
+        SimulationSpace::Local => (" && (step.counts.w & FLAG_INVERSE_OK) != 0u", "level_scale(step.transform)"),
+    };
+    let _ = writeln!(
+        src,
+        "    if !dead{guard} {{\n\
+         \x20       let at = level_move({}, {}, level_clear({radius}.x * {scale}));\n\
+         \x20       if level_hits > 0u {{\n\
+         \x20           p1 = san3({});",
+        there("point3", from),
+        there("point3", "p1"),
+        back("point3", "at"),
+    );
+    if c.kill {
+        src.push_str("            dead = true;\n");
+    } else {
+        let _ = writeln!(
+            src,
+            "            var w = {};\n\
+             \x20           let adt = {};\n\
+             \x20           for (var k = 0u; k < level_hits; k = k + 1u) {{\n\
+             \x20               w = respond(w, level_normal[k], {bounce}.x, {friction}.x, adt);\n\
+             \x20           }}\n\
+             \x20           v = san3({});",
+            there("vector3", "v"),
+            there("vector3", "a * dt"),
+            back("vector3", "w"),
+        );
+    }
+    src.push_str("        }\n    }\n");
+}
+
 /// One collider, unrolled in node order. The space change is the
 /// interpreter's: into the collider's space for the test and back out after,
 /// skipped when it needs an inverse the entity does not have.
@@ -686,22 +932,16 @@ fn write_collider(src: &mut String, n: usize, c: &crate::ir::ColliderIr, space: 
         ColliderShape::Sphere => 1,
         ColliderShape::Box => 2,
         // The scene is asked on the CPU, with the world in hand; a kernel
-        // cannot. `select::gpu_blockers` keeps such an emitter on the CPU, so
-        // this only runs for a shader generated anyway (a test, a tool), which
-        // then simply has no scene to hit.
+        // cannot. Only a fluid is given the level's geometry, and it has
+        // [`write_level_collider`]. `select::gpu_blockers` keeps any other such
+        // emitter on the CPU, so this only runs for a shader generated anyway
+        // (a test, a tool), which then simply has no scene to hit.
         ColliderShape::Scene => {
-            let _ = writeln!(src, "    // collider {n} (node {}): the scene, CPU only", c.node);
+            let _ = writeln!(src, "    // collider {n} (node {}): the scene", c.node);
             return;
         }
     };
-    // (into the collider's space, back out), or `None` when the particle is
-    // already in it: entity geometry for a Local emitter, world geometry for
-    // a World one.
-    let change = match (c.world, space) {
-        (false, SimulationSpace::Local) | (true, SimulationSpace::World) => None,
-        (false, SimulationSpace::World) => Some(("step.inverse", "step.transform")),
-        (true, SimulationSpace::Local) => Some(("step.transform", "step.inverse")),
-    };
+    let change = collider_space(c, space);
     let _ = writeln!(src, "    // collider {n} (node {})", c.node);
     let guard = if change.is_some() { " && (step.counts.w & FLAG_INVERSE_OK) != 0u" } else { "" };
     let _ = writeln!(src, "    if !dead{guard} {{");

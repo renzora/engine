@@ -131,6 +131,7 @@ pub fn plan_effect(sim: &EffectSim, asset: &VfxAsset) -> EffectPlan {
                 trail,
                 rules,
                 target: events.inboxes.get(slot).copied().flatten().is_some(),
+                fluid: emitter.fluid.enabled,
             })
         })
         .collect();

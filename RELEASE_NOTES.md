@@ -1,5 +1,21 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-30 02:41
+- fix(particles): a pool of liquid settles and lies still instead of bobbing
+
+## 2026-12-30 02:23
+- fix(particles): the Water effect sloshes and stays level when its tank is turned or moved
+
+## 2026-12-30 01:39
+- feat(particles): a fluid with a Collide Scene node runs over your level, with a Pouring Water effect to start from
+- fix(particles): a liquid's outline is smooth instead of bumpy and dark-rimmed
+
+## 2026-12-30 00:52
+- feat(particles): a fluid is drawn as a smooth see-through liquid that bends and reflects light, instead of as dots
+
+## 2026-12-29 23:24
+- feat(particles): an emitter's particles can behave as a liquid, on the GPU, with a Water effect to start from
+
 ## 2026-12-29 20:47
 - fix(clouds): thin cloud edges no longer flicker from frame to frame
 

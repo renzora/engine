@@ -19,7 +19,8 @@
 //! of the frame rather than of the step (a particle that would have bounced
 //! twice in one frame bounces once), a seek replays without the scene, and a
 //! GPU emitter cannot use it at all (`gpu::select` keeps it on the CPU and says
-//! so in the Running On row).
+//! so in the Running On row). A fluid is the exception: it is solved on the GPU
+//! and is given the level's geometry there (`gpu::level`), none of this.
 
 use bevy::prelude::*;
 use renzora_physics_api::scene_query::{SceneQueries, SceneQueryBatch};
@@ -32,6 +33,12 @@ use crate::systems::ParticleRuntime;
 /// effect. A cast is a walk of the collider tree; a few thousand a frame is a
 /// small part of a physics frame, and a sparks burst rarely needs more.
 pub const MAX_SCENE_RAYS_PER_FRAME: usize = 4096;
+
+/// On an effect: a fluid's Collide Scene meets a floor at y = 0 and nothing
+/// else. For the editor's effect preview, which shares the scene's world but is
+/// not in it, and where a liquid would otherwise hit walls nobody can see.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct FlatGround;
 
 /// Reused between frames, so a steady state allocates nothing.
 #[derive(Default)]

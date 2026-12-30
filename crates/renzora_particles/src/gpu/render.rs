@@ -17,7 +17,9 @@
 //!    the group, then `deliver` and `clear_inbox` for each sub-emitter target
 //!    of it; then `stats`, and the sort for an emitter that orders its
 //!    particles. Dispatches within a pass see each other's writes, so the
-//!    order above is the order of effect.
+//!    order above is the order of effect. A fluid's solver (`super::fluid`)
+//!    follows its `update` in each step, and because it costs many times a
+//!    plain step, its queue is worked off over several frames when it is long.
 //!
 //! ## Groups
 //!
@@ -41,6 +43,7 @@ use std::num::NonZeroU64;
 use bevy::asset::AssetId;
 use bevy::math::{Affine3A, UVec4};
 use bevy::prelude::*;
+use bevy::render::diagnostic::RecordDiagnostics;
 use bevy::render::render_asset::RenderAssets;
 use bevy::render::render_resource::binding_types::{storage_buffer_read_only_sized, storage_buffer_sized, uniform_buffer};
 use bevy::render::render_resource::{
@@ -52,10 +55,13 @@ use bevy::render::renderer::{RenderAdapter, RenderContext, RenderDevice, RenderG
 use bevy::render::storage::{GpuShaderBuffer, ShaderBuffer};
 use bevy::render::{Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems};
 
-use super::codegen::{kernels_source, WORKGROUP_SIZE};
+use super::codegen::{fluid_source, kernels_source, WORKGROUP_SIZE};
+use super::fluid::{FluidPipelines, FluidSolver, GpuFluidShader};
 use super::layout::{self, EmitterConsts, GpuStep, C_GROUPS, C_LIGHT, C_TO_MESH, SORT_CONNECT, SORT_NONE, STATE_HEADER_WORDS};
+use super::level::Level;
 use super::runtime::GpuEmitterLink;
 use super::{GpuCaps, GpuSupport};
+use crate::asset::Fluid;
 use crate::sim::{FrameInput, GpuStepPlan};
 
 /// Most steps one emitter runs in a frame: a ten-second seek at the seek
@@ -83,10 +89,15 @@ pub fn build(app: &mut App) {
     let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>() else { return };
     let shader = shaders.add(renzora_shader_api::shader_source::shader(kernels_source(), "renzora_particles/gpu/kernels.wgsl"));
     app.insert_resource(GpuCommonShader(shader.clone()));
+    let Some(mut shaders) = app.world_mut().get_resource_mut::<Assets<Shader>>() else { return };
+    let fluid_shader =
+        GpuFluidShader(shaders.add(renzora_shader_api::shader_source::shader(fluid_source(), "renzora_particles/gpu/fluid.wgsl")));
+    app.insert_resource(fluid_shader.clone());
     let Some(render_app) = app.get_sub_app_mut(RenderApp) else { return };
     render_app
         .insert_resource(support)
         .insert_resource(GpuCommonShader(shader))
+        .insert_resource(fluid_shader)
         .init_resource::<GpuEmitters>()
         .init_resource::<GpuDispatches>()
         .add_systems(RenderStartup, detect_support)
@@ -118,6 +129,8 @@ fn detect_support(device: Res<RenderDevice>, adapter: Res<RenderAdapter>, suppor
         renderer_3d: cfg!(feature = "render_3d"),
         renderer_2d: cfg!(feature = "render_2d"),
         max_binding: limits.max_storage_buffer_binding_size,
+        fluid: compute && limits.max_storage_buffers_per_shader_stage >= 8,
+        level: compute && limits.max_storage_buffers_per_shader_stage >= 9,
     });
     info!("[particles] GPU backend {}", if compute { "available" } else { "unavailable on this device" });
 }
@@ -139,6 +152,9 @@ struct RenderEmitter {
     inbox: Option<(u32, u32)>,
     data: std::sync::Arc<Vec<[f32; 4]>>,
     data_buffer: Option<Buffer>,
+    fluid: Option<Fluid>,
+    solver: Option<FluidSolver>,
+    level: Level,
     queue: VecDeque<GpuStepPlan>,
     reset_pending: bool,
     serial: u32,
@@ -174,6 +190,9 @@ fn extract_emitters(mut emitters: ResMut<GpuEmitters>, links: Extract<Query<(Ent
             inbox: link.inbox,
             data: link.data.clone(),
             data_buffer: None,
+            fluid: link.fluid,
+            solver: None,
+            level: link.level.clone(),
             queue: VecDeque::new(),
             reset_pending: false,
             serial: 0,
@@ -189,6 +208,7 @@ fn extract_emitters(mut emitters: ResMut<GpuEmitters>, links: Extract<Query<(Ent
             continue;
         }
         e.last_frame = link.frame;
+        e.level = link.level.clone();
         if link.reset {
             e.queue.clear();
             e.reset_pending = true;
@@ -211,6 +231,8 @@ fn extract_emitters(mut emitters: ResMut<GpuEmitters>, links: Extract<Query<(Ent
 #[derive(Default)]
 struct Pipelines {
     common: Option<CommonPipelines>,
+    /// Compiled the first time an emitter is a fluid.
+    fluid: Option<FluidPipelines>,
     emitters: HashMap<AssetId<Shader>, EmitterPipelines>,
     layout0: Option<BindGroupLayoutDescriptor>,
     layout1: Option<BindGroupLayoutDescriptor>,
@@ -222,6 +244,8 @@ struct EmitterPipelines {
     update: CachedComputePipelineId,
     /// Only a sub-emitter target's shader has the entry point.
     deliver: Option<CachedComputePipelineId>,
+    /// Only a fluid's shader has `fluid_apply`.
+    apply: Option<CachedComputePipelineId>,
 }
 
 struct CommonPipelines {
@@ -248,6 +272,7 @@ struct EmitterDispatch {
     reset: bool,
     sort: bool,
     inbox_cap: Option<u32>,
+    solver: Option<FluidSolver>,
     frame_offset: u32,
     /// (record offset, spawn threads, spawn only)
     steps: Vec<(u32, u32, bool)>,
@@ -308,7 +333,7 @@ fn layout1() -> BindGroupLayoutDescriptor {
     )
 }
 
-fn queue(cache: &PipelineCache, label: &'static str, layout: Vec<BindGroupLayoutDescriptor>, shader: &Handle<Shader>, entry: &'static str) -> CachedComputePipelineId {
+pub(super) fn queue(cache: &PipelineCache, label: &'static str, layout: Vec<BindGroupLayoutDescriptor>, shader: &Handle<Shader>, entry: &'static str) -> CachedComputePipelineId {
     cache.queue_compute_pipeline(ComputePipelineDescriptor {
         label: Some(label.into()),
         layout,
@@ -319,7 +344,7 @@ fn queue(cache: &PipelineCache, label: &'static str, layout: Vec<BindGroupLayout
     })
 }
 
-fn groups(threads: u32) -> u32 {
+pub(super) fn groups(threads: u32) -> u32 {
     threads.div_ceil(WORKGROUP_SIZE).max(1)
 }
 
@@ -336,6 +361,7 @@ fn prepare_dispatches(
     mut dispatches: ResMut<GpuDispatches>,
     mut emitters: ResMut<GpuEmitters>,
     common_shader: Res<GpuCommonShader>,
+    fluid_shader: Res<GpuFluidShader>,
     cache: Res<PipelineCache>,
     buffers: Res<RenderAssets<GpuShaderBuffer>>,
     device: Res<RenderDevice>,
@@ -403,17 +429,39 @@ fn prepare_dispatches(
                 continue;
             };
             let target = e.inbox.is_some();
-            let p = *d.pipelines.emitters.entry(e.shader.id()).or_insert_with(|| {
+            if e.fluid.is_some() {
+                let fluid = d.pipelines.fluid.get_or_insert_with(|| FluidPipelines::new(&cache, &l0, &fluid_shader.0));
+                ready &= fluid.ready(&cache).is_some();
+                take = take.min(crate::fluid::steps_per_frame(e.capacity));
+            }
+            if let (Some(fluid), false) = (&e.fluid, matches!(e.level, Level::Unused)) {
+                take = take.min(super::level::steps_per_frame(fluid.substeps));
+            }
+            let p =*d.pipelines.emitters.entry(e.shader.id()).or_insert_with(|| {
                 let layouts = vec![l0.clone()];
+                // Whether there is a level is part of the shader's text, so
+                // emitters that share a shader agree on it.
+                let level = !matches!(e.level, Level::Unused);
+                let mut solver = vec![l0.clone(), super::fluid::layout()];
+                if level {
+                    solver.push(super::level::layout());
+                }
+                let moving = if level { solver.clone() } else { layouts.clone() };
                 EmitterPipelines {
                     spawn: queue(&cache, "renzora_particles:gpu:spawn", layouts.clone(), &e.shader, "spawn"),
-                    update: queue(&cache, "renzora_particles:gpu:update", layouts.clone(), &e.shader, "update"),
+                    update: queue(&cache, "renzora_particles:gpu:update", moving, &e.shader, "update"),
                     deliver: target.then(|| queue(&cache, "renzora_particles:gpu:deliver", layouts, &e.shader, "deliver")),
+                    apply: e
+                        .fluid
+                        .map(|_| queue(&cache, "renzora_particles:gpu:fluid_apply", solver, &e.shader, "fluid_apply")),
                 }
             });
+            // Its steps wait in the queue until there is a floor to land on.
+            ready &= !matches!(e.level, Level::Waiting);
             ready &= cache.get_compute_pipeline(p.spawn).is_some()
                 && cache.get_compute_pipeline(p.update).is_some()
                 && p.deliver.is_none_or(|id| cache.get_compute_pipeline(id).is_some())
+                && p.apply.is_none_or(|id| cache.get_compute_pipeline(id).is_some())
                 && (!target || p.deliver.is_some())
                 && buffers.get(e.particles).is_some()
                 && buffers.get(e.state).is_some()
@@ -494,8 +542,15 @@ fn prepare_dispatches(
             if e.sort_mode == SORT_CONNECT {
                 queue_res.write_buffer(&state.buffer, (C_GROUPS * 4) as u64, &no_groups);
             }
+            if let (Some(fluid), None) = (&e.fluid, &e.solver) {
+                e.solver = FluidSolver::new(&device, &queue_res, &cache, fluid, e.capacity);
+            }
+            if let Some(solver) = e.solver.as_mut() {
+                solver.set_level(&device, &cache, &e.level);
+            }
             members.push(EmitterDispatch {
                 group0,
+                solver: e.solver.clone(),
                 pipelines: p.pipelines,
                 capacity: e.capacity,
                 sort_size: layout::sort_size(e.capacity),
@@ -523,8 +578,12 @@ fn dispatch(mut ctx: RenderContext, dispatches: Res<GpuDispatches>, cache: Res<P
     else {
         return;
     };
+    let fluid = dispatches.pipelines.fluid.as_ref().and_then(|p| p.ready(&cache));
+    let diagnostics = ctx.diagnostic_recorder();
+    let diagnostics = diagnostics.as_deref();
     let encoder = ctx.command_encoder();
     let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor { label: Some("renzora_particles:gpu"), timestamp_writes: None });
+    let span = diagnostics.pass_span(&mut pass, "particles_gpu");
     for group in &dispatches.list {
         // A member whose kernels vanished from the cache since prepare is
         // left out, and so is the whole group's stepping, so the others
@@ -539,7 +598,11 @@ fn dispatch(mut ctx: RenderContext, dispatches: Res<GpuDispatches>, cache: Res<P
                     Some(id) => Some(get(id)?),
                     None => None,
                 };
-                Some((spawn, update, deliver))
+                let apply = match e.pipelines.apply {
+                    Some(id) => Some(get(id)?),
+                    None => None,
+                };
+                Some((spawn, update, deliver, apply))
             })
             .collect();
         let Some(resolved) = resolved else { continue };
@@ -558,7 +621,7 @@ fn dispatch(mut ctx: RenderContext, dispatches: Res<GpuDispatches>, cache: Res<P
             }
         }
         for s in 0..group.steps {
-            for (e, (spawn, update, _)) in group.members.iter().zip(&resolved) {
+            for (e, (spawn, update, _, apply)) in group.members.iter().zip(&resolved) {
                 let Some(&(offset, threads, spawn_only)) = e.steps.get(s) else { continue };
                 pass.set_pipeline(spawn);
                 pass.set_bind_group(0, &e.group0, &[offset]);
@@ -566,10 +629,16 @@ fn dispatch(mut ctx: RenderContext, dispatches: Res<GpuDispatches>, cache: Res<P
                 if !spawn_only {
                     pass.set_pipeline(update);
                     pass.set_bind_group(0, &e.group0, &[offset]);
+                    if let Some(solver) = &e.solver {
+                        solver.bind_level(&mut pass);
+                    }
                     pass.dispatch_workgroups(groups(e.capacity), 1, 1);
+                    if let (Some(solver), Some(fluid), Some(apply)) = (&e.solver, &fluid, apply) {
+                        solver.encode(&mut pass, fluid, apply);
+                    }
                 }
             }
-            for (e, (_, _, deliver)) in group.members.iter().zip(&resolved) {
+            for (e, (_, _, deliver, _)) in group.members.iter().zip(&resolved) {
                 let (Some(deliver), Some(cap)) = (deliver, e.inbox_cap) else { continue };
                 let Some(&(offset, _, _)) = e.steps.get(s) else { continue };
                 pass.set_pipeline(deliver);
@@ -602,4 +671,5 @@ fn dispatch(mut ctx: RenderContext, dispatches: Res<GpuDispatches>, cache: Res<P
             }
         }
     }
+    span.end(&mut pass);
 }

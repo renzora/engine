@@ -81,6 +81,7 @@ pub fn convert_definition(def: &HanabiEffectDefinition) -> Conversion {
         // The old format had no inherited velocity; a graph that wants one
         // adds Emitter Velocity, as before.
         inherit_velocity: 0.0,
+        fluid: Default::default(),
     };
     Conversion {
         asset: VfxAsset {
