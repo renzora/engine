@@ -543,8 +543,8 @@ impl GpuScene {
     }
 }
 
-/// After the frame is submitted: send the cull pass's requests back to the
-/// CPU (see `streaming.rs`).
+/// At the start of a frame, with the last one submitted: send that one's cull
+/// requests back to the CPU (see `streaming.rs`).
 pub(crate) fn read_back(mut gpu: ResMut<GpuScene>, device: Res<RenderDevice>, queue: Res<RenderQueue>) {
     gpu.streaming.read_back(&device, &queue);
 }

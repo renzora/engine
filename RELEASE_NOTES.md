@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-31 05:37
+- perf(virtual-geometry): preparing converted models for drawing runs beside other work, so each frame waits less for it
+
 ## 2026-12-31 04:12
 - perf(virtual-geometry): materials that are only on objects outside the camera's view no longer cost processor time
 

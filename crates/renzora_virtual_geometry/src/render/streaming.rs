@@ -718,9 +718,9 @@ impl Streaming {
         }
     }
 
-    /// After the frame's commands are submitted: copy this frame's requests
-    /// and drawn bits to a free staging buffer, clear them for the next frame,
-    /// and map the copy.
+    /// Between two frames' submissions: copy the finished frame's requests and
+    /// drawn bits to a free staging buffer, clear them for the next frame, and
+    /// map the copy.
     pub fn read_back(&mut self, device: &RenderDevice, queue: &RenderQueue) {
         let (Some(requests), Some(drawn)) = (&self.requests, &self.drawn) else {
             return;

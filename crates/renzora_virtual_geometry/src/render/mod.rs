@@ -45,12 +45,26 @@ pub(crate) fn build(app: &mut App) -> bool {
                 // materials, and must see the same ones the buffers and bind
                 // groups are built from. Built after them, a model removed this
                 // frame left a draw pointing past the end of the new buffers.
-                // Only prepared assets are read here, and those are ready.
                 //
+                // As soon as the prepared assets it reads are there, not with
+                // the views below. Down there the whole render side stood
+                // still for it; here it runs beside Bevy's window, light and
+                // specialize steps, which touch nothing of ours.
+                scene::prepare
+                    .after(RenderSystems::PrepareAssets)
+                    .before(view::prepare),
+                // The last frame's requests, sent for at the start of this one
+                // rather than in `Cleanup`, where the end of the frame waited
+                // for it. Its commands are submitted by now, and this frame's
+                // are not begun, so it copies and clears the same bits. Before
+                // `scene::prepare`, which can replace the buffers it reads.
+                scene::read_back
+                    .after(RenderSystems::ExtractCommands)
+                    .before(scene::prepare),
                 // After Bevy's view targets, which come after DLSS chooses the
                 // size it draws at: the material tiles are laid out for that
                 // size, and one frame laid out for the last one has holes.
-                (scene::prepare, view::prepare, debug::prepare)
+                (view::prepare, debug::prepare)
                     .chain()
                     .after(bevy::render::view::prepare_view_targets)
                     .in_set(RenderSystems::PrepareViews),
@@ -68,9 +82,7 @@ pub(crate) fn build(app: &mut App) -> bool {
                 // fetch the group at draw time.
                 (materials::queue, masked::queue, transparent::queue)
                     .in_set(RenderSystems::PrepareBindGroups)
-                    .after(bevy::render::material_bind_groups::prepare_material_bind_groups)
-                    .before(view::prepare_bind_groups),
-                scene::read_back.in_set(RenderSystems::Cleanup),
+                    .after(bevy::render::material_bind_groups::prepare_material_bind_groups),
             ),
         )
         .add_systems(
