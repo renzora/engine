@@ -18,7 +18,8 @@ const LIQUID_SHADE: &str = include_str!("../src/shaders/liquid_shade.wesl");
 const GAS_DRAW: &str = include_str!("../src/shaders/gas_draw.wesl");
 const GAS_MARCH: &str = include_str!("../src/shaders/gas_march.wesl");
 const GAS_REFLECT: &str = include_str!("../src/shaders/gas_reflect.wesl");
-const MIRROR: &str = include_str!("../src/shaders/mirror.wesl");
+const GAS_SUN: &str = include_str!("../src/shaders/gas_sun.wesl");
+const MIRROR: &str =include_str!("../src/shaders/mirror.wesl");
 const PARTICLE_REFLECT: &str = include_str!("../src/shaders/particle_reflect.wesl");
 const MIRROR_TILES: &str = include_str!("../src/shaders/mirror_tiles.wesl");
 const LIQUID_REFLECT:&str = include_str!("../src/shaders/liquid_reflect.wesl");
@@ -414,6 +415,9 @@ fn the_gas_shader_compiles_and_agrees_with_the_solver() {
     validator
         .check_module("renzora_particles::shaders::gas_reflect", GAS_REFLECT, &["RAY_TRACED"], &[])
         .unwrap_or_else(|e| panic!("in reflections: {e}"));
+    validator
+        .check_module("renzora_particles::shaders::gas_sun", GAS_SUN, &["RAY_TRACED"], &[])
+        .unwrap_or_else(|e| panic!("the level's shadow on it: {e}"));
     let particles: [&[&str]; 4] =
         [&["GATHER"], &["GATHER", "GPU_PARTICLES"], &["REFLECTED"], &["REFLECTED", "MESH_PARTICLES"]];
     for flags in particles {

@@ -49,6 +49,14 @@ const SIXTIETHS_A_STEP: u32 = 2;
 /// The step of a gas no camera looks at. Too coarse to watch, but it leaves the
 /// smoke about where it would have been.
 const UNSEEN_STEP: f32 = 1.0 / 15.0;
+/// The step of a blast's gas once it is [`SPENT`] and the view is crowded.
+const CROWDED_STEP: f32 = 1.0 / 20.0;
+/// Seconds after which a gas that does not loop has burnt out, and what is left
+/// is smoke that drifts too slowly to need a step every frame.
+const SPENT: f32 = 1.5;
+/// Cells of gas in view past which there is a crowd. Three large blasts, or a
+/// street of small fires. Under it every gas steps as finely as the frames do.
+pub const CROWD: u32 = 4_000_000;
 /// How long a looping gas has to have run before it may rest, so that a fire
 /// first looked at is already burning and not just being lit.
 const WARM: f32 = 8.0;
@@ -353,8 +361,10 @@ pub enum GasSeen {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GasPace {
     sixtieths: FluidPace,
-    /// Time an unseen gas has not stepped yet.
+    /// Time a gas that steps seldom has not stepped yet.
     owed: f32,
+    /// In view, but stepping at [`CROWDED_STEP`].
+    seldom: bool,
     seen: GasSeen,
 }
 
@@ -372,9 +382,18 @@ impl GasPace {
     /// nobody sees may stop where it is, as it looks much the same whenever it
     /// is looked at again. An explosion may not: it would still be a ball of
     /// fire when the player turned round a minute later. `apart` (0..1) keeps
-    /// unseen gases from all stepping in the same frame.
-    pub fn steps(&mut self, time: f32, age: f32, seen: GasSeen, looping: bool, apart: f32) -> GasSteps {
+    /// gases that step seldom from all doing it in the same frame. `crowded` is
+    /// whether more than [`CROWD`] is in view: six bombs at once took 9 ms a
+    /// frame for as long as their smoke hung there.
+    pub fn steps(&mut self, time: f32, age: f32, seen: GasSeen, looping: bool, crowded: bool, apart: f32) -> GasSteps {
         let was = std::mem::replace(&mut self.seen, seen);
+        if seen == GasSeen::InView && crowded && !looping && age >= SPENT {
+            if !std::mem::replace(&mut self.seldom, true) {
+                self.owed = apart * CROWDED_STEP;
+            }
+            return self.seldom(time, CROWDED_STEP);
+        }
+        self.seldom = false;
         if seen == GasSeen::InView {
             self.owed = 0.0;
             if time <= 0.0 {
@@ -391,14 +410,19 @@ impl GasPace {
         if was == GasSeen::InView {
             self.owed = apart * UNSEEN_STEP;
         }
+        self.seldom(time, UNSEEN_STEP)
+    }
+
+    /// A step of `dt` whenever that much time has gone by.
+    fn seldom(&mut self, time: f32, dt: f32) -> GasSteps {
         self.owed += time.max(0.0);
-        if self.owed < UNSEEN_STEP {
+        if self.owed < dt {
             return GasSteps::default();
         }
         // One step whatever is owed: what a long frame has over is let go, as it
         // is in view.
-        self.owed = (self.owed - UNSEEN_STEP).min(UNSEEN_STEP);
-        GasSteps { steps: 1, dt: UNSEEN_STEP, resting: false }
+        self.owed = (self.owed - dt).min(dt);
+        GasSteps { steps: 1, dt, resting: false }
     }
 }
 

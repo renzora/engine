@@ -2,16 +2,13 @@
 // hides: what the camera's picture of a gas (gas_draw.wesl) and its reflections
 // under Solari (gas_reflect.wesl) both do, so that a fire looks the same in both.
 //
-// RAY_TRACED is the reflections' pass. It has Solari's traced scene to ask what
-// shades the smoke, where the camera's has its shadow maps.
+// RAY_TRACED is the reflections' pass, which has no shadow maps to ask what
+// shades the smoke: gas_sun.wesl has put that in the light volume by then.
 
 @if(!RAY_TRACED) import bevy_pbr::render::mesh_view_bindings::lights;
 @if(!RAY_TRACED) import bevy_pbr::render::mesh_view_types::DIRECTIONAL_LIGHT_FLAGS_SHADOWS_ENABLED_BIT;
 @if(!RAY_TRACED) import bevy_pbr::render::shadows::fetch_directional_shadow;
 @if(!RAY_TRACED) import bevy_pbr::render::view_transformations;
-@if(RAY_TRACED) import bevy_solari::scene::bindings::{trace_ray, RAY_T_MAX};
-
-@if(RAY_TRACED) enable wgpu_ray_query;
 
 // As in gpu/gas.wgsl; tests/shaders.rs holds the two together.
 // BEGIN GAS STRUCT
@@ -61,8 +58,7 @@ struct Gas {
 const PI: f32 = 3.14159265;
 // Lookups of the level's shadows along a ray, which cost far more than a sample
 // of the gas and change far slower.
-@if(!RAY_TRACED) const SHADOW_LOOKUPS: i32 = 12;
-@if(RAY_TRACED) const SHADOW_LOOKUPS: i32 = 3;
+const SHADOW_LOOKUPS: i32 = 6;
 // What a full flame is, in kelvin.
 const FULL_FLAME: f32 = 1950.0;
 
@@ -119,10 +115,10 @@ fn shadowing_sun() -> i32 {
     return best;
 }
 
-// Any sun that shines can be traced towards.
+// The level's shadow is in the light volume already (gas_sun.wesl).
 @if(RAY_TRACED)
 fn shadowing_sun() -> i32 {
-    return select(-1, 0, dot(gas.sun.rgb, gas.sun.rgb) > 0.0);
+    return -1;
 }
 
 // How much of the sun the level lets through to a place in the world. The
@@ -135,9 +131,7 @@ fn street_sun(sun: i32, at: vec3<f32>, way: vec3<f32>, pixel: vec2<f32>) -> f32 
 
 @if(RAY_TRACED)
 fn street_sun(sun: i32, at: vec3<f32>, way: vec3<f32>, pixel: vec2<f32>) -> f32 {
-    let to_sun = normalize((gas.world_from_box * vec4<f32>(gas.to_sun.xyz, 0.0)).xyz);
-    let hit = trace_ray(at, to_sun, 0.01, RAY_T_MAX, RAY_FLAG_TERMINATE_ON_FIRST_HIT);
-    return select(0.0, 1.0, hit.kind == RAY_QUERY_INTERSECTION_NONE);
+    return 1.0;
 }
 
 // Where a ray enters the box and where it leaves it, in world distance along
@@ -151,6 +145,19 @@ fn box_span(near: vec3<f32>, way: vec3<f32>) -> vec2<f32> {
     let first = min(a, b);
     let last = max(a, b);
     return vec2<f32>(max(max(first.x, first.y), max(first.z, 0.0)), min(last.x, min(last.y, last.z)));
+}
+
+// Cells of light to a block: BLOCK in gpu/gas.wgsl, at half the air's
+// resolution.
+const BLOCK: f32 = 2.0;
+
+// Steps that stay inside a block of clear air: `within` is where the ray is in
+// it (0..1 each way), `per_step` how much of one a step crosses.
+fn steps_out(within: vec3<f32>, per_step: vec3<f32>) -> i32 {
+    let ahead = select(-within, 1.0 - within, per_step > vec3<f32>(0.0));
+    let slow = abs(per_step) < vec3<f32>(1e-6);
+    let steps = select(ahead / select(per_step, vec3<f32>(1.0), slow), vec3<f32>(1e4), slow);
+    return max(i32(ceil(min(steps.x, min(steps.y, steps.z)))), 1);
 }
 
 // The gas between two distances along the ray from `near` along the unit `way`,
@@ -169,7 +176,6 @@ fn march(near: vec3<f32>, world_way: vec3<f32>, enter: f32, leave: f32, offset: 
     // Two to a cell, or the dither shows as a weave in thin flame.
     let count = clamp(i32(ceil(2.0 * room / cell)), 1, most_steps);
     let stride = (leave - enter) / f32(count);
-    let thick = stride * box_speed;
     let width = min(gas.size.x, min(gas.size.y, gas.size.z));
     // Smoke scatters the sun mostly onwards, and what has bounced about in it
     // comes out any way.
@@ -186,10 +192,26 @@ fn march(near: vec3<f32>, world_way: vec3<f32>, enter: f32, leave: f32, offset: 
     let shadow_every = max(count / SHADOW_LOOKUPS, 1);
     var street = 1.0;
     var next_shadow = 0;
-    for (var i = 0; i < count; i = i + 1) {
-        let at = start + way * (enter + stride * (f32(i) + offset));
+    let blocks = vec3<f32>(textureDimensions(light_grid)) / BLOCK;
+    let per_step = way * stride / gas.size.xyz * blocks;
+    // Each sample stands for this many steps of the ray: one in a flame, and two
+    // elsewhere, since smoke has nothing in it as fine as half a cell.
+    var span = 2;
+    var next = 0;
+    while next < count {
+        let i = next;
+        let steps = min(span, count - i);
+        let here = enter + stride * (f32(i) + offset * f32(steps));
+        let at = start + way * here;
         let uvw = (at - low) / gas.size.xyz;
+        let block = floor(clamp(uvw * blocks, vec3<f32>(0.0), blocks - 1.0));
+        if textureLoad(light_grid, vec3<i32>((block + 0.5) * BLOCK), 0).w == 0.0 {
+            next = i + steps_out(uvw * blocks - block, per_step);
+            continue;
+        }
+        next = i + steps;
         let held = textureSampleLevel(gas_grid, smooth_sampler, uvw, 0.0);
+        span = select(2, 1, held.x >= 0.3);
         if held.x < 0.3 && held.z < 0.002 {
             continue;
         }
@@ -210,20 +232,24 @@ fn march(near: vec3<f32>, world_way: vec3<f32>, enter: f32, leave: f32, offset: 
         }
         let lit = textureSampleLevel(light_grid, smooth_sampler, uvw, 0.0);
         // The fourth root is light that has been scattered on the way in: it
-        // gets much deeper than the direct.
-        let sunlight = 0.7 * lit.x + 0.3 * sqrt(sqrt(max(lit.x, 0.0)));
+        // gets much deeper than the direct. The sky's does as the sun's: without
+        // it, smoke in a building's shade was black a little way in.
+        let arrives = max(lit.xy, vec2<f32>(0.0));
+        let deeper = 0.7 * arrives + 0.3 * sqrt(sqrt(arrives));
+        let sunlight = deeper.x;
+        let skylight = deeper.y;
         // Asked where there is smoke to be lit, and not in the clear air before.
         if shading_sun >= 0 && smoke > 0.0 && i >= next_shadow {
-            street = street_sun(shading_sun, near + world_way * (enter + stride * (f32(i) + offset)), world_way, pixel);
+            street = street_sun(shading_sun, near + world_way * here, world_way, pixel);
             next_shadow = i + shadow_every;
         }
-        let falls = sun * street * sunlight + gas.sky.rgb * lit.y + glow * lit.z;
+        let falls = sun * street * sunlight + gas.sky.rgb * skylight + glow * lit.z;
         let shines = gas.flame.rgb * gas.flame.w * flame_light(held.x) * flame_color(held.x);
         let colour = (falls * gas.smoke.rgb * smoke + shines * flame) / total;
-        let kept = exp(-total * thick);
+        let kept = exp(-total * stride * f32(steps) * box_speed);
         light = light + through * (1.0 - kept) * colour;
         through = through * kept;
-        if through < 0.005 {
+        if through < 0.01 {
             through = 0.0;
             break;
         }

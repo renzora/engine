@@ -1,22 +1,47 @@
-// A gas emitter's box seen by a camera, for gpu/gas_draw.rs: a fullscreen draw
-// that walks each pixel's ray through the box (gas_march.wesl).
+// A gas emitter's box seen by a camera, for gpu/gas_draw.rs: a rectangle
+// round it that walks each pixel's ray through the box (gas_march.wesl).
 //
 // The pipeline is Bevy's deferred lighting one with this shader put in its
 // place, as liquid_shade.wesl's is, for the camera's own tonemapping.
 
 import bevy_pbr::render::mesh_view_bindings::view;
 import bevy_pbr::render::view_transformations;
-import super::gas_march::{box_span, dither, march, viewport};
+import super::gas_march::{box_span, dither, gas, march, viewport};
 @if(DEPTH_PREPASS) import bevy_pbr::prepass::utils as prepass_utils;
 @if(TONEMAP_IN_SHADER) import bevy_core_pipeline::tonemapping::tone_mapping;
 
 // The most samples along a ray.
 const MOST_STEPS: i32 = 320;
 
+// The part of the screen the box covers, xy its low corner and zw its high one,
+// in clip space. All of it when the camera is in the box or beside it, where a
+// corner behind the camera has no place on the screen.
+fn covered() -> vec4<f32> {
+    var low = vec2<f32>(1.0);
+    var high = vec2<f32>(-1.0);
+    for (var i = 0u; i < 8u; i = i + 1u) {
+        let corner = vec3<f32>(f32(i & 1u), f32((i >> 1u) & 1u), f32(i >> 2u));
+        let world = gas.world_from_box * vec4<f32>(gas.origin.xyz + gas.size.xyz * corner, 1.0);
+        let clip = view.clip_from_world * world;
+        if clip.w <= 0.0001 {
+            return vec4<f32>(-1.0, -1.0, 1.0, 1.0);
+        }
+        low = min(low, clip.xy / clip.w);
+        high = max(high, clip.xy / clip.w);
+    }
+    // A pixel more each way, for the ones the edge only crosses.
+    let pixel = 2.0 / viewport.zw;
+    return vec4<f32>(max(low - pixel, vec2<f32>(-1.0)), min(high + pixel, vec2<f32>(1.0)));
+}
+
+// Every gas used to be a triangle over the whole screen, so a scene of small
+// fires far off paid for finding the box at each pixel, once for each of them.
 @vertex
 fn vertex(@builtin(vertex_index) index: u32) -> @builtin(position) vec4<f32> {
-    let uv = vec2<f32>(f32(index >> 1u), f32(index & 1u)) * 2.0;
-    return vec4<f32>(uv * vec2<f32>(2.0, -2.0) + vec2<f32>(-1.0, 1.0), 0.0, 1.0);
+    // Two triangles, both turning the same way: 0 1 2, 3 2 1.
+    let corner = select(index, 6u - index, index > 2u);
+    let to = covered();
+    return vec4<f32>(select(to.x, to.z, (corner & 1u) != 0u), select(to.y, to.w, (corner & 2u) != 0u), 0.0, 1.0);
 }
 
 fn world_at(pixel: vec2<f32>, depth: f32) -> vec3<f32> {

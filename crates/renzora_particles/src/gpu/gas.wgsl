@@ -764,7 +764,8 @@ fn clear_way(g: vec3<f32>, way: vec3<f32>, steps: i32, stride_in: f32) -> f32 {
 }
 
 // At half the air's resolution: x the sun's light that arrives, y the sky's,
-// z how brightly the fire there shines.
+// z how brightly the fire there shines, w 1 in a block with gas in or near it
+// and 0 in clear air, which a ray through the box skips (gas_march.wesl).
 @compute @workgroup_size(4, 4, 4)
 fn light(@builtin(global_invocation_id) id: vec3<u32>) {
     if any(id >= gas.air.xyz / 2u) {
@@ -794,7 +795,7 @@ fn light(@builtin(global_invocation_id) id: vec3<u32>) {
         let heat = held_at(gas_in, at).x;
         glow = glow + 0.125 * flame_light(heat) * flame_thickness(heat);
     }
-    textureStore(out, id, vec4<f32>(sun, sky / 5.0, glow, 0.0));
+    textureStore(out, id, vec4<f32>(sun, sky / 5.0, glow, 1.0));
 }
 
 // The shadows a little softer, and the fire's light spread far, one way at a
@@ -821,7 +822,8 @@ fn spread(id: vec3<u32>, way: vec3<i32>) {
             glow = glow + w * held.z;
         }
     }
-    textureStore(out, id, vec4<f32>(shade, glow / total, 0.0));
+    let near = textureLoad(extra_in, c, 0).w;
+    textureStore(out, id, vec4<f32>(shade, glow / total, near));
 }
 
 @compute @workgroup_size(4, 4, 4)

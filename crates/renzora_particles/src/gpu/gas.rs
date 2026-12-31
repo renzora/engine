@@ -16,7 +16,7 @@ use std::num::NonZeroU64;
 
 use bevy::asset::AssetId;
 use bevy::camera::visibility::RenderLayers;
-use bevy::light::GlobalAmbientLight;
+use bevy::light::{Atmosphere, GlobalAmbientLight};
 use bevy::math::{UVec3, UVec4};
 use bevy::prelude::*;
 use bevy::render::diagnostic::RecordDiagnostics;
@@ -40,7 +40,7 @@ use super::render::queue;
 use super::runtime::GpuEmitterLink;
 use crate::gas::{Gas, GasFrame, GasGrid, GasLight, GasUniform, MAX_GAS_STEPS};
 
-const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
+pub(super) const FORMAT: TextureFormat = TextureFormat::Rgba16Float;
 /// Workgroup edge of the grid kernels.
 const EDGE: u32 = 4;
 /// `BLOCK` in `gas.wgsl`. Every side of the grid is a multiple of it.
@@ -171,11 +171,13 @@ pub(super) struct Gases {
 pub(super) type SunItem<'a> = (&'a DirectionalLight, &'a GlobalTransform, &'a InheritedVisibility, Option<&'a RenderLayers>);
 
 /// The light an effect on `layers` stands in: the brightest sun it shares a
-/// layer with, and a sky to go with it.
+/// layer with, and a sky to go with it. `atmosphere` is whether the scene has
+/// one, whose air takes from a low sun as it does on everything else.
 pub(super) fn light_on<'a>(
     layers: &RenderLayers,
     suns: impl Iterator<Item = SunItem<'a>>,
     ambient: Option<&GlobalAmbientLight>,
+    atmosphere: bool,
 ) -> GasLight {
     let brightest = suns
         .filter(|(sun, _, visible, on)| visible.get() && sun.illuminance > 0.0 && on.cloned().unwrap_or_default().intersects(layers))
@@ -192,8 +194,23 @@ pub(super) fn light_on<'a>(
         // A clear sky is about this share of the sun, and blue. The real one is
         // the camera's, which a volume shared by every camera cannot read.
         light.sky += Vec3::new(0.65, 0.8, 1.0) * sun.illuminance * 0.05 * light.to_sun.y.max(0.0).sqrt();
+        if atmosphere {
+            light.sun *= through_air(light.to_sun.y);
+        }
     }
     light
+}
+
+/// The share of a sun this high (the sine of its elevation) that the Earth's air
+/// lets through at a red, a green and a blue. An evening sun is a third as
+/// bright as at noon and orange, and smoke lit by it without this was white
+/// against the walls round it.
+fn through_air(height: f32) -> Vec3 {
+    // How much air is in the way, 1 straight up (Kasten and Young 1989).
+    let height = height.clamp(0.0, 1.0);
+    let degrees = height.asin().to_degrees();
+    let mass = 1.0 / (height + 0.505_72 * (degrees + 6.079_95).powf(-1.6364));
+    (-mass * Vec3::new(0.06, 0.12, 0.28)).exp()
 }
 
 #[allow(clippy::type_complexity)]
@@ -202,7 +219,9 @@ fn extract_gases(
     links: Extract<Query<(Entity, &GpuEmitterLink, &GlobalTransform, &InheritedVisibility, Option<&RenderLayers>)>>,
     suns: Extract<Query<(&DirectionalLight, &GlobalTransform, &InheritedVisibility, Option<&RenderLayers>)>>,
     ambient: Extract<Option<Res<GlobalAmbientLight>>>,
+    skies: Extract<Query<(), With<Atmosphere>>>,
 ) {
+    let atmosphere = !skies.is_empty();
     for g in gases.list.values_mut() {
         g.seen = false;
     }
@@ -234,7 +253,7 @@ fn extract_gases(
         g.reset |= link.reset;
         g.world = at.to_matrix();
         g.visible = visible.get();
-        g.light = light_on(&layers, suns.iter(), ambient.as_deref());
+        g.light = light_on(&layers, suns.iter(), ambient.as_deref(), atmosphere);
         g.layers = layers;
     }
     gases.list.retain(|_, g| g.seen);
@@ -371,6 +390,12 @@ struct Work {
 }
 
 impl GasVolume {
+    /// Whether the light in it is worked out again this frame.
+    #[cfg_attr(not(feature = "solari"), allow(dead_code))]
+    pub fn relit(&self) -> bool {
+        self.work.is_some()
+    }
+
     /// The gas and the light in it.
     pub fn views(&self) -> (&TextureView, &TextureView) {
         (&self.gas.view, &self.light.view)
@@ -580,7 +605,7 @@ impl<'p> Encoder<'_, 'p> {
     }
 }
 
-fn solve(mut ctx: RenderContext, gases: Res<Gases>, cache: Res<PipelineCache>) {
+pub(super) fn solve(mut ctx: RenderContext, gases: Res<Gases>, cache: Res<PipelineCache>) {
     let Some(shared) = &gases.shared else { return };
     if gases.list.values().all(|g| g.volume.as_ref().is_none_or(|v| v.work.is_none())) {
         return;

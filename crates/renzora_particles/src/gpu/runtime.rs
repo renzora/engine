@@ -265,6 +265,7 @@ pub fn plugin(app: &mut App) {
         super::gas_draw::build(app);
         #[cfg(feature = "solari")]
         {
+            super::gas_sun::build(app);
             super::gas_reflect::build(app);
             super::particle_reflect::build(app);
         }
@@ -766,7 +767,10 @@ pub fn sync_gpu_emitters(
     wind: Option<Res<renzora_world_api::wind::WindState>>,
     vfx: Res<Assets<crate::asset::VfxAsset>>,
     pushers: Option<Res<ScenePushers>>,
+    mut gas_in_view: Local<u32>,
 ) {
+    // The last frame's, as this one's is only known at the end.
+    let crowded = std::mem::take(&mut *gas_in_view) > crate::gas::CROWD;
     counter.0 = counter.0.wrapping_add(1);
     let frame_index = counter.0;
     let wind = wind.map(|w| *w).unwrap_or_default();
@@ -824,7 +828,10 @@ pub fn sync_gpu_emitters(
                 let seen = who_sees(watching.iter(), layers, &bounds, &global.affine());
                 // Spread by the golden ratio, which leaves no two of them close.
                 let apart = (renderer.index_u32() as f32 * 0.618_034).fract();
-                sync_gas(&mut link, settings, global.affine(), space, (seen, looping, apart));
+                if seen == GasSeen::InView {
+                    *gas_in_view = gas_in_view.saturating_add(grid.fine().element_product());
+                }
+                sync_gas(&mut link, settings, global.affine(), space, (seen, looping, crowded, apart));
                 // The gas is wherever its box is, whether or not a particle is.
                 if let Some((gas, _)) = &link.gas {
                     let grid = gas.grid();
@@ -883,7 +890,7 @@ fn sync_gas(
     settings: Option<Gas>,
     world_from_box: Affine3A,
     space: SimulationSpace,
-    (seen, looping, apart): (GasSeen, bool, f32),
+    (seen, looping, crowded, apart): (GasSeen, bool, bool, f32),
 ) {
     let (reset, wind, pushers) = (link.reset, link.frame_input.wind, link.frame_input.pushers);
     // The sources stay on what burns: it is their gas that gives way, and a
@@ -902,7 +909,7 @@ fn sync_gas(
         frame.time = 0.0;
     }
     let time: f32 = link.steps.iter().filter(|s| !s.spawn_only).map(|s| s.dt).sum();
-    let planned = link.gas_pace.steps(time, frame.time, seen, looping, apart);
+    let planned = link.gas_pace.steps(time, frame.time, seen, looping, crowded, apart);
     let (steps, dt) = (planned.steps, if planned.steps > 0 { planned.dt } else { frame.dt });
     let box_from_world = world_from_box.inverse();
     let in_world = space == SimulationSpace::World && box_from_world.is_finite();

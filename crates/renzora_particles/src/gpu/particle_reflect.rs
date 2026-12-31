@@ -52,6 +52,7 @@ use bevy::core_pipeline::core_3d::{main_opaque_pass_3d, main_transparent_pass_3d
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::core_pipeline::schedule::{Core3d, Core3dSystems};
 use bevy::ecs::system::SystemParam;
+use bevy::light::Atmosphere;
 use bevy::math::{Affine3A, UVec4};
 use bevy::mesh::{Indices, VertexAttributeValues};
 use bevy::prelude::*;
@@ -395,6 +396,7 @@ fn extract_particles(
     meshes: Extract<Res<Assets<Mesh>>>,
     suns: Extract<Query<SunItem<'static>>>,
     ambient: Extract<Option<Res<GlobalAmbientLight>>>,
+    atmospheres: Extract<Query<(), With<Atmosphere>>>,
 ) {
     if cameras.is_empty() {
         reflected.emitters.clear();
@@ -406,7 +408,7 @@ fn extract_particles(
     let light_for = |layers: &RenderLayers| {
         // The sky it goes by is a share of the sun, which is right only where the
         // camera's own lit particles have a sky on them.
-        let mut light = light_on(layers, suns.iter(), None);
+        let mut light = light_on(layers, suns.iter(), None, !atmospheres.is_empty());
         if skies.is_empty() {
             light.sky = Vec3::ZERO;
         }

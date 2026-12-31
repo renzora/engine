@@ -81,7 +81,7 @@ impl Default for Shared {
             layout: BindGroupLayoutDescriptor::new(
                 "renzora_particles:gas:draw",
                 &BindGroupLayoutEntries::sequential(
-                    ShaderStages::FRAGMENT | ShaderStages::COMPUTE,
+                    ShaderStages::VERTEX_FRAGMENT | ShaderStages::COMPUTE,
                     (
                         uniform_buffer::<GasUniform>(false),
                         uniform_buffer::<Vec4>(false),
@@ -232,7 +232,8 @@ impl Draw<Transparent3d> for DrawGas {
         pass.set_bind_group(0, &lighting.main, &lighting.main_offsets);
         pass.set_bind_group(1, &lighting.binding_array, &[]);
         pass.set_bind_group(2, group, &[]);
-        pass.draw(0..3, 0..1);
+        // The box's rectangle on the screen, worked out in the vertex shader.
+        pass.draw(0..6, 0..1);
         span.end(pass);
         Ok(())
     }

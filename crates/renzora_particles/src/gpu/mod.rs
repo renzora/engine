@@ -71,6 +71,8 @@ pub mod gas_draw;
 #[cfg(all(not(target_arch = "wasm32"), feature = "solari"))]
 pub mod gas_reflect;
 #[cfg(all(not(target_arch = "wasm32"), feature = "solari"))]
+mod gas_sun;
+#[cfg(all(not(target_arch = "wasm32"), feature = "solari"))]
 pub mod particle_reflect;
 #[cfg(all(not(target_arch = "wasm32"), any(feature = "render_3d", feature = "render_2d")))]
 pub mod level;

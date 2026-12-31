@@ -335,11 +335,12 @@ fn a_gas_fire_glows() {
     shot.tank.run(45);
     let lit = shot.picture("gas_fire");
     shot.print_gas_times("fire");
-    let warm = |p: &[[u8; 4]]| p.iter().filter(|p| p[0] > 200 && p[2] < 150 && p[0] > p[2] + 70).count() as f32 / p.len() as f32;
-    let (fire, dry) = (warm(&lit), warm(&shot.dry()));
-    println!("fire coloured: {fire} of the picture, {dry} without");
-    assert!(fire > dry + 0.005, "the flames show: {fire} against {dry}");
-    assert!(fire < 0.4, "{fire}");
+    let warm = |p: &[u8; 4]| p[0] > 200 && p[2] < 150 && p[0] > p[2] + 70;
+    // Pixel by pixel: the posts are as red, and a fire that hides one would
+    // have its own share cut by what it hid.
+    let fire = lit.iter().zip(&shot.dry()).filter(|(lit, dry)| warm(lit) && !warm(dry)).count() as f32 / lit.len() as f32;
+    println!("fire coloured: {fire} of the picture");
+    assert!((0.005..0.4).contains(&fire), "the flames show: {fire}");
 }
 
 /// Bevy draws the atmosphere over everything without depth, which a flame is.
@@ -354,7 +355,13 @@ fn the_sky_stays_behind_a_gas_flame() {
     let medium = world.resource_mut::<Assets<bevy::light::atmosphere::ScatteringMedium>>().add(bevy::light::atmosphere::ScatteringMedium::default());
     world.spawn(Atmosphere::earth(medium));
     world.entity_mut(shot.camera).insert(AtmosphereSettings::default());
-    shot.tank.run(90);
+    // The sky changes the camera's pipelines, which compile in the background:
+    // ninety frames went by before the flame's had, on a machine new to it.
+    let begun = std::time::Instant::now();
+    while begun.elapsed().as_secs() < 4 {
+        shot.tank.run(1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     let lit = shot.picture("gas_fire_sky");
     let share = changed(&lit, &shot.dry());
     println!("against the sky, the fire covers {:.1}% of the picture", share * 100.0);

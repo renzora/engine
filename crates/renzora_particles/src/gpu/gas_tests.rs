@@ -260,7 +260,7 @@ fn paced(seconds: f32, fps: f32, age: f32, seen: GasSeen, looping: bool) -> (u32
     let mut pace = GasPace::default();
     let (mut steps, mut time) = (0, 0.0);
     for _ in 0..(seconds * fps).round() as u32 {
-        let s = pace.steps(1.0 / fps, age, seen, looping, 0.3);
+        let s = pace.steps(1.0 / fps, age, seen, looping, false, 0.3);
         assert!(s.steps <= MAX_GAS_STEPS && s.dt <= 1.0 / 14.9, "{s:?}");
         steps += s.steps;
         time += s.steps as f32 * s.dt;
@@ -290,8 +290,20 @@ fn a_gas_nobody_sees_steps_seldom_and_a_warm_looping_one_not_at_all() {
     assert!(paced(6.0, 60.0, 20.0, GasSeen::Not, false).0 > 80, "an explosion goes on, or it would wait for the player");
     assert!(paced(6.0, 60.0, 20.0, GasSeen::Mirrored, true).0 > 80, "one in a mirror goes on");
     let mut pace = paced(6.0, 60.0, 20.0, GasSeen::Not, true).2;
-    let back = pace.steps(1.0 / 60.0, 20.0, GasSeen::InView, true, 0.3);
+    let back = pace.steps(1.0 / 60.0, 20.0, GasSeen::InView, true, false, 0.3);
     assert!(back.steps == 1 && back.dt < 0.02, "looked at again it goes on at once, with nothing to catch up: {back:?}");
+}
+
+#[test]
+fn smoke_left_by_a_crowd_of_blasts_steps_seldom_and_a_new_blast_does_not() {
+    let run = |age, looping| {
+        let mut pace = GasPace::default();
+        (0..120).map(|_| pace.steps(1.0 / 60.0, age, GasSeen::InView, looping, true, 0.3)).fold((0, 0.0), |(n, t), s| (n + s.steps, t + s.steps as f32 * s.dt))
+    };
+    let (steps, time) = run(5.0, false);
+    assert!((38..=42).contains(&steps) && (time - 2.0f32).abs() < 0.1, "{steps}, {time}");
+    assert_eq!(run(0.5, false).0, 120, "still burning");
+    assert_eq!(run(5.0, true).0, 120, "a fire burns on");
 }
 
 /// The frames' part of it: a camera that turns away stops the solver, and one

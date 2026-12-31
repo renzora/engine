@@ -152,6 +152,7 @@ impl Plugin for ParticlesPlugin {
             {
                 bevy::shader::load_shader_library!(app, "shaders/mirror.wesl");
                 bevy::asset::embedded_asset!(app, "shaders/gas_reflect.wesl");
+                bevy::asset::embedded_asset!(app, "shaders/gas_sun.wesl");
                 bevy::asset::embedded_asset!(app, "shaders/particle_reflect.wesl");
                 bevy::asset::embedded_asset!(app, "shaders/liquid_reflect.wesl");
                 bevy::asset::embedded_asset!(app, "shaders/mirror_tiles.wesl");

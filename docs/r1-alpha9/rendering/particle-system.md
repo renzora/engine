@@ -597,12 +597,19 @@ coarse steps, fifteen a second, so that it is as far along as it should be. So d
 a looping one within 30 m of a camera with Particle Reflections on, since a mirror
 may show it.
 
+When the gases in view add up to more than four million cells (an air strike, say),
+one in an effect that ends steps twenty times a second once it is a second and a
+half old. Looping effects and a fresh blast keep to the full rate.
+
 A `World` gas stays where it is when the effect moves, so a carried torch trails
 its smoke. A `Local` one is carried along.
 
 It is drawn by walking each pixel's ray through the box
 (`shaders/gas_draw.wesl`), as one of the scene's transparent things: after the sky
-and any liquid, and sorted with glass and other particles by the middle of its box. The profiler shows `gas_solve` and `gas_draw`.
+and any liquid, and sorted with glass and other particles by the middle of its box.
+Only the part of the screen the box covers is drawn, so a small or distant fire is
+cheap and one the camera stands in is not. The ray skips clear air, and takes
+longer steps in smoke than in flame. The profiler shows `gas_solve` and `gas_draw`.
 
 It is a GPU solver for 3D effects, at any capacity. Where it cannot run (2D, no
 compute, or `backend: Cpu`), the emitter plays as ordinary particles, with a
@@ -615,9 +622,11 @@ Console line saying why. Limits:
 - With [Solari](solari.md#particles-in-reflections) on, it shows in polished
   opaque surfaces. It does not show in glass, in a mirror seen in another mirror,
   or in any reflection without Solari.
-- It is lit by the brightest directional light (with the scene's shadows, when
-  that light casts them), a sky guessed from it, and its own fire, not by other
-  lights.
+- It is lit by the brightest directional light, a sky guessed from it, and its own
+  fire, not by other lights. In a scene with an atmosphere a low sun is dimmer and
+  redder on it. The level shades it: through the light's shadow maps, or with
+  Solari on by a ray from each part of the smoke (`shaders/gas_sun.wesl`, `gas_sun`
+  in the profiler).
 - Without a depth prepass, something standing inside the box does not cut into it.
 - A seek, or an edit that replays the effect, starts it from clear air. Changing
   any gas setting but the box, `resolution` and `detail` applies while it burns.
