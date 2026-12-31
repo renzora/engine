@@ -30,7 +30,7 @@ pub(crate) struct MaskedDraw {
     pub material: BindGroup,
 }
 
-/// One entry per `GpuScene::masked` bucket, in the same order. `None` when a
+/// One entry per `InstanceList::masked` bucket, in the same order. `None` when a
 /// bucket's material is not ready yet: its clusters are culled but not drawn
 /// that frame.
 #[derive(Resource, Default)]
@@ -50,7 +50,7 @@ pub(crate) fn queue(
     let (Some(pipelines), Some(types)) = (pipelines, types) else {
         return;
     };
-    for bucket in &gpu.masked {
+    for bucket in &gpu.list.masked {
         let draw = (|| {
             // The masked raster pass reads `StandardMaterial`'s bindings,
             // which every registered type starts with (see `material.rs`).

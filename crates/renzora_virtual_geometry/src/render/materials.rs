@@ -248,13 +248,13 @@ pub(crate) fn queue(
                 None,
             );
 
-        let count = gpu.materials.len();
+        let count = gpu.list.materials.len();
         let mut out = VgViewMaterials {
             forward: Vec::with_capacity(count),
             prepass: Vec::with_capacity(if normal_prepass || motion_prepass { count } else { 0 }),
             deferred: Vec::with_capacity(if deferred_prepass { count } else { 0 }),
         };
-        for &(material_id, id) in &gpu.materials {
+        for &(material_id, id) in &gpu.list.materials {
             queue_material(
                 material_id,
                 id,
@@ -275,7 +275,7 @@ pub(crate) fn queue(
         }
         commands.entity(view_entity).insert(out);
     }
-    cache.forget_replaced(gpu.materials.len());
+    cache.forget_replaced(gpu.list.materials.len());
 }
 
 /// Pipelines already queued, found two ways.

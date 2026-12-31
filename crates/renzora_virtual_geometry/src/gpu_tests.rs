@@ -256,8 +256,10 @@ fn assert_pipelines_ok(app: &mut App) {
     {
         let cache = render.resource::<PipelineCache>();
         if let Some(p) = render.get_resource::<VgPipelines>() {
-            if let Some(e) = failure(cache.get_compute_pipeline_state(p.cull)) {
-                failures.push(format!("cull: {e}"));
+            for (name, id) in [("cull", p.cull), ("mark tiles", p.mark_tiles), ("list tiles", p.list_tiles)] {
+                if let Some(e) = failure(cache.get_compute_pipeline_state(id)) {
+                    failures.push(format!("{name}: {e}"));
+                }
             }
             for (name, id) in [
                 ("raster single", p.raster_single),
@@ -433,6 +435,61 @@ fn mixed_scene(setup: Setup) {
     assert_eq!(dominant(red_centre), 2, "the ordinary cube should hide the red sphere's centre: {red_centre:?}");
     assert_eq!(dominant(red_side), 0, "red sphere beside the cube: {red_side:?}");
     assert_eq!(dominant(green_centre), 1, "green sphere: {green_centre:?}");
+}
+
+/// Many small spheres, each its own material, in a view that starts part way
+/// across the target and is no whole number of tiles (`render/tiles.rs`) wide.
+/// A tile missed or put in the wrong place leaves its pixels black.
+fn many_materials_in_part_of_the_target(setup: Setup) {
+    let _serial = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((mut app, target)) = app_with(setup, |world| {
+        let input = sphere(16, 32);
+        for i in 0..80u32 {
+            let (x, y) = ((i % 10) as f32, (i / 10) as f32);
+            spawn_sphere(
+                world,
+                &input,
+                Color::srgb(0.3 + 0.07 * x, 0.3 + 0.08 * y, 0.9 - 0.07 * x),
+                Transform::from_xyz(x * 0.3 - 1.35, y * 0.3 - 1.05, 0.0).with_scale(Vec3::splat(0.16)),
+            );
+        }
+    }) else {
+        return;
+    };
+    let world = app.world_mut();
+    let mut cameras = world.query_filtered::<&mut Camera, With<Camera3d>>();
+    cameras.single_mut(world).expect("one camera").viewport = Some(bevy::camera::Viewport {
+        physical_position: UVec2::new(19, 27),
+        physical_size: UVec2::new(101, 77),
+        ..default()
+    });
+    let tiled = capture(&mut app, &target);
+    app.world_mut().resource_mut::<VirtualGeometrySettings>().enabled = false;
+    let ordinary = capture(&mut app, &target);
+    dump(&format!("many_{setup:?}_virtual"), &tiled);
+    dump(&format!("many_{setup:?}_ordinary"), &ordinary);
+
+    // Missing, not merely a shade off: silhouettes differ by a pixel.
+    let lit = |data: &[u8], x: u32, y: u32| pixel(data, x, y)[..3].iter().any(|&c| c > 40);
+    let drawn = (0..SIZE * SIZE).filter(|i| lit(&ordinary, i % SIZE, i / SIZE)).count();
+    let missing = (0..SIZE * SIZE)
+        .filter(|i| lit(&ordinary, i % SIZE, i / SIZE) && !lit(&tiled, i % SIZE, i / SIZE))
+        .count();
+    assert!(drawn > 2000, "the ordinary spheres cover only {drawn} pixels");
+    assert!(missing * 50 < drawn, "{missing} of {drawn} pixels are missing");
+    let total: u64 = tiled.iter().zip(&ordinary).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+    let mean = total as f64 / tiled.len() as f64;
+    assert!(mean < 2.0, "mean difference {mean:.3} between virtual and ordinary");
+}
+
+#[test]
+fn many_materials_forward() {
+    many_materials_in_part_of_the_target(Setup::Forward);
+}
+
+#[test]
+fn many_materials_deferred() {
+    many_materials_in_part_of_the_target(Setup::Deferred);
 }
 
 /// The debug view colours converted pixels and dims everything else,

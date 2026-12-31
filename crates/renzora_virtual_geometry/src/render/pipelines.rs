@@ -12,6 +12,8 @@ use bevy::render::render_resource::*;
 use bevy::render::view::ViewUniform;
 use bevy::shader::ShaderDefVal;
 
+use super::tiles::TileParams;
+
 #[derive(Resource)]
 pub(crate) struct VgPipelines {
     pub cull: CachedComputePipelineId,
@@ -20,6 +22,10 @@ pub(crate) struct VgPipelines {
     pub raster_single: CachedRenderPipelineId,
     pub raster_double: CachedRenderPipelineId,
     pub material_depth: CachedRenderPipelineId,
+    /// The two halves of the material tiles (`tiles.rs`).
+    pub mark_tiles: CachedComputePipelineId,
+    pub list_tiles: CachedComputePipelineId,
+    pub tiles_layout: BindGroupLayoutDescriptor,
     pub material_vertex: Handle<Shader>,
     pub standard_prepass: Handle<Shader>,
     pub raster_masked: Handle<Shader>,
@@ -29,7 +35,8 @@ pub(crate) struct VgPipelines {
     pub raster_view_layout: BindGroupLayoutDescriptor,
     pub raster_scene_layout: BindGroupLayoutDescriptor,
     pub material_depth_layout: BindGroupLayoutDescriptor,
-    /// Group 2 of every material pass: what `resolve.wesl` reads.
+    /// Group 2 of every material pass: what `resolve.wesl` reads, then the
+    /// tiles `material.wesl` draws.
     pub shade_layout: BindGroupLayoutDescriptor,
     /// Group 2 of the transparent draws (see `transparent.wesl`).
     pub transparent_layout: BindGroupLayoutDescriptor,
@@ -76,6 +83,7 @@ pub(crate) fn init(
             std::num::NonZeroU64::new(std::mem::size_of::<CullParams>() as u64),
         )
     };
+    let tile_params = || uniform_buffer_sized(false, std::num::NonZeroU64::new(size_of::<TileParams>() as u64));
     let cull_layout = BindGroupLayoutDescriptor::new(
         "vg_cull_layout",
         &BindGroupLayoutEntries::sequential(
@@ -175,6 +183,23 @@ pub(crate) fn init(
                 read(),
                 read(),
                 read(),
+                tile_params().visibility(ShaderStages::VERTEX),
+                read().visibility(ShaderStages::VERTEX),
+            ),
+        ),
+    );
+    let tiles_layout = BindGroupLayoutDescriptor::new(
+        "vg_tiles_layout",
+        &BindGroupLayoutEntries::sequential(
+            ShaderStages::COMPUTE,
+            (
+                tile_params(),
+                texture_2d(TextureSampleType::Uint),
+                read(),
+                read(),
+                storage_buffer_sized(false, None),
+                storage_buffer_sized(false, None),
+                storage_buffer_sized(false, None),
             ),
         ),
     );
@@ -223,6 +248,17 @@ pub(crate) fn init(
         shader: shader("skin"),
         entry_point: Some("skin_vertices".into()),
         ..default()
+    });
+
+    let tiles_shader = shader("tiles");
+    let [mark_tiles, list_tiles] = [("vg_mark_tiles", "mark"), ("vg_list_tiles", "list")].map(|(label, entry)| {
+        pipeline_cache.queue_compute_pipeline(ComputePipelineDescriptor {
+            label: Some(label.into()),
+            layout: vec![tiles_layout.clone()],
+            shader: tiles_shader.clone(),
+            entry_point: Some(entry.into()),
+            ..default()
+        })
     });
 
     let raster = |double_sided: bool| {
@@ -298,6 +334,9 @@ pub(crate) fn init(
         raster_single,
         raster_double,
         material_depth,
+        mark_tiles,
+        list_tiles,
+        tiles_layout,
         material_vertex,
         standard_prepass,
         raster_masked,

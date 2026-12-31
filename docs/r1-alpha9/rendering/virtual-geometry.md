@@ -209,6 +209,11 @@ unrelated micro-triangles.
 
 ## A frame, per view
 
+Before any view, the instance list is brought up to date
+(`render/scene/instances.rs`). While the same instances are in sight it is
+kept, and only the ones that moved are written again; it is rebuilt when one
+comes into or goes out of sight, or changes material or mesh.
+
 The passes run in this order (`render/passes.rs`, `shaders/`):
 
 1. **Skin** (`skin.wesl`, only when something is skinned). One compute
@@ -234,11 +239,12 @@ The passes run in this order (`render/passes.rs`, `shaders/`):
    load and test against it, and the two kinds occlude each other with no
    extra work.
 4. **Material depth** (`material_depth.wesl`). Writes each covered pixel's
-   material id as depth.
+   material id as depth. Then `tiles.wesl` cuts the screen into tiles of 32
+   pixels and lists, for each material, the ones it is on.
 5. **Prepass and main opaque** (`material.wesl`, `resolve.wesl`). Each
    material's own Bevy shader, compiled with `MESHLET_MESH_MATERIAL_PASS`,
-   runs once over a fullscreen triangle at its material depth, so the depth
-   test leaves it only its own pixels. It reads position, normal, UV and its
+   runs once over its tiles at its material depth, so the depth test leaves
+   it only its own pixels. A material out of view costs an empty draw. It reads position, normal, UV and its
    derivatives and tangent from the resolve module instead of a vertex stage,
    and writes what an ordinary mesh would: normals, motion vectors and the
    G-buffer in the prepass, lit colour in the forward pass ahead of Bevy's

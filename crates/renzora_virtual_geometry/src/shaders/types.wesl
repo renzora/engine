@@ -98,6 +98,20 @@ struct VgCullParams {
     _pad: u32,
 }
 
+/// How the screen is cut up for the material passes: `TileParams` in
+/// `render/tiles.rs`.
+struct VgTiles {
+    /// Offset and size of the view, in pixels.
+    viewport: vec4<u32>,
+    /// A tile's side, in pixels.
+    tile: u32,
+    /// Blocks of 8 by 4 tiles in a row, and in all.
+    across: u32,
+    blocks: u32,
+    /// One past the highest material id.
+    materials: u32,
+}
+
 const VG_DOUBLE_SIDED: u32 = 0x80000000u;
 /// In `VgInstance::material`: alpha-masked, so rasterized by a pass that
 /// samples the material's alpha and discards what is cut out.

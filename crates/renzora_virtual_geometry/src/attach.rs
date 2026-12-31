@@ -576,6 +576,14 @@ pub(crate) struct NotRvgMesh(AssetId<Mesh>);
 /// not installed, when it looked at the mesh and declined (`Checked` without
 /// `VirtualGeometry`), or when the mesh's material type was never registered
 /// for it (no `MeshMaterial3d` of a registered type, so it is never looked at).
+///
+/// `waiting` holds on to each clusters file until it has arrived. Bevy cancels
+/// a load once nothing holds its handle, and a request made afresh every frame
+/// held it only to the end of the system: the file was read over and over, the
+/// model stayed at its coarse proxy until one load happened to finish within a
+/// frame, and every load that got through put the model's own meshes back as
+/// they were in the file. Under Solari that undid the tangents it had given
+/// them, so the model kept leaving the traced scene and flickered black.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub(crate) fn full_detail(
     mut commands: Commands,
@@ -586,6 +594,7 @@ pub(crate) fn full_detail(
     rvg_files: Res<Assets<RvgFile>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut built: ResMut<FullDetailMeshes>,
+    mut waiting: Local<HashMap<AssetPath<'static>, Handle<RvgFile>>>,
     components: &bevy::ecs::component::Components,
     candidates: Query<
         (
@@ -613,6 +622,9 @@ pub(crate) fn full_detail(
         .as_ref()
         .map(|t| t.1.iter().filter_map(|&type_id| components.get_id(type_id)).collect())
         .unwrap_or_default();
+    // Only files a mesh still wants are carried to the next frame, so one whose
+    // model went away while it loaded is let go.
+    let mut still_waiting: HashMap<AssetPath<'static>, Handle<RvgFile>> = HashMap::new();
     for (entity, mesh, checked, not_rvg, archetype) in &candidates {
         if not_rvg.is_some_and(|n| n.0 == mesh.id()) {
             continue;
@@ -634,8 +646,15 @@ pub(crate) fn full_detail(
         if !declined {
             continue;
         }
-        let clusters: Handle<RvgFile> = asset_server.load(rvg_path(&model));
+        // The held handle rather than another `load`, which would also start a
+        // file that failed to load over again every frame.
+        let clusters: Handle<RvgFile> = waiting
+            .get(&model)
+            .or_else(|| still_waiting.get(&model))
+            .cloned()
+            .unwrap_or_else(|| asset_server.load(rvg_path(&model)));
         let Some(file) = rvg_files.get(&clusters) else {
+            still_waiting.insert(model, clusters);
             continue;
         };
         let proxy = mesh.0.clone();
@@ -652,6 +671,7 @@ pub(crate) fn full_detail(
             .clone();
         commands.entity(entity).try_insert((FullDetail { proxy }, Mesh3d(full)));
     }
+    *waiting = still_waiting;
 }
 
 /// Drop the full-detail meshes rebuilt from a clusters file once the file is

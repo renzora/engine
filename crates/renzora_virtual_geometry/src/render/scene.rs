@@ -3,16 +3,12 @@
 //!
 //! The geometry is rebuilt as a whole when the set of meshes in use changes,
 //! which happens when models load or unload, not per frame. Instances are
-//! rewritten every frame; they are small (192 bytes each). A skinned instance
-//! also gets a skin job, which `skin.wesl` turns into this frame's deformed
-//! copy of its vertices.
-//!
-//! "Every frame" means every frame something changed: when the extracted
-//! instances, their materials' bind group slots and the mesh slots are all as
-//! the last build left them, the list on the GPU is already right and
-//! `prepare` keeps it (see `GpuScene::built_from`).
+//! followed every frame, uploading only the ones that moved while the set of
+//! them holds still (`instances.rs`). A skinned instance also gets a skin job,
+//! which `skin.wesl` turns into this frame's deformed copy of its vertices.
 
-use std::collections::{HashMap, HashSet};
+mod instances;
+
 use std::sync::Arc;
 
 use bevy::asset::UntypedAssetId;
@@ -22,6 +18,7 @@ use bevy::light::NotShadowReceiver;
 use bevy::math::{Affine3, Affine3A, Affine3Ext, Vec4};
 use bevy::mesh::skinning::SkinnedMesh;
 use bevy::pbr::{PreparedMaterial, SkinUniforms};
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::erased_render_asset::ErasedRenderAssets;
 use bevy::render::material_bind_groups::MaterialBindGroupIndex;
@@ -40,6 +37,7 @@ use crate::material::VgMaterial;
 use super::pipelines::VgPipelines;
 use super::streaming::Streaming;
 use super::view::VirtualGeometrySettingsRender;
+use instances::{Change, InstanceKey, InstanceList, MeshSlot};
 
 /// The streaming memory budget before the project's settings have arrived.
 const DEFAULT_BUDGET: u64 = (crate::attach::DEFAULT_BUDGET_MB as u64) << 20;
@@ -76,13 +74,6 @@ pub(crate) struct ExtractedScene {
     /// How many `VirtualGeometry` entities the list was built from; a
     /// different count means one went.
     built_from_entities: Option<usize>,
-}
-
-impl ExtractedScene {
-    fn mesh(&self, key: &MeshKey) -> Option<&Arc<RvgMesh>> {
-        let at = self.meshes.binary_search_by_key(key, |(k, _)| *k).ok()?;
-        Some(&self.meshes[at].1)
-    }
 }
 
 #[allow(clippy::type_complexity)]
@@ -254,7 +245,7 @@ pub(crate) struct TransparentInstance {
     pub group: MaterialBindGroupIndex,
     /// Its bucket, in the numbering the masked buckets start.
     pub bucket: u32,
-    /// Its entry in `GpuScene::mesh_uniforms`.
+    /// Its entry in `InstanceList::mesh_uniforms`.
     pub mesh_index: u32,
     pub has_tangents: bool,
     pub center: Vec3,
@@ -366,17 +357,6 @@ pub(super) fn sphere(b: &renzora_rvg::Bounds) -> [f32; 4] {
     [b.center[0], b.center[1], b.center[2], b.radius]
 }
 
-/// Where one mesh's clusters sit in the shared cluster buffer.
-#[derive(Clone, Copy)]
-struct MeshSlot {
-    first_cluster: u32,
-    cluster_count: u32,
-    vertex_base: u32,
-    vertex_count: u32,
-    /// Its first vertex in the skin buffer, when it has joints and weights.
-    skin_base: Option<u32>,
-}
-
 #[derive(Resource, Default)]
 pub(crate) struct GpuScene {
     meshes_built: Vec<MeshKey>,
@@ -389,28 +369,10 @@ pub(crate) struct GpuScene {
     pub attributes: Option<Buffer>,
     pub instances: Option<Buffer>,
     instance_capacity: usize,
-    pub instance_count: u32,
-    pub pair_count: u32,
-    /// Every render layer some drawn instance is on, in [`layer_words`] form.
-    /// A view on none of them is given no visibility buffer and no cull pass.
-    /// The cull shader would drop every instance anyway, but only after a
-    /// thread per cluster pair in the scene had checked: the Shape Library's
-    /// ten thumbnail cameras each paid a full pass over the Bistro for that,
-    /// and the editor ran at 25 fps instead of 42 while they rendered.
-    pub layers: [u32; 2],
     /// Bumped whenever a buffer is replaced, so bind groups know to follow.
     pub generation: u64,
-    previous: HashMap<MainEntity, [Vec4; 3]>,
-    material_ids: HashMap<UntypedAssetId, u16>,
-    /// The materials drawn this frame, with their material-depth ids.
-    pub materials: Vec<(UntypedAssetId, u16)>,
-    /// The masked raster pass's draws.
-    pub masked: Vec<MaskedBucket>,
-    /// The transparent instances, each a bucket of its own, numbered after
-    /// the masked ones.
-    pub transparent: Vec<TransparentInstance>,
-    /// The slots every bucket, masked and transparent, needs in total.
-    pub masked_total: u32,
+    /// What `instances` holds and the draws, buckets and materials it needs.
+    pub list: InstanceList,
     /// Each bucket's `base`, for the cull pass.
     pub masked_bases: Option<Buffer>,
     /// One Bevy `Mesh` uniform per transparent instance, for its material's
@@ -426,46 +388,11 @@ pub(crate) struct GpuScene {
     pub skin_jobs: Option<Buffer>,
     pub skin_params: Option<Buffer>,
     pub skinned_vertex_count: u32,
-    /// Everything `prepare` read to build the current instance list, one entry
-    /// per extracted instance. A static scene extracts the same list every
-    /// frame, and rebuilding it anyway cost about a millisecond of render
-    /// thread on the Bistro (thousands of matrix inverses, a fresh map of
-    /// previous transforms, two new buffers and a megabyte upload) to produce
-    /// bytes identical to the ones already on the GPU.
-    built_from: Vec<InstanceKey>,
-    /// The scratch list the next frame's keys are gathered into, swapped with
-    /// `built_from` so neither is reallocated per frame.
-    keys_scratch: Vec<InstanceKey>,
-    /// The last build left every instance's previous transform equal to its
-    /// current one. Until it does, a repeat of the same list still has to be
-    /// rebuilt once more: the frame after a move must write the new transform
-    /// as "previous" too, or TAA and motion blur keep seeing the move forever.
-    settled: bool,
-}
-
-/// What one instance's GPU entries are made from: the extracted instance plus
-/// what `prepare` looked up for it, so a material re-prepared into another
-/// bind group slot, or a skin given another joint range, counts as a change.
-#[derive(PartialEq)]
-struct InstanceKey {
-    main: MainEntity,
-    mesh: MeshKey,
-    transform: Affine3A,
-    not_shadow_receiver: bool,
-    double_sided: bool,
-    masked: bool,
-    material: UntypedAssetId,
-    layers: [u32; 2],
-    skinned: bool,
-    transparent: bool,
-    center: Vec3,
-    binding: Option<(MaterialBindGroupIndex, u32)>,
-    joint_base: Option<u32>,
 }
 
 impl GpuScene {
     pub fn ready(&self) -> bool {
-        self.instance_count > 0
+        self.list.instance_count() > 0
             && self.clusters.is_some()
             && self.indices.is_some()
             && self.positions.is_some()
@@ -478,52 +405,31 @@ impl GpuScene {
             && self.streaming.ready()
     }
 
-    /// Masked and transparent buckets together: the draws the cull pass
-    /// counts into.
-    pub fn bucket_count(&self) -> usize {
-        self.masked.len() + self.transparent.len()
-    }
-
-    /// Each bucket's first slot, masked ones first.
-    pub fn bucket_bases(&self) -> impl Iterator<Item = u32> + '_ {
-        self.masked.iter().map(|b| b.base).chain(self.transparent.iter().map(|t| t.base))
-    }
-
-    /// Forget the instance list, before building a new one or when nothing is
-    /// left to draw.
-    fn reset_frame(&mut self) {
-        self.materials.clear();
-        self.masked.clear();
-        self.transparent.clear();
-        self.masked_total = 0;
-        self.instance_count = 0;
-        self.pair_count = 0;
-        self.layers = [0; 2];
+    /// Leave the skin pass nothing to run.
+    fn stop_skinning(&mut self) {
         self.skinned_vertex_count = 0;
         self.skin_jobs = None;
         self.skin_params = None;
     }
 
-    /// A stable id per material, 1-based: 0 is "no virtual geometry" in the
-    /// material-depth buffer.
-    fn material_id(&mut self, material: UntypedAssetId) -> u16 {
-        if let Some(&id) = self.material_ids.get(&material) {
-            return id;
-        }
-        if self.material_ids.len() >= u16::MAX as usize - 1 {
-            // Thousands of materials came and went. Start the numbering over;
-            // every id this frame is assigned afresh.
-            self.material_ids.clear();
-        }
-        let id = self.material_ids.len() as u16 + 1;
-        self.material_ids.insert(material, id);
-        id
+    fn upload_mesh_uniforms(&mut self, device: &RenderDevice) {
+        let empty = [GpuMeshUniform::zeroed()];
+        let uniforms = self.list.mesh_uniforms.as_slice();
+        self.mesh_uniforms = Some(device.create_buffer_with_data(&BufferInitDescriptor {
+            label: Some("vg_transparent_mesh_uniforms"),
+            // Never empty: wgpu refuses a zero-sized binding.
+            contents: bytemuck::cast_slice(if uniforms.is_empty() { &empty } else { uniforms }),
+            usage: BufferUsages::STORAGE,
+        }));
     }
 
-    /// The skin pass's inputs for this frame, and room for its output. The
-    /// output buffer is kept and grown rather than made per frame: it is
-    /// 64 bytes a vertex, and a crowd of characters is megabytes.
-    fn prepare_skinning(&mut self, jobs: &[GpuSkinJob], vertex_count: u32, device: &RenderDevice) {
+    /// The skin pass's inputs for the list just built, and room for its
+    /// output. The output buffer is kept and grown rather than made anew: it
+    /// is 64 bytes a vertex, and a crowd of characters is megabytes.
+    fn prepare_skinning(&mut self, device: &RenderDevice) {
+        self.stop_skinning();
+        let jobs = self.list.jobs.as_slice();
+        let vertex_count = self.list.skinned_vertices;
         let needed = u64::from(vertex_count.max(1)) * SKINNED_VERTEX_SIZE;
         if self.skinned.is_none() || self.skinned_capacity < needed {
             let size = (needed * 3 / 2).max(SKINNED_VERTEX_SIZE * 1024);
@@ -582,6 +488,7 @@ impl GpuScene {
                         vertex_base: placement.vertex_base,
                         vertex_count: mesh.positions.len() as u32,
                         skin_base,
+                        has_tangents: mesh.attributes.has(Attributes::TANGENT),
                     },
                 );
             }
@@ -638,10 +545,8 @@ pub(crate) fn prepare(
 ) {
     let gpu = &mut *gpu;
     if scene.instances.is_empty() {
-        gpu.reset_frame();
-        gpu.previous.clear();
-        gpu.built_from.clear();
-        gpu.settled = false;
+        gpu.list.clear();
+        gpu.stop_skinning();
         // Nothing converted is left (its scene closed): let go of the cluster
         // pool and every buffer built from it, which streaming only ever
         // frees while some instance still keeps the scene running. The
@@ -663,9 +568,7 @@ pub(crate) fn prepare(
     // Streaming runs every frame regardless (above); the instance list only
     // when something it is built from moved. A new generation means a buffer
     // or the mesh slots were replaced, which the list's offsets depend on.
-    let mut keys = std::mem::take(&mut gpu.keys_scratch);
-    keys.clear();
-    keys.extend(scene.instances.iter().map(|inst| InstanceKey {
+    let keys = scene.instances.iter().map(|inst| InstanceKey {
         main: inst.main,
         mesh: inst.mesh,
         transform: inst.transform,
@@ -685,215 +588,39 @@ pub(crate) fn prepare(
         } else {
             None
         },
-    }));
-    if gpu.settled && generation == gpu.generation && keys == gpu.built_from {
-        gpu.keys_scratch = keys;
-        return;
-    }
-    gpu.keys_scratch = std::mem::replace(&mut gpu.built_from, keys);
-    gpu.reset_frame();
-
-    let mut settled = true;
-    let mut instances: Vec<GpuInstance> = Vec::with_capacity(scene.instances.len());
-    let mut previous = HashMap::with_capacity(scene.instances.len());
-    let mut pairs = 0u32;
-    let mut jobs: Vec<GpuSkinJob> = Vec::new();
-    let mut skinned_total = 0u32;
-    let mut mesh_uniforms: Vec<GpuMeshUniform> = Vec::new();
-    // Which entries of `instances` are transparent: their bucket numbers are
-    // only known once every masked bucket exists.
-    let mut transparent_instances: Vec<usize> = Vec::new();
-    // Which materials `gpu.materials` already lists. A set beside the list
-    // because the list was searched once per instance: a city block is
-    // thousands of instances with thousands of distinct materials, and that
-    // search alone was tens of millions of comparisons every frame.
-    let mut listed: HashSet<UntypedAssetId> = HashSet::with_capacity(scene.instances.len());
-    for inst in &scene.instances {
-        let Some(slot) = gpu.slots.get(&inst.mesh).copied() else {
-            continue;
-        };
-        // A skinned mesh is drawn deformed or not at all: its rest pose is a
-        // T-pose somewhere near the character, which is worse than a frame
-        // without it. Bevy has no joints for it until the skin is extracted.
-        let skin = if inst.skinned {
-            let joint_base = skins.as_ref().and_then(|s| s.skin_index(inst.main));
-            let (Some(joint_base), Some(skin_base)) = (joint_base, slot.skin_base) else {
-                continue;
-            };
-            Some((joint_base, skin_base))
-        } else {
-            None
-        };
-        // Not uploaded yet, or not a material the material passes can bind:
-        // skip it this frame rather than draw it with someone else's.
-        let Some(material) = render_materials.get(inst.material) else {
-            continue;
-        };
-        let affine = Affine3 {
-            matrix3: inst.transform.matrix3.into(),
-            translation: inst.transform.translation.into(),
-        };
-        let world_from_local = affine.to_transpose();
-        let previous_world_from_local = gpu
-            .previous
-            .get(&inst.main)
-            .copied()
-            .unwrap_or(world_from_local);
-        settled &= previous_world_from_local == world_from_local;
-        previous.insert(inst.main, world_from_local);
-        let (transpose_a, transpose_b) = affine.inverse_transpose_3x3();
-
-        let m = inst.transform.matrix3;
-        let max_scale = m.x_axis.length().max(m.y_axis.length()).max(m.z_axis.length());
-        let mut flags = NO_LOD;
-        if !inst.not_shadow_receiver {
-            flags |= SHADOW_RECEIVER;
-        }
-        if m.determinant().is_sign_positive() {
-            flags |= SIGN_DETERMINANT_MODEL_3X3;
-        }
-        if scene.mesh(&inst.mesh).is_some_and(|m| m.attributes.has(Attributes::TANGENT)) {
-            flags |= HAS_TANGENTS;
-        }
-        let mut skinned_base = 0;
-        if let Some((joint_base, skin_base)) = skin {
-            flags |= SKINNED;
-            skinned_base = skinned_total;
-            jobs.push(GpuSkinJob {
-                vertex_base: slot.vertex_base,
-                skin_base,
-                joint_base,
-                out_base: skinned_total,
-            });
-            skinned_total += slot.vertex_count;
-        }
-        // A transparent material never reaches the visibility buffer, so it
-        // needs no material-depth id or shading pass.
-        let mut material_word = 0;
-        if !inst.transparent {
-            let id = gpu.material_id(inst.material);
-            if listed.insert(inst.material) {
-                gpu.materials.push((inst.material, id));
+    });
+    match gpu.list.update(keys, &gpu.slots, generation != gpu.generation) {
+        Change::Nothing => return,
+        Change::Moved { rows, transparent } => {
+            if transparent {
+                gpu.upload_mesh_uniforms(&device);
             }
-            material_word = id as u32;
-        }
-        if inst.double_sided {
-            material_word |= DOUBLE_SIDED;
-        }
-        let mut masked_bucket = 0;
-        if inst.transparent {
-            material_word |= TRANSPARENT;
-            transparent_instances.push(instances.len());
-            gpu.transparent.push(TransparentInstance {
-                material: inst.material,
-                group: material.binding.group,
-                bucket: 0,
-                mesh_index: mesh_uniforms.len() as u32,
-                has_tangents: flags & HAS_TANGENTS != 0,
-                center: inst.center,
-                base: 0,
-                capacity: slot.cluster_count,
-            });
-            mesh_uniforms.push(GpuMeshUniform {
-                world_from_local,
-                previous_world_from_local,
-                local_from_world_transpose_a: transpose_a,
-                local_from_world_transpose_b: transpose_b,
-                flags,
-                lightmap_uv_rect: [0; 2],
-                first_vertex_index: 0,
-                current_skin_index: u32::MAX,
-                material_and_lightmap_bind_group_slot: u32::from(material.binding.slot),
-                tag: 0,
-                morph_descriptor_index: u32::MAX,
-                metadata_index: 0,
-                _pad: [0; 2],
-            });
-        } else if inst.masked {
-            material_word |= MASKED;
-            let group = material.binding.group;
-            masked_bucket = match gpu
-                .masked
-                .iter()
-                .position(|b| b.group == group && b.double_sided == inst.double_sided)
-            {
-                Some(i) => i,
-                None => {
-                    gpu.masked.push(MaskedBucket {
-                        group,
-                        double_sided: inst.double_sided,
-                        material: inst.material,
-                        base: 0,
-                        capacity: 0,
-                    });
-                    gpu.masked.len() - 1
+            if let Some(buffer) = &gpu.instances {
+                let stride = std::mem::size_of::<GpuInstance>();
+                for rows in rows {
+                    let offset = (rows.start * stride) as u64;
+                    queue.write_buffer(buffer, offset, bytemuck::cast_slice(&gpu.list.instances[rows]));
                 }
-            };
-            gpu.masked[masked_bucket].capacity += slot.cluster_count;
+            }
+            return;
         }
-
-        instances.push(GpuInstance {
-            world_from_local,
-            previous_world_from_local,
-            local_from_world_transpose_a: transpose_a,
-            local_from_world_transpose_b: transpose_b,
-            flags,
-            material_slot: u32::from(material.binding.slot),
-            material: material_word,
-            first_cluster: slot.first_cluster,
-            cluster_count: slot.cluster_count,
-            pair_offset: pairs,
-            max_scale,
-            layers: inst.layers,
-            masked_bucket: masked_bucket as u32,
-            vertex_base: slot.vertex_base,
-            skinned_base,
-            _pad: [0; 3],
-        });
-        pairs += slot.cluster_count;
-        gpu.layers[0] |= inst.layers[0];
-        gpu.layers[1] |= inst.layers[1];
+        Change::Rebuilt => {}
     }
-    gpu.prepare_skinning(&jobs, skinned_total, &device);
-
-    let mut base = 0;
-    for bucket in &mut gpu.masked {
-        bucket.base = base;
-        base += bucket.capacity;
-    }
-    let first_transparent = gpu.masked.len() as u32;
-    for (t, (entry, &index)) in gpu.transparent.iter_mut().zip(&transparent_instances).enumerate() {
-        entry.bucket = first_transparent + t as u32;
-        entry.base = base;
-        base += entry.capacity;
-        instances[index].masked_bucket = entry.bucket;
-    }
-    gpu.masked_total = base;
-    // Never empty: wgpu refuses a zero-sized binding.
-    if mesh_uniforms.is_empty() {
-        mesh_uniforms.push(GpuMeshUniform::zeroed());
-    }
-    gpu.mesh_uniforms = Some(device.create_buffer_with_data(&BufferInitDescriptor {
-        label: Some("vg_transparent_mesh_uniforms"),
-        contents: bytemuck::cast_slice(&mesh_uniforms),
-        usage: BufferUsages::STORAGE,
-    }));
-    let bases: Vec<u32> = gpu.bucket_bases().collect();
+    gpu.prepare_skinning(&device);
+    gpu.upload_mesh_uniforms(&device);
+    let bases: Vec<u32> = gpu.list.bucket_bases().collect();
     gpu.masked_bases = Some(device.create_buffer_with_data(&BufferInitDescriptor {
         label: Some("vg_masked_bases"),
         // Never empty: wgpu refuses a zero-sized binding.
         contents: if bases.is_empty() { &[0; 4] } else { bytemuck::cast_slice(&bases) },
         usage: BufferUsages::STORAGE,
     }));
-    gpu.previous = previous;
-    gpu.settled = settled;
-    gpu.instance_count = instances.len() as u32;
-    gpu.pair_count = pairs;
+    let instances = &gpu.list.instances;
     if instances.is_empty() {
         return;
     }
 
-    let bytes: &[u8] = bytemuck::cast_slice(&instances);
+    let bytes: &[u8] = bytemuck::cast_slice(instances);
     if gpu.instance_capacity < instances.len() || gpu.instances.is_none() {
         // Grow with headroom so models streaming in do not reallocate every
         // frame.

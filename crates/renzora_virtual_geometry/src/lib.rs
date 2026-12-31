@@ -112,6 +112,7 @@ impl Plugin for VirtualGeometryPlugin {
         embedded_asset!(app, "shaders/raster_masked.wesl");
         embedded_asset!(app, "shaders/material_depth.wesl");
         embedded_asset!(app, "shaders/material.wesl");
+        embedded_asset!(app, "shaders/tiles.wesl");
         embedded_asset!(app, "shaders/standard_prepass.wesl");
         embedded_asset!(app, "shaders/debug.wesl");
 

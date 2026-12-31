@@ -2,7 +2,8 @@
 //!
 //! [`raster`] runs first in Bevy's prepass, before any ordinary mesh: it culls,
 //! rasterizes into the visibility buffer and the view's depth, then writes the
-//! material-depth buffer. Being first, it is what clears the view's depth;
+//! material-depth buffer and lists the parts of the screen each material is on
+//! (`tiles.rs`). Being first, it is what clears the view's depth;
 //! ordinary meshes drawn afterwards load and test against it, so the two kinds
 //! of geometry occlude each other with no extra work.
 //!
@@ -26,6 +27,7 @@ use super::masked::MaskedDraws;
 use super::materials::VgViewMaterials;
 use super::pipelines::VgPipelines;
 use super::scene::VgSkinBindGroup;
+use super::tiles::{self, Tiles};
 use super::view::{VgView, VgViewBindGroups, BUCKET_STRIDE};
 
 #[allow(clippy::type_complexity)]
@@ -45,11 +47,13 @@ pub(crate) fn raster(
     mut ctx: RenderContext,
 ) {
     let (camera, depth, view_offset, vg, groups, resolution_override) = view.into_inner();
-    let (Some(cull), Some(single), Some(double), Some(material_depth)) = (
+    let (Some(cull), Some(single), Some(double), Some(material_depth), Some(mark), Some(list)) = (
         pipeline_cache.get_compute_pipeline(pipelines.cull),
         pipeline_cache.get_render_pipeline(pipelines.raster_single),
         pipeline_cache.get_render_pipeline(pipelines.raster_double),
         pipeline_cache.get_render_pipeline(pipelines.material_depth),
+        pipeline_cache.get_compute_pipeline(pipelines.mark_tiles),
+        pipeline_cache.get_compute_pipeline(pipelines.list_tiles),
     ) else {
         return;
     };
@@ -153,6 +157,7 @@ pub(crate) fn raster(
         pass.set_bind_group(0, &groups.material_depth, &[]);
         pass.draw(0..3, 0..1);
     }
+    tiles::run(ctx.command_encoder(), &vg.tiles, &groups.tiles, mark, list);
     ctx.command_encoder().pop_debug_group();
     span.end(ctx.command_encoder());
 }
@@ -168,20 +173,23 @@ fn material_depth_attachment(vg: &VgView) -> RenderPassDepthStencilAttachment<'_
     }
 }
 
-/// One fullscreen triangle per material, at its material depth.
+/// Each material's tiles of the screen, at its material depth.
 fn draw_materials<'w>(
     pass: &mut bevy::render::render_phase::TrackedRenderPass<'w>,
     materials: &'w [(u16, CachedRenderPipelineId, BindGroup)],
+    tiles: &'w Tiles,
     pipeline_cache: &'w PipelineCache,
 ) {
     for (id, pipeline, bind_group) in materials {
         let Some(pipeline) = pipeline_cache.get_render_pipeline(*pipeline) else {
             continue;
         };
-        let first = *id as u32 * 3;
+        if !tiles.has(*id) {
+            continue;
+        }
         pass.set_render_pipeline(pipeline);
         pass.set_bind_group(3, bind_group, &[]);
-        pass.draw(first..first + 3, 0..1);
+        pass.draw_indirect(&tiles.draws, u64::from(*id) * 16);
     }
 }
 
@@ -254,7 +262,7 @@ pub(crate) fn prepass(
         pass.set_bind_group(0, view_group, &offsets);
         pass.set_bind_group(1, &prepass_view.empty_bind_group, &[]);
         pass.set_bind_group(2, &groups.shade, &[]);
-        draw_materials(&mut pass, list, &pipeline_cache);
+        draw_materials(&mut pass, list, &vg.tiles, &pipeline_cache);
     }
     span.end(ctx.command_encoder());
 }
@@ -295,7 +303,7 @@ pub(crate) fn main_opaque(
     pass.set_bind_group(0, &mesh_view.main, &mesh_view.main_offsets);
     pass.set_bind_group(1, &mesh_view.binding_array, &[]);
     pass.set_bind_group(2, &groups.shade, &[]);
-    draw_materials(&mut pass, &materials.forward, &pipeline_cache);
+    draw_materials(&mut pass, &materials.forward, &vg.tiles, &pipeline_cache);
     drop(pass);
     span.end(ctx.command_encoder());
 }

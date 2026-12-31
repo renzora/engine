@@ -9,6 +9,7 @@ pub(crate) mod pipelines;
 pub(crate) mod pool;
 pub(crate) mod scene;
 pub(crate) mod streaming;
+pub(crate) mod tiles;
 pub(crate) mod transparent;
 pub(crate) mod view;
 
@@ -45,8 +46,13 @@ pub(crate) fn build(app: &mut App) -> bool {
                 // groups are built from. Built after them, a model removed this
                 // frame left a draw pointing past the end of the new buffers.
                 // Only prepared assets are read here, and those are ready.
+                //
+                // After Bevy's view targets, which come after DLSS chooses the
+                // size it draws at: the material tiles are laid out for that
+                // size, and one frame laid out for the last one has holes.
                 (scene::prepare, view::prepare, debug::prepare)
                     .chain()
+                    .after(bevy::render::view::prepare_view_targets)
                     .in_set(RenderSystems::PrepareViews),
                 (view::prepare_bind_groups, scene::prepare_skin_bind_group)
                     .in_set(RenderSystems::PrepareBindGroups),

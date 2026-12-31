@@ -107,7 +107,7 @@ pub(crate) fn queue(
         let view_key = view_key
             | MeshPipelineKey::from_primitive_topology_and_strip_index(PrimitiveTopology::TriangleList, None);
 
-        for instance in &gpu.transparent {
+        for instance in &gpu.list.transparent {
             let type_id = instance.material.type_id();
             if !types.0.contains(&type_id) {
                 continue;
