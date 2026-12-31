@@ -100,6 +100,8 @@ fn call(world: &mut World, entity: Entity, name: &str, f: ScriptHookFn, hook: &S
     if world.get_entity(entity).is_err() {
         return;
     }
+    // Its own profiler row, apart from the script's `update` (see `dispatch`).
+    let _span = info_span!("script hook", name).entered();
     if let Err(caught) = renzora_crash_api::catch(|| f(world, entity, hook)) {
         let why = crate::describe_panic(name, &caught);
         error!("[rust-script] {name} panicked in {} hook on {entity}: {why}", hook.name());

@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-31 05:57
+- feat(profiler): each Rust script has its own row, so a slow one can be found
+
 ## 2026-12-31 05:37
 - perf(virtual-geometry): preparing converted models for drawing runs beside other work, so each frame waits less for it
 

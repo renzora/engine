@@ -378,6 +378,7 @@ Always keep the `_ => {}` line at the end: new hooks may be added later, and it 
 
 - **Settings live in components, not in the script.** A Rust script has no fields of its own in the Inspector. Read the values you want to tune from components the entity already has (its light, its body, its transform), which the Inspector edits.
 - **One file per script.** A script cannot be split across modules. If you outgrow that, write a [plugin](/docs/r1-alpha9/extending/plugins).
+- **Finding a slow script.** The profiler (the wrench button, [Companion](/docs/r1-alpha9/editor/workspaces)) times every script on its own row: `script: enemy.rs` is its `update`, and `script hook: enemy.rs` its lifecycle hooks.
 - **Memory while editing.** Each recompile keeps the old version in memory (about 200 KB). Restarting the editor frees it.
 - **Exporting for another operating system** (a Linux build from Windows, say): pick the **Lean single binary** packaging. The other packagings ship scripts only for the system you are exporting from. See [Exporting](/docs/r1-alpha9/shipping/exporting).
 - **Build files** go in `<project>/.renzora/scripts/`. You never need to open or commit them.

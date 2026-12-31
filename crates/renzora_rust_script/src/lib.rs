@@ -820,6 +820,9 @@ pub fn dispatch(
         if world.get_entity(entity).is_err() {
             continue;
         }
+        // One profiler row per script file. Without it every script in the game
+        // is one lump under `dispatch`, and nothing says which to look at.
+        let _span = info_span!("script", name = name.as_str()).entered();
         // A panic crossing the boundary is undefined, so it is caught: a broken
         // script stops working rather than taking the editor with it. A segfault
         // is still fatal and nothing here can help with that.
