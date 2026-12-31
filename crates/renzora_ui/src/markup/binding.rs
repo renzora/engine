@@ -15,6 +15,7 @@
 //! No Lua, no view-model store: the binding reads whatever a normal Bevy
 //! system / physics / script last wrote into the component.
 
+use bevy::ecs::entity::EntityHashMap;
 use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::reflect::{GetPath, PartialReflect, TypeRegistry};
@@ -675,31 +676,78 @@ pub fn read_path(world: &World, host: Entity, path: &str) -> Option<String> {
 }
 
 /// Cached `Name -> entity` map for cross-entity binding paths
-/// (`{{ Environment.Sun.x }}`). Rebuilt only when a `Name` is added, changed or
-/// removed (see [`update_name_index`]); the binding systems read it instead of
+/// (`{{ Environment.Sun.x }}`). Kept current name by name as they come and go
+/// (see [`update_name_index`]); the binding systems read it instead of
 /// rebuilding the whole-world map every frame.
+///
+/// When several entities share a name, the one named last answers to it, and
+/// when that one goes the one named before it does again.
 #[derive(Resource, Default)]
 pub struct MarkupNameIndex {
     pub map: HashMap<String, Entity>,
+    /// The name each entity is filed under, to find it by when it is renamed
+    /// or gone.
+    filed: EntityHashMap<String>,
+    /// Entities sharing a name with a later one, in the order they were
+    /// named. Only names in use more than once are here.
+    shadowed: HashMap<String, Vec<Entity>>,
 }
 
-/// Keep [`MarkupNameIndex`] current. The full rebuild only runs on a frame where
-/// some `Name` actually changed; otherwise this is an O(1) early-out.
+impl MarkupNameIndex {
+    fn file(&mut self, entity: Entity, name: &str) {
+        if self.filed.get(&entity).is_some_and(|old| old == name) {
+            return;
+        }
+        self.forget(entity);
+        self.filed.insert(entity, name.to_string());
+        if let Some(before) = self.map.insert(name.to_string(), entity) {
+            self.shadowed.entry(name.to_string()).or_default().push(before);
+        }
+    }
+
+    fn forget(&mut self, entity: Entity) {
+        let Some(name) = self.filed.remove(&entity) else {
+            return;
+        };
+        let current = self.map.get(&name) == Some(&entity);
+        let Some(others) = self.shadowed.get_mut(&name) else {
+            if current {
+                self.map.remove(&name);
+            }
+            return;
+        };
+        if current {
+            if let Some(before) = others.pop() {
+                self.map.insert(name.clone(), before);
+            }
+        } else {
+            others.retain(|&e| e != entity);
+        }
+        if others.is_empty() {
+            self.shadowed.remove(&name);
+        }
+    }
+}
+
+/// Keep [`MarkupNameIndex`] current. Only the names that changed are touched:
+/// this used to rebuild the whole map on a frame where any did, and a game
+/// spawns and despawns something with a name (a tracer, a puff of smoke) on
+/// most frames, so four thousand names were copied out again and again, 0.6 ms
+/// a frame and up to 4 ms at worst.
 fn update_name_index(
     mut index: ResMut<MarkupNameIndex>,
-    changed: Query<(), Or<(Added<Name>, Changed<Name>)>>,
+    changed: Query<(Entity, &Name), Changed<Name>>,
     mut removed: RemovedComponents<Name>,
-    names: Query<(Entity, &Name)>,
-    mut inited: Local<bool>,
+    named: Query<(), With<Name>>,
 ) {
-    let dirty = !*inited || !changed.is_empty() || removed.read().next().is_some();
-    if !dirty {
-        return;
+    for entity in removed.read() {
+        // Taken off and put back since: it is among the changed.
+        if !named.contains(entity) {
+            index.forget(entity);
+        }
     }
-    *inited = true;
-    index.map.clear();
-    for (e, n) in &names {
-        index.map.insert(n.as_str().to_string(), e);
+    for (entity, name) in &changed {
+        index.file(entity, name.as_str());
     }
 }
 
@@ -745,6 +793,61 @@ mod tests {
         app.update();
         assert_eq!(read_path(app.world(), host, "world_environment.Transform.translation.x").as_deref(), Some("1.5"));
         assert_eq!(app.world().get::<Text>(text).map(|t| t.0.as_str()), Some("1.5"));
+    }
+
+    /// Spawned, renamed, unnamed, renamed back within a frame, sharing a name
+    /// and despawned: the index always holds the names in the world, each
+    /// pointing at an entity that has it.
+    #[test]
+    fn the_name_index_follows_the_world() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins);
+        plugin(&mut app);
+        let mut alive: Vec<Entity> = Vec::new();
+        let mut seed = 7u32;
+        let mut random = move |below: usize| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (seed >> 8) as usize % below
+        };
+        for frame in 0..400 {
+            for _ in 0..random(6) {
+                let name = Name::new(format!("n{}", random(12)));
+                if alive.len() < 4 || random(3) == 0 {
+                    alive.push(app.world_mut().spawn(name).id());
+                    continue;
+                }
+                let at = random(alive.len());
+                match random(4) {
+                    0 => {
+                        app.world_mut().despawn(alive.swap_remove(at));
+                    }
+                    1 => {
+                        app.world_mut().entity_mut(alive[at]).remove::<Name>();
+                    }
+                    2 => {
+                        app.world_mut().entity_mut(alive[at]).remove::<Name>().insert(name);
+                    }
+                    _ => {
+                        app.world_mut().entity_mut(alive[at]).insert(name);
+                    }
+                }
+            }
+            app.update();
+            let world = app.world();
+            let index = world.resource::<MarkupNameIndex>();
+            let named: Vec<(Entity, &Name)> =
+                alive.iter().filter_map(|&e| Some((e, world.get::<Name>(e)?))).collect();
+            for (name, &entity) in &index.map {
+                assert!(named.iter().any(|(e, n)| *e == entity && n.as_str() == name), "frame {frame}: {name}");
+            }
+            for (_, name) in &named {
+                assert!(index.map.contains_key(name.as_str()), "frame {frame}: {name} is missing");
+            }
+            // Nothing is kept for an entity that lost its name.
+            assert_eq!(index.filed.len(), named.len(), "frame {frame}");
+            let shadowed: usize = index.shadowed.values().map(Vec::len).sum();
+            assert_eq!(shadowed + index.map.len(), named.len(), "frame {frame}");
+        }
     }
 
     #[test]

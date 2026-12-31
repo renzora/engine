@@ -29,6 +29,8 @@
 //! hiding wrappers); only the material half moved here, so a game and the
 //! editor viewport now agree on what a model looks like.
 
+use bevy::ecs::entity::EntityHashSet;
+use bevy::ecs::system::SystemParam;
 use bevy::gltf::{Gltf, GltfMaterialName};
 use bevy::pbr::MeshMaterial3d;
 use bevy::prelude::*;
@@ -48,14 +50,34 @@ pub struct ImportedRoot;
 /// The `Handle<Gltf>` keeps the asset alive long enough for the binder to
 /// run.
 ///
-/// The marker lives on the parent for the entire life of the model — the
-/// binder is idempotent (its query filter excludes already-bound meshes),
-/// so the descendant walk is free once everything has been bound, and any
-/// late-spawned mesh from Bevy's incremental scene spawner gets caught the
-/// frame it appears.
+/// The marker lives on the parent for the entire life of the model: it is how
+/// the binder knows a mesh that spawns late, or is moved in, belongs to a
+/// model with materials of its own.
 #[derive(Component)]
 pub struct PendingMaterialBinding {
     pub gltf_handle: Handle<Gltf>,
+}
+
+/// What can put an unbound mesh into a model already walked: one that spawned
+/// or was given its material late, a branch moved in from elsewhere, and a
+/// mesh whose own `MaterialRef` was taken off before it was ever bound here.
+#[derive(SystemParam)]
+pub struct LateMeshes<'w, 's> {
+    #[allow(clippy::type_complexity)]
+    arrived: Query<
+        'w,
+        's,
+        Entity,
+        Or<(
+            Added<Mesh3d>,
+            Added<MeshMaterial3d<StandardMaterial>>,
+            Added<GltfMaterialName>,
+            Changed<ChildOf>,
+        )>,
+    >,
+    parents: Query<'w, 's, &'static ChildOf>,
+    unbound: RemovedComponents<'w, 's, renzora_material_api::MaterialRef>,
+    finished: RemovedComponents<'w, 's, PendingMaterialBinding>,
 }
 
 /// Marker: this mesh entity has already been processed by the material
@@ -294,17 +316,19 @@ pub fn bind_scene_models_on_ready(
 /// descendants, and inserts a `MaterialRef` pointing at the per-material
 /// `.material` file the import pipeline wrote.
 ///
-/// Runs every frame for as long as the marker exists. Bevy's scene spawner
-/// populates large GLBs incrementally — a city block can take dozens of
-/// frames to fully spawn, with new mesh entities appearing throughout. An
-/// earlier "found one mesh → done" version left most of those meshes
-/// unbound, so this just keeps going. The work is idempotent: the query
-/// filter excludes meshes that already carry `MaterialRef` /
-/// [`MaterialBindingDone`], so a fully-bound model costs one descendant walk
-/// per frame and zero binds. The marker disappears when the parent does.
+/// A model is walked once, when its glTF is there, and after that only the
+/// parts of it that arrive later are ([`LateMeshes`]). Bevy's scene spawner
+/// populates large GLBs incrementally: a city block can take dozens of frames
+/// to fully spawn, and an early "found one mesh, done" version left most of
+/// those meshes unbound. The answer to that was to walk every model again
+/// every frame for as long as it lived, which in a finished level was 0.7 ms
+/// a frame of visiting thousands of entities with nothing left to bind.
+///
+/// The work is idempotent: the query filter excludes meshes that already
+/// carry `MaterialRef` / [`MaterialBindingDone`].
 pub fn bind_material_refs(
     mut commands: Commands,
-    pending_query: Query<(Entity, &PendingMaterialBinding, &MeshInstanceData)>,
+    pending_query: Query<(Entity, Ref<PendingMaterialBinding>, Ref<MeshInstanceData>)>,
     children_query: Query<&Children>,
     // Bevy 0.19: glTF materials became a separate `GltfMaterial` asset, so the
     // mesh's `StandardMaterial` AssetId no longer matches `gltf.materials` ids.
@@ -322,13 +346,21 @@ pub fn bind_material_refs(
     gltf_assets: Res<Assets<Gltf>>,
     project: Option<Res<renzora_project_api::CurrentProject>>,
     file_reader: Option<Res<renzora_project_api::VirtualFileReader>>,
+    mut late: LateMeshes,
     mut files: Local<MaterialFiles>,
+    mut walked: Local<EntityHashSet>,
 ) {
+    // Read whatever happens below: what is left unread is reported again.
+    let unbound: Vec<Entity> = late.unbound.read().collect();
     // Forget what was learned once nothing is binding, so the next import
     // (which writes new `.material` files) is checked afresh.
     if pending_query.is_empty() {
         files.clear();
+        walked.clear();
         return;
+    }
+    for root in late.finished.read() {
+        walked.remove(&root);
     }
     let default_reader = renzora_project_api::VirtualFileReader::default();
     let reader = file_reader.as_deref().unwrap_or(&default_reader);
@@ -338,10 +370,16 @@ pub fn bind_material_refs(
     // there (the material resolver installs the disk one), so it is the reader
     // that says which it is, not whether one exists.
     let on_disk = file_reader.as_deref().is_none_or(|r| r.is_disk());
+    // Where to look for unbound meshes, and the materials folder they bind to.
+    let mut starts: Vec<(Entity, String)> = Vec::new();
     for (root_entity, pending, mesh_data) in pending_query.iter() {
+        if walked.contains(&root_entity) && !pending.is_changed() && !mesh_data.is_changed() {
+            continue;
+        }
         if gltf_assets.get(&pending.gltf_handle).is_none() {
-            // GLB still loading. Wait — `PendingMaterialBinding` holds the
+            // GLB still loading. Wait: `PendingMaterialBinding` holds the
             // handle so the asset is kept alive.
+            walked.remove(&root_entity);
             continue;
         }
 
@@ -353,17 +391,38 @@ pub fn bind_material_refs(
                 .remove::<PendingMaterialBinding>();
             continue;
         };
-        let materials_dir_rel = materials_dir_for(model_path);
+        walked.insert(root_entity);
+        starts.push((root_entity, materials_dir_for(model_path)));
+    }
+    // Anything that arrived after its model was walked. A model not walked yet
+    // is left to its own walk.
+    for entity in late.arrived.iter().chain(unbound) {
+        let mut at = Some(entity);
+        while let Some(root) = at {
+            if let Ok((_, _, mesh_data)) = pending_query.get(root) {
+                if let (true, Some(model_path)) = (walked.contains(&root), mesh_data.model_path.as_deref()) {
+                    starts.push((entity, materials_dir_for(model_path)));
+                }
+                break;
+            }
+            at = late.parents.get(root).ok().map(|p| p.parent());
+        }
+    }
 
+    // A model that has just spawned reports every one of its entities as
+    // arrived; each is still visited once.
+    let mut seen = EntityHashSet::default();
+    for (start, materials_dir_rel) in starts {
         // Spans for the profiler: loading a large model (Bistro, a car with
         // ninety materials) made this system take 600 to 800 ms in one frame,
         // and these say whether that is the walk or the file checks.
         let _walk = info_span!("material_binding: walk model").entered();
-        // Walk descendants and bind any meshes not yet bound. The query
-        // filter skips already-bound meshes, so once every descendant has
-        // been processed this loop is effectively a no-op.
-        let mut stack: Vec<Entity> = vec![root_entity];
+        let mut stack: Vec<Entity> = vec![start];
         while let Some(entity) = stack.pop() {
+            // A model parented under this one binds to its own folder.
+            if !seen.insert(entity) || (entity != start && pending_query.contains(entity)) {
+                continue;
+            }
             if let Ok(kids) = children_query.get(entity) {
                 stack.extend(kids.iter());
             }
@@ -396,6 +455,138 @@ pub fn bind_material_refs(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An app whose project has every file asked for.
+    fn app() -> App {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+            .init_asset::<Gltf>()
+            .init_asset::<StandardMaterial>()
+            .insert_resource(renzora_project_api::VirtualFileReader::new(|_: &str| Some(String::new())))
+            .add_systems(Update, bind_material_refs);
+        app
+    }
+
+    fn gltf() -> Gltf {
+        Gltf {
+            scenes: Vec::new(),
+            named_scenes: Default::default(),
+            meshes: Vec::new(),
+            named_meshes: Default::default(),
+            skins: Vec::new(),
+            named_skins: Default::default(),
+            materials: Vec::new(),
+            named_materials: Default::default(),
+            nodes: Vec::new(),
+            named_nodes: Default::default(),
+            default_scene: None,
+            animations: Vec::new(),
+            named_animations: Default::default(),
+            source: None,
+        }
+    }
+
+    fn model(app: &mut App, path: &str, gltf_handle: Handle<Gltf>) -> Entity {
+        let data = MeshInstanceData {
+            model_path: Some(path.into()),
+        };
+        app.world_mut().spawn((data, PendingMaterialBinding { gltf_handle })).id()
+    }
+
+    fn mesh(app: &mut App, parent: Option<Entity>) -> Entity {
+        let mesh = (
+            Mesh3d::default(),
+            MeshMaterial3d::<StandardMaterial>::default(),
+            GltfMaterialName("Brick".into()),
+        );
+        let entity = app.world_mut().spawn(mesh).id();
+        if let Some(parent) = parent {
+            app.world_mut().entity_mut(entity).insert(ChildOf(parent));
+        }
+        entity
+    }
+
+    fn bound(app: &App, entity: Entity) -> Option<String> {
+        app.world().get::<renzora_material_api::MaterialRef>(entity).map(|m| m.0.clone())
+    }
+
+    /// Meshes there when the model is walked, spawned into it afterwards, and
+    /// moved into it on a branch are all bound; one outside any model is not.
+    #[test]
+    fn late_meshes_are_bound_without_walking_the_model_again() {
+        let mut app = app();
+        let file = app.world_mut().resource_mut::<Assets<Gltf>>().add(gltf());
+        let root = model(&mut app, "models/a/a.glb", file);
+        let first = mesh(&mut app, Some(root));
+        app.update();
+        let expected = Some("models/a/materials/Brick.material".to_string());
+        assert_eq!(bound(&app, first), expected);
+
+        let late = mesh(&mut app, Some(first));
+        let branch = app.world_mut().spawn_empty().id();
+        let moved = mesh(&mut app, Some(branch));
+        let stray = mesh(&mut app, None);
+        app.update();
+        assert_eq!(bound(&app, late), expected);
+        assert_eq!(bound(&app, moved), None);
+
+        app.update();
+        app.world_mut().entity_mut(branch).insert(ChildOf(root));
+        app.update();
+        assert_eq!(bound(&app, moved), expected);
+        assert_eq!(bound(&app, stray), None);
+    }
+
+    /// The marker can be on before the glTF asset is there.
+    #[test]
+    fn a_model_waits_for_its_gltf() {
+        let mut app = app();
+        let file = app.world().resource::<Assets<Gltf>>().reserve_handle();
+        let root = model(&mut app, "models/a/a.glb", file.clone());
+        let child = mesh(&mut app, Some(root));
+        app.update();
+        app.update();
+        assert_eq!(bound(&app, child), None);
+        app.world_mut().resource_mut::<Assets<Gltf>>().insert(&file, gltf()).unwrap();
+        app.update();
+        assert!(bound(&app, child).is_some());
+    }
+
+    /// A model placed under another keeps its own materials, whichever of the
+    /// two is walked first.
+    #[test]
+    fn a_model_inside_another_binds_to_its_own_folder() {
+        let mut app = app();
+        let file = app.world_mut().resource_mut::<Assets<Gltf>>().add(gltf());
+        let outer = model(&mut app, "models/a/a.glb", file.clone());
+        let inner = model(&mut app, "models/b/b.glb", file);
+        app.world_mut().entity_mut(inner).insert(ChildOf(outer));
+        let child = mesh(&mut app, Some(inner));
+        app.update();
+        let late = mesh(&mut app, Some(inner));
+        app.update();
+        for entity in [child, late] {
+            assert_eq!(bound(&app, entity).as_deref(), Some("models/b/materials/Brick.material"));
+        }
+    }
+
+    /// Taking a mesh's own material off before it was ever bound here lets the
+    /// model's come back.
+    #[test]
+    fn a_mesh_that_loses_its_own_material_is_bound() {
+        let mut app = app();
+        let file = app.world_mut().resource_mut::<Assets<Gltf>>().add(gltf());
+        let root = model(&mut app, "models/a/a.glb", file);
+        let child = mesh(&mut app, Some(root));
+        let own = renzora_material_api::MaterialRef("mine.material".into());
+        app.world_mut().entity_mut(child).insert(own);
+        app.update();
+        app.update();
+        assert_eq!(bound(&app, child).as_deref(), Some("mine.material"));
+        app.world_mut().entity_mut(child).remove::<renzora_material_api::MaterialRef>();
+        app.update();
+        assert_eq!(bound(&app, child).as_deref(), Some("models/a/materials/Brick.material"));
+    }
 
     #[test]
     fn materials_dir_sits_beside_the_model() {

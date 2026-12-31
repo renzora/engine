@@ -201,7 +201,10 @@ mod tests {
         app.update();
         let now = app.world().get::<Transform>(camera).unwrap();
         assert!(now.translation.distance(start.translation) < 1e-4, "{:?}", now.translation);
-        assert!(now.rotation.angle_between(start.rotation) < 1e-4);
+        // Not `angle_between`: it goes through an arc cosine, which turns the
+        // last bit of rounding into 7e-4 radians, so a check against less than
+        // that passed or failed with the clock.
+        assert!(now.rotation.abs_diff_eq(start.rotation, 1e-5), "{:?}", now.rotation);
     }
 
     #[test]
