@@ -74,6 +74,7 @@ use renzora_solari_api::{SolariGi, SolariQuality};
 
 mod diagnostics;
 mod dlss;
+mod glass_ready;
 
 
 #[derive(Default)]
@@ -134,6 +135,7 @@ impl Plugin for SolariPlugin {
         app.init_resource::<diagnostics::CoverageTally>();
         dlss::register(app);
         diagnostics::register(app);
+        glass_ready::register(app);
         // Observers apply the per-camera setup the INSTANT the component is
         // inserted (by our sync, a scene load, or the play-mode scene clone),
         // with no Update-system frame lag. That lag was the cause of the Play /
@@ -698,9 +700,11 @@ fn is_see_through(material: &StandardMaterial) -> bool {
 /// A mesh qualifies when its traced copy is in the scene with a see-through
 /// material: its own `RaytracingMesh3d`, or a traced twin carrying its
 /// [`TracedStandIn`]. Only once traced, so a mesh still waiting on its BLAS or
-/// textures stays drawn the old way rather than vanishing.
+/// textures stays drawn the old way rather than vanishing; and only once the
+/// pass itself can run ([`glass_ready`]), for the same reason.
 fn sync_see_through_markers(
     mut commands: Commands,
+    ready: Res<glass_ready::GlassReady>,
     active: Query<&SolariLighting>,
     materials: Res<Assets<StandardMaterial>>,
     twins: Res<TracedTwins>,
@@ -717,7 +721,7 @@ fn sync_see_through_markers(
 ) {
     // With glass reflections off the see-through pass does not run, so the
     // forward pass must draw these surfaces again: unmarked, they are.
-    let solari = active.iter().any(|lighting| lighting.see_through);
+    let solari = ready.get() && active.iter().any(|lighting| lighting.see_through);
     for (entity, mirrored, own, stand_in, marked) in &meshes {
         let traced_material = match (own, stand_in) {
             (Some(own), _) if mirrored => Some(&own.0),
@@ -1036,10 +1040,15 @@ fn sync_traced_twins(
         }
         // A root with its `GlobalTransform` written directly: these systems run
         // after transform propagation, and a child would pollute the user's
-        // hierarchy. No `Name`, so scene save skips it.
+        // hierarchy. `HideInHierarchy` keeps it out of scene saves and, in a
+        // running game, away from `reject_unnamed_entities`: without it that
+        // guard despawned every twin two frames after it was made, while
+        // `TracedTwins` went on counting them, so buildings with node-graph
+        // materials cast no traced shadow and the sun shone through them.
         let twin = commands
             .spawn((
                 SolariTracedTwin,
+                renzora_scene_api::HideInHierarchy,
                 RaytracingMesh3d(traced.clone()),
                 MeshMaterial3d(stand_in.0.clone()),
                 Transform::from(*transform),
@@ -1683,8 +1692,8 @@ fn build_proxy_sphere() -> Option<Mesh> {
 ///
 /// Proxies are spawned as roots, not as children of the light, so the user's
 /// hierarchy is never modified; the light's `GlobalTransform` is copied across
-/// instead. They carry no `Name`, so scene save (which only serializes named
-/// entities) ignores them.
+/// instead. They carry no `Name` but `HideInHierarchy`, so scene saves ignore
+/// them and a running game's unnamed-entity guard leaves them alone.
 ///
 /// Approximations worth knowing: a spot light becomes omnidirectional, since a
 /// sphere can't carry a cone. Bevy applies the cone as an angular mask on top
@@ -1826,8 +1835,11 @@ fn upsert_light_proxy(
         None => {
             let material = store.materials.add(StandardMaterial {
                 // Black, so the sphere reflects nothing; it is a light, not a
-                // surface. Opaque keeps it in the BVH unconditionally.
-                base_color: Color::BLACK,
+                // surface. Opaque keeps it in the BVH unconditionally, and the
+                // alpha it ignores tells glass that nothing draws this sphere
+                // (`is_stand_in` in transparent.wesl): a window reflected it
+                // as a white ball.
+                base_color: Color::NONE,
                 emissive,
                 alpha_mode: AlphaMode::Opaque,
                 ..default()
@@ -1835,6 +1847,9 @@ fn upsert_light_proxy(
             let proxy = commands
                 .spawn((
                     SolariLightProxy,
+                    // Or a running game despawns it as an unnamed scene entity
+                    // and the lamp stops lighting anything (see the twins).
+                    renzora_scene_api::HideInHierarchy,
                     RaytracingMesh3d(sphere),
                     MeshMaterial3d(material.clone()),
                     Transform::from(placement),
@@ -2683,6 +2698,10 @@ mod tests {
             Some(stand_in.id())
         );
         assert!(world.get::<Mesh3d>(twin).is_none(), "the twin must not rasterize");
+        assert!(
+            world.get::<renzora_scene_api::HideInHierarchy>(twin).is_some(),
+            "a running game despawns unnamed entities without this marker"
+        );
         assert!(
             world.get::<MeshMaterial3d<StandardMaterial>>(source).is_none(),
             "the source must not gain a second material"

@@ -482,8 +482,26 @@ pub fn computed_pins(graph: &MaterialGraph) -> ComputedPins {
         ),
         (Some(PinSource::Texture(m)), Some(PinSource::Texture(r))) if m == r
     );
+    // Left at the base's 1, glass that works out its own alpha (dirt, streaks)
+    // was ray traced as a solid wall. A cut-out's is left alone: its mean would
+    // put the whole surface on one side of the cutoff.
+    let blends = matches!(
+        graph.alpha_mode.to_bevy(),
+        AlphaMode::Blend | AlphaMode::Premultiplied | AlphaMode::Add | AlphaMode::Multiply
+    );
+    // The colour texture's own alpha comes along with the colour.
+    let with_colour = graph.connection_to(output.id, "alpha").is_some_and(|alpha| {
+        alpha.from_pin == "a"
+            && graph.get_node(alpha.from_node).is_some_and(is_texture_sample)
+            && !colour("base_color")
+            && graph.connection_to(output.id, "base_color").is_some_and(|c| c.from_node == alpha.from_node)
+    });
     ComputedPins {
-        base_color: colour("base_color") && !matches!(param_default(graph, output.id, "base_color"), Some(PinValue::Color(_))),
+        alpha: blends
+            && source("alpha").is_some()
+            && !with_colour
+            && !matches!(param_default(graph, output.id, "alpha"), Some(PinValue::Float(_))),
+        base_color: colour("base_color") &&!matches!(param_default(graph, output.id, "base_color"), Some(PinValue::Color(_))),
         roughness: !packed
             && source("roughness").is_some()
             && !matches!(param_default(graph, output.id, "roughness"), Some(PinValue::Float(_))),
@@ -1189,6 +1207,27 @@ mod tests {
         let glow = graph.add_node("texture/sample", [-200.0, 200.0]);
         graph.connect(glow, "rgb", output_id, "emissive");
         assert_eq!(computed_pins(&graph), ComputedPins { base_color: true, ..Default::default() });
+    }
+
+    /// Glass whose dirt decides how clear it is has to be measured, or it is
+    /// ray traced as a wall. Nothing asks for the alpha of a solid material.
+    #[test]
+    fn a_blended_materials_computed_alpha_is_measured() {
+        let mut graph = MaterialGraph::new("Glass", MaterialDomain::Surface);
+        let output_id = graph.output_node().unwrap().id;
+        let noise = graph.add_node("procedural/noise_perlin", [-200.0, 0.0]);
+        graph.connect(noise, "value", output_id, "alpha");
+        assert!(!computed_pins(&graph).alpha);
+        graph.alpha_mode = GraphAlphaMode::Blend;
+        assert!(computed_pins(&graph).alpha);
+
+        let mut graph = MaterialGraph::new("Leaf", MaterialDomain::Surface);
+        graph.alpha_mode = GraphAlphaMode::Blend;
+        let output_id = graph.output_node().unwrap().id;
+        let picture = graph.add_node("texture/sample", [-200.0, 0.0]);
+        graph.connect(picture, "rgb", output_id, "base_color");
+        graph.connect(picture, "a", output_id, "alpha");
+        assert!(!computed_pins(&graph).alpha, "the colour texture carries it");
     }
 
     #[test]

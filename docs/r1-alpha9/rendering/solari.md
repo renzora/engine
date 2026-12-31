@@ -192,6 +192,8 @@ depending on it:
   Reflections and bounce light see the approximation; the camera sees the real
   graph through the G-buffer. A twin is respawned, not edited, when its mesh or
   stand-in handle changes, because Solari reads an instance's material once.
+  Twins and light proxies have no `Name`, so they carry `HideInHierarchy`: a
+  running game despawns any other unnamed entity with a transform.
 - **`TracedGeometry`**: a mesh drawn as [virtual geometry](/docs/r1-alpha9/rendering/virtual-geometry)
   has a coarser `Mesh3d`. Traced, it would sit slightly off the drawn surface
   and shade it with black patches. Virtual geometry marks such meshes
@@ -206,7 +208,7 @@ graph. A value the graph computes (noise, maths, custom code) it cannot, so
 those are measured on the GPU (`renzora_shader`'s `surface_probe`):
 
 - `standard_build::computed_pins` lists which of base colour, roughness,
-  metallic and emissive a graph computes. Only those are replaced; the rest
+  metallic and emissive a graph computes, and the alpha of one that blends. Only those are replaced; the rest
   keep their constant or texture.
 - `codegen::probe_shader` turns the graph's compiled shader into one that
   writes those values instead of lighting them. Up to 32 materials at a time
@@ -245,18 +247,26 @@ which shadow and bounce rays ignore, and lights them in a separate pass
   nothing behind can show;
 - each layer gets a mirror reflection ray (four rays spread over the lobe above
   perceptual roughness 0.15), lit from the world cache or the sky; highlights of
-  the scene's lights; for a tinted material, eight gather rays over the side
+  the scene's lights; for a tinted material (`DIFFUSE_GATHER_MIN`, set above what
+  dirt on a clear window comes to), eight gather rays over the side
   facing the camera plus four light samples, and half as much from the far
   side; and a clear coat when the material has one;
 - each layer is blended with its own alpha mode, as Bevy's forward pass would,
   and a face the material culls is skipped here too;
+- nothing cleans this picture up afterwards, so it draws as little as it can at
+  random. A reflected surface whose world cache cell has few samples yet, or any at
+  Low quality, where cells are too noisy, is lit by the sky, the sun and two lamp
+  samples instead, no one sample may be brighter
+  than four times white, and each directional light's highlight is worked out;
 - surfaces with nothing opaque behind them (a window against the sky) are drawn
   in a second pass after the sky.
 
 `sync_see_through_markers` puts `SolariShadedTransparent` on a mesh once its
 traced copy is in the scene; its component hook drops `Mesh3d` from the mesh's
 `VisibilityClass` so Bevy's raster passes (and virtual geometry's transparent
-draw) skip it. A mesh still waiting for its BLAS is drawn the ordinary way.
+draw) skip it. A mesh still waiting for its BLAS is drawn the ordinary way, and so
+is every one until the pass's shaders have compiled (`glass_ready.rs`), which takes
+a while the first time on a machine.
 
 Limits: no refraction; four layers; the reflection is not denoised; reflected
 surfaces are lit from the coarser world cache, which this pass only reads.
@@ -365,7 +375,9 @@ level.
   light's lumens, with `r` the light's radius clamped to at least 2 cm
   (`MIN_PROXY_RADIUS`). The proxies predate Bevy's Solari sampling point and
   spot lights itself; with the current Bevy both apply, so a point or spot light
-  contributes twice while proxies are on.
+  contributes twice while proxies are on. Their material has an alpha of 0, which
+  is how a reflection in glass knows to look past one: it would show as a white
+  ball where the lamp is.
 
 `reset_history_on_sun_change` sets `reset` on every lit camera when a
 directional light in the traced scene appears or disappears, rotates more than

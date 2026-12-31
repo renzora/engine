@@ -34,13 +34,15 @@ import package::realtime::gbuffer_utils::reconstruct_world_position;
 import package::realtime::world_cache_query::{query_world_cache_cell, WORLD_CACHE_CELL_LIFETIME};
 import package::realtime::debug_layout::{flush_ray_counts, SLOT_RAYS_INITIAL};
 import package::scene::brdf::{evaluate_specular_brdf, fresnel, lobe_reflectances, F_AB};
+// RENZORA PATCH: `light_source_kind` tells a sun from a lamp, and
+// `sample_random_light` is not used any more.
 import package::scene::sampling::{
     calculate_resolved_light_contribution, generate_random_light_sample, ggx_vndf_sample_invalid,
-    resolve_light_sample, sample_environment_map_light, sample_ggx_vndf, sample_random_light,
+    resolve_light_sample, sample_environment_map_light, sample_ggx_vndf,
     trace_visibility, LightSample,
 };
 import package::scene::bindings::{
-    directional_lights, light_sources, material_ids, materials, resolve_ray_hit_full, samplers, textures,
+    directional_lights, light_source_kind, light_sources, material_ids, materials, resolve_ray_hit_full, samplers, textures,
     trace_ray_masked, LightSource, LIGHT_SOURCE_KIND_DIRECTIONAL, RAY_MASK_OPAQUE, RAY_MASK_SEE_THROUGH,
     RAY_T_MAX, RAY_T_MIN, TEXTURE_MAP_NONE,
 };
@@ -62,6 +64,10 @@ const BLEND_CULL_FRONT: u32 = 0x200u;
 const SHARP_PERCEPTUAL_ROUGHNESS: f32 = 0.15;
 const BLURRED_REFLECTION_RAYS: u32 = 4u;
 
+/// RENZORA PATCH: a highlight of the sun dimmer than this, of display white, is not worth the
+/// ray that asks whether the sun is hidden.
+const FAINTEST_GLINT: f32 = 0.0005;
+
 /// How far past the opaque surface a see-through one may lie and still count
 /// as in front of it, as a fraction of the distance: a clear-coat shell can sit
 /// exactly on the paint it covers.
@@ -77,7 +83,13 @@ struct Incoming {
 }
 
 fn incoming(origin: vec3<f32>, direction: vec3<f32>, rng: ptr<function, u32>) -> Incoming {
-    let ray = trace_ray_masked(origin, direction, RAY_T_MIN, RAY_T_MAX, RAY_FLAG_NONE, RAY_MASK_OPAQUE);
+    var ray = trace_ray_masked(origin, direction, RAY_T_MIN, RAY_T_MAX, RAY_FLAG_NONE, RAY_MASK_OPAQUE);
+    // RENZORA PATCH: a point or spot light is traced as a glowing sphere that nothing draws,
+    // marked by an alpha of 0 (renzora_solari's `upsert_light_proxy`). A window
+    // showed it as a white ball hung in the street, so look past it.
+    for (var i = 0u; i < STAND_IN_FACES && is_stand_in(ray); i++) {
+        ray = trace_ray_masked(origin, direction, ray.t * (1.0 + LAYER_SEPARATION) + RAY_T_MIN, RAY_T_MAX, RAY_FLAG_NONE, RAY_MASK_OPAQUE);
+    }
     if ray.kind == RAY_QUERY_INTERSECTION_NONE {
         return Incoming(sample_environment_map_light(direction), vec3(0.0));
     }
@@ -97,20 +109,129 @@ fn incoming(origin: vec3<f32>, direction: vec3<f32>, rng: ptr<function, u32>) ->
 /// Lookups [`cached_light`] averages.
 const CACHE_LOOKUPS: u32 = 3u;
 
-/// The light arriving at a point (irradiance): from the world cache where it
-/// has settled cells there, and otherwise from one sample of the scene's
-/// lights, which leaves out bounce light but needs no cell.
+/// RENZORA PATCH: weight below which [`cached_light`] is mixed with [`uncached_light`].
+const TRUSTED_CACHE_WEIGHT: f32 = 8.0;
+
+/// RENZORA PATCH: light samples a cell takes at a time (a quality setting) at
+/// which its light is no use without a denoiser, and at which it is all right.
+/// At 8, one cell in ten had found a lamp and stood several times too bright
+/// among black ones, and a shop window was covered in glowing blotches.
+const ROUGH_CACHE_SAMPLES: f32 = 8.0;
+const STEADY_CACHE_SAMPLES: f32 = 32.0;
+
+/// RENZORA PATCH: the light arriving at a point (irradiance): from the world cache where it
+/// has settled cells there, and otherwise worked out on the spot. In between,
+/// a mix, or the edge of what the cache has seen shows as a hard line.
 fn light_arriving(world_position: vec3<f32>, world_normal: vec3<f32>, rng: ptr<function, u32>) -> vec3<f32> {
+    let samples = f32(constants.world_cache_local_light_sample_count);
+    let steady = smoothstep(ROUGH_CACHE_SAMPLES, STEADY_CACHE_SAMPLES, samples);
+    if steady == 0.0 {
+        return uncached_light(world_position, world_normal);
+    }
     let cached = cached_light(world_position, world_normal, rng);
-    if cached.a > 0.0 {
+    let trust = steady * saturate(cached.a / TRUSTED_CACHE_WEIGHT);
+    if trust >= 1.0 {
         return cached.rgb;
     }
+    return mix(uncached_light(world_position, world_normal), cached.rgb, trust);
+}
+
+/// RENZORA PATCH: the light arriving at a point nothing on screen has lit yet, which is most
+/// of what a window reflects: the sun, the lamps and the sky.
+///
+/// The sky is looked for half way up from straight out, since a wall in a
+/// street faces the wall opposite and still has the sky over it: asked straight
+/// out, it was black. Where the look is blocked, what blocks it is taken to pass
+/// on [`BOUNCED_SKY`] of the sky, in place of bounce light.
+///
+/// The same every frame at the same point. It was one random light a frame out
+/// of the whole list, weighted up by its length: one pixel in a hundred found
+/// the sun at a hundred times its strength and the rest nothing, so a shop
+/// window reflected a sunlit street as white specks on black.
+fn uncached_light(world_position: vec3<f32>, world_normal: vec3<f32>) -> vec3<f32> {
+    let origin = world_position + world_normal * RAY_T_MIN;
+    var seed = place_seed(world_position);
+    // A ceiling faces straight down, and has no half way up.
+    let up = vec3(0.0, 1.0, 0.0);
+    let raised = select(world_normal, normalize(world_normal + up), world_normal.y > -0.9);
+    let bounced = sample_environment_map_light(up) * BOUNCED_SKY;
+    let open = trace_visibility(origin, vec4(raised, 0.0), RAY_FLAG_NONE);
+    // As much of the sky as a surface tilted this way has over it.
+    let share = 0.5 + 0.5 * world_normal.y;
+    let sky = mix(bounced, sample_environment_map_light(raised) * share, open) * PI;
+    return sky + sun_light(origin, world_normal, &seed) + lamp_light(origin, world_normal, UNCACHED_LAMP_SAMPLES, &seed);
+}
+
+/// RENZORA PATCH: the share of the sky's light a wall in front of a surface sends on to it.
+const BOUNCED_SKY: f32 = 0.1;
+
+/// RENZORA PATCH: samples of the scene's lamps [`uncached_light`] takes.
+const UNCACHED_LAMP_SAMPLES: u32 = 2u;
+
+/// RENZORA PATCH: a seed for random numbers that belongs to a place and not to a frame, so
+/// that a still point draws the same ones every frame: nothing denoises this
+/// pass. Tied to the surface and not the screen, the pattern does not crawl as
+/// the camera moves.
+fn place_seed(world_position: vec3<f32>) -> u32 {
+    let cell = vec3<i32>(floor(world_position * 200.0));
+    return (bitcast<u32>(cell.x) * 73856093u) ^ (bitcast<u32>(cell.y) * 19349663u) ^ (bitcast<u32>(cell.z) * 83492791u);
+}
+
+/// RENZORA PATCH: the irradiance of every directional light, each asked by name and not left
+/// for a random sample to find.
+fn sun_light(origin: vec3<f32>, normal: vec3<f32>, seed: ptr<function, u32>) -> vec3<f32> {
+    var sum = vec3(0.0);
+    for (var d = 0u; d < arrayLength(&directional_lights); d++) {
+        if all(directional_lights[d].luminance == vec3(0.0)) { continue; }
+        let sample = resolve_light_sample(LightSample(0u, rand_u(seed)), LightSource(LIGHT_SOURCE_KIND_DIRECTIONAL, d));
+        let light = calculate_resolved_light_contribution(sample, origin, normal);
+        let facing = saturate(dot(normal, light.wi));
+        if facing <= 0.0 { continue; }
+        sum += light.radiance * light.inverse_pdf * facing * trace_visibility(origin, sample.world_position, RAY_FLAG_NONE);
+    }
+    return sum;
+}
+
+/// RENZORA PATCH: the irradiance of everything that is not a directional light, from a few
+/// random samples. One that lands on a directional light counts as nothing,
+/// which keeps the rest unbiased.
+fn lamp_light(origin: vec3<f32>, normal: vec3<f32>, samples: u32, seed: ptr<function, u32>) -> vec3<f32> {
     if arrayLength(&light_sources) == 0u {
         return vec3(0.0);
     }
-    let origin = world_position + world_normal * RAY_T_MIN;
-    let light = sample_random_light(origin, world_normal, rng);
-    return light.radiance * light.inverse_pdf * saturate(dot(world_normal, light.wi));
+    var sum = vec3(0.0);
+    for (var i = 0u; i < samples; i++) {
+        let sample = generate_random_light_sample(seed);
+        if light_source_kind(light_sources[sample.light_sample.light_id >> 16u]) == LIGHT_SOURCE_KIND_DIRECTIONAL { continue; }
+        let light = calculate_resolved_light_contribution(sample.resolved_light_sample, origin, normal);
+        let arrives = light.radiance * light.inverse_pdf * saturate(dot(normal, light.wi));
+        if all(arrives <= vec3(0.0)) { continue; }
+        sum += dimmed_to_white(arrives / PI) * PI * trace_visibility(origin, sample.resolved_light_sample.world_position, RAY_FLAG_NONE);
+    }
+    return sum / f32(samples);
+}
+
+/// RENZORA PATCH: light no brighter than this many times display white. A sample that found
+/// the one near lamp out of a hundred stands for a hundred like it, and shows
+/// as a speck; held to about what a lamplit wall can be, it does not.
+const BRIGHTEST_SAMPLE: f32 = 4.0;
+
+fn dimmed_to_white(light: vec3<f32>) -> vec3<f32> {
+    let shown = max(light.r, max(light.g, light.b)) * view.exposure;
+    return light * min(1.0, BRIGHTEST_SAMPLE / max(shown, 1e-6));
+}
+
+/// RENZORA PATCH: faces of light stand-ins a reflection looks past: two, a sphere's front and
+/// its back.
+const STAND_IN_FACES: u32 = 2u;
+
+/// RENZORA PATCH: whether a ray stopped at the sphere that stands in for a light.
+/// It glows as well as having no alpha: a solid material may hold an alpha of 0
+/// that nothing reads.
+fn is_stand_in(ray: RayIntersection) -> bool {
+    if ray.kind == RAY_QUERY_INTERSECTION_NONE { return false; }
+    let record = materials[material_ids[ray.instance_custom_data]];
+    return record.alpha == 0.0 && any(record.emissive > vec3(0.0));
 }
 
 /// The world cache's light at a point in rgb, averaged over a few of its
@@ -216,7 +337,12 @@ const DIFFUSE_GATHER_RAYS: u32 = 8u;
 
 /// Below this much diffuse colour (times alpha) a layer's tint is too faint
 /// to gather light for, and clear or metallic glass costs nothing extra.
-const DIFFUSE_GATHER_MIN: f32 = 0.02;
+///
+/// RENZORA PATCH: was 0.02, which is what a window with a little dirt on it
+/// comes to. Which side of it the same glass fell on was chance, and the wrong
+/// one cost seven times as much (21 ms a frame at Low quality, for one shop
+/// window) for a picture that looked no different. A sheer curtain is over 0.1.
+const DIFFUSE_GATHER_MIN: f32 = 0.06;
 
 /// How much of the light behind a diffuse see-through surface its threads pass
 /// on toward the camera: half, as a thin fibre scatters about as much light
@@ -230,43 +356,20 @@ const DIFFUSE_LIGHT_SAMPLES: u32 = 4u;
 /// as the mean radiance of cosine-weighted rays (irradiance over pi), in the
 /// two parts [`Incoming`] keeps apart, plus the direct light of the scene's
 /// lights, which a ray finds only by chance (a directional light never). The
-/// directions and light samples are drawn from a hash of the surface position
-/// rather than of the frame, so a still point on the surface gathers the same
-/// light every frame: nothing denoises this pass, and fresh samples each frame
-/// made it flicker. Tied to the surface, not the screen, the pattern does not
-/// crawl as the camera moves.
+/// directions and light samples belong to the place ([`place_seed`]): fresh
+/// samples each frame made it flicker.
 fn gather_diffuse(origin: vec3<f32>, normal: vec3<f32>, world_position: vec3<f32>, rng: ptr<function, u32>) -> Incoming {
-    let cell = vec3<i32>(floor(world_position * 200.0));
-    var seed = (bitcast<u32>(cell.x) * 73856093u) ^ (bitcast<u32>(cell.y) * 19349663u) ^ (bitcast<u32>(cell.z) * 83492791u);
+    // RENZORA PATCH: the seed `uncached_light` uses too.
+    var seed = place_seed(world_position);
     let rotation = rand_f(&seed);
-    // Every directional light is lit explicitly, and the random samples are
+    // RENZORA PATCH: every directional light is lit explicitly, and the random samples are
     // spent on emissive meshes alone. Drawn from the whole list, each sample
     // found the sun one time in as many lights as the scene held (every point
     // and spot light is an emissive stand-in), weighted up to match: with a
     // few lamps in a room, the points whose fixed samples happened to find
     // the sun shone at several times the rest, and a sunlit sheer curtain
-    // was covered in white specks. A sample that lands on a directional light
-    // counts as nothing, which keeps the emissive estimate unbiased.
-    var directional = vec3(0.0);
-    for (var d = 0u; d < arrayLength(&directional_lights); d++) {
-        if all(directional_lights[d].luminance == vec3(0.0)) { continue; }
-        let sample = resolve_light_sample(LightSample(0u, rand_u(&seed)), LightSource(LIGHT_SOURCE_KIND_DIRECTIONAL, d));
-        let light = calculate_resolved_light_contribution(sample, origin, normal);
-        directional += light.radiance * light.inverse_pdf * saturate(dot(normal, light.wi))
-            * trace_visibility(origin, sample.world_position, RAY_FLAG_NONE);
-    }
-    var emissive = vec3(0.0);
-    if arrayLength(&light_sources) > 0u {
-        for (var i = 0u; i < DIFFUSE_LIGHT_SAMPLES; i++) {
-            let sample = generate_random_light_sample(&seed);
-            if light_sources[sample.light_sample.light_id >> 16u].kind == LIGHT_SOURCE_KIND_DIRECTIONAL { continue; }
-            let light = calculate_resolved_light_contribution(sample.resolved_light_sample, origin, normal);
-            emissive += light.radiance * light.inverse_pdf * saturate(dot(normal, light.wi))
-                * trace_visibility(origin, sample.resolved_light_sample.world_position, RAY_FLAG_NONE);
-        }
-        emissive /= f32(DIFFUSE_LIGHT_SAMPLES);
-    }
-    let direct = (directional + emissive) / PI;
+    // was covered in white specks.
+    let direct = (sun_light(origin, normal, &seed) + lamp_light(origin, normal, DIFFUSE_LIGHT_SAMPLES, &seed)) / PI;
     let TBN = orthonormalize(normal);
     var sum = Incoming(vec3(0.0), vec3(0.0));
     for (var i = 0u; i < DIFFUSE_GATHER_RAYS; i++) {
@@ -362,12 +465,30 @@ fn shade_layer(front: RayIntersection, direction: vec3<f32>, rng: ptr<function, 
     reflected.exposed /= f32(rays);
     reflected.emissive /= f32(rays);
 
-    // Highlights of the sun and the other lights, which a reflection ray
+    // RENZORA PATCH: highlights of the sun and the other lights, which a reflection ray
     // rarely finds on its own.
+    var seed = place_seed(surface.world_position);
     var highlight = vec3(0.0);
-    if arrayLength(&light_sources) > 0u {
-        let light = sample_random_light(origin, normal, rng);
-        highlight = evaluate_specular_brdf(wo, light.wi, normal, material, F_ab) * light.radiance * light.inverse_pdf;
+    for (var d = 0u; d < arrayLength(&directional_lights); d++) {
+        if all(directional_lights[d].luminance == vec3(0.0)) { continue; }
+        let sample = resolve_light_sample(LightSample(0u, rand_u(&seed)), LightSource(LIGHT_SOURCE_KIND_DIRECTIONAL, d));
+        let light = calculate_resolved_light_contribution(sample, origin, normal);
+        if dot(normal, light.wi) <= 0.0 { continue; }
+        let glint = evaluate_specular_brdf(wo, light.wi, normal, material, F_ab) * light.radiance * light.inverse_pdf;
+        // Most of a window is nowhere near the sun's glint.
+        if max(glint.r, max(glint.g, glint.b)) * view.exposure < FAINTEST_GLINT { continue; }
+        highlight += glint * trace_visibility(origin, sample.world_position, RAY_FLAG_NONE);
+    }
+    // RENZORA PATCH: lamps, only on a surface that blurs them. A sharp one's lobe is so narrow
+    // that a random point of a random lamp is all or nothing in it, which was
+    // specks again; its reflection ray shows the lamps' own bulbs.
+    if rays > 1u && arrayLength(&light_sources) > 0u {
+        let sample = generate_random_light_sample(&seed);
+        if light_source_kind(light_sources[sample.light_sample.light_id >> 16u]) != LIGHT_SOURCE_KIND_DIRECTIONAL {
+            let light = calculate_resolved_light_contribution(sample.resolved_light_sample, origin, normal);
+            let glint = evaluate_specular_brdf(wo, light.wi, normal, material, F_ab) * light.radiance * light.inverse_pdf;
+            highlight += dimmed_to_white(glint) * trace_visibility(origin, sample.resolved_light_sample.world_position, RAY_FLAG_NONE);
+        }
     }
 
     // Its own tint, lit by what arrives at it. A surface with a real diffuse

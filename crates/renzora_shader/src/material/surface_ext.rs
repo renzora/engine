@@ -228,11 +228,13 @@ pub struct ComputedPins {
     pub roughness: bool,
     pub metallic: bool,
     pub emissive: bool,
+    /// Set only for a material that blends with what is behind it.
+    pub alpha: bool,
 }
 
 impl ComputedPins {
     pub fn any(self) -> bool {
-        self.base_color || self.roughness || self.metallic || self.emissive
+        self.base_color || self.roughness || self.metallic || self.emissive || self.alpha
     }
 }
 

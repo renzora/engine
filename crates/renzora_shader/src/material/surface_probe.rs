@@ -62,10 +62,15 @@ const REST: f32 = 0.5;
 /// close to most surfaces. White would flood the light cache first.
 const UNMEASURED: LinearRgba = LinearRgba::rgb(0.2, 0.2, 0.2);
 
+/// What a blended material's computed alpha stands in as until then. Its base
+/// says 1, which would wall every window up.
+const UNMEASURED_ALPHA: f32 = 0.3;
+
 /// The mean of what a graph computed over its cube.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct SurfaceAverage {
     base_color: Vec3,
+    alpha: f32,
     roughness: f32,
     metallic: f32,
     emissive: Vec3,
@@ -142,10 +147,14 @@ impl SurfaceProbes {
         // An outdated measurement is still a better guess than grey.
         match known.and_then(|m| m.average) {
             Some(average) => average.apply(computed, &mut standard),
-            None if computed.base_color => {
-                standard.base_color = UNMEASURED.with_alpha(standard.base_color.alpha()).into();
+            None => {
+                if computed.base_color {
+                    standard.base_color = UNMEASURED.with_alpha(standard.base_color.alpha()).into();
+                }
+                if computed.alpha {
+                    standard.base_color.set_alpha(UNMEASURED_ALPHA);
+                }
             }
-            None => {}
         }
         standard
     }
@@ -166,6 +175,9 @@ impl SurfaceAverage {
         if computed.base_color {
             let c = self.base_color.clamp(Vec3::ZERO, Vec3::ONE);
             standard.base_color = Color::linear_rgba(c.x, c.y, c.z, standard.base_color.alpha());
+        }
+        if computed.alpha {
+            standard.base_color.set_alpha(self.alpha.clamp(0.0, 1.0));
         }
         if computed.roughness {
             standard.perceptual_roughness = self.roughness.clamp(0.0, 1.0);
@@ -209,8 +221,11 @@ impl SurfaceAverage {
             return None;
         }
         let mean = |(sum, weight): (Vec3, f32)| if weight > 0.0 { sum / weight } else { Vec3::ZERO };
+        // The other two kinds are written with an alpha of 1, so their weight
+        // counts the pixels the cube covers, of which each kind has a third.
+        let alpha = colour.1 / (0.5 * (surface.1 + emissive.1));
         let (surface, emissive) = (mean(surface), mean(emissive));
-        Some(Self { base_color: mean(colour), roughness: surface.x, metallic: surface.y, emissive })
+        Some(Self { base_color: mean(colour), alpha, roughness: surface.x, metallic: surface.y, emissive })
     }
 }
 
@@ -463,6 +478,17 @@ mod tests {
         let read = SurfaceAverage::read(&data, 0).expect("a drawn cell");
         assert!(read.base_color.abs_diff_eq(Vec3::new(0.2, 0.6, 0.1), 1e-4), "{read:?}");
         assert!((read.roughness - 0.5).abs() < 1e-4, "{read:?}");
+    }
+
+    #[test]
+    fn a_panes_alpha_is_read() {
+        let data = image(|x, y| match (x + y) % 3 {
+            0 => [0.5, 0.5, 0.5, 0.25],
+            _ => [0.1, 0.0, 0.0, 1.0],
+        });
+        let read = SurfaceAverage::read(&data, 0).expect("a drawn cell");
+        assert!((read.alpha - 0.25).abs() < 0.01, "{read:?}");
+        assert!(read.base_color.abs_diff_eq(Vec3::splat(0.5), 1e-4), "{read:?}");
     }
 
     /// The probe edits the builders' own last lines, so a change to those has
