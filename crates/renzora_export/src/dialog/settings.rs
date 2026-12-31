@@ -113,8 +113,7 @@ fn build_settings(commands: &mut Commands, fonts: &EmberFonts, pane: Entity, p: 
     // the tab a check is about.
     for (tab, panel) in panels {
         // Hidden until the binding says otherwise. Starting visible would show
-        // the Files panel for a frame, and `resolve_included_files` reads the
-        // whole project the moment it sees that panel on screen.
+        // every panel at once for a frame.
         commands.entity(panel).insert(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), display: Display::None, ..default() });
         bind_display(commands, panel, move |w| w.get_resource::<ExportDialogUi>().is_some_and(|u| u.tab == tab));
         commands.entity(pane).add_child(panel);

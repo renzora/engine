@@ -13,7 +13,7 @@ use crate::overlay::{
 };
 use crate::templates::Platform;
 
-use super::{ExportRoot, FilesAction, FilesBulk, FilesPanel, LogScroll};
+use super::{ExportRoot, FilesAction, FilesBulk, LogScroll};
 
 /// Probe Docker once per selected platform.
 ///
@@ -113,7 +113,7 @@ pub(super) fn manage_export_modal(world: &mut World) {
         poll_release_fetch(world);
         poll_export_task(world);
         follow_log_tail(world);
-        resolve_included_files(world);
+        apply_files_bulk(world);
         poll_download_task(world);
         scan_plugins(world);
     }
@@ -134,18 +134,27 @@ pub(super) fn manage_export_modal(world: &mut World) {
     }
 }
 
-/// Fill the Files tab's ticks the first time it is looked at, and run its
-/// buttons.
+/// Whether a project file is something a game could load, and so belongs in the
+/// Files tab at all.
 ///
-/// The starting ticks are what the automatic crawl would pack, and working that
-/// out means reading the project — every scene, every script, every referenced
-/// file. That is the same cost the export itself pays, and it is far too much to
-/// pay when the dialog merely opens, so it is deferred until this tab is
-/// actually on screen. The checkboxes bind reactively, so they simply fill in on
-/// the frame the answer arrives.
-fn resolve_included_files(world: &mut World) {
-    // Bulk buttons first: "Reset to detected" clears the selection, and the
-    // block below then recomputes it in the same frame.
+/// Everything listed ships by default, so what never belongs in an archive must
+/// not be listed: Rust source (compiled into the game, and nobody means to hand
+/// it to players), and the programs and archives an earlier export left in a
+/// folder inside the project, each of which would otherwise nest a whole game
+/// inside the next one.
+fn is_game_content(key: &str) -> bool {
+    const NEVER: &[&str] = &["rs", "rpak", "exe", "dll", "so", "dylib", "pdb", "apk", "ipa"];
+    let name = key.rsplit('/').next().unwrap_or(key);
+    let ext = name.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase());
+    !name.starts_with('.') && !ext.is_some_and(|ext| NEVER.contains(&ext.as_str()))
+}
+
+/// Run the Files tab's bulk buttons.
+///
+/// "Only detected" reads the whole project (every scene, every script, every
+/// referenced file), the same cost the export's own crawl pays, which is why it
+/// happens on the click and not when the dialog opens.
+fn apply_files_bulk(world: &mut World) {
     let mut action = None;
     {
         let mut q = world.query::<(&UiInteraction, &FilesBulk)>();
@@ -155,44 +164,33 @@ fn resolve_included_files(world: &mut World) {
             }
         }
     }
-    if let Some(action) = action {
-        let all: Vec<String> = world
+    let Some(action) = action else { return };
+    let chosen = match action {
+        FilesAction::All => world
             .get_resource::<ExportOverlayState>()
-            .map(|s| s.project_files.clone())
-            .unwrap_or_default();
-        if let Some(mut s) = world.get_resource_mut::<ExportOverlayState>() {
-            match action {
-                FilesAction::All => s.included_files = Some(all.into_iter().collect()),
-                FilesAction::None => s.included_files = Some(Default::default()),
-                FilesAction::Detected => s.included_files = None,
+            .map(|s| s.project_files.iter().cloned().collect())
+            .unwrap_or_default(),
+        FilesAction::None => Default::default(),
+        FilesAction::Detected => {
+            let Some(root) = world
+                .get_resource::<renzora_project_api::CurrentProject>()
+                .map(|p| p.path.clone())
+            else {
+                return;
+            };
+            match renzora_rpak::referenced_keys(&root) {
+                Ok(keys) => keys.into_iter().collect(),
+                // The old selection stays: an empty one would export a game
+                // with nothing in it.
+                Err(e) => {
+                    warn!("[export] could not work out which files the project uses: {e}");
+                    return;
+                }
             }
         }
-    }
-
-    // Is the tab on screen? `tabs()` shows one panel at a time by toggling
-    // `Node.display`, so that is the question to ask.
-    let showing = {
-        let mut q = world.query_filtered::<&Node, With<FilesPanel>>();
-        q.iter(world).any(|n| n.display != Display::None)
     };
-    if !showing {
-        return;
-    }
-    let needs = world
-        .get_resource::<ExportOverlayState>()
-        .is_some_and(|s| s.included_files.is_none());
-    if !needs {
-        return;
-    }
-    let Some(root) = world
-        .get_resource::<renzora_project_api::CurrentProject>()
-        .map(|p| p.path.clone())
-    else {
-        return;
-    };
-    let detected = renzora_rpak::referenced_keys(&root).unwrap_or_default();
     if let Some(mut s) = world.get_resource_mut::<ExportOverlayState>() {
-        s.included_files = Some(detected.into_iter().collect());
+        s.included_files = Some(chosen);
     }
 }
 
@@ -340,7 +338,11 @@ fn scan_plugins(world: &mut World) {
     let walk = project_root
         .as_deref()
         .map(|root| crate::capabilities::scan_project(root, &extra));
-    let project_files = walk.as_ref().map(|w| w.files.clone()).unwrap_or_default();
+    let project_files: Vec<String> = walk
+        .as_ref()
+        .map(|w| w.files.iter().filter(|key| is_game_content(key)).cloned().collect())
+        .unwrap_or_default();
+    let has_project = walk.is_some();
     // Detection still needs evidence: with no scene read, `None` keeps both
     // halves on their safe fallbacks (everything ticked, plain defaults).
     let scan = walk.filter(|s| s.saw_scene);
@@ -352,16 +354,20 @@ fn scan_plugins(world: &mut World) {
     // The project's file list, for the Files tab. Cleared with the rest when the
     // scan finds no project, so a stale list cannot outlive the project it came
     // from.
+    // Every file ships until the user says otherwise. The crawl used to choose,
+    // and whatever it could not find was missing from the game with nothing said
+    // until a player reached it; a file too many only costs space. Kept across a
+    // reopen only while a preset pins the choices AND the list is the same one:
+    // ticks made for another project would name none of this one's files.
+    if !s.choices_pinned || s.included_files.is_none() || s.project_files != project_files {
+        s.included_files = has_project.then(|| project_files.iter().cloned().collect());
+    }
     s.project_files = project_files;
     // Kept even when a preset pins the working copy: it is the reference the
     // Features tab marks changes against, and that is still the project's own
     // answer whoever chose the current values.
     s.detected_capabilities = crate::capabilities::defaults_from_scan(scan.as_ref());
     if !s.choices_pinned {
-        // A fresh open re-reads the project, so any selection made against the
-        // previous read is stale — a file that has since been deleted would keep
-        // being asked for, and a new one would be invisible. Back to automatic.
-        s.included_files = None;
         // Replaced, not merged. This runs again on every fresh open, so merging
         // would make the selection a high-water mark — a plugin detected once
         // would stay ticked after the scene that used it was deleted.
@@ -371,4 +377,21 @@ fn scan_plugins(world: &mut World) {
     s.available_plugins = plugins;
     s.plugins_scanned = true;
     s.plugins_scanned_for = Some(platform);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_game_content;
+
+    /// Everything listed ships by default, so source code and an earlier
+    /// export's output must never reach the list.
+    #[test]
+    fn source_and_old_exports_are_not_game_content() {
+        for key in ["scripts/hud.rs", "build/Game/game.rpak", "build/Game/Game.EXE", "scenes/.gitignore"] {
+            assert!(!is_game_content(key), "{key}");
+        }
+        for key in ["project.toml", "scripts/door.lua", "audio/a.wav", "models/hero.rvg", "LICENSE"] {
+            assert!(is_game_content(key), "{key}");
+        }
+    }
 }

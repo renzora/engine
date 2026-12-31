@@ -200,10 +200,6 @@ pub(super) struct OpenFolderBtn;
 /// The build log's scroll viewport, so [`lifecycle::follow_log_tail`] can find it.
 #[derive(Component)]
 pub(super) struct LogScroll;
-/// The Files tab's panel, so [`lifecycle::resolve_included_files`] can tell when
-/// it is on screen and only then pay for reading the project.
-#[derive(Component)]
-pub(super) struct FilesPanel;
 /// A bulk action button in the Files tab.
 #[derive(Component)]
 pub(super) struct FilesBulk(pub(super) FilesAction);
@@ -212,9 +208,8 @@ pub(super) struct FilesBulk(pub(super) FilesAction);
 pub(super) enum FilesAction {
     All,
     None,
-    /// Re-run the automatic crawl and take its answer: the way back from a
-    /// mistake, and it re-reads the project so it also picks up anything added
-    /// since the dialog opened.
+    /// Run the automatic crawl and take its answer: a smaller game, for a
+    /// project that keeps files it does not use.
     Detected,
 }
 

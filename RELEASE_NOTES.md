@@ -1,5 +1,42 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-31 03:18
+- perf(virtual-geometry): something moving no longer makes every model in view be prepared again
+- perf(engine): loaded models are no longer searched every frame for meshes without a material
+- perf(ui): spawning or removing a named entity no longer rebuilds the whole list of names
+- fix(engine): a model placed inside another model always gets its own materials
+
+## 2026-12-31 02:45
+- perf(solari): slightly dirty ray-traced windows no longer sometimes cost several times as much to draw
+
+## 2026-12-31 01:46
+- fix(solari): glass whose material computes its transparency is ray traced as see-through instead of solid
+- fix(solari): windows no longer vanish while the ray-traced glass shader compiles
+- fix(solari): reflections in glass no longer show white specks, bright blotches or a white ball at each lamp
+- fix(particles): with ray tracing on, buildings shade simulated smoke as they do with it off
+- fix(particles): simulated smoke in shade is no longer black, and a low sun lights it dimmer and redder
+- perf(particles): many simulated explosions at once cost much less to simulate and draw
+
+## 2026-12-31 00:30
+- fix(solari): in a running game, models with node-graph materials cast ray-traced shadows and show in reflections again
+- fix(solari): in a running game, point and spot lights light the ray-traced scene again
+
+## 2026-12-30 23:28
+- feat(export): every project file ships by default, and an Only detected button in the Files tab picks just the ones the game uses
+- fix(export): Rust script source is no longer listed in the Files tab, so Select all cannot ship it
+
+## 2026-12-30 23:15
+- fix(export): files whose path a script fills in as it runs are included in the export
+- fix(export): videos, `.wesl` shaders, `.ktx2` and `.dds` images and `.skel` skeletons named by a scene or script are included in the export
+- fix(export): a folder that ships only some of its files shows a dash in the Files tab instead of looking unselected
+
+## 2026-12-30 22:44
+- fix(virtual-geometry): an `.rvg` model drawn with virtual geometry off reaches full detail and no longer flickers black under ray tracing
+
+## 2026-12-30 17:42
+- perf(particles): simulated fire and smoke are drawn only over the part of the screen they cover
+- perf(virtual-geometry): each material is shaded only on the parts of the screen it is on
+
 ## 2026-12-30 15:40
 - feat(rendering): a Maximum Resolution setting keeps a game's frame rate the same however large its window is
 - feat(rendering): a game drawn smaller than its window is stretched with an edge-aware upscaler and looks sharper

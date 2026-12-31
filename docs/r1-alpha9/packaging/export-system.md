@@ -51,7 +51,7 @@ Whether plugins are compiled in is decided by the mode, not chosen separately: `
 The Export button starts a thread that runs these steps in order. Each reports a progress line to the window.
 
 1. **Virtual geometry.** If the project enables `rendering.virtual_geometry` and the export keeps that capability, models are converted first (`ensure_virtual_geometry`), so the archive picks up the `.rvg` files.
-2. **Pack.** If the Files tab was used (`included_files` is `Some`), exactly those files are packed (`pack_selected_with_progress`). Otherwise the project is crawled from its entry points (`pack_project_with_progress`).
+2. **Pack.** The files ticked in the Files tab (`included_files`) are packed (`pack_selected_with_progress`), plus any virtual geometry built just now for a ticked model. That is every project file by default, except Rust source, hidden files, the project's plugins, and programs or archives left by an earlier export. When `included_files` is `None`, the project is crawled from its entry points instead (`pack_project_with_progress`).
 3. **Strip.** `strip_for_runtime` removes editor-only components from scenes.
 4. **Plugin files** marked to go into the archive are added.
 5. **Meshes.** Optional simplification, quantization and LOD generation through `renzora_import::optimize_glb`.

@@ -193,19 +193,13 @@ pub struct ExportOverlayState {
     /// Filled by the same walk that detects the capabilities, so the Files tab
     /// costs no extra traversal.
     pub project_files: Vec<String>,
-    /// Which files to pack, when the author has taken that decision themselves.
+    /// Which files to pack: the archive holds these keys and nothing else.
     ///
-    /// `None` — the normal case — means the automatic crawl decides, exactly as
-    /// it always has: start at `project.toml`'s `main_scene` and follow every
-    /// quoted asset path. `Some` means the Files tab was opened and is now
-    /// authoritative: the archive holds these keys and nothing else.
-    ///
-    /// The override exists because the crawl cannot be complete. It finds paths
-    /// that appear literally in a file it packed; it cannot find one a script
-    /// builds at runtime, and it could not see a Rust script's assets at all
-    /// until the packer learned to read those in place. A missing file shows up
-    /// as `Path not found` once a frame in a shipped game, and the fix should not
-    /// be to restructure the game.
+    /// Every entry of `project_files` until the Files tab says otherwise.
+    /// `None` only when no project was read, and an export then falls back to
+    /// the automatic crawl: start at `project.toml`'s `main_scene` and follow
+    /// every asset path. That was the default for every export until it proved
+    /// unable to be complete (see `dialog::files`).
     pub included_files: Option<std::collections::HashSet<String>>,
     /// Features-tab sections the user has folded shut, by section id.
     ///
@@ -1323,6 +1317,15 @@ pub(crate) fn ensure_virtual_geometry(root: &std::path::Path, tx: &mpsc::Sender<
     }
 }
 
+/// The `.rvg` paths beside the models in `keys` that do not exist yet.
+fn missing_geometry(root: &std::path::Path, keys: &[String]) -> Vec<String> {
+    keys.iter()
+        .filter_map(|key| key.strip_suffix(".glb").or_else(|| key.strip_suffix(".gltf")))
+        .map(|stem| format!("{stem}.rvg"))
+        .filter(|rvg| !root.join(rvg).exists())
+        .collect()
+}
+
 /// Background export worker: runs on a separate thread.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn export_worker(
@@ -1361,7 +1364,7 @@ pub(crate) fn export_worker(
     upx_compress: bool,
     build_console: bool,
     // The Files tab's answer, when it has one. `None` = let the crawl decide.
-    included_files: Option<Vec<String>>,
+    mut included_files: Option<Vec<String>>,
     // Ship DLSS: compiled into a lean binary, libraries beside the executable.
     dlss: bool,
     // What the selected plugins ship beside themselves; see `stage_plugins`.
@@ -1376,16 +1379,22 @@ pub(crate) fn export_worker(
     if project.config.rendering.virtual_geometry
         && !disabled_runtime_features.iter().any(|f| f == "virtual_geometry")
     {
+        // The file list was read when the dialog opened, so geometry built just
+        // now is not on it and would stay behind. A file that was already there
+        // and is not listed was unticked, and stays out.
+        let missing = included_files.as_deref().map(|keys| missing_geometry(&project.path, keys));
         ensure_virtual_geometry(&project.path, &tx);
+        if let (Some(keys), Some(missing)) = (included_files.as_mut(), missing) {
+            keys.extend(missing.into_iter().filter(|key| project.path.join(key).is_file()));
+        }
     }
 
     // Pack assets
     let _ = tx.send(ExportMsg::Progress("Scanning project assets...".into()));
     let tx_pack = tx.clone();
     let packed = match &included_files {
-        // The author opened the Files tab and settled it, so the archive holds
-        // exactly what the list showed — no crawl, no surprises in either
-        // direction.
+        // The archive holds exactly what the Files tab showed: no crawl, no
+        // surprises in either direction.
         Some(keys) => pack_selected_with_progress(&project.path, keys, |key| {
             let _ = tx_pack.send(ExportMsg::Progress(format!("Packing {}", key)));
         }),

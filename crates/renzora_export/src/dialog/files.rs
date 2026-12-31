@@ -1,28 +1,29 @@
 //! The **Files** tab: every file in the project as a folder tree, ticked.
 //!
-//! The ticks start from what the automatic crawl found, and from that moment the
-//! list is authoritative — the archive holds exactly what is ticked. That is the
-//! point of it: the crawl follows quoted asset paths out of files it packed, so
-//! it cannot find a path a script assembles at runtime, and until recently could
-//! not see a Rust script's assets at all (those are compiled into the binary, so
-//! nothing packed them and nothing read them). A file it misses is a game that
-//! runs and logs `Path not found` once a frame, and the fix should be a tick
-//! rather than a restructure.
+//! The archive holds exactly what is ticked, and everything starts ticked. The
+//! automatic crawl used to pick the starting ticks, and it cannot be complete: it
+//! follows quoted asset paths and guesses at one a script fills in as it runs,
+//! but a path built with no fixed folder in it is out of its reach. A file it
+//! misses is a game that runs and logs `Path not found`, where a file too many
+//! only costs space, so the crawl is now a button ("Only detected") for whoever
+//! wants the smaller game.
+//!
+//! Rust source is not listed; see `lifecycle::is_game_content`.
 
 use bevy::ecs::world::CommandQueue;
 use bevy::prelude::*;
 
 use renzora_ui::font::EmberFonts;
 use renzora_ui::interaction::BLOCK;
-use renzora_ui::reactive::tracked::{bind_2way, bind_text};
+use renzora_ui::reactive::tracked::{bind_2way, bind_text, bind_with};
 use renzora_ui::theme::*;
-use renzora_ui::widgets::tree_node_with;
+use renzora_ui::widgets::{tree_node_with, CheckboxPartial};
 
 use crate::overlay::ExportOverlayState;
 
 use super::settings::{finish_tab, tab_panel};
 use super::widgets::{group, hairline, pill_button, txt};
-use super::{FilesAction, FilesBulk, FilesPanel};
+use super::{FilesAction, FilesBulk};
 
 /// A checkbox sized for a tree row.
 ///
@@ -45,9 +46,10 @@ fn file_check(commands: &mut Commands) -> Entity {
 /// openings.
 ///
 /// A folder's tick is not stored anywhere: it reads as on when every file under
-/// it is on, and toggling it writes that answer down to each of them. There is
-/// no third state to represent a partial folder — the row shows off, and the
-/// files below it tell the truth.
+/// it is on, and toggling it writes that answer down to each of them. A folder
+/// that ships only some of its files shows a dash. It used to show plain off,
+/// and a project whose every folder shipped in part looked like an export that
+/// had picked nothing.
 fn file_tree_rows(
     commands: &mut Commands,
     fonts: &EmberFonts,
@@ -106,9 +108,24 @@ fn file_tree_rows(
                 }
             },
         );
-        // "n / m" beside each folder, so a folder that ships part of itself
-        // reads differently from one that ships nothing. The tick alone could
-        // not say that: it is off for both.
+        let partial_keys = get_keys_for_count(files, &sub_prefix);
+        bind_with(
+            commands,
+            cb,
+            move |w| {
+                let on = w
+                    .get_resource::<ExportOverlayState>()
+                    .and_then(|s| s.included_files.as_ref().map(|inc| partial_keys.iter().filter(|k| inc.contains(*k)).count()))
+                    .unwrap_or(0);
+                on > 0 && on < partial_keys.len()
+            },
+            |w, entity, partial: &bool| {
+                if let Ok(mut e) = w.get_entity_mut(entity) {
+                    e.insert(CheckboxPartial(*partial));
+                }
+            },
+        );
+        // "n / m" beside each folder, so the dash says how much of it ships.
         let count = txt(commands, fonts, "", 11.0, text_muted());
         let count_keys = get_keys_for_count(files, &sub_prefix);
         bind_text(commands, count, move |w| {
@@ -169,13 +186,10 @@ fn get_keys_for_count(files: &[String], prefix: &str) -> Vec<String> {
 }
 
 /// The tree is built once, when the modal spawns, from the file list the project
-/// scan already collected. The ticks are reactive, so the detected set can
-/// arrive a frame later — see
-/// [`lifecycle::resolve_included_files`](super::lifecycle), which does the
-/// reading only when this tab is actually on screen.
+/// scan already collected. The ticks are reactive, so the bulk buttons only have
+/// to change the selection.
 pub(super) fn build_files_tab(commands: &mut Commands, fonts: &EmberFonts, tab_max: f32) -> Entity {
     let panel = tab_panel(commands);
-    commands.entity(panel).insert(FilesPanel);
     let body = commands
         .spawn(Node { width: Val::Percent(100.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(6.0), ..default() })
         .id();
@@ -202,22 +216,20 @@ pub(super) fn build_files_tab(commands: &mut Commands, fonts: &EmberFonts, tab_m
         .spawn(Node { flex_grow: 1.0, flex_basis: Val::Px(0.0), min_width: Val::Px(0.0), flex_direction: FlexDirection::Column, row_gap: Val::Px(3.0), ..default() })
         .id();
     let headline = txt(commands, fonts, "", 13.5, text_primary());
-    let note = txt(commands, fonts, &renzora_lang_api::t("export.files.note"), 11.0, text_muted());
+    let note = txt(commands, fonts, &renzora_lang_api::t("export.files.about"), 11.0, text_muted());
     commands.entity(text).add_children(&[headline, note]);
     commands.entity(card).add_child(text);
     commands.entity(body).add_child(card);
 
-    // Bulk actions. "Reset to detected" is the important one: it is the way
-    // back from a mistake, and it re-runs the crawl rather than restoring a
-    // snapshot, so it also picks up anything added since the dialog opened.
+    // Bulk actions. "Select all" is also the way back from a mistake.
     let actions = commands.spawn(Node { flex_direction: FlexDirection::Row, flex_shrink: 0.0, column_gap: Val::Px(6.0), ..default() }).id();
     let all = pill_button(commands, fonts, "check-square", &renzora_lang_api::t("export.files.all"));
     commands.entity(all).insert(FilesBulk(FilesAction::All));
     let none = pill_button(commands, fonts, "square", &renzora_lang_api::t("export.files.none"));
     commands.entity(none).insert(FilesBulk(FilesAction::None));
-    let reset = pill_button(commands, fonts, "arrow-counter-clockwise", &renzora_lang_api::t("export.files.reset"));
-    commands.entity(reset).insert(FilesBulk(FilesAction::Detected));
-    commands.entity(actions).add_children(&[all, none, reset]);
+    let detected = pill_button(commands, fonts, "magnifying-glass", &renzora_lang_api::t("export.files.detected"));
+    commands.entity(detected).insert(FilesBulk(FilesAction::Detected));
+    commands.entity(actions).add_children(&[all, none, detected]);
     commands.entity(card).add_child(actions);
 
     bind_text(commands, headline, |w| {

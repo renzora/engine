@@ -518,7 +518,7 @@ impl Plugin for WidgetsPlugin {
                     // editor nearly always passes.
                     checkbox::checkbox_apply.run_if(any_match_filter::<(
                         With<checkbox::EmberCheckbox>,
-                        Changed<crate::reactive::Bound<bool>>,
+                        Or<(Changed<crate::reactive::Bound<bool>>, Changed<checkbox::CheckboxPartial>)>,
                     )>),
                     segmented::segmented_apply.run_if(any_match_filter::<(
                         With<segmented::EmberSegmented>,

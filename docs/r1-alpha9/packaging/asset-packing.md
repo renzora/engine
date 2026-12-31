@@ -1,6 +1,6 @@
 # Asset Packing (rpak)
 
-An exported game carries its content in one `.rpak` archive: an indexed file with **per-entry** compression, so the game can read one asset without decompressing the rest. The format, the packer and the reader are `crates/renzora_rpak`. Which files go in is decided by a crawl from the project's entry points, or by the Export window's Files tab.
+An exported game carries its content in one `.rpak` archive: an indexed file with **per-entry** compression, so the game can read one asset without decompressing the rest. The format, the packer and the reader are `crates/renzora_rpak`. An export ships every project file ticked in the Export window's Files tab, which is all of them by default. A crawl from the project's entry points can pick a smaller set; it is also what the server archive and playing on a connected phone use.
 
 ## Format (version 2)
 
@@ -109,6 +109,16 @@ From each packed text file, a breadth-first walk follows every quoted string tha
 | `.svg` | Single-quoted attributes too (`href='a.png'`), since vector editors write them |
 | `.svgz` | Gunzipped first (capped at 64 MiB), then read as SVG |
 
+Scripts (`.rs`, `.lua`) and `.html` templates often fill in part of a path as they run. Every project file such a path could name is packed:
+
+| Written in the script | What is packed |
+|---|---|
+| `"audio/{folder}/{name}.wav"` | Every `.wav` under `audio/` with a folder between |
+| `"fx/hole_{n}"` | Every asset whose path starts with `fx/hole_` |
+| `"levels/"` (a bare folder) | Every asset under `levels/` |
+
+The path must start with a fixed folder. `"{name}.png"` is ignored, because it could mean any image in the project. This can pack a file the game never asks for: untick it in the Files tab.
+
 Sidecars that nothing names are carried with their file: `<shader>.wgsl.meta` beside an old compiled material, and `<image>.svg.toml` with an SVG's rasterization settings.
 
 A reference is tried as written from the project root, and relative to the folder of the file that contains it (a model at `models/foo/scene.glb` naming `textures/a.png`). `..` is collapsed before the key is formed, and a reference that climbs out of the project yields nothing, so the walk can never pack a file from outside it.
@@ -118,8 +128,8 @@ A reference is tried as written from the project root, and relative to the folde
 | Function | Use |
 |---|---|
 | `pack_project(dir, allowed)` | The crawl without a progress callback |
-| `referenced_keys(dir)` | The keys the crawl would pack, without keeping bytes. The Files tab shows this as its default selection; it runs the real crawl, so the two cannot disagree |
-| `pack_selected_with_progress(dir, keys, cb)` | Exactly the given keys: what the export uses once the Files tab has been edited |
+| `referenced_keys(dir)` | The keys the crawl would pack, without keeping bytes. The Files tab's **Only detected** button ticks these |
+| `pack_selected_with_progress(dir, keys, cb)` | Exactly the given keys: what an export from the window uses |
 | `pack_project_filtered(dir, extensions)` | The crawl restricted to some extensions: the server archive |
 
 ## Stripping

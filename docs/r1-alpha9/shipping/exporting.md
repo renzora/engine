@@ -123,9 +123,13 @@ A Lean build always links plugins in; the web always does too, because a browser
 
 ## Step 6: the Files tab
 
-Only the files your game needs go into the archive. Renzora starts at your main scene and follows every file it mentions: a scene names its models, a model names its textures, and so on.
+Every file in your project goes into the game's archive unless you untick it. Open the **Files** tab to leave out things the game does not need, such as test scenes, recordings or source artwork. **Select all** and **Select none** set every tick at once. Your choices here last until you close the window.
 
-A file the scan cannot see (for example a level whose path a script builds while the game runs) would be missing. Open the **Files** tab to check: tick anything extra, untick anything you do not want to ship, or use **Select all**, **Select none** and **Reset to detected**. Your choices here last until you close the window.
+Rust scripts (`.rs`) are not listed, because they are compiled into the game. Neither are hidden files, your project's plugins, or programs and archives left by an earlier export.
+
+For a smaller game, press **Only detected**. Renzora then starts at your main scene and ticks every file it mentions: a scene names its models, a model names its textures, and so on. When a script fills in part of a path as the game runs, such as `"audio/{name}.wav"`, every file that fits is ticked. A path that does not start with a folder name, such as `"{name}.png"`, cannot be followed, so tick those files yourself.
+
+A folder shows a tick when all of it ships, a dash when only some of it does, and an empty box when none of it does. The numbers beside it say how many files.
 
 ## Step 7: check and export
 

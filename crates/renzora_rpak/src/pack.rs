@@ -448,11 +448,14 @@ where
     // asking for it shipped and the file did not.
     //
     // So they are scanned in place: their references are packed, they are not.
+    let project_files = project_asset_files(project_dir);
     for script in rust_scripts(project_dir) {
         let Ok(text) = std::fs::read_to_string(&script) else {
             continue;
         };
-        for reference in extract_quoted_asset_paths(&text) {
+        let mut references = extract_quoted_asset_paths(&text);
+        references.extend(built_path_files(&project_files, &text));
+        for reference in references {
             let key = normalize_archive_key(&reference);
             if !visited.contains(&key) {
                 try_pack(&key, &mut packer, &mut visited, &mut queue, &mut on_packed);
@@ -501,6 +504,9 @@ where
                 continue;
             };
             let mut refs = extract_quoted_asset_paths(text);
+            if [".lua", ".html"].iter().any(|ext| file_key.ends_with(ext)) {
+                refs.extend(built_path_files(&project_files, text));
+            }
             if is_rvg_model {
                 refs.extend(bound_material_files(&file_key, text));
             }
@@ -623,8 +629,7 @@ fn rust_scripts(project_dir: &Path) -> Vec<PathBuf> {
 
 /// The archive keys a normal export would pack, without keeping the bytes.
 ///
-/// The export dialog's Files tab needs to show what *would* ship before anything
-/// is written, so it can present that as the default set of ticks. Implemented
+/// What the "Only detected" button in the export dialog's Files tab ticks. Implemented
 /// by running the real pack and throwing the archive away rather than by a
 /// parallel traversal: the two answers must agree exactly, and the surest way to
 /// guarantee that is for there to be only one of them.
@@ -637,13 +642,10 @@ pub fn referenced_keys(project_dir: &Path) -> io::Result<Vec<String>> {
 
 /// Pack exactly `keys` — no dependency crawl, no entry points.
 ///
-/// What the Files tab exports with once the author has touched it. The automatic
-/// crawl is a very good default and cannot be a complete one: a path a script
-/// builds at runtime (`format!("levels/{n}.bsn")`) is not a quoted literal
-/// anywhere, so nothing can find it. This is the override, and it is
-/// deliberately literal — the archive holds what the list showed, so a file that
-/// went missing can be fixed by ticking it and an export cannot silently include
-/// something the author unticked.
+/// What an export from the dialog uses: every project file, less whatever the
+/// author unticked in the Files tab. Deliberately literal: the archive holds
+/// what the list showed, so an export cannot silently leave a file out, or
+/// include one the author unticked.
 ///
 /// `project.toml` still has its `[editor]` section stripped: that is not a
 /// selection question, it is about not shipping editor preferences.
@@ -1273,9 +1275,11 @@ const ASSET_EXTENSIONS: &[&str] = &[
     // Scenes
     ".bsn",
     ".ron",
-    // Animations (clips + state machines, RON-based)
+    // Animations (clips + state machines, RON-based), and the rest pose a
+    // retargeted clip slot names
     ".anim",
     ".animsm",
+    ".skel",
     // Particle effects (RON-based): the old format, and the node-graph one
     // that replaced it. `.vfx` was missing, so every effect saved in the new
     // format was left out of exports and the game logged "Path not found".
@@ -1285,6 +1289,18 @@ const ASSET_EXTENSIONS: &[&str] = &[
     ".material",
     ".shader",
     ".wgsl",
+    ".wesl",
+    // GPU-ready images
+    ".ktx2",
+    ".dds",
+    // Video (`renzora_video_api::VIDEO_EXTENSIONS`)
+    ".mp4",
+    ".m4v",
+    ".mov",
+    ".webm",
+    ".mkv",
+    ".avi",
+    ".wmv",
     // Scripts
     ".lua",
     ".rhai",
@@ -1363,8 +1379,124 @@ fn extract_quoted_asset_paths(text: &str) -> Vec<String> {
     extract_delimited_asset_paths(text, b'"')
 }
 
+/// Every asset file in the project, as sorted archive keys, for
+/// [`built_path_files`] to match against. Dot-directories are skipped: they
+/// hold caches and staged copies, never something a game loads.
+fn project_asset_files(project_dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![project_dir.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if let Ok(rel) = path.strip_prefix(project_dir) {
+                let key = normalize_archive_key(&rel.to_string_lossy());
+                if looks_like_asset_path(&key) {
+                    out.push(key);
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The files a script's *built* paths could name.
+///
+/// A script seldom writes every path out. It writes `format!("audio/{name}.wav")`
+/// and fills in the name as it runs, which is no file on disk, so the crawl
+/// found nothing: Kill Count exported with none of its 278 sounds, and each one
+/// logged "Path not found" the first time it should have played. What the name
+/// will be cannot be known here, but which files it could be is a short list,
+/// so every one of them ships. An unneeded file costs some space and can be
+/// unticked; a missing one breaks the game.
+fn built_path_files(files: &[String], text: &str) -> Vec<String> {
+    // Line by line, so a lone quote (a `'"'` in Rust, an inch mark in a
+    // comment) can only confuse its own line and not the rest of the script.
+    let patterns: HashSet<Vec<String>> = text
+        .lines()
+        .flat_map(|line| quoted_strings(line, b'"'))
+        .filter_map(built_path_pattern)
+        .collect();
+    files
+        .iter()
+        .filter(|file| patterns.iter().any(|pattern| matches_pattern(file, pattern)))
+        .cloned()
+        .collect()
+}
+
+/// The fixed pieces of a path a script fills in, or `None` when `s` is not one.
+///
+/// Two spellings: a `{...}` placeholder, and a bare folder (`"levels/"`, put
+/// before a name with `..` or `+`, or listed whole). Either way a fixed folder
+/// must come first. Without that rule `"{model}.glb"` would claim every model
+/// in the project.
+fn built_path_pattern(s: &str) -> Option<Vec<String>> {
+    if s.len() > 512 {
+        return None;
+    }
+    let mut pieces = Vec::new();
+    let mut rest = s;
+    while let Some(open) = rest.find('{') {
+        pieces.push(rest[..open].to_string());
+        let close = rest[open..].find('}')?;
+        // `{{name}}`, the markup spelling, is one placeholder too.
+        rest = rest[open + close..].trim_start_matches('}');
+    }
+    pieces.push(rest.to_string());
+
+    pieces[0] = pieces[0].trim_start_matches("./").trim_start_matches('/').to_string();
+    if !pieces[0].contains('/') {
+        return None;
+    }
+    // Without a file ending the script adds the rest elsewhere
+    // (`"holes/hole_{n}"`, then `".rmip"`), so anything may follow.
+    let open_ended = pieces.last().is_some_and(|last| !last.contains('.'));
+    if pieces.len() == 1 && !(open_ended && s.ends_with('/')) {
+        return None;
+    }
+    if open_ended {
+        pieces.push(String::new());
+    }
+    Some(pieces)
+}
+
+/// Whether `file` is the fixed `pieces` in order with anything between them.
+/// A gap may hold a `/`: a script may well fill in `ranks/gold` as one name.
+fn matches_pattern(file: &str, pieces: &[String]) -> bool {
+    let [first, middle @ .., last] = pieces else {
+        return false;
+    };
+    let Some(mut rest) = file.strip_prefix(first.as_str()) else {
+        return false;
+    };
+    for piece in middle {
+        let Some(at) = rest.find(piece.as_str()) else {
+            return false;
+        };
+        rest = &rest[at + piece.len()..];
+    }
+    rest.ends_with(last.as_str())
+}
+
 /// [`extract_quoted_asset_paths`] for any one-byte quote character.
 fn extract_delimited_asset_paths(text: &str, quote: u8) -> Vec<String> {
+    quoted_strings(text, quote)
+        .into_iter()
+        .filter(|s| looks_like_asset_path(s))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Every string in `text` between two `quote` characters.
+fn quoted_strings(text: &str, quote: u8) -> Vec<&str> {
     let bytes = text.as_bytes();
     let len = bytes.len();
     let mut refs = Vec::new();
@@ -1385,10 +1517,7 @@ fn extract_delimited_asset_paths(text: &str, quote: u8) -> Vec<String> {
                 i += 1;
             }
             if i < len {
-                let s = &text[start..i];
-                if looks_like_asset_path(s) {
-                    refs.push(s.to_string());
-                }
+                refs.push(&text[start..i]);
             }
             i += 1;
         } else {
@@ -1604,6 +1733,49 @@ mod tests {
         let keys = referenced_keys(&dir).unwrap();
         assert!(keys.contains(&"languages/fr.toml".to_string()), "{keys:?}");
         assert!(!keys.iter().any(|k| k.ends_with("notes.txt")), "{keys:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A path a script builds as it runs ships every file it could name, and
+    /// nothing outside the folder it starts with.
+    #[test]
+    fn paths_a_script_builds_are_packed() {
+        let dir = std::env::temp_dir().join("renzora_rpak_test_built_paths");
+        let _ = std::fs::remove_dir_all(&dir);
+        let write = |path: &str, text: &str| {
+            let path = dir.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        write("project.toml", "name = \"t\"\nmain_scene = \"main.bsn\"\n");
+        write("main.bsn", "script: \"scripts/level.lua\"");
+        // The char literal leaves an odd quote on its line, which must not
+        // hide the paths after it.
+        write(
+            "scripts/a.rs",
+            "let q = '\"';\nformat!(\"audio/{folder}/{name}.wav\");\nformat!(\"fx/hole_{k}_{n}\");\nformat!(\"{any}.png\");\nlet fonts = \"fonts/\";",
+        );
+        write("scripts/level.lua", "load(\"levels/\" .. n .. \".bsn\")");
+        for file in [
+            "audio/guns/shot.wav",
+            "audio/guns/shot.ogg",
+            "fx/hole_wood_1.rmip",
+            "fx/spark.png",
+            "fonts/deep/a.ttf",
+            "fonts/LICENSE.txt",
+            "levels/2.bsn",
+            "other/unused.png",
+        ] {
+            write(file, "x");
+        }
+
+        let keys = referenced_keys(&dir).unwrap();
+        for wanted in ["audio/guns/shot.wav", "fx/hole_wood_1.rmip", "fonts/deep/a.ttf", "levels/2.bsn"] {
+            assert!(keys.iter().any(|k| k == wanted), "{wanted} missing: {keys:?}");
+        }
+        for unwanted in ["audio/guns/shot.ogg", "fx/spark.png", "fonts/LICENSE.txt", "other/unused.png", "scripts/a.rs"] {
+            assert!(!keys.iter().any(|k| k == unwanted), "{unwanted} packed: {keys:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

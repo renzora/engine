@@ -255,7 +255,7 @@ An exported game's assets are one `.rpak` file.
 
 Readers use a byte, file or memory-mapped backend (`RpakArchive`).
 
-**What goes in.** Packing does not copy the whole project. It starts from `project.toml` (with its `[editor]` section stripped), the main scene, the icon, autoload scenes, language packs and themes, and quoted paths inside Rust scripts, and follows references breadth-first: quoted paths in scenes, the JSON inside `.glb` files and `.rvg` scenes, bound `.material` files, the `.rvg` beside each `.glb`, terrain cluster files, and sidecars (`.wgsl.meta`, `.svg.toml`). A file nothing reaches is not shipped. The export window's Files tab can pick the set by hand instead (`pack_selected_with_progress`).
+**What goes in.** An export ships every file ticked in the export window's Files tab, all of them by default (`pack_selected_with_progress`). The tab's **Only detected** button, the server archive and playing on a phone use a crawl instead. The crawl starts from `project.toml` (with its `[editor]` section stripped), the main scene, the icon, autoload scenes, language packs and themes, and quoted paths inside Rust scripts, and follows references breadth-first: quoted paths in scenes, the JSON inside `.glb` files and `.rvg` scenes, bound `.material` files, the `.rvg` beside each `.glb`, terrain cluster files, and sidecars (`.wgsl.meta`, `.svg.toml`). The crawl leaves out a file nothing reaches.
 
 **Compression.** Each entry is zstd-compressed at the chosen level (default 3, 1 to 22), except formats that are already compressed (`png`, `jpg`, `jpeg`, `webp`, `gif`, `ogg`, `mp3`, `flac`, `rmip`, `ktx2`, `basis`, `dds`, `svgz`, `zst`, `zip`), which are stored, as is any entry zstd fails to shrink.
 
