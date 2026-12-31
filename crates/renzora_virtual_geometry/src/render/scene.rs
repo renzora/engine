@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use bevy::asset::UntypedAssetId;
 use bevy::camera::primitives::Aabb;
-use bevy::camera::visibility::RenderLayers;
+use bevy::camera::visibility::{NoFrustumCulling, RenderLayers};
 use bevy::light::NotShadowReceiver;
 use bevy::math::{Affine3, Affine3A, Affine3Ext, Vec4};
 use bevy::mesh::skinning::SkinnedMesh;
@@ -37,7 +37,8 @@ use crate::material::VgMaterial;
 use super::pipelines::VgPipelines;
 use super::streaming::Streaming;
 use super::view::VirtualGeometrySettingsRender;
-use instances::{Change, InstanceKey, InstanceList, MeshSlot};
+pub(crate) use instances::InView;
+use instances::{Change, InstanceKey, InstanceList, MeshSlot, EVERYWHERE};
 
 /// The streaming memory budget before the project's settings have arrived.
 const DEFAULT_BUDGET: u64 = (crate::attach::DEFAULT_BUDGET_MB as u64) << 20;
@@ -59,6 +60,8 @@ pub(crate) struct ExtractedInstance {
     /// The world-space centre of its bounds: what a transparent instance is
     /// sorted by, as Bevy sorts an ordinary mesh.
     center: Vec3,
+    /// See [`InstanceKey::reach`].
+    reach: Vec3,
 }
 
 /// What this frame's main world asked to draw.
@@ -94,6 +97,7 @@ pub(crate) fn extract(
             Has<SkinnedMesh>,
             Option<&Aabb>,
             Has<renzora_render_api::SolariShadedTransparent>,
+            Has<NoFrustumCulling>,
         )>,
     >,
 ) {
@@ -110,7 +114,9 @@ pub(crate) fn extract(
     // stays level with an add, which is changed), or a file changes.
     let mut entities = 0usize;
     let mut changed = files_changed;
-    for (entity, vg, transform, visibility, material, not_shadow_receiver, layers, skinned, aabb, ray_traced) in &query {
+    for (entity, vg, transform, visibility, material, not_shadow_receiver, layers, skinned, aabb, ray_traced, never_culled) in
+        &query
+    {
         entities += 1;
         changed |= vg.is_changed();
         if files.get(&vg.file).and_then(|f| f.meshes.get(vg.mesh as usize)).is_none() {
@@ -131,6 +137,14 @@ pub(crate) fn extract(
         if surface.transparent && ray_traced {
             continue;
         }
+        // A skinned mesh's bounds can be those of its rest pose, which a raised
+        // arm leaves, and the cull pass does not test them either.
+        let reach = match aabb {
+            Some(aabb) if !skinned && !never_culled => {
+                Vec3::from(transform.affine().matrix3.abs() * aabb.half_extents.abs())
+            }
+            _ => EVERYWHERE,
+        };
         out.instances.push(ExtractedInstance {
             main: entity.into(),
             mesh: key,
@@ -143,6 +157,7 @@ pub(crate) fn extract(
             skinned,
             transparent: surface.transparent,
             center: transform.transform_point(aabb.map_or(Vec3::ZERO, |a| Vec3::from(a.center))),
+            reach,
         });
     }
     if !changed && out.built_from_entities == Some(entities) {
@@ -580,6 +595,7 @@ pub(crate) fn prepare(
         skinned: inst.skinned,
         transparent: inst.transparent,
         center: inst.center,
+        reach: inst.reach,
         binding: render_materials
             .get(inst.material)
             .map(|m| (m.binding.group, u32::from(m.binding.slot))),

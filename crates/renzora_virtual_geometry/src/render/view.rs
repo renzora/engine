@@ -4,6 +4,7 @@
 
 use std::collections::HashMap;
 
+use bevy::camera::primitives::Frustum;
 use bevy::camera::{Camera3d, MainPassResolutionOverride};
 use bevy::prelude::*;
 use bevy::render::camera::ExtractedCamera;
@@ -13,7 +14,7 @@ use bevy::render::texture::{CachedTexture, TextureCache};
 use bevy::render::view::{Msaa, ViewUniforms};
 
 use super::pipelines::{CullParams, VgPipelines, TRANSPARENT_VG_BASE};
-use super::scene::{layer_words, GpuScene};
+use super::scene::{layer_words, GpuScene, InView};
 use super::tiles::Tiles;
 use bevy::camera::visibility::RenderLayers;
 use crate::attach::VirtualGeometrySettings;
@@ -46,6 +47,8 @@ pub(crate) struct VgView {
     /// dynamic offset past the end of a buffer loses the GPU device.
     pub masked_count: u32,
     pub bucket_count: u32,
+    /// Which materials and buckets have anything in this view to draw.
+    pub in_view: InView,
 }
 
 #[derive(Component)]
@@ -87,13 +90,21 @@ pub(crate) fn prepare(
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
     views: Query<
-        (Entity, &ExtractedCamera, &Msaa, Option<&RenderLayers>, Option<&MainPassResolutionOverride>),
+        (
+            Entity,
+            &ExtractedCamera,
+            &Msaa,
+            Option<&RenderLayers>,
+            Option<&MainPassResolutionOverride>,
+            // The one Bevy writes into the view uniform the cull pass reads.
+            Option<&Frustum>,
+        ),
         With<Camera3d>,
     >,
 ) {
     let lod_threshold = settings.map_or(1.0, |s| s.lod_error_pixels);
     let mut seen = Vec::new();
-    for (entity, camera, msaa, layers, resolution_override) in &views {
+    for (entity, camera, msaa, layers, resolution_override, frustum) in &views {
         // The visibility buffer holds one sample per pixel. Every editor and
         // game camera runs without MSAA; one that does not gets ordinary
         // rendering only, and converted meshes are not drawn in it.
@@ -250,6 +261,7 @@ pub(crate) fn prepare(
             dispatch: (x, y),
             masked_count: list.masked.len() as u32,
             bucket_count: list.bucket_count() as u32,
+            in_view: list.in_view(view_layers, frustum),
         });
     }
     buffers.0.retain(|entity, _| seen.contains(entity));

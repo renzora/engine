@@ -122,7 +122,7 @@ pub(crate) fn raster(
         // materials' bind group and its first slot.
         pass.set_bind_group(1, &groups.masked_scene, &[]);
         for (i, draw) in masked.0.iter().enumerate().take(vg.masked_count as usize) {
-            let Some(draw) = draw else {
+            let Some(draw) = draw.as_ref().filter(|_| vg.in_view.bucket(i)) else {
                 continue;
             };
             let Some(pipeline) = pipeline_cache.get_render_pipeline(draw.pipeline) else {

@@ -214,6 +214,13 @@ Before any view, the instance list is brought up to date
 kept, and only the ones that moved are written again; it is rebuilt when one
 comes into or goes out of sight, or changes material or mesh.
 
+"In sight" there includes what only a shadow map sees, such as a building
+behind the camera whose shadow falls in front of it. So each view then tests
+the instances' bounds against its own frustum, and draws only the materials,
+masked buckets and transparent instances with something inside. Skinned meshes
+and ones with `NoFrustumCulling` always count as inside, because their bounds
+may not hold all of them.
+
 The passes run in this order (`render/passes.rs`, `shaders/`):
 
 1. **Skin** (`skin.wesl`, only when something is skinned). One compute

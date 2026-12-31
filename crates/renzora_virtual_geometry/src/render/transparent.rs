@@ -86,7 +86,7 @@ pub(crate) fn queue(
     types: Option<Res<VgMaterialTypes>>,
     mut phases: ResMut<ViewSortedRenderPhases<Transparent3d>>,
     mut specialized: ResMut<TransparentPipelines>,
-    views: Query<(Entity, &ExtractedView), (With<Camera3d>, With<VgView>)>,
+    views: Query<(Entity, &ExtractedView, &VgView), With<Camera3d>>,
 ) {
     let (Some(pipelines), Some(draw_function), Some(types)) = (pipelines, draw_function, types) else {
         return;
@@ -95,7 +95,7 @@ pub(crate) fn queue(
         vertex_layout(&mut vertex_layouts, false),
         vertex_layout(&mut vertex_layouts, true),
     ];
-    for (view_entity, view) in &views {
+    for (view_entity, view, vg) in &views {
         let mut draws = VgTransparentDraws::default();
         let (Some(phase), Some(&view_key)) = (
             phases.get_mut(&view.retained_view_entity),
@@ -179,6 +179,11 @@ pub(crate) fn queue(
                     id
                 }
             };
+            // Nothing of it in this view. Asked only now, so that its pipeline
+            // is compiled by the time the camera turns to it.
+            if !vg.in_view.bucket(instance.bucket as usize) {
+                continue;
+            }
             // The item is keyed by a made-up entity, never the mesh's own. The
             // mesh entity keeps its `Mesh3d` (shadows draw it), so Bevy's
             // batching finds it among its mesh instances and merges

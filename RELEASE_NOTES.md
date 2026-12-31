@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2026-12-31 04:12
+- perf(virtual-geometry): materials that are only on objects outside the camera's view no longer cost processor time
+
 ## 2026-12-31 03:18
 - perf(virtual-geometry): something moving no longer makes every model in view be prepared again
 - perf(engine): loaded models are no longer searched every frame for meshes without a material

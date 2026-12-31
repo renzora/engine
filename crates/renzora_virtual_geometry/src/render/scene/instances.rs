@@ -16,6 +16,7 @@
 
 use std::ops::Range;
 
+use bevy::camera::primitives::Frustum;
 use bevy::platform::collections::HashMap;
 
 use super::*;
@@ -36,6 +37,9 @@ pub(super) struct InstanceKey {
     pub skinned: bool,
     pub transparent: bool,
     pub center: Vec3,
+    /// How far its bounds reach from `center` along each world axis, or
+    /// [`EVERYWHERE`] when they cannot be trusted to hold all of it.
+    pub reach: Vec3,
     pub binding: Option<(MaterialBindGroupIndex, u32)>,
     pub joint_base: Option<u32>,
 }
@@ -54,6 +58,41 @@ impl InstanceKey {
             && self.transparent == other.transparent
             && self.binding == other.binding
             && self.joint_base == other.joint_base
+    }
+}
+
+/// The reach of an instance every view is taken to see. Not infinity, which
+/// times a plane normal's zero is not a number.
+pub(super) const EVERYWHERE: Vec3 = Vec3::splat(1e30);
+
+/// What of the list has an instance inside one view.
+///
+/// The list itself holds more than any one view needs: Bevy counts a mesh as
+/// visible when only a shadow map sees it, so every building behind the camera
+/// that casts a shadow is in it. The cull pass drops those on the GPU, but the
+/// CPU still set each one's material for a draw of nothing, and wgpu checks
+/// every texture of a bind group each time it is set and again when the
+/// commands are submitted.
+///
+/// How much it saves depends on where the camera looks. Standing in the main
+/// street of a town with 179 materials and 46 transparent instances listed, a
+/// view along the street still has 169 and 28 of them in it, and the other
+/// way 118 and 4.
+#[derive(Default)]
+pub(crate) struct InView {
+    /// By material-depth id.
+    materials: Vec<bool>,
+    /// By bucket, masked and transparent.
+    buckets: Vec<bool>,
+}
+
+impl InView {
+    pub fn material(&self, id: u16) -> bool {
+        self.materials.get(usize::from(id)).copied().unwrap_or(false)
+    }
+
+    pub fn bucket(&self, bucket: usize) -> bool {
+        self.buckets.get(bucket).copied().unwrap_or(false)
     }
 }
 
@@ -177,6 +216,48 @@ impl InstanceList {
         self.masked.iter().map(|b| b.base).chain(self.transparent.iter().map(|t| t.base))
     }
 
+    /// What a view with these layers and this frustum can see any of.
+    ///
+    /// Errs towards seeing. A surface that is rasterized but whose material is
+    /// not drawn leaves unshaded pixels, where a material drawn for nothing
+    /// only costs its draw, so the bounds are given some slack: a pixel and a
+    /// bit at the instance's distance, for the sub-pixel jitter TAA and DLSS
+    /// move the image by, which the frustum does not have.
+    pub fn in_view(&self, layers: [u32; 2], frustum: Option<&Frustum>) -> InView {
+        let mut seen = InView {
+            materials: vec![false; self.listed.len()],
+            buckets: vec![false; self.bucket_count()],
+        };
+        // Left, right, top, bottom, near: the planes `cull.wesl` tests.
+        let planes: [Vec4; 5] = frustum.map_or([Vec4::ZERO; 5], |f| std::array::from_fn(|i| f.half_spaces[i].normal_d()));
+        let first_transparent = self.masked.len();
+        for (key, &row) in self.keys.iter().zip(&self.rows) {
+            if row == NOT_DRAWN || (key.layers[0] & layers[0]) | (key.layers[1] & layers[1]) == 0 {
+                continue;
+            }
+            let center = key.center.extend(1.0);
+            let slack = 0.01 + 0.003 * planes[4].dot(center).abs();
+            let outside = planes
+                .iter()
+                .any(|plane| plane.dot(center) + plane.truncate().abs().dot(key.reach) + slack <= 0.0);
+            if outside {
+                continue;
+            }
+            let instance = &self.instances[row as usize];
+            let bucket = instance.masked_bucket as usize;
+            if key.transparent {
+                debug_assert!(bucket >= first_transparent);
+                seen.buckets[bucket] = true;
+                continue;
+            }
+            seen.materials[(instance.material & 0xffff) as usize] = true;
+            if key.masked {
+                seen.buckets[bucket] = true;
+            }
+        }
+        seen
+    }
+
     /// Empty the drawn lists, keeping what carries over between builds.
     fn reset(&mut self) {
         self.rows.clear();
@@ -234,6 +315,8 @@ impl InstanceList {
             if !new.same_but_moved(old) {
                 return None;
             }
+            // `reach` follows the transform, or new bounds that need no row
+            // rewritten: `in_view` reads it from the keys.
             if new.transform != old.transform || new.center != old.center {
                 moved.push(i as u32);
             }
@@ -533,6 +616,7 @@ mod tests {
             skinned,
             transparent: n % 9 == 4,
             center: Vec3::splat(n as f32),
+            reach: Vec3::ONE,
             binding: (n % 11 != 10).then(|| (MaterialBindGroupIndex(n % 2), n % 40)),
             joint_base: skinned.then_some(n * 64),
         }
@@ -634,6 +718,81 @@ mod tests {
         assert_eq!(list.update(keys.iter().cloned(), &slots, false), Change::Nothing);
     }
 
+    /// A frustum looking down -Z from the origin, 90 degrees wide.
+    fn ahead() -> Frustum {
+        use bevy::camera::{CameraProjection, PerspectiveProjection};
+        PerspectiveProjection {
+            fov: std::f32::consts::FRAC_PI_2,
+            aspect_ratio: 1.0,
+            ..default()
+        }
+        .compute_frustum(&GlobalTransform::IDENTITY)
+    }
+
+    /// Only what reaches into the view counts, by its bounds and not its
+    /// centre, and only on a layer the view shows.
+    #[test]
+    fn a_view_sees_what_is_in_front_of_it() {
+        let at = |n: u32, center: Vec3, reach: Vec3| InstanceKey {
+            transform: Affine3A::from_translation(center),
+            center,
+            reach,
+            layers: [1, 0],
+            masked: false,
+            transparent: false,
+            skinned: false,
+            joint_base: None,
+            mesh: mesh(0),
+            ..key(n)
+        };
+        let keys = [
+            at(1, Vec3::new(0.0, 0.0, -20.0), Vec3::ONE),
+            at(2, Vec3::new(0.0, 0.0, 20.0), Vec3::ONE),
+            // Behind the camera, but long enough to reach past it.
+            at(3, Vec3::new(0.0, 0.0, 20.0), Vec3::new(1.0, 1.0, 40.0)),
+            // Off to the side, and one that only just reaches in.
+            at(4, Vec3::new(30.0, 0.0, -20.0), Vec3::ONE),
+            at(5, Vec3::new(21.5, 0.0, -20.0), Vec3::ONE),
+            // Bounds nobody can trust.
+            at(6, Vec3::new(0.0, 0.0, 20.0), EVERYWHERE),
+            InstanceKey {
+                layers: [2, 0],
+                ..at(7, Vec3::new(0.0, 0.0, -20.0), Vec3::ONE)
+            },
+            InstanceKey {
+                masked: true,
+                ..at(8, Vec3::new(0.0, 0.0, 20.0), Vec3::ONE)
+            },
+            InstanceKey {
+                transparent: true,
+                ..at(9, Vec3::new(0.0, 0.0, -20.0), Vec3::ONE)
+            },
+        ];
+        let mut list = InstanceList::default();
+        list.update(keys.iter().cloned(), &slots(), false);
+        let ids: Vec<u16> = list.materials.iter().map(|m| m.1).collect();
+        assert_eq!(ids.len(), 8, "every opaque instance has a material of its own");
+
+        let ahead = ahead();
+        let seen = list.in_view([1, 0], Some(&ahead));
+        let materials: Vec<bool> = ids.iter().map(|&id| seen.material(id)).collect();
+        assert_eq!(materials, [true, false, true, false, true, true, false, false]);
+        assert_eq!([seen.bucket(0), seen.bucket(1)], [false, true], "the masked one is behind");
+        assert!(!seen.material(9999) && !seen.bucket(9999));
+
+        // With no frustum the GPU culls nothing either.
+        let all = list.in_view([3, 0], None);
+        assert!(ids.iter().all(|&id| all.material(id)));
+        assert!(all.bucket(0) && all.bucket(1));
+
+        // What walks into view is seen the same frame.
+        let mut walked = keys.clone();
+        walked[1].transform.translation.z = -20.0;
+        walked[1].center.z = -20.0;
+        assert!(matches!(list.update(walked.into_iter(), &slots(), false), Change::Moved { .. }));
+        assert!(list.in_view([1, 0], Some(&ahead)).material(ids[1]));
+    }
+
     /// How long each kind of frame takes, for a scene of 4000 instances with
     /// 60 moving. Run with `--ignored --nocapture`.
     #[test]
@@ -653,5 +812,13 @@ mod tests {
             }
             println!("{name}: {:.3} ms a frame", start.elapsed().as_secs_f64() * 2.0);
         }
+        let mut list = InstanceList::default();
+        list.update(keys.iter().cloned(), &slots, false);
+        let ahead = ahead();
+        let start = std::time::Instant::now();
+        for _ in 0..500 {
+            std::hint::black_box(list.in_view([7, 0], Some(&ahead)));
+        }
+        println!("in view: {:.3} ms a view", start.elapsed().as_secs_f64() * 2.0);
     }
 }

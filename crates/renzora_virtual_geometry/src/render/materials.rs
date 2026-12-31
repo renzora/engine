@@ -224,8 +224,9 @@ pub(crate) fn queue(
                 Has<MotionVectorPrepass>,
                 Has<DeferredPrepass>,
             ),
+            &VgView,
         ),
-        (With<Camera3d>, With<VgView>),
+        With<Camera3d>,
     >,
 ) {
     let (Some(pipelines), Some(types)) = (pipelines, types) else {
@@ -233,7 +234,7 @@ pub(crate) fn queue(
     };
     let layout = vertex_layout(&mut vertex_layouts, true);
 
-    for (view_entity, view, (normal_prepass, motion_prepass, deferred_prepass)) in &views {
+    for (view_entity, view, (normal_prepass, motion_prepass, deferred_prepass), vg) in &views {
         // Exactly the key Bevy specializes this view's ordinary meshes with.
         // The forward pass binds Bevy's own view bind group, whose layout is
         // chosen from the same view features (atmosphere, OIT, SSR, contact
@@ -258,6 +259,7 @@ pub(crate) fn queue(
             queue_material(
                 material_id,
                 id,
+                vg.in_view.material(id),
                 view_key,
                 (normal_prepass, motion_prepass, deferred_prepass),
                 &render_materials,
@@ -313,6 +315,7 @@ impl QueuedPipelines {
 fn queue_material(
     material_id: UntypedAssetId,
     id: u16,
+    in_view: bool,
     view_key: MeshPipelineKey,
     (normal_prepass, motion_prepass, deferred_prepass): (bool, bool, bool),
     render_materials: &ErasedRenderAssets<PreparedMaterial>,
@@ -388,6 +391,11 @@ fn queue_material(
             cache.by_properties.insert(fast, (properties.clone(), pipeline));
             pipeline
         };
+        // Nothing of it in this view. Asked only now, so that its pipeline is
+        // compiled by the time the camera turns to it.
+        if !in_view {
+            continue;
+        }
         let entry = (id, pipeline, bind_group.clone());
         match pass {
             Pass::Forward => out.forward.push(entry),
