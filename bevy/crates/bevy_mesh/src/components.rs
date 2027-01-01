@@ -1,11 +1,21 @@
 use crate::mesh::Mesh;
 use bevy_asset::{AsAssetId, AssetEvent, AssetId, Handle};
 use bevy_derive::{Deref, DerefMut};
+// RENZORA PATCH (mesh-users): more of `bevy_ecs` and `HashMap`, for `MeshUsers`.
 use bevy_ecs::{
-    change_detection::DetectChangesMut, component::Component, message::MessageReader,
-    reflect::ReflectComponent, system::Query, template::FromTemplate,
+    change_detection::DetectChangesMut,
+    component::Component,
+    entity::{Entity, EntityHashSet},
+    message::MessageReader,
+    query::Changed,
+    reflect::ReflectComponent,
+    system::{Local, ParamSet, Query},
+    template::FromTemplate,
 };
-use bevy_platform::{collections::HashSet, hash::FixedHasher};
+use bevy_platform::{
+    collections::{HashMap, HashSet},
+    hash::FixedHasher,
+};
 use bevy_reflect::{std_traits::ReflectDefault, Reflect};
 use bevy_transform::components::Transform;
 use core::any::TypeId;
@@ -170,26 +180,90 @@ pub fn mark_2d_meshes_as_changed_if_their_assets_changed(
 /// `extract_meshes_for_gpu_building`, write some metadata about the mesh (like
 /// the location within each slab) into the GPU structures that they build that
 /// needs to be kept up to date if the contents of the mesh change.
+///
+/// RENZORA PATCH (mesh-users): looks up who uses a changed mesh in `users`
+/// instead of asking every mesh entity. One mesh rewritten every frame (a
+/// particle emitter does that) made this, `calculate_bounds` and each
+/// material's `check_entities_needing_specialization` hash the mesh of every
+/// entity in the scene, every frame. The last two now rely on this system
+/// having marked `Mesh3d`, which is why it also marks for `Added`: they used to
+/// see a mesh that arrived after its entity through `AssetChanged`.
 pub fn mark_3d_meshes_as_changed_if_their_assets_changed(
-    mut meshes_3d: Query<&mut Mesh3d>,
+    // RENZORA PATCH (mesh-users): was one `Query<&mut Mesh3d>`.
+    mut meshes_3d: ParamSet<(
+        Query<(Entity, &Mesh3d), Changed<Mesh3d>>,
+        Query<(Entity, &Mesh3d)>,
+        Query<&mut Mesh3d>,
+    )>,
     mut mesh_asset_events: MessageReader<AssetEvent<Mesh>>,
+    // RENZORA PATCH (mesh-users)
+    mut users: Local<MeshUsers>,
 ) {
+    // RENZORA PATCH (mesh-users): note who uses which mesh since last time.
+    let mut found = 0;
+    for (entity, mesh_3d) in &meshes_3d.p0() {
+        found += usize::from(users.add(mesh_3d.0.id(), entity));
+    }
+    users.entries += found;
+    // An entity that is gone or has another mesh now is only noticed when its
+    // old mesh changes, so start over once too many could have piled up.
+    if users.entries > users.limit {
+        users.map.clear();
+        users.entries = 0;
+        for (entity, mesh_3d) in &meshes_3d.p1() {
+            users.add(mesh_3d.0.id(), entity);
+            users.entries += 1;
+        }
+        users.limit = users.entries * 2 + 1024;
+    }
+
     let mut changed_meshes: HashSet<AssetId<Mesh>, FixedHasher> = HashSet::default();
     for mesh_asset_event in mesh_asset_events.read() {
-        if let AssetEvent::Modified { id } = mesh_asset_event {
+        // RENZORA PATCH (mesh-users): `Added` too, see above.
+        if let AssetEvent::Modified { id } | AssetEvent::Added { id } = mesh_asset_event {
             changed_meshes.insert(*id);
         }
     }
 
-    if changed_meshes.is_empty() {
-        return;
-    }
-
-    meshes_3d.par_iter_mut().for_each(|mut mesh_3d| {
-        if changed_meshes.contains(&mesh_3d.0.id()) {
-            mesh_3d.set_changed();
+    // RENZORA PATCH (mesh-users): was a pass over every mesh entity.
+    let mut query = meshes_3d.p2();
+    for id in changed_meshes {
+        let Some(entities) = users.map.get_mut(&id) else {
+            continue;
+        };
+        let before = entities.len();
+        entities.retain(|entity| match query.get_mut(*entity) {
+            Ok(mut mesh_3d) if mesh_3d.0.id() == id => {
+                mesh_3d.set_changed();
+                true
+            }
+            _ => false,
+        });
+        let gone = before - entities.len();
+        if entities.is_empty() {
+            users.map.remove(&id);
         }
-    });
+        users.entries -= gone;
+    }
+}
+
+/// RENZORA PATCH (mesh-users): the entities that use each mesh, some of them
+/// out of date. See [`mark_3d_meshes_as_changed_if_their_assets_changed`].
+#[derive(Default)]
+pub struct MeshUsers {
+    map: HashMap<AssetId<Mesh>, EntityHashSet, FixedHasher>,
+    /// How many entities `map` holds, the outdated ones included.
+    entries: usize,
+    /// The `entries` past which `map` is built again.
+    limit: usize,
+}
+
+/// RENZORA PATCH (mesh-users)
+impl MeshUsers {
+    /// Whether it was not there yet.
+    fn add(&mut self, mesh: AssetId<Mesh>, entity: Entity) -> bool {
+        self.map.entry(mesh).or_default().insert(entity)
+    }
 }
 
 /// A component that stores an arbitrary index used to identify the mesh

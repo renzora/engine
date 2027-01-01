@@ -903,8 +903,9 @@ pub fn check_entities_needing_specialization<M>(
         Entity,
         (
             Or<(
+                // RENZORA PATCH (mesh-users): was also `AssetChanged<Mesh3d>`. A
+                // changed mesh has marked its users' `Mesh3d` by now.
                 Changed<Mesh3d>,
-                AssetChanged<Mesh3d>,
                 Changed<MeshMaterial3d<M>>,
                 AssetChanged<MeshMaterial3d<M>>,
             )>,

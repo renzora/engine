@@ -85,6 +85,9 @@ struct SystemResult {
     elapsed_ns: u32,
 }
 
+/// RENZORA PATCH (cheap-system-batches): everything here about cheap systems,
+/// batches, `recheck` and `unblocks` is ours, from commit 2ca11a150.
+///
 /// The default for [`MultiThreadedExecutor`]'s inline threshold, in microseconds.
 ///
 /// Starting a system as a task costs a few microseconds: queue it, wake a
@@ -125,6 +128,19 @@ fn inline_below_ns() -> u32 {
             .saturating_mul(1000)
     })
 }
+
+/// RENZORA PATCH (keep-last-system): whether the thread that starts systems
+/// keeps the last one for itself. See [`ExecutorState::tick`].
+/// `BEVY_EXECUTOR_KEEP=0` turns it off, to compare both ways on one build.
+fn keep_last_system() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("BEVY_EXECUTOR_KEEP").map_or(true, |v| v.trim() != "0"))
+}
+
+/// RENZORA PATCH (keep-last-system):
+/// Less batched work than this, in nanoseconds, is run before a kept system
+/// is given up for it: waking a thread for that system would take longer.
+const WAKE_COST_NS: u64 = 15_000;
 
 fn elapsed_ns(start: Instant) -> u32 {
     u32::try_from(start.elapsed().as_nanos()).unwrap_or(u32::MAX - 1)
@@ -485,9 +501,30 @@ impl<'scope, 'env: 'scope, 'sys> Context<'scope, 'env, 'sys> {
             let Some((conditions, mut guard)) = self.try_lock() else {
                 return;
             };
-            guard.tick(self, conditions);
+            // RENZORA PATCH (keep-last-system): `tick` returned nothing before.
+            let kept = guard.tick(self, conditions);
             // Make sure we drop the guard before checking system_completion.is_empty(), or we could lose events.
             drop(guard);
+            // RENZORA PATCH (keep-last-system): run it here, with the lock
+            // released so that others can finish and start meanwhile, and
+            // report it the way a task would.
+            if let Some(system_index) = kept {
+                // SAFETY: `tick` returns a system that passed `can_run`, is
+                // marked running, is not exclusive and was not handed out.
+                let (elapsed_ns, res) = unsafe { run_system_here(self, system_index) };
+                self.environment
+                    .executor
+                    .system_completion
+                    .push(SystemResult {
+                        system_index,
+                        elapsed_ns,
+                    })
+                    .unwrap_or_else(|error| unreachable!("{}", error));
+                if let Err(payload) = res {
+                    *self.environment.executor.panic_payload.lock().unwrap() = Some(payload);
+                }
+                continue;
+            }
             if self.environment.executor.system_completion.is_empty() {
                 return;
             }
@@ -539,7 +576,15 @@ impl ExecutorState {
         }
     }
 
-    fn tick(&mut self, context: &Context, conditions: &mut Conditions) {
+    /// RENZORA PATCH (keep-last-system): returns a system for the caller to run
+    /// on this thread once it has released the lock.
+    ///
+    /// Every system used to go to the pool, the only one that could run
+    /// included. This thread then went idle, a sleeping one was woken for it
+    /// (about 10 us) and this one was woken again when it was done (as much
+    /// again), so in a stretch of systems that wait for each other the waking
+    /// took longer than the systems.
+    fn tick(&mut self, context: &Context, conditions: &mut Conditions) -> Option<usize> {
         #[cfg(feature = "trace")]
         let _span = context.environment.executor.executor_span.enter();
 
@@ -550,9 +595,8 @@ impl ExecutorState {
         // SAFETY:
         // - `finish_system_and_handle_dependents` has updated the currently running systems.
         // - `rebuild_active_access` locks access for all currently running systems.
-        unsafe {
-            self.spawn_system_tasks(context, conditions);
-        }
+        // RENZORA PATCH (keep-last-system): hands on the system it kept.
+        unsafe { self.spawn_system_tasks(context, conditions) }
     }
 
     /// # Safety
@@ -560,10 +604,21 @@ impl ExecutorState {
     ///   have been mutably borrowed (such as the systems currently running).
     /// - `world_cell` must have permission to access all world data (not counting
     ///   any world data that is claimed by systems currently running on this executor).
-    unsafe fn spawn_system_tasks(&mut self, context: &Context, conditions: &mut Conditions) {
+    ///
+    /// RENZORA PATCH (keep-last-system): returns the system it kept for the
+    /// calling thread, if any. It returned nothing before.
+    unsafe fn spawn_system_tasks(
+        &mut self,
+        context: &Context,
+        conditions: &mut Conditions,
+    ) -> Option<usize> {
         if self.exclusive_running {
-            return;
+            return None;
         }
+        // RENZORA PATCH (keep-last-system): the last system found that is worth
+        // a task: started as one only when another turns up.
+        let keep = keep_last_system();
+        let mut kept: Option<usize> = None;
 
         #[cfg(feature = "hotpatching")]
         #[expect(
@@ -682,17 +737,38 @@ impl ExecutorState {
                     continue;
                 }
 
-                // SAFETY:
-                // - Caller ensured no other reference to this system exists.
-                // - `system_task_metadata[system_index].is_exclusive` is `false`,
-                //   so `System::is_exclusive` returned `false` when we called it.
-                // - `can_run` returned true, so no systems with conflicting world access are running.
-                unsafe {
-                    self.spawn_system_task(context, system_index);
+                // RENZORA PATCH (keep-last-system): keep this one and start the
+                // one kept before it, where every system was started at once.
+                // Not a system tied to the main thread: this may not be it.
+                let start = if keep && self.system_task_metadata[system_index].is_send {
+                    kept.replace(system_index)
+                } else {
+                    Some(system_index)
+                };
+                if let Some(system_index) = start {
+                    // SAFETY:
+                    // - Caller ensured no other reference to this system exists.
+                    // - `system_task_metadata[system_index].is_exclusive` is `false`,
+                    //   so `System::is_exclusive` returned `false` when we called it.
+                    // - `can_run` returned true, so no systems with conflicting world access are running.
+                    unsafe {
+                        self.spawn_system_task(context, system_index);
+                    }
                 }
             }
 
             if !cheap.is_empty() {
+                // RENZORA PATCH (keep-last-system): this thread is busy with the
+                // batch first, so unless that is over in no time, a kept system
+                // is better off elsewhere.
+                if open_budget >= WAKE_COST_NS
+                    && let Some(system_index) = kept.take()
+                {
+                    // SAFETY: as where it was kept, above.
+                    unsafe {
+                        self.spawn_system_task(context, system_index);
+                    }
+                }
                 // SAFETY: as for a batch handed to a task, above.
                 unsafe {
                     self.run_open_batch(context, &mut cheap);
@@ -719,6 +795,8 @@ impl ExecutorState {
         // give back
         self.ready_systems_copy = ready_systems;
         self.cheap_systems = cheap;
+        // RENZORA PATCH (keep-last-system): for `tick` to return.
+        kept
     }
 
     /// Run what is left of the open batch on this thread, finishing each

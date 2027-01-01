@@ -78,6 +78,11 @@ where
     /// Keys that were resident in a slab whose [`Buffer`] was replaced by growth since
     /// [`Self::clear_displaced_keys`] was last called.
     displaced_keys: Vec<I::Key>,
+
+    /// RENZORA PATCH(keep-emptied-slabs): slabs emptied by
+    /// [`DeallocationStage::commit_before_allocating`], which the next
+    /// [`AllocationStage::commit`] drops unless something was put in them.
+    emptied_slabs: HashSet<SlabId<I>>,
 }
 
 /// Describes the type of the data that a [`SlabAllocator`] will store.
@@ -479,6 +484,9 @@ where
         // Drop slabs that were emptied by their contents being reallocated
         // elsewhere. Do this before growing anything, so that we never create a
         // buffer for a slab we're about to throw away.
+        // RENZORA PATCH(keep-emptied-slabs): and the ones the frees before this
+        // stage emptied, if they are still empty.
+        self.empty_slabs.extend(self.allocator.emptied_slabs.drain());
         self.allocator.free_empty_slabs(self.empty_slabs.drain());
 
         for (slab_id, slab_to_grow) in self.slabs_to_reallocate.drain() {
@@ -541,6 +549,18 @@ where
     /// You must call this method if you called [`Self::free`].
     pub fn commit(mut self) {
         self.allocator.free_empty_slabs(self.empty_slabs.drain());
+    }
+
+    /// Performs all the free operations, but keeps the slabs they emptied until
+    /// the next [`AllocationStage::commit`], which drops the ones that are
+    /// still empty by then.
+    ///
+    /// RENZORA PATCH(keep-emptied-slabs): for a caller that frees objects only
+    /// to allocate them again straight away. Dropping a slab whose one object
+    /// is about to come back means a new buffer, and a new `Allocator` whose
+    /// node list alone is several megabytes, for every such slab every frame.
+    pub fn commit_before_allocating(mut self) {
+        self.allocator.emptied_slabs.extend(self.empty_slabs.drain());
     }
 }
 
@@ -611,6 +631,8 @@ where
             slab_layouts: HashMap::default(),
             extra_buffer_usages: BufferUsages::empty(),
             displaced_keys: Vec::new(),
+            // RENZORA PATCH: see the field.
+            emptied_slabs: HashSet::default(),
         }
     }
 }
@@ -1350,6 +1372,33 @@ mod tests {
         assert_eq!(allocator.slab_count(), 1, "the live slab was destroyed");
         assert_eq!(allocator.key_to_slab[&0], slab_id);
         assert!(allocator.slab_allocation_slice(&0, slab_id).is_some());
+    }
+
+    /// RENZORA PATCH(keep-emptied-slabs): a slab whose only object is freed and
+    /// allocated again in one frame keeps its buffer; one that nothing returns
+    /// to is dropped.
+    #[test]
+    fn slab_emptied_before_allocating_is_reused_or_freed() {
+        let (device, queue) = create_dummy_device();
+        let mut allocator = SlabAllocator::<TestItem>::new();
+
+        allocate_round(&mut allocator, 0..1, 256, &device, &queue);
+        let slab_id = allocator.key_to_slab[&0];
+        for _ in 0..8 {
+            let mut stage = allocator.stage_deallocation();
+            stage.free(&0);
+            stage.commit_before_allocating();
+            allocate_round(&mut allocator, 0..1, 256, &device, &queue);
+            assert_eq!(allocator.key_to_slab[&0], slab_id);
+            assert_eq!(allocator.slab_count(), 1);
+            assert!(allocator.slab_allocation_slice(&0, slab_id).is_some());
+        }
+
+        let mut stage = allocator.stage_deallocation();
+        stage.free(&0);
+        stage.commit_before_allocating();
+        allocate_round(&mut allocator, 0..0, 256, &device, &queue);
+        assert_eq!(allocator.slab_count(), 0, "the empty slab was kept");
     }
 
     /// Allocates a dedicated slab for each of `keys` through

@@ -652,7 +652,9 @@ impl MeshAllocator {
             deallocation_stage.free(&MeshAllocationKey::new(*mesh_id, ElementClass::MorphTarget));
         }
 
-        deallocation_stage.commit();
+        // RENZORA PATCH(keep-emptied-slabs): `allocate_meshes` runs next. A mesh
+        // rewritten every frame (particles, text) is often alone in its slab.
+        deallocation_stage.commit_before_allocating();
     }
 }
 
@@ -880,6 +882,15 @@ mod tests {
             mesh_allocator.key_to_slab.is_empty(),
             "a re-extracted mesh was not freed, so its old allocation would leak"
         );
+        // RENZORA PATCH(keep-emptied-slabs): the emptied slabs go with the
+        // allocation that always follows in the same frame.
+        mesh_allocator.allocate_meshes(
+            &settings,
+            &ExtractedAssets::<RenderMesh>::default(),
+            &mut mesh_vertex_buffer_layouts,
+            &render_device,
+            &render_queue,
+        );
         assert_eq!(mesh_allocator.slab_count(), 0);
     }
 
@@ -912,6 +923,15 @@ mod tests {
         assert!(
             mesh_allocator.key_to_slab.is_empty(),
             "a modified mesh that wasn't re-extracted was not freed"
+        );
+        // RENZORA PATCH(keep-emptied-slabs): the emptied slabs go with the
+        // allocation that always follows in the same frame.
+        mesh_allocator.allocate_meshes(
+            &settings,
+            &ExtractedAssets::<RenderMesh>::default(),
+            &mut mesh_vertex_buffer_layouts,
+            &render_device,
+            &render_queue,
         );
         assert_eq!(mesh_allocator.slab_count(), 0);
     }
@@ -963,6 +983,15 @@ mod tests {
         assert!(
             mesh_allocator.key_to_slab.is_empty(),
             "at least one element class was left allocated, so it would leak"
+        );
+        // RENZORA PATCH(keep-emptied-slabs): the emptied slabs go with the
+        // allocation that always follows in the same frame.
+        mesh_allocator.allocate_meshes(
+            &settings,
+            &ExtractedAssets::<RenderMesh>::default(),
+            &mut mesh_vertex_buffer_layouts,
+            &render_device,
+            &render_queue,
         );
         assert_eq!(mesh_allocator.slab_count(), 0);
     }

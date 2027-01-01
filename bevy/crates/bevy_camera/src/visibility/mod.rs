@@ -43,7 +43,7 @@ pub use range::*;
 pub use render_layers::*;
 
 use bevy_app::{Plugin, PostUpdate, ValidateParentHasComponentPlugin};
-use bevy_asset::prelude::AssetChanged;
+// RENZORA PATCH (mesh-users): `AssetChanged` is no longer used here.
 use bevy_asset::{AssetEventSystems, Assets};
 use bevy_ecs::prelude::*;
 use bevy_reflect::{std_traits::ReflectDefault, Reflect};
@@ -518,7 +518,9 @@ impl Plugin for VisibilityPlugin {
                     .after(TransformSystems::Propagate)
                     .after(AssetEventSystems)
                     .ambiguous_with(CalculateBounds)
-                    .ambiguous_with(mark_3d_meshes_as_changed_if_their_assets_changed),
+                    // RENZORA PATCH (mesh-users): after it, not ambiguous with
+                    // it, because `calculate_bounds` relies on its marks.
+                    .after(mark_3d_meshes_as_changed_if_their_assets_changed),
             )
             .add_systems(
                 PostUpdate,
@@ -568,7 +570,9 @@ pub fn calculate_bounds(
     mut update_aabb: Query<
         (&Mesh3d, &mut Aabb),
         (
-            Or<(AssetChanged<Mesh3d>, Changed<Mesh3d>)>,
+            // RENZORA PATCH (mesh-users): was also `AssetChanged<Mesh3d>`. A
+            // changed mesh has marked its users' `Mesh3d` by now.
+            Changed<Mesh3d>,
             Without<NoFrustumCulling>,
             Without<NoAutoAabb>,
         ),

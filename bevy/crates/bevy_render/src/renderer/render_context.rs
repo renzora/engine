@@ -16,8 +16,9 @@ use bevy_ecs::world::unsafe_world_cell::UnsafeWorldCell;
 use bevy_ecs::world::DeferredWorld;
 #[cfg(feature = "trace")]
 use bevy_log::info_span;
+// RENZORA PATCH (eager-finish): `Task`.
 #[cfg(not(target_family = "wasm"))]
-use bevy_tasks::ComputeTaskPool;
+use bevy_tasks::{ComputeTaskPool, Task};
 use core::marker::PhantomData;
 use wgpu::CommandBuffer;
 
@@ -31,6 +32,10 @@ struct PendingCommandBuffersInner {
 
 enum PendingCommandBuffer {
     Buffer(CommandBuffer),
+    /// RENZORA PATCH (eager-finish): an encoder already being finished on the
+    /// [`ComputeTaskPool`]. See [`RenderContextStateInner::finish_early`].
+    #[cfg(not(target_family = "wasm"))]
+    Finishing(Task<CommandBuffer>),
     Encoder {
         encoder: CommandEncoder,
         #[cfg(feature = "trace")]
@@ -134,6 +139,11 @@ fn finish_parallel(
                 PendingCommandBuffer::Buffer(command_buffer) => {
                     command_buffers.push((index, command_buffer));
                 }
+                // RENZORA PATCH (eager-finish): most are done by now. The scope
+                // lets this thread help with the ones that are not.
+                PendingCommandBuffer::Finishing(task) => {
+                    scope.spawn(async move { (index, task.await) });
+                }
                 PendingCommandBuffer::Encoder {
                     encoder,
                     #[cfg(feature = "trace")]
@@ -174,6 +184,43 @@ impl RenderContextStateInner {
             });
         }
     }
+
+    /// RENZORA PATCH (eager-finish): hand the open encoder to the task pool to
+    /// be finished now, while other systems still record theirs.
+    ///
+    /// `finish` is where wgpu does the real work of a command list: it replays
+    /// what was recorded, validates it and writes the driver's commands. Bevy
+    /// started all of them together once every system was done, so the whole
+    /// render side stood still for the longest one. Nothing can be added to an
+    /// encoder once its system has ended, so there is nothing to wait for. The
+    /// order of submission is the order in `commands`, which this keeps.
+    #[cfg(not(target_family = "wasm"))]
+    fn finish_early(&mut self, _name: &SystemName) {
+        // A panicking system can leave a pass half recorded; let it unwind.
+        if !eager_finish() || std::thread::panicking() {
+            return;
+        }
+        if let Some(encoder) = self.command_encoder.take() {
+            #[cfg(feature = "trace")]
+            let name = _name.as_str().to_owned();
+            self.commands.push(PendingCommandBuffer::Finishing(
+                ComputeTaskPool::get().spawn(async move {
+                    #[cfg(feature = "trace")]
+                    let _span =
+                        info_span!("finish_command_buffer", system = name.as_str()).entered();
+                    encoder.finish()
+                }),
+            ));
+        }
+    }
+}
+
+/// RENZORA PATCH (eager-finish): `BEVY_EAGER_FINISH=0` turns it off, to compare
+/// both ways on one build.
+#[cfg(not(target_family = "wasm"))]
+fn eager_finish() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("BEVY_EAGER_FINISH").map_or(true, |v| v.trim() != "0"))
 }
 
 wgpu_wrapper!(struct WgpuRenderContextStateInner(RenderContextStateInner));
@@ -246,6 +293,15 @@ pub struct RenderContext<'w, 's> {
     system_name: SystemName,
     render_device: Res<'w, RenderDevice>,
     diagnostics_recorder: Option<Res<'w, DiagnosticsRecorder>>,
+}
+
+/// RENZORA PATCH (eager-finish): the end of the system is the first moment its
+/// commands are known to be complete.
+#[cfg(not(target_family = "wasm"))]
+impl Drop for RenderContext<'_, '_> {
+    fn drop(&mut self) {
+        self.state.0.finish_early(&self.system_name);
+    }
 }
 
 impl<'w, 's> RenderContext<'w, 's> {
