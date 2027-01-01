@@ -47,6 +47,7 @@ pub mod script_extension;
 pub mod backend;
 pub mod command;
 pub mod component;
+mod shared_map;
 pub mod context;
 pub mod get_handler;
 pub use backend::{AppScriptBackendExt, FileReader, ScriptBackend, ANY_HOOK};

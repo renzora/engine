@@ -8381,6 +8381,7 @@ name = "renzora_scripting_api"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "ron",
  "serde",
 ]
 

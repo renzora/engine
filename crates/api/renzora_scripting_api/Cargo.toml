@@ -15,6 +15,9 @@ description = "The language-backend half of scripting: ScriptCtx and the script!
 bevy = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 
+[dev-dependencies]
+ron = "0.12"
+
 [features]
 # Compile the project's Rust scripts INTO the binary instead of loading each as
 # a dylib. Changes only what `script!` emits: without it the entry point is

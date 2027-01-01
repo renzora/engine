@@ -1,6 +1,7 @@
 use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+
+use crate::shared_map::SharedMap;
 
 /// A single script entry within a ScriptComponent
 #[derive(Clone, Reflect)]
@@ -121,57 +122,61 @@ impl ScriptComponent {
 /// own copy for an edit and sent it back, overwriting a newer value the game
 /// had just set. A sorted map serializes the same contents the same way, which
 /// also keeps a saved scene's variables from reshuffling on every save.
+///
+/// A clone is cheap whatever it holds: it shares the table until one of the two
+/// is written to (see [`SharedMap`]). Read another script's variables by
+/// cloning them.
 #[derive(Clone, Default, Reflect, Serialize, Deserialize)]
 pub struct ScriptVariables {
-    values: BTreeMap<String, ScriptValue>,
+    values: SharedMap,
 }
 
 impl ScriptVariables {
     pub fn get(&self, name: &str) -> Option<&ScriptValue> {
-        self.values.get(name)
+        self.values.get().get(name)
     }
 
     pub fn get_float(&self, name: &str) -> Option<f32> {
-        match self.values.get(name)? {
+        match self.get(name)? {
             ScriptValue::Float(v) => Some(*v),
             _ => None,
         }
     }
 
     pub fn get_int(&self, name: &str) -> Option<i32> {
-        match self.values.get(name)? {
+        match self.get(name)? {
             ScriptValue::Int(v) => Some(*v),
             _ => None,
         }
     }
 
     pub fn get_bool(&self, name: &str) -> Option<bool> {
-        match self.values.get(name)? {
+        match self.get(name)? {
             ScriptValue::Bool(v) => Some(*v),
             _ => None,
         }
     }
 
     pub fn get_string(&self, name: &str) -> Option<&str> {
-        match self.values.get(name)? {
+        match self.get(name)? {
             ScriptValue::String(v) => Some(v),
             _ => None,
         }
     }
 
     pub fn get_vec3(&self, name: &str) -> Option<Vec3> {
-        match self.values.get(name)? {
+        match self.get(name)? {
             ScriptValue::Vec3(v) => Some(*v),
             _ => None,
         }
     }
 
     pub fn set(&mut self, name: impl Into<String>, value: ScriptValue) {
-        self.values.insert(name.into(), value);
+        self.values.make_mut().insert(name.into(), value);
     }
 
     pub fn iter_all(&self) -> impl Iterator<Item = (&String, &ScriptValue)> {
-        self.values.iter()
+        self.values.get().iter()
     }
 }
 
