@@ -17,12 +17,26 @@ import bevy_render::globals::Globals;
 struct MotionBlur {
     shutter_angle: f32,
     samples: u32,
-@if(SIXTEEN_BYTE_ALIGNMENT)
-    // WebGL2 structs must be 16 byte aligned.
-    _webgl2_padding: vec2<f32>
+    // RENZORA PATCH(motion-blur-drawn-size): the part of the motion vector and
+    // depth textures the view was drawn into. Less than all of it under DLSS,
+    // which draws small, into a corner. (It also fills the struct to the 16
+    // bytes WebGL2 wants.)
+    drawn: vec2<f32>,
 }
 @group(0) @binding(4) var<uniform> settings: MotionBlur;
 @group(0) @binding(5) var<uniform> globals: Globals;
+
+// RENZORA PATCH(motion-blur-drawn-size): where a point of the picture is in the
+// motion vector and depth textures. They were read as if the view filled them,
+// so under DLSS the blur came from the wrong place, and stopped along a line
+// down and across the picture.
+fn drawn_uv(uv: vec2<f32>) -> vec2<f32> {
+    let half_texel = 0.5 / vec2<f32>(textureDimensions(motion_vectors));
+    return min(uv * settings.drawn, settings.drawn - half_texel);
+}
+fn drawn_coords(uv: vec2<f32>) -> vec2<i32> {
+    return vec2<i32>(drawn_uv(uv) * vec2<f32>(textureDimensions(depth)));
+}
 
 @fragment
 fn fragment(
@@ -40,15 +54,17 @@ fn fragment(
 
     let shutter_angle = settings.shutter_angle;
 
+    // RENZORA PATCH(motion-blur-drawn-size): these four reads go through
+    // `drawn_coords` and `drawn_uv`; they used the picture's own position.
 @if(MULTISAMPLED)
-    let this_motion_vector = textureLoad(motion_vectors, frag_coords, i32(sample_index)).rg;
+    let this_motion_vector = textureLoad(motion_vectors, drawn_coords(in.uv), i32(sample_index)).rg;
 @else
-    let this_motion_vector = textureSample(motion_vectors, texture_sampler, in.uv).rg;
+    let this_motion_vector = textureSample(motion_vectors, texture_sampler, drawn_uv(in.uv)).rg;
 
 @if(MULTISAMPLED)
-    let this_depth = textureLoad(depth, frag_coords, i32(sample_index)).x;
+    let this_depth = textureLoad(depth, drawn_coords(in.uv), i32(sample_index)).x;
 @else
-    let this_depth = textureLoad(depth, frag_coords, 0).x;
+    let this_depth = textureLoad(depth, drawn_coords(in.uv), 0).x;
 
     // The exposure vector is the distance that this fragment moved while the camera shutter was
     // open. This is the motion vector (total distance traveled) multiplied by the shutter angle (a
@@ -81,15 +97,16 @@ fn fragment(
         let sample_color = textureLoad(screen_texture, sample_coords, i32(sample_index));
     @else
         let sample_color = textureSample(screen_texture, texture_sampler, sample_uv);
+        // RENZORA PATCH(motion-blur-drawn-size): and so do these four.
     @if(MULTISAMPLED)
-        let sample_motion = textureLoad(motion_vectors, sample_coords, i32(sample_index)).rg;
+        let sample_motion = textureLoad(motion_vectors, drawn_coords(sample_uv), i32(sample_index)).rg;
     @else
-        let sample_motion = textureSample(motion_vectors, texture_sampler, sample_uv).rg;
+        let sample_motion = textureSample(motion_vectors, texture_sampler, drawn_uv(sample_uv)).rg;
 
     @if(MULTISAMPLED)
-        let sample_depth = textureLoad(depth, sample_coords, i32(sample_index)).x;
+        let sample_depth = textureLoad(depth, drawn_coords(sample_uv), i32(sample_index)).x;
     @else
-        let sample_depth = textureLoad(depth, sample_coords, 0).x;
+        let sample_depth = textureLoad(depth, drawn_coords(sample_uv), 0).x;
 
         var weight = 1.0;
         let is_sample_in_fg = !(sample_depth < this_depth && sample_depth > 0.0);

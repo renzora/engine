@@ -8,7 +8,8 @@ use crate::{
 };
 use bevy_app::{App, Plugin};
 use bevy_asset::embedded_asset;
-use bevy_camera::{Camera, Camera3d, TonemappingPass};
+// RENZORA PATCH(motion-blur-drawn-size): `MainPassResolutionOverride`.
+use bevy_camera::{Camera, Camera3d, MainPassResolutionOverride, TonemappingPass};
 use bevy_core_pipeline::{
     prepass::{MotionVectorPrepass, ViewPrepassTextures},
     schedule::{Core3d, Core3dSystems},
@@ -20,8 +21,12 @@ use bevy_ecs::{
     schedule::IntoScheduleConfigs,
     system::{Query, Res},
 };
+// RENZORA PATCH(motion-blur-drawn-size)
+use bevy_math::Vec2;
 use bevy_reflect::{std_traits::ReflectDefault, Reflect};
 use bevy_render::{
+    // RENZORA PATCH(motion-blur-drawn-size)
+    camera::ExtractedCamera,
     diagnostic::RecordDiagnostics,
     extract_component::{
         ComponentUniforms, ExtractComponent, ExtractComponentPlugin, UniformComponentPlugin,
@@ -128,8 +133,9 @@ impl ExtractComponent<RenderApp> for MotionBlur {
         Some(MotionBlurUniform {
             shutter_angle: item.shutter_angle,
             samples: item.samples,
-            #[cfg(all(feature = "webgl", target_family = "wasm", not(feature = "webgpu")))]
-            _webgl2_padding: Default::default(),
+            // RENZORA PATCH(motion-blur-drawn-size): known once the view is
+            // prepared, see `prepare_drawn_part`.
+            drawn: Vec2::ONE,
         })
     }
 }
@@ -139,9 +145,9 @@ impl ExtractComponent<RenderApp> for MotionBlur {
 pub struct MotionBlurUniform {
     shutter_angle: f32,
     samples: u32,
-    #[cfg(all(feature = "webgl", target_family = "wasm", not(feature = "webgpu")))]
-    // WebGL2 structs must be 16 byte aligned.
-    _webgl2_padding: bevy_math::Vec2,
+    /// RENZORA PATCH(motion-blur-drawn-size): the part of the motion vector and
+    /// depth textures the view was drawn into.
+    drawn: Vec2,
 }
 
 /// Adds support for per-object motion blur to the app. See [`MotionBlur`] for details.
@@ -171,6 +177,11 @@ impl Plugin for MotionBlurPlugin {
                         .in_set(RenderSystems::PrepareViews)
                         .after(prepare_view_targets)
                         .ambiguous_with_all(),
+                    // RENZORA PATCH(motion-blur-drawn-size): after DLSS has set
+                    // the size (`PrepareViews`), before the uniform is written.
+                    prepare_drawn_part
+                        .after(RenderSystems::PrepareViews)
+                        .before(RenderSystems::PrepareResources),
                 ),
             );
 
@@ -179,6 +190,30 @@ impl Plugin for MotionBlurPlugin {
             motion_blur.before(bloom).in_set(Core3dSystems::PostProcess),
         );
     }
+}
+
+/// RENZORA PATCH(motion-blur-drawn-size): DLSS has the view drawn small, into a
+/// corner of its textures. The picture has been scaled up again by the time
+/// motion blur runs, but the motion vectors and the depth have not.
+fn prepare_drawn_part(
+    mut views: Query<(
+        &mut MotionBlurUniform,
+        &ExtractedCamera,
+        Option<&MainPassResolutionOverride>,
+    )>,
+) {
+    for (mut uniform, camera, drawn) in &mut views {
+        // The textures are made as large as the camera's target.
+        uniform.drawn = match (drawn, camera.physical_target_size) {
+            (Some(drawn), Some(size)) => drawn_part(drawn.0.as_vec2(), size.as_vec2()),
+            _ => Vec2::ONE,
+        };
+    }
+}
+
+/// RENZORA PATCH(motion-blur-drawn-size)
+fn drawn_part(drawn: Vec2, textures: Vec2) -> Vec2 {
+    (drawn / textures.max(Vec2::ONE)).clamp(Vec2::ZERO, Vec2::ONE)
 }
 
 pub fn motion_blur(
@@ -273,5 +308,21 @@ fn prepare_view_depth_texture_usages_for_motion_blur(
 ) {
     for mut camera in view_targets.iter_mut() {
         camera.depth_texture_usages.0 |= TextureUsages::TEXTURE_BINDING.bits();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// RENZORA PATCH(motion-blur-drawn-size)
+    #[test]
+    fn the_drawn_part_is_never_more_than_the_texture() {
+        let full = Vec2::new(1920.0, 1080.0);
+        assert_eq!(drawn_part(full, full), Vec2::ONE);
+        assert_eq!(drawn_part(full * 0.5, full), Vec2::splat(0.5));
+        // For a frame after a resize the two can disagree.
+        assert_eq!(drawn_part(full, full * 0.5), Vec2::ONE);
+        assert!(drawn_part(full, Vec2::ZERO).is_finite());
     }
 }
