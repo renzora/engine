@@ -10,7 +10,7 @@ use renzora_diagnostics_api::{allocations, profiling};
 use windows_sys::Win32::Foundation::{CloseHandle, LocalFree, HANDLE, HMODULE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::Debug::{
     GetThreadContext, RtlLookupFunctionEntry, RtlVirtualUnwind, CONTEXT, CONTEXT_CONTROL_AMD64, CONTEXT_INTEGER_AMD64,
-    UNW_FLAG_NHANDLER,
+    IMAGE_RUNTIME_FUNCTION_ENTRY, UNW_FLAG_NHANDLER,
 };
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
@@ -307,6 +307,133 @@ fn read_stack(thread: &mut Watched, copy: &mut [u8], frames: &mut Vec<u64>) -> b
     !frames.is_empty()
 }
 
+/// What unwinding one frame reads of the stack, from the function's unwind
+/// table.
+#[derive(Debug, PartialEq)]
+struct FrameLayout {
+    /// The register the frame is found by, and how far above the frame's base
+    /// it points; `None` when that is the stack pointer.
+    register: Option<(u8, u64)>,
+    /// Bytes from the frame's base that may be read, at most.
+    reach: u64,
+}
+
+impl FrameLayout {
+    /// Whether everything the step reads is in the copy or the zeros after it.
+    ///
+    /// `RtlVirtualUnwind` reads wherever the registers say and checks nothing.
+    /// A thread stopped before its function has set the frame register, or
+    /// whose outer registers a wrong step has already spoiled, has some other
+    /// value there, and a frame larger than [`PAD`] at the end of a cut copy
+    /// reads past the buffer. Either ended the game while it was profiled.
+    fn lies_within(&self, context: &CONTEXT, copy_lo: u64, copy_hi: u64) -> bool {
+        let within = |base: u64| {
+            base >= copy_lo && base <= copy_hi && self.reach <= copy_hi + PAD as u64 - base
+        };
+        // The stack pointer is what is used until the frame register is set.
+        within(context.Rsp)
+            && self.register.is_none_or(|(register, above)| {
+                let value = match register {
+                    3 => context.Rbx,
+                    5 => context.Rbp,
+                    6 => context.Rsi,
+                    7 => context.Rdi,
+                    12 => context.R12,
+                    13 => context.R13,
+                    14 => context.R14,
+                    15 => context.R15,
+                    // Not kept across calls, so no compiler uses it for this.
+                    _ => return false,
+                };
+                value.checked_sub(above).is_some_and(within)
+            })
+    }
+}
+
+/// The [`FrameLayout`] of the function `entry` describes; `None` if its table
+/// is of a kind this does not know. The format is Microsoft's x64 `UNWIND_INFO`.
+///
+/// # Safety
+///
+/// `entry` must be from the unwind table of the image loaded at `image_base`.
+unsafe fn frame_layout(image_base: u64, entry: *const IMAGE_RUNTIME_FUNCTION_ENTRY) -> Option<FrameLayout> {
+    // SAFETY: the caller's promise; a table's own offsets stay in its image.
+    let mut info = unsafe { image_base + u64::from((*entry).Anonymous.UnwindInfoAddress) } as *const u8;
+    let mut register = None;
+    // The return address, and a hardware frame's registers if there is one.
+    let mut pushed = 8 + 48;
+    let mut saved = 0u64;
+    // A function split in parts chains to its first; a longer chain than this
+    // is not a real one.
+    for _ in 0..32 {
+        // SAFETY: as above: a four byte header, then `count` two byte codes.
+        let (head, codes) = unsafe {
+            let head = info.cast::<[u8; 4]>().read_unaligned();
+            (head, std::slice::from_raw_parts(info.add(4).cast::<[u8; 2]>(), usize::from(head[2])))
+        };
+        if !matches!(head[0] & 7, 1 | 2) {
+            return None;
+        }
+        if head[3] & 15 != 0 {
+            register = Some((head[3] & 15, u64::from(head[3] >> 4) * 16));
+        }
+        let mut i = 0;
+        while i < codes.len() {
+            let (op, arg) = (codes[i][1] & 15, codes[i][1] >> 4);
+            let near = || codes.get(i + 1).map(|c| u64::from(u16::from_le_bytes(*c)));
+            let far = || Some(near()? | codes.get(i + 2).map(|c| u64::from(u16::from_le_bytes(*c)))? << 16);
+            i += match op {
+                0 => {
+                    pushed += 8;
+                    1
+                }
+                1 if arg == 0 => {
+                    pushed += near()? * 8;
+                    2
+                }
+                1 => {
+                    pushed += far()?;
+                    3
+                }
+                2 => {
+                    pushed += u64::from(arg) * 8 + 8;
+                    1
+                }
+                // Setting the frame register, an epilogue's place and a
+                // hardware frame: counted above, or nothing read.
+                3 | 6 | 10 => 1,
+                4 => {
+                    saved = saved.max(near()? * 8 + 8);
+                    2
+                }
+                5 => {
+                    saved = saved.max(far()? + 8);
+                    3
+                }
+                8 => {
+                    saved = saved.max(near()? * 16 + 16);
+                    2
+                }
+                9 => {
+                    saved = saved.max(far()? + 16);
+                    3
+                }
+                _ => return None,
+            };
+        }
+        // Flag 4: another entry follows the codes, padded to an even count.
+        if head[0] >> 3 & 4 == 0 {
+            return Some(FrameLayout { register, reach: pushed + saved });
+        }
+        // SAFETY: as above.
+        info = unsafe {
+            let next = info.add(4 + codes.len().next_multiple_of(2) * 2).cast::<IMAGE_RUNTIME_FUNCTION_ENTRY>();
+            image_base + u64::from(next.read_unaligned().Anonymous.UnwindInfoAddress)
+        } as *const u8;
+    }
+    None
+}
+
 /// Walk the copied stack with the image's unwind tables, as an exception
 /// would walk the live one.
 ///
@@ -346,6 +473,11 @@ fn unwind(context: &mut CONTEXT, orig_lo: u64, len: usize, copy: &[u8], frames: 
             context.Rip = unsafe { (context.Rsp as *const u64).read_unaligned() };
             context.Rsp += 8;
         } else {
+            // SAFETY: a non-null entry points into its image's unwind table.
+            let layout = unsafe { frame_layout(image_base, entry) };
+            if !layout.is_some_and(|l| l.lies_within(context, copy_lo, copy_hi)) {
+                break;
+            }
             let mut handler_data = std::ptr::null_mut();
             let mut establisher = 0u64;
             // SAFETY: the context's stack reads land in the copy (or its zero
@@ -421,6 +553,50 @@ mod tests {
         let entry = unsafe { RtlLookupFunctionEntry(address, &mut image_base, std::ptr::null_mut()) };
         // SAFETY: a non-null entry points into the image's unwind table.
         (!entry.is_null()).then(|| image_base + u64::from(unsafe { (*entry).BeginAddress }))
+    }
+
+    /// Every function of this program and the libraries it loaded, unwound
+    /// with registers that point nowhere and a stack pointer at the very end
+    /// of the copy. Before the check, the first with a frame register or a
+    /// large frame ended the process.
+    #[test]
+    fn registers_that_point_nowhere_end_the_walk() {
+        list_modules();
+        let (_, modules) = modules();
+        let copy = vec![0u8; COPY_MAX + PAD];
+        let base = copy.as_ptr() as u64;
+        let mut frames = Vec::new();
+        let (mut by_register, mut large) = (0, 0);
+        for module in &modules {
+            let mut pc = module.base;
+            while pc < module.base + module.size {
+                let mut image_base = 0u64;
+                // SAFETY: a lookup in the loaded images' tables.
+                let entry = unsafe { RtlLookupFunctionEntry(pc, &mut image_base, std::ptr::null_mut()) };
+                if entry.is_null() {
+                    pc += 16;
+                    continue;
+                }
+                // SAFETY: a non-null entry points into the image's table.
+                let (end, layout) = unsafe { (image_base + u64::from((*entry).EndAddress), frame_layout(image_base, entry)) };
+                if let Some(layout) = layout {
+                    by_register += usize::from(layout.register.is_some());
+                    large += usize::from(layout.reach > PAD as u64);
+                }
+                for rsp in [base, base + COPY_MAX as u64 - 8] {
+                    // SAFETY: plain data.
+                    let mut context: AlignedContext = unsafe { std::mem::zeroed() };
+                    context.0.Rip = end - 1;
+                    context.0.Rsp = rsp;
+                    context.0.Rbp = 0x10;
+                    context.0.Rbx = u64::MAX;
+                    unwind(&mut context.0, base, COPY_MAX, &copy, &mut frames);
+                    assert_eq!(frames[0], end - 1);
+                }
+                pc = end.max(pc + 1);
+            }
+        }
+        assert!(by_register > 0 && large > 0, "nothing here tests it: {by_register} by register, {large} large");
     }
 
     /// A busy thread's stack, read from outside it, runs through the
