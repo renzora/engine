@@ -82,6 +82,10 @@ impl Plugin for WindowRenderPlugin {
 pub struct ExtractedWindow {
     pub physical_width: u32,
     pub physical_height: u32,
+    /// The window is minimized (zero-sized client area). Its surface cannot be
+    /// acquired without blocking until DXGI/Vulkan times out, so presentation
+    /// is skipped until it is restored.
+    pub minimized: bool,
     pub present_mode: PresentMode,
     pub desired_maximum_frame_latency: Option<NonZero<u32>>,
     /// Note: this will not always be the swap chain texture view. When taking a screenshot,
@@ -180,12 +184,17 @@ fn extract_windows(
             window.resolution.physical_width().max(1),
             window.resolution.physical_height().max(1),
         );
+        let minimized = window.resolution.physical_width() == 0
+            || window.resolution.physical_height() == 0
+            || handle.is_os_minimized()
+            || handle.is_os_occluded();
 
         let Ok(mut extracted_window) = extracted_windows.get_mut(render_entity) else {
             commands.entity(render_entity).insert((
                 ExtractedWindow {
                     physical_width: new_width,
                     physical_height: new_height,
+                    minimized,
                     present_mode: window.present_mode,
                     desired_maximum_frame_latency: window.desired_maximum_frame_latency,
                     swap_chain_texture: None,
@@ -209,6 +218,14 @@ fn extract_windows(
         extracted_window.color_space_request_changed =
             color_space_request_changed(&extracted_window.display_target, &display_target);
         extracted_window.display_target = display_target;
+        extracted_window.minimized = minimized;
+
+        if minimized {
+            // Drop any held frame so nothing renders to a minimized window;
+            // `prepare_windows` skips acquiring until the window is restored.
+            extracted_window.swap_chain_texture = None;
+            extracted_window.swap_chain_texture_view = None;
+        }
 
         if extracted_window.swap_chain_texture.is_none() {
             // If we called present on the previous swap-chain texture last update,
@@ -453,6 +470,14 @@ pub fn prepare_windows(
         let Some(mut surface_data) = maybe_surface_data else {
             continue;
         };
+
+        // Minimized windows (Win+D / Show Desktop) have a zero-sized client
+        // area. Acquiring their surface blocks for the present timeout every
+        // frame, stalling the whole app and spamming "Couldn't get swap chain
+        // texture: Timeout". Skip until the window is restored.
+        if window.minimized {
+            continue;
+        }
 
         // We didn't present the previous frame, so we can keep using our existing swapchain texture.
         if window.has_swapchain_texture()
