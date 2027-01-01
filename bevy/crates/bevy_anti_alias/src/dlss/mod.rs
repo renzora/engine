@@ -19,6 +19,11 @@ mod node;
 mod prepare;
 
 pub use dlss_wgpu::DlssPerfQualityMode;
+// RENZORA PATCH(dlss-order-anchors): the two systems are public so a pass that
+// draws into the noisy, small frame can be ordered before them. Both swap the
+// view target's texture pair, so a pass left unordered can hand DLSS the empty
+// one, which upscales to a black picture.
+pub use node::{dlss_ray_reconstruction, dlss_super_resolution};
 
 use alloc::sync::Arc;
 use bevy_app::{App, Plugin};
@@ -183,7 +188,7 @@ impl Plugin for DlssPlugin {
 
         app.sub_app_mut(RenderApp).add_systems(
             Core3d,
-            (node::dlss_super_resolution, node::dlss_ray_reconstruction)
+            (dlss_super_resolution, dlss_ray_reconstruction) // RENZORA PATCH(dlss-order-anchors): imported above
                 .chain()
                 .in_set(Core3dSystems::EarlyPostProcess),
         );

@@ -982,6 +982,31 @@ pub enum VisualizationGroup {
     Ssil,
 }
 
+/// Shows a debug view on this camera, in a game as well as in the editor.
+///
+/// The Visualization menu ([`ViewportSettings::visualization_mode`]) reaches
+/// editor cameras only, so that a game preview or a thumbnail is never tinted by
+/// it. A game that wants one, for a developer overlay, says so on the camera it
+/// is for.
+///
+/// Only the views a rendering feature draws itself
+/// ([`VisualizationMode::is_feature_view`]) work this way. The others swap
+/// materials, which the editor does.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct DebugView(pub VisualizationMode);
+
+impl DebugView {
+    /// What a camera shows: its own view, or on an editor camera without one the
+    /// menu's.
+    pub fn of(own: Option<&Self>, editor_camera: bool, settings: Option<&ViewportSettings>) -> VisualizationMode {
+        match (own, settings) {
+            (Some(own), _) => own.0,
+            (None, Some(settings)) if editor_camera => settings.visualization_mode,
+            _ => VisualizationMode::None,
+        }
+    }
+}
+
 impl VisualizationMode {
     pub const ALL: &'static [VisualizationMode] = &[
         Self::None,

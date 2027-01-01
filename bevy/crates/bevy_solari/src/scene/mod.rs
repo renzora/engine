@@ -9,7 +9,8 @@ use bevy_asset::embedded_asset;
 use bevy_shader::load_shader_library;
 pub use binder::prepare_raytracing_scene_resources;
 pub use binder::{RaytracingSceneBindings, RaytracingSceneNeedsPreviousFrameData};
-pub use types::{RaytracingMaterial3d, RaytracingMesh3d};
+// RENZORA PATCH: `RaytracingAtRest` is ours.
+pub use types::{RaytracingAtRest, RaytracingMaterial3d, RaytracingMesh3d};
 
 use crate::SolariPlugins;
 use atmosphere::AtmosphereFallbackUniform;

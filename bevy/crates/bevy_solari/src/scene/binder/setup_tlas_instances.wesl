@@ -28,7 +28,10 @@ fn setup_tlas_instances(@builtin(global_invocation_id) global_id: vec3<u32>) {
     instances[slot] = TlasInstance(
         transforms[slot],
         (slot & 0xFFFFFFu) | (mask << 24u),
-        0u,
+        // RENZORA PATCH: a shader table offset of 1 marks an instance traced at
+        // rest (`RAY_MASK_AT_REST`). Ray queries use no shader table, and a hit
+        // reports this but not its mask.
+        select(0u, 1u, (mask & 0x04u) != 0u),
         blas_refs[slot],
     );
 }

@@ -1,10 +1,11 @@
 //! The debug view: what the viewport's Visualization menu calls "Virtual
 //! Geometry: Clusters" and friends. See `shaders/debug.wesl`.
 //!
-//! Drawn on the editor's viewport cameras only, so a game
-//! preview, a thumbnail or the Play window is never tinted by it.
+//! Drawn on the editor's viewport cameras, and on a camera that asks for it with
+//! a `DebugView` of its own (a game's developer overlay), so a game preview, a
+//! thumbnail or the Play window is never tinted by the editor's menu.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::prelude::*;
@@ -14,36 +15,38 @@ use bevy::render::renderer::{RenderContext, RenderDevice, ViewQuery};
 use bevy::render::sync_world::RenderEntity;
 use bevy::render::view::{ViewTarget, ViewUniform, ViewUniformOffset, ViewUniforms};
 use bevy::render::Extract;
-use renzora_viewport_api::{ViewportSettings, VisualizationMode};
+use renzora_viewport_api::{DebugView, ViewportSettings, VisualizationMode};
 use renzora_scene_api::EditorCamera;
 
 use super::pipelines::VgPipelines;
 use super::view::{VgView, VgViewBindGroups};
 
-/// Which debug view is on, and the editor cameras it applies to.
+/// The cameras a debug view is on for, and which.
 #[derive(Resource, Default)]
 pub(crate) struct VgDebug {
-    mode: u32,
-    views: HashSet<Entity>,
+    views: HashMap<Entity, u32>,
 }
 
 pub(crate) fn extract(
     mut debug: ResMut<VgDebug>,
     settings: Extract<Option<Res<ViewportSettings>>>,
-    cameras: Extract<Query<&RenderEntity, With<EditorCamera>>>,
+    cameras: Extract<
+        Query<(&RenderEntity, Has<EditorCamera>, Option<&DebugView>), Or<(With<EditorCamera>, With<DebugView>)>>,
+    >,
 ) {
-    debug.mode = match settings.as_ref().map(|s| s.visualization_mode) {
-        Some(VisualizationMode::VgClusters) => 1,
-        Some(VisualizationMode::VgTriangles) => 2,
-        Some(VisualizationMode::VgLod) => 3,
-        Some(VisualizationMode::VgInstances) => 4,
-        Some(VisualizationMode::VgResidency) => 5,
-        _ => 0,
-    };
+    let settings = settings.as_deref();
     debug.views.clear();
-    if debug.mode != 0 {
-        debug.views.extend(cameras.iter().map(|e| e.id()));
-    }
+    debug.views.extend(cameras.iter().filter_map(|(entity, editor, own)| {
+        let mode = match DebugView::of(own, editor, settings) {
+            VisualizationMode::VgClusters => 1,
+            VisualizationMode::VgTriangles => 2,
+            VisualizationMode::VgLod => 3,
+            VisualizationMode::VgInstances => 4,
+            VisualizationMode::VgResidency => 5,
+            _ => return None,
+        };
+        Some((entity.id(), mode))
+    }));
 }
 
 #[derive(Resource)]
@@ -108,7 +111,7 @@ pub(crate) fn prepare(
         return;
     };
     for (entity, target, prepass) in &views {
-        if !debug.views.contains(&entity) {
+        if !debug.views.contains_key(&entity) {
             commands.entity(entity).remove::<VgDebugPipeline>();
             continue;
         }
@@ -165,6 +168,7 @@ pub(crate) fn pass(
     settings: Option<Res<super::view::VirtualGeometrySettingsRender>>,
     mut ctx: RenderContext,
 ) {
+    let mode = debug.views.get(&view.entity()).copied().unwrap_or(0);
     let (target, view_offset, groups, pipeline, prepass) = view.into_inner();
     let (Some(render_pipeline), Some(view_binding)) = (
         pipeline_cache.get_render_pipeline(pipeline.id),
@@ -182,7 +186,7 @@ pub(crate) fn pass(
     let threshold = settings.map_or(1.0, |s| s.lod_error_pixels);
     let params = device.create_buffer_with_data(&BufferInitDescriptor {
         label: Some("vg_debug_params"),
-        contents: bytemuck::cast_slice(&[debug.mode, threshold.to_bits(), 0, 0]),
+        contents: bytemuck::cast_slice(&[mode, threshold.to_bits(), 0, 0]),
         usage: BufferUsages::UNIFORM,
     });
     let post = target.post_process_write();

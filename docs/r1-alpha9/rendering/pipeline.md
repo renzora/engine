@@ -65,12 +65,12 @@ Bevy 0.20 has no render graph: a 3D view renders as systems in the render app's 
 
 | Phase | Placed in | Image | For |
 |---|---|---|---|
-| `Gi` | `Core3dSystems::EarlyPostProcess`, before TAA | linear HDR | indirect light, sky probes: work that must enter TAA's history |
+| `Gi` | `Core3dSystems::EarlyPostProcess`, before TAA and DLSS | linear HDR | indirect light, sky probes: work that must enter TAA's history |
 | `HdrPost` | `Core3dSystems::PostProcess`, after TAA, before tonemapping | HDR | glare and other HDR effects |
 | `LdrPost` | `Core3dSystems::PostProcess`, after tonemapping, before FXAA and SMAA | LDR | the shader-file post effects |
 | `Overlay` | `Core3dSystems::PostProcess`, after FXAA, SMAA and `LdrPost` | final | debug views and overlays |
 
-`HdrPost` is in `PostProcess` rather than `EarlyPostProcess` because DLSS runs in `EarlyPostProcess` with no set of its own to order against. An HDR pass there could land before it, and DLSS would then treat that pass's output as part of its noisy input: the sun glare flickered with Solari on. `PostProcess` runs after every upscaler has finished.
+`HdrPost` is in `PostProcess` rather than `EarlyPostProcess` because DLSS runs in `EarlyPostProcess`. An HDR pass there could land before it, and DLSS would then treat that pass's output as part of its noisy input: the sun glare flickered with Solari on. `PostProcess` runs after every upscaler has finished.
 
 The anti-aliasing anchors are compiled only with the `antialiasing` feature, because the exporter can strip anti-aliasing from a game. Ordering against an anchor that is not in the schedule is a no-op, so the phases still work without it.
 

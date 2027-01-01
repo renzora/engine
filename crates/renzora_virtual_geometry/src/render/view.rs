@@ -11,8 +11,10 @@ use bevy::render::camera::ExtractedCamera;
 use bevy::render::render_resource::*;
 use bevy::render::renderer::{RenderDevice, RenderQueue};
 use bevy::render::texture::{CachedTexture, TextureCache};
-use bevy::render::view::{Msaa, ViewUniforms};
+use bevy::render::view::{ExtractedView, Msaa, ViewDepthStencilTexture, ViewUniforms};
 
+use super::counts::{self, CountWanted};
+use super::occlusion::{self, Occlusion, Pyramid, SeenFrom};
 use super::pipelines::{CullParams, VgPipelines, TRANSPARENT_VG_BASE};
 use super::scene::{layer_words, GpuScene, InView};
 use super::tiles::Tiles;
@@ -36,6 +38,9 @@ pub(crate) struct VgView {
     pub draws: Buffer,
     /// Indirect draws for the masked buckets, 16 bytes each.
     pub masked_draws: Buffer,
+    /// The second draw, of what occlusion culling's first test hid wrongly.
+    /// `None` while it is off.
+    pub late: Option<Late>,
     /// Each bucket's first slot, at [`BUCKET_STRIDE`] intervals, bound with
     /// a dynamic offset per draw.
     pub buckets: Buffer,
@@ -51,9 +56,24 @@ pub(crate) struct VgView {
     pub in_view: InView,
 }
 
+/// Occlusion culling's half of a [`VgView`].
+pub(crate) struct Late {
+    pub draws: Buffer,
+    pub masked_draws: Buffer,
+    /// The list to test again, which starts with how many workgroups that is.
+    pub retest: Buffer,
+}
+
+/// Occlusion culling's half of a [`VgViewBindGroups`].
+pub(crate) struct LateGroups {
+    pub cull: BindGroup,
+    pub from_depth: BindGroup,
+}
+
 #[derive(Component)]
 pub(crate) struct VgViewBindGroups {
     pub cull: BindGroup,
+    pub late: Option<LateGroups>,
     pub raster_view: BindGroup,
     pub raster_scene: BindGroup,
     pub material_depth: BindGroup,
@@ -75,10 +95,34 @@ struct ViewBuffers {
     draws: Buffer,
     params: Buffer,
     tiles: Option<Tiles>,
+    occlusion: Option<Occlusion>,
+    counts: Buffer,
+    /// How many instances `counts` has a bit for.
+    counted: u32,
+    /// How many pixels the view draws.
+    area: u64,
 }
 
 #[derive(Resource, Default)]
 pub(crate) struct VgViewBuffers(HashMap<Entity, ViewBuffers>);
+
+impl VgViewBuffers {
+    /// Every view's counts.
+    pub fn counts(&self) -> impl Iterator<Item = &Buffer> {
+        self.0.values().map(|v| &v.counts)
+    }
+
+    /// Those of the view drawing the most pixels: the game's, or the editor's
+    /// viewport, rather than a preview's.
+    pub fn largest_counts(&self) -> Option<&Buffer> {
+        self.0.values().max_by_key(|v| v.area).map(|v| &v.counts)
+    }
+
+    /// The pyramid the view's materials are culled against.
+    pub fn pyramid(&self, view: Entity) -> Option<&Pyramid> {
+        self.0.get(&view)?.occlusion.as_ref().map(|o| &o.pyramid)
+    }
+}
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn prepare(
@@ -89,10 +133,13 @@ pub(crate) fn prepare(
     mut textures: ResMut<TextureCache>,
     device: Res<RenderDevice>,
     queue: Res<RenderQueue>,
-    views: Query<
+    counting: Res<CountWanted>,
+    mut views: Query<
         (
             Entity,
             &ExtractedCamera,
+            &ExtractedView,
+            &mut Camera3d,
             &Msaa,
             Option<&RenderLayers>,
             Option<&MainPassResolutionOverride>,
@@ -102,9 +149,10 @@ pub(crate) fn prepare(
         With<Camera3d>,
     >,
 ) {
-    let lod_threshold = settings.map_or(1.0, |s| s.lod_error_pixels);
+    let lod_threshold = settings.as_ref().map_or(1.0, |s| s.lod_error_pixels);
+    let occlude = settings.is_none_or(|s| s.occlusion) && !occlusion::switched_off() && occlusion::supported(&device);
     let mut seen = Vec::new();
-    for (entity, camera, msaa, layers, resolution_override, frustum) in &views {
+    for (entity, camera, extracted, mut camera_3d, msaa, layers, resolution_override, frustum) in &mut views {
         // The visibility buffer holds one sample per pixel. Every editor and
         // game camera runs without MSAA; one that does not gets ordinary
         // rendering only, and converted meshes are not drawn in it.
@@ -129,6 +177,11 @@ pub(crate) fn prepare(
             continue;
         };
         seen.push(entity);
+        // The pyramid is made from the view's depth. Bevy creates that after
+        // this, with the uses asked for here.
+        if occlude {
+            camera_3d.depth_texture_usages.0 |= TextureUsages::TEXTURE_BINDING.bits();
+        }
 
         let extent = Extent3d {
             width: size.x,
@@ -181,7 +234,7 @@ pub(crate) fn prepare(
             draws: device.create_buffer(&BufferDescriptor {
                 label: Some("vg_draws"),
                 size: 32,
-                usage: BufferUsages::STORAGE | BufferUsages::INDIRECT | BufferUsages::COPY_DST,
+                usage: BufferUsages::STORAGE | BufferUsages::INDIRECT | BufferUsages::COPY_DST | BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             }),
             params: device.create_buffer(&BufferDescriptor {
@@ -191,7 +244,15 @@ pub(crate) fn prepare(
                 mapped_at_creation: false,
             }),
             tiles: None,
+            occlusion: None,
+            counts: counts::buffer(&device, list.instance_count()),
+            counted: list.instance_count(),
+            area: 0,
         });
+        if entry.counted < list.instance_count() {
+            entry.counted = list.instance_count().next_power_of_two();
+            entry.counts = counts::buffer(&device, entry.counted);
+        }
         if entry.capacity < capacity || entry.masked_room < masked_room {
             entry.capacity = entry.capacity.max(capacity);
             entry.masked_room = entry.masked_room.max(masked_room);
@@ -211,11 +272,14 @@ pub(crate) fn prepare(
             .flatten()
             .chain(std::iter::repeat_n(0, if buckets == 0 { 4 } else { 0 }))
             .collect();
-        let masked_draws = device.create_buffer_with_data(&BufferInitDescriptor {
-            label: Some("vg_masked_draws"),
-            contents: bytemuck::cast_slice(&masked_init),
-            usage: BufferUsages::STORAGE | BufferUsages::INDIRECT,
-        });
+        let masked_buffer = |label: &'static str| {
+            device.create_buffer_with_data(&BufferInitDescriptor {
+                label: Some(label),
+                contents: bytemuck::cast_slice(&masked_init),
+                usage: BufferUsages::STORAGE | BufferUsages::INDIRECT | BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
+            })
+        };
+        let masked_draws = masked_buffer("vg_masked_draws");
         // Per bucket: its first absolute slot, then (transparent ones only)
         // its entry in the mesh uniforms.
         let mut bucket_bases = vec![0u8; buckets.max(1) * BUCKET_STRIDE as usize];
@@ -234,6 +298,30 @@ pub(crate) fn prepare(
         // from empty draws.
         let draws: [u32; 8] = [CLUSTER_VERTICES, 0, 0, 0, CLUSTER_VERTICES, 0, 0, 0];
         queue.write_buffer(&entry.draws, 0, bytemuck::cast_slice(&draws));
+        // Kept up to date while it is off as well: `cull` binds the pyramid
+        // and the list whether or not it uses them.
+        let viewport = extracted.main_pass_viewport(resolution_override).as_vec4();
+        entry.area = (viewport.z * viewport.w) as u64;
+        let now = SeenFrom {
+            view_from_world: extracted.world_from_view.to_matrix().inverse(),
+            clip_from_view: extracted.clip_from_view,
+            viewport,
+        };
+        let (kept, before) = Occlusion::prepare(entry.occlusion.take(), now, entry.capacity, &draws, &device, &queue);
+        let late = occlude.then(|| Late {
+            draws: kept.draws.clone(),
+            masked_draws: masked_buffer("vg_late_masked_draws"),
+            retest: kept.retest.clone(),
+        });
+        entry.occlusion = Some(kept);
+        let mut flags = 0;
+        if occlude && before.is_some() {
+            flags |= occlusion::OCCLUSION;
+        }
+        if counting.0 {
+            flags |= occlusion::COUNT;
+        }
+        let before = before.unwrap_or(now);
         let params = CullParams {
             pair_count: list.pair_count,
             instance_count: list.instance_count(),
@@ -241,7 +329,12 @@ pub(crate) fn prepare(
             lod_threshold,
             view_layers,
             masked_offset: entry.capacity,
-            _pad: 0,
+            flags,
+            previous_view_from_world: before.view_from_world.to_cols_array_2d(),
+            previous_clip_from_view: before.clip_from_view.to_cols_array_2d(),
+            previous_viewport: before.viewport.to_array(),
+            drawn: (viewport.xy() + viewport.zw()).as_uvec2().to_array(),
+            _pad: [0; 2],
         };
         queue.write_buffer(&entry.params, 0, bytemuck::bytes_of(&params));
 
@@ -257,6 +350,7 @@ pub(crate) fn prepare(
             tiles,
             draws: entry.draws.clone(),
             masked_draws,
+            late,
             buckets,
             dispatch: (x, y),
             masked_count: list.masked.len() as u32,
@@ -272,10 +366,10 @@ pub(crate) fn prepare_bind_groups(
     gpu: Res<GpuScene>,
     pipelines: Option<Res<VgPipelines>>,
     pipeline_cache: Res<PipelineCache>,
-    buffers: Res<VgViewBuffers>,
+    mut buffers: ResMut<VgViewBuffers>,
     view_uniforms: Res<ViewUniforms>,
     device: Res<RenderDevice>,
-    views: Query<(Entity, &VgView)>,
+    views: Query<(Entity, &VgView, Option<&ViewDepthStencilTexture>)>,
 ) {
     let (Some(pipelines), Some(view_binding)) = (pipelines, view_uniforms.uniforms.binding()) else {
         return;
@@ -308,26 +402,80 @@ pub(crate) fn prepare_bind_groups(
     else {
         return;
     };
-    for (entity, view) in &views {
-        let Some(own) = buffers.0.get(&entity) else {
+    for (entity, view, depth) in &views {
+        let Some(own) = buffers.0.get_mut(&entity) else {
             continue;
         };
         let layout = |d: &BindGroupLayoutDescriptor| pipeline_cache.get_bind_group_layout(d);
+        let Some(occlusion) = own.occlusion.as_mut() else {
+            continue;
+        };
+        let pyramid = &mut occlusion.pyramid;
+        if pyramid.steps.is_empty() {
+            pyramid.steps = pyramid
+                .levels
+                .windows(2)
+                .map(|pair| {
+                    device.create_bind_group(
+                        "vg_pyramid_next",
+                        &layout(&pipelines.pyramid_next_layout),
+                        &BindGroupEntries::with_indices(((2, &pair[0].0), (3, &pair[1].0))),
+                    )
+                })
+                .collect();
+        }
+        let late = view.late.as_ref().zip(depth).and_then(|(late, depth)| {
+            // Without the use asked for in `prepare`, there is nothing to read.
+            if !depth.texture().usage().contains(TextureUsages::TEXTURE_BINDING) {
+                return None;
+            }
+            Some(LateGroups {
+                cull: device.create_bind_group(
+                    "vg_cull_late",
+                    &layout(&pipelines.cull_late_layout),
+                    &BindGroupEntries::with_indices((
+                        (0, view_binding.clone()),
+                        (1, own.params.as_entire_binding()),
+                        (2, instances.as_entire_binding()),
+                        (3, clusters.as_entire_binding()),
+                        (4, own.visible.as_entire_binding()),
+                        (5, late.draws.as_entire_binding()),
+                        (6, masked_bases.as_entire_binding()),
+                        (7, late.masked_draws.as_entire_binding()),
+                        (11, &pyramid.sampled),
+                        (13, late.retest.as_entire_binding()),
+                        (14, own.counts.as_entire_binding()),
+                    )),
+                ),
+                from_depth: device.create_bind_group(
+                    "vg_pyramid_first",
+                    &layout(&pipelines.pyramid_first_layout),
+                    &BindGroupEntries::with_indices((
+                        (0, own.params.as_entire_binding()),
+                        (1, &depth.texture().create_view(&TextureViewDescriptor::default())),
+                        (3, &pyramid.levels[0].0),
+                    )),
+                ),
+            })
+        });
         let cull = device.create_bind_group(
             "vg_cull",
             &layout(&pipelines.cull_layout),
-            &BindGroupEntries::sequential((
-                view_binding.clone(),
-                own.params.as_entire_binding(),
-                instances.as_entire_binding(),
-                clusters.as_entire_binding(),
-                own.visible.as_entire_binding(),
-                own.draws.as_entire_binding(),
-                masked_bases.as_entire_binding(),
-                view.masked_draws.as_entire_binding(),
-                residency.as_entire_binding(),
-                requests.as_entire_binding(),
-                drawn.as_entire_binding(),
+            &BindGroupEntries::with_indices((
+                (0, view_binding.clone()),
+                (1, own.params.as_entire_binding()),
+                (2, instances.as_entire_binding()),
+                (3, clusters.as_entire_binding()),
+                (4, own.visible.as_entire_binding()),
+                (5, own.draws.as_entire_binding()),
+                (6, masked_bases.as_entire_binding()),
+                (7, view.masked_draws.as_entire_binding()),
+                (8, residency.as_entire_binding()),
+                (9, requests.as_entire_binding()),
+                (10, drawn.as_entire_binding()),
+                (11, &occlusion.pyramid.sampled),
+                (12, occlusion.retest.as_entire_binding()),
+                (14, own.counts.as_entire_binding()),
             )),
         );
         let masked_scene = device.create_bind_group(
@@ -433,6 +581,7 @@ pub(crate) fn prepare_bind_groups(
         commands.entity(entity).insert(VgViewBindGroups {
             transparent,
             cull,
+            late,
             raster_view,
             raster_scene,
             material_depth,
@@ -449,6 +598,7 @@ pub(crate) fn prepare_bind_groups(
 pub(crate) struct VirtualGeometrySettingsRender {
     pub lod_error_pixels: f32,
     pub budget_bytes: u64,
+    pub occlusion: bool,
 }
 
 /// While a ray tracer traces the full detail ([`renzora_render_api::TracedGeometryWanted`]),
@@ -470,6 +620,7 @@ pub(crate) fn extract_settings(
         commands.insert_resource(VirtualGeometrySettingsRender {
             lod_error_pixels: if traced.is_some() { 0.0 } else { settings.lod_error_pixels },
             budget_bytes: u64::from(settings.budget_mb) << 20,
+            occlusion: settings.occlusion,
         });
     }
 }

@@ -21,7 +21,10 @@ use super::{
         ExtractedRaytracingDirectionalLight, ExtractedRaytracingPointLight,
         ExtractedRaytracingRectLight, ExtractedRaytracingSpotLight, StandardMaterialAssets,
     },
-    RaytracingMaterial3d, RaytracingMesh3d,
+    // RENZORA PATCH: `RaytracingAtRest`, for `instances`.
+    RaytracingAtRest,
+    RaytracingMaterial3d,
+    RaytracingMesh3d,
 };
 use bevy_ecs::{
     entity::Entity,

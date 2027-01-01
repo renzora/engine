@@ -11,7 +11,7 @@ use renzora_sdk as renzora;
 use renzora::bevy;
 
 // GPU and lighting markers, ray tracer contracts.
-use renzora::{GpuIsIntegrated, GpuRaytracing, ReflectsParticles, SolariLit, SsilLit, TracedGeometry, TracedGeometryWanted, TracedStandInsWanted};
+use renzora::{GpuIsIntegrated, GpuRaytracing, ReflectsParticles, SolariLit, SsilLit, TracedAtRest, TracedGeometry, TracedGeometryWanted, TracedStandInsWanted};
 // Auto exposure, post effects, viewport environment.
 use renzora::{is_effect_file, is_effect_source, AutoExposureSettings, PostEffect, PostEffectValue, PostEffects};
 use renzora::EnvironmentSuppressed;
@@ -36,6 +36,29 @@ mod markers {
     fn ray_traced_cameras(gpu: Option<Res<GpuRaytracing>>, cameras: Query<Entity, (With<Camera>, With<SolariLit>)>) {
         if gpu.is_some_and(|g| g.enabled) {
             info!("{} cameras are ray traced", cameras.iter().count());
+        }
+    }
+}
+
+mod drawn_meshes {
+    use super::{bevy, renzora};
+    use renzora::{DrawnMeshes, ScriptCtx};
+
+    fn show_meshes(ctx: &mut ScriptCtx) {
+        if let Some(mut meshes) = ctx.world().get_resource_mut::<DrawnMeshes>() {
+            meshes.wanted = true;
+            renzora::console_log::console_info("Meshes", format!("{} of {} drawn", meshes.drawn, meshes.total));
+        }
+    }
+}
+
+mod virtual_geometry {
+    use super::{bevy, renzora};
+    use renzora::{ScriptCtx, VirtualGeometrySettings, DEFAULT_BUDGET_MB};
+
+    fn coarser_models(ctx: &mut ScriptCtx) {
+        if let Some(mut settings) = ctx.world().get_resource_mut::<VirtualGeometrySettings>() {
+            settings.lod_error_pixels = 2.0;
         }
     }
 }

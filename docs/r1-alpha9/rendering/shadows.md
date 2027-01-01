@@ -58,6 +58,12 @@ Bevy stores only the result of `CascadeShadowConfigBuilder` (each cascade's far 
 
 `DirectionalLightShadowMap` is a single resource shared by every cascade of every directional light. `renzora_engine::graphics_quality` sets it from the tier: 2048 on High, 1024 on Medium, 512 on Low. Every cascade allocates and clears a target that size every frame regardless of what is in it, which is pure bandwidth, so halving the size quarters the per-cascade cost. See [Render Pipeline](/docs/r1-alpha9/rendering/pipeline).
 
+## What is left out
+
+A cascade's shadow map is a square facing the sun, sized for the camera to turn any way, so most of what is in it stands beside or behind the view. Each cascade is therefore handed only the casters whose shadow can land in the slice of the view it covers (`renzora_lighting::baked::seen`). A building behind the camera still counts when the sun throws its shadow forward into the picture. Nothing visible changes, and there is no setting: it applies to the Sun with baked shadows on or off.
+
+Meshes marked `NoFrustumCulling` are always kept. It is not used on the web, or for cameras marked `IsolatedCamera`. To rule it out when a shadow is missing, or to compare its cost, start the engine with the environment variable `RENZORA_SHADOW_CULLING=0`.
+
 ## Baked shadows
 
 By default every cascade is drawn from nothing every frame, still objects included. Turn on **Baked Shadows** on the Sun and the shadows of things that stand still are drawn once and kept; each frame then draws only what moves on top of them. It helps most in a scene with many still objects, and does nothing while ray-traced lighting (Solari) replaces shadow maps.
@@ -68,9 +74,9 @@ How each part of the sun's shadow is drawn:
 
 | Part | Drawn |
 |---|---|
-| First cascade | Live every frame, with only the casters near it |
-| Later cascades, still casters | Once, into a box around the camera; again when the camera nears its edge |
-| Later cascades, moving casters | Live every frame, over the bake |
+| First cascade | Live every frame, with only the casters that shade the view |
+| Later cascades, still casters | Once, into a box around the camera, seen or not; again when the camera nears its edge |
+| Later cascades, moving casters | Live every frame, over the bake, when they shade the view |
 
 A caster is baked after holding still for 3 seconds. One that moves, changes shape (cloth), is hidden or is removed goes back to being drawn live at once, and its old shadow is cleared within about half a second. Skinned and morphed meshes are always live.
 

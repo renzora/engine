@@ -45,10 +45,49 @@ The ray tracer can only trace meshes that use the standard material, and only th
 | Name | Kind | What it is |
 |---|---|---|
 | `renzora::TracedStandIn` | component | `TracedStandIn(Handle<StandardMaterial>)`: a plain material standing in for a mesh's real one (such as a node-graph material) when the mesh is traced. Needs `render_3d` |
+| `renzora::TracedAtRest` | component | Beside a `TracedStandIn`, on a mesh whose material moves its vertices (wind): it is traced where it stands at rest, and `SolariGi::trace_swaying` can leave it out |
 | `renzora::TracedStandInsWanted` | resource | Present while a ray tracer wants stand-ins kept. Only maintain `TracedStandIn` while it exists |
 | `renzora::SolariShadedTransparent` | component | On a see-through mesh the ray tracer lights itself; while it is on, the mesh is taken out of the ordinary mesh passes so it is not drawn twice. Inserted and removed by the Solari plugin. Needs `render_3d` |
 | `renzora::TracedGeometry` | component | `TracedGeometry(Option<Handle<Mesh>>)`: on a mesh whose `Mesh3d` is only a coarse copy, the full-detail mesh to trace instead. `None` tells the ray tracer to leave the mesh out |
 | `renzora::TracedGeometryWanted` | resource | Present while a ray tracer wants `TracedGeometry` filled in, so full-detail meshes are only built while something traces them |
+
+## Drawn meshes
+
+| Name | Kind | What it is |
+|---|---|---|
+| `renzora::DrawnMeshes` | resource | How many of the scene's meshes the camera really drew. Set `wanted` to have it kept up to date |
+
+Fields: `wanted`, `total` (every mesh in the scene), `drawn`, and for virtual geometry `clusters_drawn` and `clusters_hidden` (in view, but behind something nearer). A virtual geometry mesh counts as drawn when any part of it was; an ordinary mesh when it is in the camera's view. The figures are those of the camera covering the most pixels, a few times a second. The resource is absent from a build without virtual geometry.
+
+```rust
+use renzora::{DrawnMeshes, ScriptCtx};
+
+fn show_meshes(ctx: &mut ScriptCtx) {
+    if let Some(mut meshes) = ctx.world().get_resource_mut::<DrawnMeshes>() {
+        meshes.wanted = true;
+        renzora::console_log::console_info("Meshes", format!("{} of {} drawn", meshes.drawn, meshes.total));
+    }
+}
+```
+
+## Virtual geometry settings
+
+| Name | Kind | What it is |
+|---|---|---|
+| `renzora::VirtualGeometrySettings` | resource | How virtual geometry is drawn. Read every frame, so a change shows at once |
+| `renzora::DEFAULT_BUDGET_MB` | constant | `512`, the memory budget when the project sets none |
+
+Fields: `enabled` (off draws every model the ordinary way), `lod_error_pixels` (how far a simpler version of a model may be off, in pixels; 1 cannot be seen, more is faster and coarser), `budget_mb`, and `occlusion` (leave out what stands behind something nearer; it never changes the picture). `enabled` and `budget_mb` start as the project's `[rendering]` settings. The resource is absent from a build without virtual geometry.
+
+```rust
+use renzora::{ScriptCtx, VirtualGeometrySettings};
+
+fn coarser_models(ctx: &mut ScriptCtx) {
+    if let Some(mut settings) = ctx.world().get_resource_mut::<VirtualGeometrySettings>() {
+        settings.lod_error_pixels = 2.0;
+    }
+}
+```
 
 ## Auto exposure
 

@@ -5,6 +5,7 @@
 //! a scene edit to the editor's "redraw only on change" viewport.
 
 use bevy::camera::primitives::Aabb;
+use bevy::camera::visibility::NoFrustumCulling;
 use bevy::ecs::entity::{EntityHashMap, EntityHashSet};
 use bevy::light::NotShadowCaster;
 use bevy::math::Affine3A;
@@ -29,7 +30,9 @@ pub(super) struct Caster {
     /// Shown, and allowed to cast.
     pub casts: bool,
     /// Skinned or morphed: its shape changes with no sign on its transform.
-    posed: bool,
+    pub posed: bool,
+    /// Marked `NoFrustumCulling`: its bounds say nothing about where it is.
+    pub everywhere: bool,
     /// When it last moved, changed or appeared.
     pub changed_at: f32,
     /// The bakes it is in, one bit each. See `cells::Cell::bit`.
@@ -97,6 +100,7 @@ impl Casters {
             && old.mesh == seen.mesh
             && old.casts == seen.casts
             && old.posed == seen.posed
+            && old.everywhere == seen.everywhere
         {
             return;
         }
@@ -126,6 +130,7 @@ type CasterData = (
     Has<NotShadowCaster>,
     Has<SkinnedMesh>,
     Has<MorphWeights>,
+    Has<NoFrustumCulling>,
 );
 
 /// Keep the list of casters in step with the scene.
@@ -146,6 +151,7 @@ pub(super) fn track_casters(
                 Added<NotShadowCaster>,
                 Added<SkinnedMesh>,
                 Added<MorphWeights>,
+                Added<NoFrustumCulling>,
             )>,
         ),
     >,
@@ -205,12 +211,13 @@ pub(super) fn track_casters(
 }
 
 fn read(
-    (entity, mesh, transform, visible, aabb, never_casts, skinned, morphed): (
+    (entity, mesh, transform, visible, aabb, never_casts, skinned, morphed, everywhere): (
         Entity,
         &Mesh3d,
         &GlobalTransform,
         &InheritedVisibility,
         Option<&Aabb>,
+        bool,
         bool,
         bool,
         bool,
@@ -233,6 +240,7 @@ fn read(
         radius,
         casts: visible.get() && !never_casts,
         posed: skinned || morphed,
+        everywhere,
         changed_at: 0.0,
         baked: 0,
     }
@@ -255,6 +263,7 @@ pub(super) fn caster_at(entity: Entity, center: Vec3, radius: f32) -> Caster {
         radius,
         casts: true,
         posed: false,
+        everywhere: false,
         changed_at: 0.0,
         baked: 0,
     }

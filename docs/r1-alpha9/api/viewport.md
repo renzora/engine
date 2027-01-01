@@ -72,6 +72,25 @@ fn read_settings(settings: Res<ViewportSettings>) {
 }
 ```
 
+### Debug views in a game
+
+The Visualization menu reaches editor cameras only. A game that wants a debug view, for a developer overlay, asks for it on its own camera.
+
+| Name | Kind | What it is |
+|---|---|---|
+| `renzora::viewport_types::DebugView` | component | Shows a `VisualizationMode` on the camera it is on. `of(own, editor_camera, settings)` says what a camera shows |
+
+Only the views a rendering feature draws itself work this way (`is_feature_view()`: virtual geometry and SSIL). The others swap materials, which only the editor does. The camera runs without TAA or DLSS while one is shown. Remove the component to go back to the picture.
+
+```rust
+use renzora::bevy::prelude::*;
+use renzora::viewport_types::{DebugView, VisualizationMode};
+
+fn show_clusters(world: &mut World, camera: Entity) {
+    world.entity_mut(camera).insert(DebugView(VisualizationMode::VgClusters));
+}
+```
+
 ### Saved preferences
 
 Viewport settings are per user, saved in the `[viewport]` section of `~/.renzora/settings.toml`, not in the project.

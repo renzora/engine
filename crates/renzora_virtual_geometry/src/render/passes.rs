@@ -1,7 +1,8 @@
 //! The passes, in the order a frame runs them.
 //!
 //! [`raster`] runs first in Bevy's prepass, before any ordinary mesh: it culls,
-//! rasterizes into the visibility buffer and the view's depth, then writes the
+//! rasterizes into the visibility buffer and the view's depth, tests what was
+//! hidden last frame again and draws what no longer is (`occlusion.rs`), then writes the
 //! material-depth buffer and lists the parts of the screen each material is on
 //! (`tiles.rs`). Being first, it is what clears the view's depth;
 //! ordinary meshes drawn afterwards load and test against it, so the two kinds
@@ -24,11 +25,12 @@ use bevy::render::renderer::{RenderContext, ViewQuery};
 use bevy::render::view::{ViewDepthStencilTexture, ViewTarget, ViewUniformOffset};
 
 use super::masked::MaskedDraws;
+use super::occlusion;
 use super::materials::VgViewMaterials;
 use super::pipelines::VgPipelines;
 use super::scene::VgSkinBindGroup;
 use super::tiles::{self, Tiles};
-use super::view::{VgView, VgViewBindGroups, BUCKET_STRIDE};
+use super::view::{VgView, VgViewBindGroups, VgViewBuffers, BUCKET_STRIDE};
 
 #[allow(clippy::type_complexity)]
 pub(crate) fn raster(
@@ -44,8 +46,10 @@ pub(crate) fn raster(
     masked: Res<MaskedDraws>,
     skin: Res<VgSkinBindGroup>,
     pipeline_cache: Res<PipelineCache>,
+    buffers: Res<VgViewBuffers>,
     mut ctx: RenderContext,
 ) {
+    let entity = view.entity();
     let (camera, depth, view_offset, vg, groups, resolution_override) = view.into_inner();
     let (Some(cull), Some(single), Some(double), Some(material_depth), Some(mark), Some(list)) = (
         pipeline_cache.get_compute_pipeline(pipelines.cull),
@@ -56,6 +60,22 @@ pub(crate) fn raster(
         pipeline_cache.get_compute_pipeline(pipelines.list_tiles),
     ) else {
         return;
+    };
+    // All of it or none: `cull` leaves out what only the second draw brings
+    // back.
+    let late = match (&vg.late, &groups.late, buffers.pyramid(entity)) {
+        (Some(late), Some(late_groups), Some(pyramid)) => {
+            let (Some(cull), Some(first), Some(next)) = (
+                pipeline_cache.get_compute_pipeline(pipelines.cull_late),
+                pipeline_cache.get_compute_pipeline(pipelines.pyramid_first),
+                pipeline_cache.get_compute_pipeline(pipelines.pyramid_next),
+            ) else {
+                return;
+            };
+            Some((late, late_groups, pyramid, cull, first, next))
+        }
+        (Some(_), ..) => return,
+        _ => None,
     };
     let viewport = Viewport::from_viewport_and_override(camera.viewport.as_ref(), resolution_override);
 
@@ -91,18 +111,19 @@ pub(crate) fn raster(
         pass.set_bind_group(0, &groups.cull, &[view_offset.offset]);
         pass.dispatch_workgroups(vg.dispatch.0, vg.dispatch.1, 1);
     }
-    {
+    let draw_clusters = |ctx: &mut RenderContext, label: &'static str, load, draws: &Buffer, masked_draws: &Buffer| {
         let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {
-            label: Some("vg_raster"),
+            label: Some(label),
             color_attachments: &[Some(RenderPassColorAttachment {
                 view: &vg.visibility.default_view,
                 depth_slice: None,
                 resolve_target: None,
                 ops: Operations {
-                    load: LoadOp::Clear(LinearRgba::NONE.into()),
+                    load,
                     store: StoreOp::Store,
                 },
             })],
+            // Cleared by the first of the two, loaded by the second.
             depth_stencil_attachment: Some(depth.get_attachment(StoreOp::Store)),
             timestamp_writes: None,
             occlusion_query_set: None,
@@ -114,9 +135,9 @@ pub(crate) fn raster(
         pass.set_bind_group(0, &groups.raster_view, &[view_offset.offset]);
         pass.set_bind_group(1, &groups.raster_scene, &[]);
         pass.set_render_pipeline(single);
-        pass.draw_indirect(&vg.draws, 0);
+        pass.draw_indirect(draws, 0);
         pass.set_render_pipeline(double);
-        pass.draw_indirect(&vg.draws, 16);
+        pass.draw_indirect(draws, 16);
 
         // Alpha-masked clusters, one draw per bucket, each with its
         // materials' bind group and its first slot.
@@ -131,8 +152,25 @@ pub(crate) fn raster(
             pass.set_render_pipeline(pipeline);
             pass.set_bind_group(2, &draw.material, &[]);
             pass.set_bind_group(3, &groups.buckets, &[i as u32 * BUCKET_STRIDE]);
-            pass.draw_indirect(&vg.masked_draws, i as u64 * 16);
+            pass.draw_indirect(masked_draws, i as u64 * 16);
         }
+    };
+    draw_clusters(&mut ctx, "vg_raster", LoadOp::Clear(LinearRgba::NONE.into()), &vg.draws, &vg.masked_draws);
+    if let Some((late, late_groups, pyramid, cull, first, next)) = late {
+        let encoder = ctx.command_encoder();
+        occlusion::reduce(encoder, pyramid, &late_groups.from_depth, first, next);
+        occlusion::continue_draws(encoder, &vg.draws, &late.draws, 2);
+        occlusion::continue_draws(encoder, &vg.masked_draws, &late.masked_draws, vg.masked_count);
+        {
+            let mut pass = encoder.begin_compute_pass(&ComputePassDescriptor {
+                label: Some("vg_cull_late"),
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(cull);
+            pass.set_bind_group(0, &late_groups.cull, &[view_offset.offset]);
+            pass.dispatch_workgroups_indirect(&late.retest, 0);
+        }
+        draw_clusters(&mut ctx, "vg_raster_late", LoadOp::Load, &late.draws, &late.masked_draws);
     }
     {
         let mut pass = ctx.begin_tracked_render_pass(RenderPassDescriptor {

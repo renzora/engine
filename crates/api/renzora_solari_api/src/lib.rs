@@ -119,6 +119,18 @@ pub struct SolariGi {
     #[serde(default = "particle_reflections_default")]
     #[reflect(default = "particle_reflections_default")]
     pub particle_reflections: bool,
+    /// Trace meshes that sway in the wind (foliage, flags, washing), so they
+    /// cast shadows and show in reflections. The ray tracer has them standing
+    /// still, whatever the wind does to the ones on screen.
+    #[serde(default = "trace_movers_default")]
+    #[reflect(default = "trace_movers_default")]
+    pub trace_swaying: bool,
+    /// Trace animated characters. The ray tracer has them in the pose they were
+    /// modelled in, not the one on screen, so their shadows and reflections do
+    /// not follow the animation. Off, they have neither.
+    #[serde(default = "trace_movers_default")]
+    #[reflect(default = "trace_movers_default")]
+    pub trace_animated: bool,
     /// How many of the view's pixels the built-in denoiser's lighting is traced
     /// at; it upsamples the rest. See [`SolariResolution`].
     #[serde(default)]
@@ -131,6 +143,11 @@ fn glass_reflections_default() -> bool {
 }
 
 fn particle_reflections_default() -> bool {
+    true
+}
+
+/// Default for [`SolariGi::trace_swaying`] and [`SolariGi::trace_animated`].
+fn trace_movers_default() -> bool {
     true
 }
 
@@ -421,6 +438,8 @@ impl Default for SolariGi {
             dlss_mode: default_solari_dlss_mode(),
             glass_reflections: true,
             particle_reflections: true,
+            trace_swaying: true,
+            trace_animated: true,
             resolution: SolariResolution::default(),
         }
     }

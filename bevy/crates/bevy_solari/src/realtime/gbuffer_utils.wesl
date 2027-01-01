@@ -2,7 +2,8 @@ import bevy_pbr::deferred::types::unpack_24bit_normal;
 import bevy_pbr::render::rgb9e5::rgb9e5_to_vec3_;
 import bevy_render::utils::octahedral_decode;
 import bevy_render::view::{View, depth_ndc_to_view_z};
-import package::scene::bindings::{MIN_PERCEPTUAL_ROUGHNESS, ResolvedMaterial, bend_normal_towards_viewer};
+// RENZORA PATCH: `ray_origin_lift`.
+import package::scene::bindings::{MIN_PERCEPTUAL_ROUGHNESS, ResolvedMaterial, bend_normal_towards_viewer, ray_origin_lift};
 
 struct ResolvedGPixel {
     world_position: vec3<f32>,
@@ -46,6 +47,8 @@ fn gpixel_resolve(gpixel: vec4<u32>, depth: f32, pixel_id: vec2<u32>, view_size:
     let neighbour = reconstruct_world_position_at(vec2<f32>(pixel_id) + vec2(1.5, 0.5), depth, view_size, world_from_clip);
     let lift = select(0.0, distance(drawn_position, neighbour) * SURFACE_LIFT_PIXELS, depth > 0.0);
     let world_position = drawn_position + world_normal * lift;
+    // RENZORA PATCH: told to `is_own_resting_copy`, which looks for the surface.
+    ray_origin_lift = lift;
 
     let base_rough = unpack4x8unorm(gpixel.r);
     let base_color = pow(base_rough.rgb, vec3(2.2));

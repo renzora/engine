@@ -32,6 +32,8 @@ The markers that say whether a camera is ray traced right now (`SolariLit`, `Gpu
 | `light_proxies` | Give point and spot lights an invisible glowing sphere in the traced scene, because Solari only samples directional lights and emissive meshes. On by default. A spot light loses its cone |
 | `glass_reflections` | Ray trace see-through materials (glass, clear coats) so they reflect the scene. On by default |
 | `particle_reflections` | Show particles, liquids, fire and smoke in the reflections of polished surfaces. On by default |
+| `trace_swaying` | Trace foliage, flags and other meshes the wind moves, as they stand at rest. On by default |
+| `trace_animated` | Trace animated characters, in the pose they were modelled in. Off, they cast no traced shadow and are not reflected. On by default |
 | `denoise`, `dlss` | Older settings that `denoiser` replaced, kept so old scenes load. Leave them alone |
 
 Methods: `restir_enabled()` (the override, or the preset's own choice), `denoiser_choice()` (the denoiser asked for, reading an older scene's `denoise` and `dlss` the way they were meant) and `set_denoiser(choice)` (sets `denoiser` and clears the older settings so they no longer override it). Always use these two rather than the `denoiser` field directly.

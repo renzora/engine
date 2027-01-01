@@ -230,8 +230,9 @@ The passes run in this order (`render/passes.rs`, `shaders/`):
    Doing it once here, rather than in the raster vertex shader, avoids
    repeating the same matrix reads for every triangle that shares a vertex.
 2. **Cull** (`cull.wesl`). One thread per (instance, cluster) pair projects
-   both errors to pixels and keeps the clusters that are part of the cut and
-   inside the frustum. Single-sided survivors are appended from the front of
+   both errors to pixels and keeps the clusters that are part of the cut,
+   inside the frustum and not hidden by something nearer (see
+   [Occlusion culling](#occlusion-culling)). Single-sided survivors are appended from the front of
    one list and double-sided ones from the back, feeding two indirect draws
    with different cull modes; masked clusters go to buckets (one per material
    bind group and cull mode; bindless materials share one), transparent ones
@@ -244,7 +245,7 @@ The passes run in this order (`render/passes.rs`, `shaders/`):
    and the view's own depth buffer. This runs first in Bevy's prepass, before
    any ordinary mesh, so it is what clears the depth; ordinary meshes then
    load and test against it, and the two kinds occlude each other with no
-   extra work.
+   extra work. Occlusion culling's second test and draw follow it.
 4. **Material depth** (`material_depth.wesl`). Writes each covered pixel's
    material id as depth. Then `tiles.wesl` cuts the screen into tiles of 32
    pixels and lists, for each material, the ones it is on.
@@ -371,8 +372,9 @@ model stored as `.rvg` shows as itself.
 
 The viewport's Visualization menu has a **Virtual Geometry** submenu. Each
 view colours what virtual geometry drew and greys out everything else, so
-ordinary geometry stands out. They draw on editor viewport cameras only
-(`render/debug.rs`), never in a game.
+ordinary geometry stands out. The menu reaches editor viewport cameras only
+(`render/debug.rs`). A game that wants one, for a developer overlay, puts a
+[`DebugView`](/docs/r1-alpha9/api/viewport) on its own camera.
 
 | View | Colours by |
 |---|---|
@@ -384,6 +386,42 @@ ordinary geometry stands out. They draw on editor viewport cameras only
 
 Transparent instances never reach the visibility buffer these views read, so
 they show grey.
+
+## Occlusion culling
+
+A cluster behind something nearer is not drawn. What hides it is only known
+once the depth is drawn, so a view is culled twice (`render/occlusion.rs`):
+
+1. `cull` tests each cluster against **last frame's** depth, from where the
+   camera and the cluster were then. The ones in the open are drawn, the others
+   put on a list.
+2. `pyramid.wesl` reduces the depth just drawn to a pyramid: each texel of each
+   level holds the farthest depth of the pixels under it.
+3. `cull_late` tests the list against that pyramid, from where everything is
+   now, and a second raster draws what is not hidden after all.
+
+The first test is only a guess. Whatever it leaves out is tested again against
+what the same frame drew, so a camera cut or a wall that disappears shows no
+gap, not even for one frame. The GPU tests `occlusion_changes_nothing_*` compare
+every frame of such changes with culling on and off, pixel for pixel.
+
+Skinned clusters are not tested, for the same reason they are not frustum-culled
+one by one. Transparent instances and orthographic views are not tested either.
+Ordinary meshes neither hide virtual geometry nor are hidden by this. A hidden
+cluster still counts as wanted for streaming, so its detail is there when it
+comes into the open.
+
+It needs a device that can start an indirect draw at any instance
+(`INDIRECT_FIRST_INSTANCE`) and is off on others.
+`VirtualGeometrySettings::occlusion` turns it off, and so does starting the
+engine with `RENZORA_VG_OCCLUSION=0`, to compare.
+
+### Counting what was drawn
+
+`renzora::DrawnMeshes` says how many of the scene's meshes the camera really
+drew, for a performance overlay. `ViewVisibility` cannot: meshes are culled on
+the GPU, so on the CPU it is true of every mesh that is not switched off.
+See [render](/docs/r1-alpha9/api/render#drawn-meshes).
 
 ## Terrain
 

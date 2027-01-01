@@ -27,7 +27,7 @@ use bevy::render::RenderPlugin;
 use bevy::solari::pathtracer::{Pathtracer, PathtracingPlugin};
 use bevy::solari::prelude::{RaytracingMesh3d, SolariLighting, SolariPlugins};
 use bevy::solari::realtime::{SolariDebug, SolariDebugOutput, SolariDebugStats, SolariDebugView};
-use bevy::solari::scene::RaytracingScenePlugin;
+use bevy::solari::scene::{RaytracingAtRest, RaytracingScenePlugin};
 use bevy::window::{ExitCondition, WindowPlugin};
 
 /// The image size: small by default so a run takes seconds, or
@@ -1682,6 +1682,74 @@ fn backlit_sheer(renderer: Renderer, tag: &str) -> f32 {
     let ratio = curtained / open.max(1e-9);
     println!("backlit sheer curtain{tag}: {curtained:.4} against the open view {open:.4}, ratio {ratio:.3}");
     ratio
+}
+
+/// What the ray tracer has of a mesh its shader moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Copied {
+    No,
+    /// Exactly where it is drawn, which is how it should look.
+    InPlace,
+    /// As any mesh: the drawn surface is shadowed by it.
+    Solid,
+    /// Marked as traced at rest.
+    AtRest,
+}
+
+/// The centre's brightness in a sunlit scene with a box that is only traced, and
+/// a panel that is only drawn, as a mesh is that has swayed out of its copy.
+fn beside_a_resting_copy(name: &str, copied: Copied, copy_at: Vec3, copy_size: Vec3, panel: bool, pose: Pose) -> f32 {
+    let mut scene = |world: &mut World| {
+        let mut materials = world.resource_mut::<Assets<StandardMaterial>>();
+        let grey = materials.add(plain(Color::srgb(0.5, 0.5, 0.5), 1.0));
+        traced_box(world, Vec3::new(40.0, 0.2, 40.0), Vec3::new(0.0, -0.1, 0.0), &grey);
+        if panel {
+            let drawn = traced_box(world, Vec3::new(0.02, 1.5, 1.5), Vec3::new(0.0, 1.5, 0.0), &grey);
+            if copied != Copied::InPlace {
+                world.entity_mut(drawn).remove::<RaytracingMesh3d>();
+            }
+        }
+        if matches!(copied, Copied::Solid | Copied::AtRest) {
+            let copy = traced_box(world, copy_size, copy_at, &grey);
+            world.entity_mut(copy).remove::<Mesh3d>();
+            if copied == Copied::AtRest {
+                world.entity_mut(copy).insert(RaytracingAtRest);
+            }
+        }
+        world.spawn((
+            DirectionalLight { illuminance: 50_000.0, shadow_maps_enabled: false, ..default() },
+            Transform::from_xyz(4.0, 6.0, 1.0).looking_at(Vec3::ZERO, Vec3::Y),
+        ));
+    };
+    let (_, image, _) = render_in(&mut scene, pose, realtime(true, false), Motion::Still, 40, None);
+    write_ppm(&format!("resting_{name}_{copied:?}"), &image);
+    centre_mean(&image).iter().sum::<f32>() / 3.0
+}
+
+/// A surface that has moved out of its traced copy is not shadowed by it, as a
+/// sheet on a line or an animated face was, in black patches; and the copy
+/// still shadows the ground close beneath it.
+#[test]
+fn a_moving_mesh_is_not_blackened_by_its_resting_copy() {
+    if !gpu_enabled() {
+        return;
+    }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let facing = Pose { eye: Vec3::new(3.0, 1.6, 0.0), target: Vec3::new(0.0, 1.5, 0.0) };
+    let panel = |copied| beside_a_resting_copy("panel", copied, Vec3::new(0.15, 1.5, 0.0), Vec3::new(0.02, 1.5, 1.5), true, facing);
+    let (free, blocked, passed) = (panel(Copied::No), panel(Copied::Solid), panel(Copied::AtRest));
+    let down = Pose { eye: Vec3::new(3.0, 2.0, 0.0), target: Vec3::ZERO };
+    let ground = |copied| beside_a_resting_copy("ground", copied, Vec3::new(0.2, 0.3, 0.05), Vec3::splat(0.4), false, down);
+    let (lit, shaded, still_shaded) = (ground(Copied::No), ground(Copied::Solid), ground(Copied::AtRest));
+    // Compared with a panel that is traced where it is drawn, not one that is not
+    // traced at all: the sunlit copy also lights the ground, and that the panel.
+    let right = panel(Copied::InPlace);
+    println!("panel: untraced {free:.3}, traced in place {right:.3}, behind a solid copy {blocked:.3}, behind a resting one {passed:.3}");
+    println!("ground: open {lit:.3}, under a solid box {shaded:.3}, under a resting one {still_shaded:.3}");
+    assert!(blocked < right * 0.6, "the scene shows no patch to begin with");
+    assert!((passed / right - 1.0).abs() < 0.12, "beside its copy the panel is not as bright as it should be");
+    assert!(shaded < lit * 0.6, "the box shades no ground to begin with");
+    assert!((still_shaded / shaded - 1.0).abs() < 0.15, "the ground lost the shadow of a mesh at rest");
 }
 
 /// Least [`a_sheer_curtain_glows_with_the_light_behind_it`] accepts: measured

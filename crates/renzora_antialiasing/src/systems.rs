@@ -8,7 +8,7 @@ use bevy::core_pipeline::prepass::DeferredPrepass;
 use bevy::pbr::{AtmosphereSettings, ScreenSpaceAmbientOcclusion};
 use bevy::prelude::*;
 use bevy::render::camera::{MipBias, TemporalJitter};
-use renzora_viewport_api::ViewportSettings;
+use renzora_viewport_api::{DebugView, ViewportSettings, VisualizationMode};
 use renzora_scene_api::{EditorCamera, EffectRouting};
 use renzora_project_api::ResolvedGraphicsQuality;
 use renzora_solari_api::{DlssMode, DlssSupport};
@@ -125,10 +125,10 @@ type Rendering<'a> = (
         Has<OrderIndependentTransparencySettings>,
         Has<RayReconstruction>,
     ),
-    (Has<TemporalJitter>, Has<MipBias>, Option<&'a Camera>, Has<EditorCamera>),
+    (Has<TemporalJitter>, Has<MipBias>, Option<&'a Camera>, Has<EditorCamera>, Option<&'a DebugView>),
 );
 
-/// `w` without its temporal method, for an editor viewport showing a feature's
+/// `w` without its temporal method, for a camera showing a feature's
 /// debug view (virtual geometry, SSIL).
 ///
 /// Those views are drawn before TAA. Flat debug colours give TAA nothing to
@@ -169,18 +169,18 @@ pub(crate) fn reconcile_anti_aliasing(
         taa_off_by_quality: quality.is_some_and(|q| !q.0.taa()),
         dlss: dlss.as_deref().copied().unwrap_or_default(),
     };
-    let feature_view = viewport.is_some_and(|v| v.visualization_mode.is_feature_view());
+    let menu = viewport.map_or(VisualizationMode::None, |v| v.visualization_mode);
     seen.clear();
     for (target, list) in routing.iter() {
         let source = list.iter().find_map(|&s| sources.get(s).ok());
-        apply(&mut commands, &mut cameras, *target, source, &run, feature_view);
+        apply(&mut commands, &mut cameras, *target, source, &run, menu);
         seen.push(*target);
     }
     // A camera that dropped out of the routing altogether keeps whatever it
     // last ran, unless it is taken away here.
     for cam in &applied {
         if !seen.contains(&cam) {
-            apply(&mut commands, &mut cameras, cam, None, &run, feature_view);
+            apply(&mut commands, &mut cameras, cam, None, &run, menu);
         }
     }
 }
@@ -191,7 +191,7 @@ fn apply(
     target: Entity,
     source: Option<&AntiAliasing>,
     run: &RunCaps,
-    feature_view: bool,
+    menu: VisualizationMode,
 ) {
     let Ok((
         msaa,
@@ -202,7 +202,7 @@ fn apply(
         applied,
         temporal,
         caps,
-        (jitter, mip_bias, camera, editor),
+        (jitter, mip_bias, camera, editor, own_view),
     )) = cameras.get_mut(target)
     else {
         return;
@@ -218,9 +218,10 @@ fn apply(
         .and_then(|c| c.physical_target_size())
         .is_some_and(|size| size.min_element() >= DLSS_MIN_OUTPUT);
     let mut w = source.map_or(Want::NOTHING, |aa| want(aa, &cam, run, big_enough));
-    // Only the editor's viewport cameras show the debug views; a game camera
-    // or the Play window keeps its method.
-    if feature_view && editor {
+    // The menu's view is for the editor's viewport cameras; a game camera shows
+    // one only when it has a `DebugView` of its own.
+    let view = own_view.map_or(if editor { menu } else { VisualizationMode::None }, |own| own.0);
+    if view.is_feature_view() {
         w = hold_still(w);
     }
 

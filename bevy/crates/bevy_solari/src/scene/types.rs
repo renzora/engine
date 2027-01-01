@@ -42,6 +42,18 @@ use derive_more::derive::From;
 #[require(Transform, SyncToRenderWorld)]
 pub struct RaytracingMesh3d(pub Handle<Mesh>);
 
+/// RENZORA PATCH: beside a [`RaytracingMesh3d`] whose drawn mesh moves in a shader (skinning,
+/// wind), so that what is raytraced is the mesh at rest and not where the camera sees it.
+///
+/// Rays leaving a surface that is not where it is raytraced ignore such meshes close to their
+/// start. Otherwise the drawn surface is shadowed by its own resting copy wherever it has moved
+/// inside it, in black patches.
+///
+/// Read when [`RaytracingMesh3d`] is added, so insert the two together.
+#[derive(Component, Clone, Copy, Debug, Default, Reflect)]
+#[reflect(Component, Default, Clone)]
+pub struct RaytracingAtRest;
+
 /// A material component used for raytracing, overriding [`MeshMaterial3d`].
 ///
 /// This component has two uses:

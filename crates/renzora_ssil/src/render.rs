@@ -19,9 +19,10 @@
 //! Each step is timed on its own under the pass (`ssil/ssil_gather`,
 //! `ssil/ssil_blur`, ...), so a profile says which one the time goes to.
 
+use bevy::camera::MainPassResolutionOverride;
 use bevy::core_pipeline::prepass::ViewPrepassTextures;
 use bevy::core_pipeline::FullscreenShader;
-use bevy::platform::collections::{HashMap, HashSet};
+use bevy::platform::collections::HashMap;
 use bevy::prelude::*;
 use bevy::render::{
     camera::ExtractedCamera,
@@ -44,7 +45,7 @@ use bevy::render::{
     view::{ExtractedView, ViewTarget},
     Extract, ExtractSchedule, Render, RenderApp, RenderStartup, RenderSystems,
 };
-use renzora_viewport_api::{ViewportSettings, VisualizationMode};
+use renzora_viewport_api::{DebugView, ViewportSettings, VisualizationMode};
 use renzora_render_api::postprocess::{PostProcessCorePlugin, RenderCompositionAppExt, RenderPass};
 use renzora_scene_api::{EditorCamera, RenderPhase};
 
@@ -86,33 +87,35 @@ pub(crate) fn build(app: &mut App) {
         .add_render_pass("ssil", RenderPhase::Gi, 0.0, SsilPass);
 }
 
-/// The viewport's SSIL debug view, and the editor cameras it applies to.
+/// The cameras an SSIL debug view is on for, and which.
 ///
 /// Chosen in the viewport's Display ▸ Visualization ▸ SSIL menu, not on the
-/// component, so a debug view can never reach a game camera, a thumbnail or
-/// the Play window.
+/// component, so it never reaches a game camera, a thumbnail or the Play window.
+/// A game that wants one puts a [`DebugView`] on its camera.
 #[derive(Resource, Default)]
 struct SsilDebug {
-    /// 0 off, 1 light, 2 occlusion, 3 history; the shader's numbering.
-    mode: u32,
-    views: HashSet<Entity>,
+    /// 1 light, 2 occlusion, 3 history; the shader's numbering.
+    views: HashMap<Entity, u32>,
 }
 
 fn extract_debug(
     mut debug: ResMut<SsilDebug>,
     settings: Extract<Option<Res<ViewportSettings>>>,
-    cameras: Extract<Query<&RenderEntity, With<EditorCamera>>>,
+    cameras: Extract<
+        Query<(&RenderEntity, Has<EditorCamera>, Option<&DebugView>), Or<(With<EditorCamera>, With<DebugView>)>>,
+    >,
 ) {
-    debug.mode = match settings.as_ref().map(|s| s.visualization_mode) {
-        Some(VisualizationMode::SsilLight) => 1,
-        Some(VisualizationMode::SsilOcclusion) => 2,
-        Some(VisualizationMode::SsilHistory) => 3,
-        _ => 0,
-    };
+    let settings = settings.as_deref();
     debug.views.clear();
-    if debug.mode != 0 {
-        debug.views.extend(cameras.iter().map(|e| e.id()));
-    }
+    debug.views.extend(cameras.iter().filter_map(|(entity, editor, own)| {
+        let mode = match DebugView::of(own, editor, settings) {
+            VisualizationMode::SsilLight => 1,
+            VisualizationMode::SsilOcclusion => 2,
+            VisualizationMode::SsilHistory => 3,
+            _ => return None,
+        };
+        Some((entity.id(), mode))
+    }));
 }
 
 #[derive(ShaderType)]
@@ -121,7 +124,8 @@ struct SsilUniform {
     view_from_clip: Mat4,
     view_from_world: Mat4,
     reprojection: Mat4,
-    /// Full resolution: width, height, 1 / width, 1 / height.
+    /// Full resolution: width, height, 1 / width, 1 / height. The size drawn
+    /// at, see [`drawn_size`].
     full_size: Vec4,
     /// Half resolution, the same way.
     half_size: Vec4,
@@ -142,6 +146,7 @@ struct SsilPipelines {
     prepare_layout: BindGroupLayoutDescriptor,
     gather_layout: BindGroupLayoutDescriptor,
     blur_layout: BindGroupLayoutDescriptor,
+    keep_layout: BindGroupLayoutDescriptor,
     downsample_layout: BindGroupLayoutDescriptor,
     composite_layout: BindGroupLayoutDescriptor,
     linear: Sampler,
@@ -154,6 +159,7 @@ struct SsilPipelines {
     gather: CachedRenderPipelineId,
     blur_wide: CachedRenderPipelineId,
     blur_smart: CachedRenderPipelineId,
+    keep: CachedRenderPipelineId,
     downsample: CachedRenderPipelineId,
     composite: CachedRenderPipelineId,
 }
@@ -165,7 +171,7 @@ fn init_pipelines(
     fullscreen: Res<FullscreenShader>,
     pipeline_cache: Res<PipelineCache>,
 ) {
-    // One shader holds all six entry points, so each binding has one index
+    // One shader holds all seven entry points, so each binding has one index
     // across them; a pass's layout lists only the ones it reads.
     let depth = || texture_depth_2d();
     let gbuffer = || texture_2d(TextureSampleType::Uint);
@@ -201,6 +207,13 @@ fn init_pipelines(
         &BindGroupLayoutEntries::with_indices(
             ShaderStages::FRAGMENT,
             ((4, uniform()), (5, color()), (9, color()), (10, filtering())),
+        ),
+    );
+    let keep_layout = layout(
+        "ssil_keep_layout",
+        &BindGroupLayoutEntries::with_indices(
+            ShaderStages::FRAGMENT,
+            ((3, filtering()), (4, uniform()), (5, color())),
         ),
     );
     let downsample_layout = layout(
@@ -263,6 +276,7 @@ fn init_pipelines(
     );
     let blur_wide = pipeline("ssil_blur_wide", &blur_layout, "blur_wide", vec![target(HDR_FORMAT)]);
     let blur_smart = pipeline("ssil_blur_smart", &blur_layout, "blur_smart", vec![target(HDR_FORMAT)]);
+    let keep = pipeline("ssil_keep", &keep_layout, "keep", vec![target(HDR_FORMAT)]);
     let downsample = pipeline(
         "ssil_downsample",
         &downsample_layout,
@@ -313,6 +327,7 @@ fn init_pipelines(
         prepare_layout,
         gather_layout,
         blur_layout,
+        keep_layout,
         downsample_layout,
         composite_layout,
         linear: sampler_with("ssil_linear", AddressMode::ClampToEdge, MipmapFilterMode::Nearest),
@@ -323,6 +338,7 @@ fn init_pipelines(
         gather,
         blur_wide,
         blur_smart,
+        keep,
         downsample,
         composite,
     });
@@ -400,6 +416,21 @@ struct PreparedSsil {
     debug_view: u32,
 }
 
+/// The size a camera's frame is drawn at. Under DLSS that is smaller than the
+/// view target: the scene fills a corner of it, and so of the depth and the
+/// G-buffer, and is enlarged afterwards. Laid out for the whole target, every
+/// position was rebuilt from the wrong place on screen.
+fn drawn_size(target: Extent3d, drawn_at: Option<&MainPassResolutionOverride>) -> Extent3d {
+    match drawn_at {
+        Some(size) => Extent3d {
+            width: size.x.min(target.width),
+            height: size.y.min(target.height),
+            depth_or_array_layers: 1,
+        },
+        None => target,
+    }
+}
+
 #[allow(clippy::type_complexity)]
 fn prepare(
     mut commands: Commands,
@@ -408,11 +439,18 @@ fn prepare(
     mut histories: ResMut<SsilHistories>,
     debug: Res<SsilDebug>,
     images: Res<RenderAssets<GpuImage>>,
-    views: Query<(Entity, &ExtractedView, &ViewTarget, &Ssil, Option<&ExtractedCamera>)>,
+    views: Query<(
+        Entity,
+        &ExtractedView,
+        &ViewTarget,
+        &Ssil,
+        Option<&ExtractedCamera>,
+        Option<&MainPassResolutionOverride>,
+    )>,
 ) {
     let mut seen = Vec::new();
-    for (entity, view, target, ssil, camera) in &views {
-        let full = target.main_texture().size();
+    for (entity, view, target, ssil, camera, drawn_at) in &views {
+        let full = drawn_size(target.main_texture().size(), drawn_at);
         if full.width == 0 || full.height == 0 {
             continue;
         }
@@ -488,7 +526,7 @@ fn prepare(
             None => (None, 0.0, Vec4::from(Quat::IDENTITY)),
         };
 
-        let debug_view = if debug.views.contains(&entity) { debug.mode } else { 0 };
+        let debug_view = debug.views.get(&entity).copied().unwrap_or(0);
         let size = |w: u32, h: u32| Vec4::new(w as f32, h as f32, 1.0 / w as f32, 1.0 / h as f32);
         let uniform = SsilUniform {
             clip_from_view: view.clip_from_view,
@@ -582,11 +620,12 @@ impl RenderPass for SsilPass {
         // Look every pipeline up before taking the ping-pong pair: taking it
         // flips which texture is current, and skipping the composite after
         // that would show a frame nothing was written to.
-        let (Some(prepare), Some(gather), Some(blur_wide), Some(blur_smart), Some(downsample), Some(composite)) = (
+        let (Some(prepare), Some(gather), Some(blur_wide), Some(blur_smart), Some(keep), Some(downsample), Some(composite)) = (
             pipeline_cache.get_render_pipeline(pipelines.prepare),
             pipeline_cache.get_render_pipeline(pipelines.gather),
             pipeline_cache.get_render_pipeline(pipelines.blur_wide),
             pipeline_cache.get_render_pipeline(pipelines.blur_smart),
+            pipeline_cache.get_render_pipeline(pipelines.keep),
             pipeline_cache.get_render_pipeline(pipelines.downsample),
             pipeline_cache.get_render_pipeline(pipelines.composite),
         ) else {
@@ -672,12 +711,22 @@ impl RenderPass for SsilPass {
         };
         // A debug view would otherwise be kept and fed back into the taps, so
         // while one is on the history keeps the lit frame from before SSIL.
-        let mut source = if prepared.debug_view == 0 {
+        let finished = if prepared.debug_view == 0 {
             frame.destination
         } else {
             frame.source
         };
-        for mip in &history.mips {
+        let [first, rest @ ..] = history.mips.as_slice() else {
+            return;
+        };
+        let keep_group = device.create_bind_group(
+            "ssil_keep",
+            &pipeline_cache.get_bind_group_layout(&pipelines.keep_layout),
+            &BindGroupEntries::with_indices(((3, &pipelines.linear), (4, uniform.clone()), (5, finished))),
+        );
+        draw(render_context, "ssil_history", &[first], keep, &keep_group);
+        let mut source = first;
+        for mip in rest {
             draw(render_context, "ssil_history", &[mip], downsample, &downsample_group(source));
             source = mip;
         }
@@ -724,6 +773,17 @@ fn draw(
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_camera_drawn_small_is_laid_out_small() {
+        let target = Extent3d { width: 1920, height: 1080, depth_or_array_layers: 1 };
+        let small = MainPassResolutionOverride(UVec2::new(1114, 626));
+        let drawn = drawn_size(target, Some(&small));
+        assert_eq!((drawn.width, drawn.height), (1114, 626));
+        assert_eq!(drawn_size(target, None), target);
+    }
+
     /// The shader compiles as wgpu will compile it, with its one import
     /// replaced by a stand-in. Nothing else checks it before the editor loads
     /// it, and a shader that fails there only logs while the pass draws

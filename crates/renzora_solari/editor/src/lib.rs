@@ -150,6 +150,38 @@ fn solari_inspector_entry() -> InspectorEntry {
                     }
                 },
             },
+            // Foliage and flags are traced standing still: shadows and
+            // reflections, though neither follows the wind.
+            FieldDef {
+                name: "Trace Swaying Meshes",
+                field_type: FieldType::Bool,
+                get_fn: |world, entity| {
+                    world
+                        .get::<SolariGi>(entity)
+                        .map(|s| FieldValue::Bool(s.trace_swaying))
+                },
+                set_fn: |world, entity, value| {
+                    if let (FieldValue::Bool(on), Some(mut s)) = (value, world.get_mut::<SolariGi>(entity)) {
+                        s.trace_swaying = on;
+                    }
+                },
+            },
+            // Characters are traced in the pose they were modelled in: off suits
+            // a scene where a stiff shadow looks worse than none.
+            FieldDef {
+                name: "Trace Characters",
+                field_type: FieldType::Bool,
+                get_fn: |world, entity| {
+                    world
+                        .get::<SolariGi>(entity)
+                        .map(|s| FieldValue::Bool(s.trace_animated))
+                },
+                set_fn: |world, entity, value| {
+                    if let (FieldValue::Bool(on), Some(mut s)) = (value, world.get_mut::<SolariGi>(entity)) {
+                        s.trace_animated = on;
+                    }
+                },
+            },
             // One choice of what removes the noise. DLSS Ray Reconstruction is
             // itself a denoiser, so a DLSS toggle beside a denoiser toggle read
             // as two settings where there was one, and the denoiser toggle did

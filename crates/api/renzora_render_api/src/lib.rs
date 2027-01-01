@@ -51,6 +51,10 @@ pub mod postprocess;
 #[cfg(feature = "grid")]
 pub mod grid;
 
+pub mod drawn_meshes; // how many meshes the camera really drew
+pub use drawn_meshes::*;
+pub mod virtual_geometry; // the renderer's settings, for scripts and tools
+pub use virtual_geometry::*;
 pub mod blockout_grid; // the generated "no material yet" grid textures
 pub mod environment_suppressed; // shading modes that show no sky
 pub use blockout_grid::*;

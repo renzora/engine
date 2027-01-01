@@ -38,6 +38,9 @@ render_3d = []
 # Losing the anchors only loosens ordering; ordering against a system that is
 # not in the schedule is a no-op anyway.
 antialiasing = ["render_3d"]
+# Gates only the DLSS ordering anchor in `postprocess.rs`, for the same reason:
+# the module it names exists only in a build with the DLSS SDK.
+dlss = ["antialiasing", "bevy/dlss"]
 # The infinite ground grid's components (`grid`). The renderer stays in
 # `renzora_grid`; only the vocabulary is here, so a native plugin can put a
 # ground plane under its own preview. Gated so a lean build that draws no grid

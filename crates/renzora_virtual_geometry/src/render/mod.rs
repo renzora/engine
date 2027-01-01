@@ -1,9 +1,11 @@
 //! The render-world half: extraction, the GPU scene, per-view resources and
 //! the passes. See `passes.rs` for how a frame runs.
 
+pub(crate) mod counts;
 pub(crate) mod debug;
 pub(crate) mod masked;
 pub(crate) mod materials;
+pub(crate) mod occlusion;
 pub(crate) mod passes;
 pub(crate) mod pipelines;
 pub(crate) mod pool;
@@ -35,7 +37,7 @@ pub(crate) fn build(app: &mut App) -> bool {
         .add_systems(RenderStartup, (pipelines::init, debug::init, transparent::init))
         .add_systems(
             ExtractSchedule,
-            (scene::extract, view::extract_settings, debug::extract),
+            (scene::extract, view::extract_settings, debug::extract, counts::extract),
         )
         .add_systems(
             Render,
@@ -61,6 +63,11 @@ pub(crate) fn build(app: &mut App) -> bool {
                 scene::read_back
                     .after(RenderSystems::ExtractCommands)
                     .before(scene::prepare),
+                // The same for what is counted, before the buffers can be
+                // replaced by larger ones.
+                counts::read_back
+                    .after(RenderSystems::ExtractCommands)
+                    .before(view::prepare),
                 // After Bevy's view targets, which come after DLSS chooses the
                 // size it draws at: the material tiles are laid out for that
                 // size, and one frame laid out for the last one has holes.
@@ -98,5 +105,6 @@ pub(crate) fn build(app: &mut App) -> bool {
             ),
         );
     debug::add_pass(render_app);
+    counts::install(app);
     true
 }

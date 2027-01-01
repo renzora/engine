@@ -96,5 +96,24 @@ fn read_settings(settings: Res<ViewportSettings>) {
     }
 }
 
+use renzora::viewport_types::DebugView;
+
+fn show_clusters(world: &mut World, camera: Entity) {
+    world.entity_mut(camera).insert(DebugView(VisualizationMode::VgClusters));
+}
+
+/// The editor's menu must never tint a game's camera, and a camera's own view
+/// comes before the menu's.
+#[test]
+fn a_game_camera_shows_only_what_it_asks_for() {
+    let menu = ViewportSettings { visualization_mode: VisualizationMode::VgLod, ..Default::default() };
+    let own = DebugView(VisualizationMode::VgClusters);
+    assert_eq!(DebugView::of(None, false, Some(&menu)), VisualizationMode::None);
+    assert_eq!(DebugView::of(None, true, Some(&menu)), VisualizationMode::VgLod);
+    assert_eq!(DebugView::of(None, true, None), VisualizationMode::None);
+    assert_eq!(DebugView::of(Some(&own), false, None), VisualizationMode::VgClusters);
+    assert_eq!(DebugView::of(Some(&own), true, Some(&menu)), VisualizationMode::VgClusters);
+}
+
 #[test]
 fn every_documented_path_resolves() {}

@@ -165,8 +165,23 @@ const RAY_NO_CULL = 0xFFu;
 // (glass, a car's clear coat shell) is lit by its own pass, which looks for it
 // with `RAY_MASK_SEE_THROUGH`. Upstream traced every instance as solid, so
 // Renzora kept blended materials out of the scene entirely.
-const RAY_MASK_OPAQUE = 0x01u;
+// RENZORA PATCH:
+// An opaque instance the drawn mesh moves away from (`RaytracingAtRest`) has a
+// bit of its own, so that `trace_ray_masked` can look past it.
+const RAY_MASK_STILL = 0x01u;
+const RAY_MASK_AT_REST = 0x04u;
+const RAY_MASK_OPAQUE = 0x05u;
 const RAY_MASK_SEE_THROUGH = 0x02u;
+
+/// RENZORA PATCH: how near its start a ray may pass through an instance that is
+/// only traced at rest, in metres. About how far cloth and limbs get from
+/// where the ray tracer has them.
+const AT_REST_REACH = 1.0;
+
+/// RENZORA PATCH: how far the surface this thread's rays leave was lifted along
+/// its normal (`gpixel_resolve`), which is how far behind a ray's start the
+/// surface itself is to be found. Zero for rays that leave a traced hit.
+var<private> ray_origin_lift: f32;
 
 /// RENZORA PATCH: rays this thread has traced, for the diagnostics' ray counts
 /// (`realtime/debug_layout.wesl`, which adds it to the frame's total once per
@@ -179,7 +194,42 @@ fn trace_ray(ray_origin: vec3<f32>, ray_direction: vec3<f32>, ray_t_min: f32, ra
 }
 
 /// RENZORA PATCH: `trace_ray` against the instances `mask` selects.
+///
+/// A mesh whose vertices move in a shader (skinning, wind) is in the scene only
+/// as it was modelled, while the camera sees it where it has moved to. Rays that
+/// leave the drawn surface from inside that resting copy hit it at once, and
+/// everything there went black: a sheet with a hole of darkness in it, half a
+/// face. So a ray leaving such a surface passes through resting copies for its
+/// first `AT_REST_REACH` metres. One leaving a surface that is where it is
+/// traced does not, which keeps the shadow under a pair of boots.
 fn trace_ray_masked(ray_origin: vec3<f32>, ray_direction: vec3<f32>, ray_t_min: f32, ray_t_max: f32, ray_flag: u32, mask: u32) -> RayIntersection {
+    let hit = trace_ray_through(ray_origin, ray_direction, ray_t_min, ray_t_max, ray_flag, mask);
+    if !is_own_resting_copy(hit, ray_origin, ray_direction) {
+        return hit;
+    }
+    let near = trace_ray_through(ray_origin, ray_direction, ray_t_min, min(ray_t_max, AT_REST_REACH), ray_flag, mask & ~RAY_MASK_AT_REST);
+    if near.kind != RAY_QUERY_INTERSECTION_NONE || ray_t_max <= AT_REST_REACH {
+        return near;
+    }
+    return trace_ray_through(ray_origin, ray_direction, AT_REST_REACH, ray_t_max, ray_flag, mask);
+}
+
+/// RENZORA PATCH: whether a ray hit an instance traced at rest that the surface
+/// it left may be part of. The instance says so in its shader table offset,
+/// which nothing else uses (`setup_tlas_instances.wesl`).
+fn is_own_resting_copy(hit: RayIntersection, ray_origin: vec3<f32>, ray_direction: vec3<f32>) -> bool {
+    if hit.kind == RAY_QUERY_INTERSECTION_NONE || hit.sbt_record_offset != 1u || hit.t >= AT_REST_REACH {
+        return false;
+    }
+    // Look back for the surface the ray left. Found among what stands still, it
+    // is the ground or a wall, and what the ray hit really is in its way. This
+    // costs a ray, but a very short one, and only here.
+    let behind = trace_ray_through(ray_origin, -ray_direction, 0.0, 0.02 + ray_origin_lift * 4.0, RAY_FLAG_TERMINATE_ON_FIRST_HIT, RAY_MASK_STILL);
+    return behind.kind == RAY_QUERY_INTERSECTION_NONE;
+}
+
+/// RENZORA PATCH: one ray, which is what `trace_ray` was.
+fn trace_ray_through(ray_origin: vec3<f32>, ray_direction: vec3<f32>, ray_t_min: f32, ray_t_max: f32, ray_flag: u32, mask: u32) -> RayIntersection {
     rays_traced += 1u;
     let ray = RayDesc(ray_flag, mask, ray_t_min, ray_t_max, ray_origin, ray_direction);
     var rq: ray_query;
@@ -194,8 +244,25 @@ fn trace_ray_masked(ray_origin: vec3<f32>, ray_direction: vec3<f32>, ray_t_min: 
 }
 
 fn trace_ray_previous_frame(ray_origin: vec3<f32>, ray_direction: vec3<f32>, ray_t_min: f32, ray_t_max: f32, ray_flag: u32) -> RayIntersection {
+    // RENZORA PATCH: past resting copies near the start, as `trace_ray_masked`
+    // does, or a reservoir would be judged by a shadow this frame does not have.
+    // What the ray left is looked for in this frame's scene; still things are in
+    // the same place in both.
+    let hit = trace_previous_frame_through(ray_origin, ray_direction, ray_t_min, ray_t_max, ray_flag, RAY_MASK_OPAQUE);
+    if !is_own_resting_copy(hit, ray_origin, ray_direction) {
+        return hit;
+    }
+    let near = trace_previous_frame_through(ray_origin, ray_direction, ray_t_min, min(ray_t_max, AT_REST_REACH), ray_flag, RAY_MASK_STILL);
+    if near.kind != RAY_QUERY_INTERSECTION_NONE || ray_t_max <= AT_REST_REACH {
+        return near;
+    }
+    return trace_previous_frame_through(ray_origin, ray_direction, AT_REST_REACH, ray_t_max, ray_flag, RAY_MASK_OPAQUE);
+}
+
+/// RENZORA PATCH: one ray, which is what `trace_ray_previous_frame` was.
+fn trace_previous_frame_through(ray_origin: vec3<f32>, ray_direction: vec3<f32>, ray_t_min: f32, ray_t_max: f32, ray_flag: u32, mask: u32) -> RayIntersection {
     rays_traced += 1u;
-    let ray = RayDesc(ray_flag, RAY_MASK_OPAQUE, ray_t_min, ray_t_max, ray_origin, ray_direction);
+    let ray = RayDesc(ray_flag, mask, ray_t_min, ray_t_max, ray_origin, ray_direction);
     var rq: ray_query;
     rayQueryInitialize(&rq, previous_frame_tlas, ray);
     while rayQueryProceed(&rq) {

@@ -1,6 +1,7 @@
 use core::f32::consts::PI;
 
-use super::{RaytracingMaterial3d, RaytracingMesh3d, RaytracingSceneBindings};
+// RENZORA PATCH: `RaytracingAtRest`, and `Has` below to read it.
+use super::{RaytracingAtRest,RaytracingMaterial3d, RaytracingMesh3d, RaytracingSceneBindings};
 use bevy_asset::{AssetEvent, AssetId, Assets, Handle};
 use bevy_camera::{
     visibility::{InheritedVisibility, RenderLayers},
@@ -12,7 +13,8 @@ use bevy_ecs::{
     component::Component,
     lifecycle::RemovedComponents,
     message::MessageReader,
-    query::{Added, Changed, Or, With},
+    // RENZORA PATCH: `Has`.
+    query::{Added, Changed, Has, Or, With},
     resource::Resource,
     system::{Commands, Query, Res, ResMut},
 };
@@ -40,6 +42,8 @@ pub fn extract_raytracing_scene_structural(
                 &GlobalTransform,
                 Option<&PreviousGlobalTransform>,
                 Option<&InheritedVisibility>,
+                // RENZORA PATCH
+                Has<RaytracingAtRest>,
             ),
             Or<(Added<RaytracingMesh3d>, Changed<InheritedVisibility>)>,
         >,
@@ -63,6 +67,8 @@ pub fn extract_raytracing_scene_structural(
         transform,
         previous_frame_transform,
         inherited_visibility,
+        // RENZORA PATCH
+        at_rest,
     ) in &new_instances
     {
         if let Some(visibility) = inherited_visibility
@@ -80,6 +86,12 @@ pub fn extract_raytracing_scene_structural(
                 .cloned()
                 .unwrap_or(PreviousGlobalTransform(transform.affine())),
         ));
+        // RENZORA PATCH: whether it is raytraced away from where it is drawn.
+        if at_rest {
+            commands.entity(render_entity).insert(RaytracingAtRest);
+        } else {
+            commands.entity(render_entity).remove::<RaytracingAtRest>();
+        }
     }
 }
 

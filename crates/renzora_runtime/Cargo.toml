@@ -198,7 +198,7 @@ virtual_geometry = ["dep:renzora_virtual_geometry"]
 # the DLSS SDK, the Vulkan SDK and clang to build, which `cargo renzora` checks
 # for before turning it on. Also inserts the `DlssProjectId` Bevy's DLSS plugin
 # requires before `DefaultPlugins`.
-dlss = ["solari", "renzora_solari/dlss", "bevy/dlss", "renzora_xr?/dlss", "renzora_antialiasing?/dlss"]
+dlss = ["solari", "renzora_solari/dlss", "bevy/dlss", "renzora_xr?/dlss", "renzora_antialiasing?/dlss", "renzora_render_api/dlss"]
 # Traversal character controller (vault/mantle/hang/ladder/wall-run/swing). A
 # 3D feature, driven through the physics API, so a 2D game drops it.
 # Multiplayer: the UDP transport, replication and RPC, plus the dedicated/host

@@ -1,5 +1,32 @@
 # Renzora Engine `r1-alpha9`
 
+## 2027-01-01 10:40
+- perf(engine): less processor time is lost between systems and while sending each frame to the graphics card
+- perf(engine): a changed mesh asset no longer makes the engine search every mesh in the scene
+- perf(scripting): reading another script's variables no longer copies them
+- fix(profiler): recording a profile no longer crashes an optimised game
+
+## 2026-12-31 17:03
+- fix(solari): characters and swaying foliage no longer show black patches when ray traced
+
+## 2026-12-31 16:27
+- feat(solari): Trace Swaying Meshes and Trace Characters choose whether moving things are ray traced
+- fix(solari): a mesh whose material was swapped is no longer left in the ray-traced scene
+
+## 2026-12-31 15:57
+- perf(lighting): the sun's shadow maps leave out objects whose shadow cannot be seen
+
+## 2026-12-31 14:31
+- fix(rendering): motion blur covers the whole picture with DLSS on, not just a rectangle of it
+- feat(api): a game can show the virtual geometry and SSIL debug views on its own camera with `DebugView`
+- feat(api): scripts can change `renzora::VirtualGeometrySettings`
+
+## 2026-12-31 13:48
+- perf(virtual-geometry): parts of the scene hidden behind something nearer are no longer drawn
+- feat(api): `renzora::DrawnMeshes` says how many meshes the camera really drew
+- fix(ssil): the picture no longer turns black with DLSS on and ray tracing off
+- perf(particles): particle meshes no longer rebuild their graphics memory every frame
+
 ## 2026-12-31 05:57
 - feat(profiler): each Rust script has its own row, so a slow one can be found
 

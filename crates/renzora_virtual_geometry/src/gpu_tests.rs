@@ -256,7 +256,14 @@ fn assert_pipelines_ok(app: &mut App) {
     {
         let cache = render.resource::<PipelineCache>();
         if let Some(p) = render.get_resource::<VgPipelines>() {
-            for (name, id) in [("cull", p.cull), ("mark tiles", p.mark_tiles), ("list tiles", p.list_tiles)] {
+            for (name, id) in [
+                ("cull", p.cull),
+                ("cull late", p.cull_late),
+                ("pyramid first", p.pyramid_first),
+                ("pyramid next", p.pyramid_next),
+                ("mark tiles", p.mark_tiles),
+                ("list tiles", p.list_tiles),
+            ] {
                 if let Some(e) = failure(cache.get_compute_pipeline_state(id)) {
                     failures.push(format!("{name}: {e}"));
                 }
@@ -482,6 +489,107 @@ fn many_materials_in_part_of_the_target(setup: Setup) {
     assert!(mean < 2.0, "mean difference {mean:.3} between virtual and ordinary");
 }
 
+/// Occlusion culling (`render/occlusion.rs`) must save work and never show.
+///
+/// Rows of small spheres stand behind a wall that covers most of them. Two
+/// identical apps, one culling what is hidden and one not, are taken through
+/// the same frames, and every single one must match: standing still, the camera
+/// jumping to where the wall hides nothing, back again, and the wall itself
+/// moving away. Those are the frames the last one's depth is wrong about.
+fn occlusion_changes_nothing(setup: Setup) {
+    let _serial = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    #[derive(Component)]
+    struct Wall;
+    let build = |occlusion: bool| {
+        let (mut app, target) = app_with(setup, |world| {
+            let input = sphere(16, 32);
+            for i in 0..90u32 {
+                let at = Vec3::new((i % 10) as f32 * 0.3 - 1.35, (i / 10 % 3) as f32 * 0.5 - 0.5, -((i / 30) as f32));
+                let color = Color::srgb(0.3 + 0.07 * (i % 10) as f32, 0.9 - 0.2 * (i / 30) as f32, 0.4);
+                spawn_sphere(world, &input, color, Transform::from_translation(at).with_scale(Vec3::splat(0.14)));
+            }
+            // Finely divided, so it is many clusters and hides by all of them.
+            let double_sided = StandardMaterial {
+                base_color: Color::srgb(0.5, 0.5, 0.6),
+                double_sided: true,
+                cull_mode: None,
+                ..default()
+            };
+            spawn_converted(world, &card(1.6, 40), double_sided, Transform::from_xyz(0.0, 0.0, 1.0));
+            let wall = world.query_filtered::<Entity, With<VirtualGeometry>>().iter(world).max().expect("a wall");
+            world.entity_mut(wall).insert(Wall);
+        })?;
+        app.world_mut().resource_mut::<VirtualGeometrySettings>().occlusion = occlusion;
+        app.world_mut().resource_mut::<renzora_render_api::DrawnMeshes>().wanted = true;
+        capture(&mut app, &target);
+        Some((app, target))
+    };
+    let (Some((mut on, on_target)), Some((mut off, off_target))) = (build(true), build(false)) else {
+        return;
+    };
+    // The counts take a frame or two to come back and are published five times
+    // a second.
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    for app in [&mut on, &mut off] {
+        for _ in 0..4 {
+            app.update();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        app.update();
+    }
+    let counts = |app: &App| *app.world().resource::<renzora_render_api::DrawnMeshes>();
+    let (some, all) = (counts(&on), counts(&off));
+    assert_eq!((some.total, all.total), (91, 91));
+    assert_eq!(all.drawn, 91, "without occlusion culling everything in view is drawn: {all:?}");
+    assert_eq!(all.clusters_hidden, 0, "{all:?}");
+    assert!(some.drawn < 70 && some.clusters_hidden > 20, "the wall hides most of the spheres: {some:?}");
+    assert!(some.drawn > 5, "the ones beside it are still drawn: {some:?}");
+
+    let eye = |app: &mut App, at: Vec3| {
+        let world = app.world_mut();
+        let mut cameras = world.query_filtered::<&mut Transform, With<Camera3d>>();
+        *cameras.single_mut(world).expect("one camera") = Transform::from_translation(at).looking_at(Vec3::ZERO, Vec3::Y);
+    };
+    let wall = |app: &mut App, x: f32| {
+        let world = app.world_mut();
+        let mut walls = world.query_filtered::<&mut Transform, With<Wall>>();
+        walls.single_mut(world).expect("one wall").translation.x = x;
+    };
+    type Step<'a> = (&'a str, &'a dyn Fn(&mut App));
+    let steps: [Step; 9] = [
+        ("still", &|_| {}),
+        ("jump past the wall", &|app| eye(app, Vec3::new(0.0, 0.0, 0.8))),
+        ("the frame after", &|_| {}),
+        ("jump back", &|app| eye(app, Vec3::new(0.0, 0.0, 3.5))),
+        ("look from the side", &|app| eye(app, Vec3::new(3.0, 0.7, 2.0))),
+        ("back again", &|app| eye(app, Vec3::new(0.0, 0.0, 3.5))),
+        ("the wall goes", &|app| wall(app, 5.0)),
+        ("the frame after that", &|_| {}),
+        ("the wall returns", &|app| wall(app, 0.3)),
+    ];
+    for (name, step) in steps {
+        let [with, without] = [(&mut on, &on_target), (&mut off, &off_target)].map(|(app, target)| {
+            step(app);
+            app.update();
+            grab(app, target)
+        });
+        dump(&format!("occlusion_{setup:?}_{name}_on").replace(' ', "_"), &with);
+        dump(&format!("occlusion_{setup:?}_{name}_off").replace(' ', "_"), &without);
+        let differing = with.chunks_exact(4).zip(without.chunks_exact(4)).filter(|(a, b)| a != b).count();
+        assert_eq!(differing, 0, "{name}: {differing} pixels differ with occlusion culling on");
+    }
+}
+
+#[test]
+fn occlusion_changes_nothing_forward() {
+    occlusion_changes_nothing(Setup::ForwardWithPrepass);
+}
+
+#[test]
+fn occlusion_changes_nothing_deferred() {
+    occlusion_changes_nothing(Setup::Deferred);
+}
+
 #[test]
 fn many_materials_forward() {
     many_materials_in_part_of_the_target(Setup::Forward);
@@ -496,7 +604,18 @@ fn many_materials_deferred() {
 /// including the ordinary cube standing in front of a converted sphere.
 #[test]
 fn debug_view_colours_only_visible_virtual_geometry() {
-    use renzora_viewport_api::{ViewportSettings, VisualizationMode};
+    debug_view_colours(false);
+}
+
+/// The same on a game's camera, which the editor's menu does not reach: it asks
+/// for the view itself.
+#[test]
+fn debug_view_on_a_game_camera_that_asks() {
+    debug_view_colours(true);
+}
+
+fn debug_view_colours(game: bool) {
+    use renzora_viewport_api::{DebugView, ViewportSettings, VisualizationMode};
     let _serial = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
     let Some((mut app, target)) = app_with(Setup::ForwardWithPrepass, |world| {
         let input = sphere(32, 64);
@@ -513,10 +632,12 @@ fn debug_view_colours_only_visible_virtual_geometry() {
             .resource_mut::<Assets<StandardMaterial>>()
             .add(StandardMaterial::from(Color::srgb(0.1, 0.1, 0.9)));
         world.spawn((Mesh3d(cube), MeshMaterial3d(blue), Transform::from_xyz(-0.5, 0.0, 1.0)));
-        world.insert_resource(ViewportSettings {
-            visualization_mode: VisualizationMode::VgClusters,
-            ..default()
-        });
+        if !game {
+            world.insert_resource(ViewportSettings {
+                visualization_mode: VisualizationMode::VgClusters,
+                ..default()
+            });
+        }
     }) else {
         return;
     };
@@ -525,7 +646,11 @@ fn debug_view_colours_only_visible_virtual_geometry() {
         .query_filtered::<Entity, With<Camera3d>>()
         .single(world)
         .unwrap();
-    world.entity_mut(camera).insert(renzora_scene_api::EditorCamera);
+    if game {
+        world.entity_mut(camera).insert(DebugView(VisualizationMode::VgClusters));
+    } else {
+        world.entity_mut(camera).insert(renzora_scene_api::EditorCamera);
+    }
 
     let image = capture(&mut app, &target);
     {

@@ -35,6 +35,7 @@ struct SsilUniform {
     // This frame's view space to last frame's clip space, for reading the
     // history where each tap was a frame ago.
     reprojection: mat4x4<f32>,
+    // The size drawn at, which under DLSS is a corner of the textures.
     full_size: vec4<f32>,
     half_size: vec4<f32>,
     // radius (m), intensity (already times pi), 1 - sharpness, taps
@@ -407,11 +408,21 @@ fn blur_smart(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     return sum / (0.5 + e.x + e.y + e.z + e.w);
 }
 
-// A bilinear copy into the next mip of the history: an exact copy at the
-// same size, a 2x2 average at half.
+// A bilinear copy into the next mip of the history: a 2x2 average.
 @fragment
 fn downsample(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
     return textureSampleLevel(blur_in, linear_sampler, in.uv, 0.0);
+}
+
+// The finished frame into the history's first level, at half its size: one
+// bilinear read on the corner four pixels share averages them. Its own step
+// rather than `downsample`, because under DLSS the frame is drawn into a corner
+// of its texture and only that corner is wanted. `min` keeps the last column
+// and row of an odd size from averaging in what lies past it.
+@fragment
+fn keep(in: FullscreenVertexOutput) -> @location(0) vec4<f32> {
+    let at = min(floor(in.position.xy) * 2.0 + 1.0, ssil.full_size.xy - 0.5);
+    return textureSampleLevel(blur_in, linear_sampler, at / vec2<f32>(textureDimensions(blur_in)), 0.0);
 }
 
 fn quat_rotate(q: vec4<f32>, v: vec3<f32>) -> vec3<f32> {

@@ -62,6 +62,15 @@ fn fail_on_gpu_error(
 /// the GPU, as the engine's still meshes are, and half on the CPU, as virtual
 /// geometry's stand-ins are.
 fn street(baked: bool) -> Street {
+    street_with(baked, super::CasterCulling(true))
+}
+
+/// As Bevy draws it, with none of this crate's lists.
+fn bevys_street() -> Street {
+    street_with(false, super::CasterCulling(false))
+}
+
+fn street_with(baked: bool, culling: super::CasterCulling) -> Street {
     let mut app = App::new();
     app.add_plugins(
         DefaultPlugins
@@ -75,7 +84,8 @@ fn street(baked: bool) -> Street {
     // Steady steps, so "still for three seconds" is a number of frames.
     .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(50)))
     .insert_resource(DirectionalLightShadowMap { size: 2048 })
-    .add_plugins(crate::LightingPlugin);
+    .add_plugins(crate::LightingPlugin)
+    .insert_resource(culling);
     app.finish();
     app.cleanup();
     app.sub_app_mut(RenderApp)
@@ -300,7 +310,7 @@ fn baked_shadows_look_like_live_ones() {
         return;
     }
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let mut live = street(false);
+    let mut live = bevys_street();
     let mut baked = street(true);
     live.run(80);
     baked.run_until_baked();
@@ -334,7 +344,10 @@ fn baked_shadows_look_like_live_ones() {
     compare("back", &mut live, &mut baked);
     println!("while moving, live casters: {while_moving:?}\n{report:#?}");
 
-    assert!(while_moving[1..].iter().all(|n| *n == 1), "only the mover is drawn: {while_moving:?}");
+    // Not in every cascade: one whose slice of the view its shadow cannot
+    // reach leaves it out. The pictures below show whether that was right.
+    let boxed = &while_moving[1..];
+    assert!(boxed.iter().all(|n| *n <= 1) && boxed.contains(&1), "only the mover is drawn: {while_moving:?}");
     for (name, differ, dark, _) in &report {
         assert!(*differ < 0.01, "{name}: {:.2}% of the picture differs", differ * 100.0);
         assert!(name == "jumped" || *dark > 0.02, "{name}: there are shadows to compare");
@@ -351,7 +364,7 @@ fn shadows_survive_being_switched() {
         return;
     }
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let mut live = street(false);
+    let mut live = bevys_street();
     let mut baked = street(true);
     live.run(80);
     baked.run_until_baked();
@@ -384,7 +397,7 @@ fn shadows_survive_random_changes() {
         return;
     }
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
-    let mut live = street(false);
+    let mut live = bevys_street();
     let mut baked = street(true);
     live.run(80);
     baked.run_until_baked();
@@ -439,4 +452,40 @@ fn shadows_survive_random_changes() {
     let differ = difference(&a, &b);
     assert!(differ < 0.01, "{:.2}% of the picture differs", differ * 100.0);
     assert!(dark(&a) > 0.02, "there are shadows to compare");
+}
+
+/// Leaving out casters must not change one pixel: the cascades are the same,
+/// and only shadows that fall outside the picture may go.
+#[test]
+fn shadows_are_the_same_without_the_unseen_casters() {
+    if std::env::var("RENZORA_GPU_TESTS").unwrap_or_default() != "1" {
+        return;
+    }
+    let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = bevys_street();
+    let mut culled = street(false);
+    for s in [&mut all, &mut culled] {
+        s.run(80);
+    }
+    let sideways = |x: f32, turn: f32| {
+        Transform::from_xyz(x, 3.0, -30.0).looking_to(Vec3::new(turn.sin(), -0.2, turn.cos()), Vec3::Y)
+    };
+    let mut fewest = usize::MAX;
+    for (n, view) in [view_from(0.0), sideways(0.0, 0.6), sideways(4.0, 2.2), sideways(-6.0, 3.9), sideways(20.0, 5.0)]
+        .into_iter()
+        .enumerate()
+    {
+        for s in [&mut all, &mut culled] {
+            s.move_the_camera(view);
+            s.run(3);
+        }
+        let (a, b) = (all.picture(&format!("unseen_{n}_all")), culled.picture(&format!("unseen_{n}_culled")));
+        let differ = a.chunks_exact(4).zip(b.chunks_exact(4)).filter(|(a, b)| a != b).count();
+        assert_eq!(differ, 0, "view {n}: pixels differ");
+        assert!(culled.state().0 == 0, "nothing is baked");
+        fewest = fewest.min(culled.live().iter().sum());
+        println!("view {n}: casters {:?}, dark {:.3}", culled.live(), dark(&a));
+    }
+    // Sixty posts and the floor, in four cascades.
+    assert!(fewest > 0 && fewest < 100, "some are left out: {fewest}");
 }

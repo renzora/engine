@@ -148,6 +148,7 @@ mod imp {
             Has<MipBias>,
             Option<&Camera>,
             Option<&SolariDebug>,
+            Option<&renzora_viewport_api::DebugView>,
         )>,
         mut routing: ResMut<EffectRouting>,
         traced: Query<(), With<bevy::solari::scene::RaytracingMesh3d>>,
@@ -160,17 +161,13 @@ mod imp {
         // it. It steps aside, and comes back with a fresh history.
         let scene_has_instances = !traced.is_empty();
         // The virtual geometry debug views paint their colours into the frame
-        // before DLSS sees it, on editor cameras. Ray Reconstruction takes
+        // before DLSS sees it, on editor cameras and those that ask. Ray Reconstruction takes
         // that frame for noisy lighting and rebuilds it from its own guide
         // images, which turned the colours into textured grey wherever its
         // history was trusted, more of it the more the camera moved.
-        let vg_debug_view = viewport.is_some_and(|v| {
-            use renzora_viewport_api::VisualizationMode as Mode;
-            matches!(
-                v.visualization_mode,
-                Mode::VgClusters | Mode::VgTriangles | Mode::VgLod | Mode::VgInstances | Mode::VgResidency
-            )
-        });
+        let vg_debug_view = |own: Option<&renzora_viewport_api::DebugView>, editor_camera: bool| {
+            renzora_viewport_api::DebugView::of(own, editor_camera, viewport.as_deref()).is_virtual_geometry()
+        };
         let mut dropped = false;
         let targets: Vec<(Entity, Option<(bool, DlssMode)>)> = routing
             .iter()
@@ -180,7 +177,7 @@ mod imp {
             })
             .collect();
         for (target, wanted) in targets {
-            let Ok((solari, editor_camera, dlss, ours, taa, jitter, mip_bias, camera, debug)) =
+            let Ok((solari, editor_camera, dlss, ours, taa, jitter, mip_bias, camera, debug, own_view)) =
                 cameras.get_mut(target)
             else {
                 continue;
@@ -190,7 +187,7 @@ mod imp {
             // aside while one is shown and the built-in denoiser runs. The
             // same goes for the virtual geometry debug views (see above).
             let showing_debug_view = debug.is_some_and(|d| d.view != SolariDebugView::None)
-                || (editor_camera && vg_debug_view);
+                || vg_debug_view(own_view, editor_camera);
             let (want, mode) = wanted.unwrap_or((false, DlssMode::Auto));
             // DLSS takes its render size from the camera's output size, and an
             // output a few pixels across leaves it next to nothing to render

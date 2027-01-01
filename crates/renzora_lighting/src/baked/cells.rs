@@ -9,7 +9,9 @@ use bevy::light::{CascadeShadowConfig, Cascades, DirectionalLightShadowMap};
 use bevy::prelude::*;
 use renzora_scene_api::IsolatedCamera;
 
-use super::casters::Casters;
+use super::casters::{Caster, Casters};
+use super::seen::Seen;
+use super::CasterCulling;
 use crate::Sun;
 
 /// Room to walk before a new box is needed, as a share of the distance the box
@@ -173,6 +175,7 @@ pub(super) fn plan_shadows(
     time: Res<Time<Real>>,
     shadow_map: Res<DirectionalLightShadowMap>,
     finished: Res<FinishedBakes>,
+    culling: Res<CasterCulling>,
     mut plan: ResMut<ShadowPlan>,
     mut casters: ResMut<Casters>,
     mut suns: Query<(Entity, &Sun, &DirectionalLight, &GlobalTransform, &CascadeShadowConfig, &mut Cascades)>,
@@ -190,7 +193,7 @@ pub(super) fn plan_shadows(
     }
 
     for (light, sun, directional, transform, config, mut cascades) in &mut suns {
-        if !sun.baked_shadows || !directional.shadow_maps_enabled {
+        if !culling.plans(sun, directional) {
             continue;
         }
         let rotation = transform.rotation();
@@ -219,8 +222,11 @@ pub(super) fn plan_shadows(
                     .iter()
                     .map(|c| c.length())
                     .fold(0.0, f32::max);
-                let view = View { key, eye: eye.translation(), reach, rotation, texels, now };
-                plan.step(view, i > 0, cascade, casters);
+                let seen = culling
+                    .0
+                    .then(|| Seen::new(eye, projection, near, config.bounds[i], transform.forward().into(), cascade.texel_size));
+                let view = View { key, eye: eye.translation(), reach, rotation, texels, now, seen };
+                plan.step(view, sun.baked_shadows && i > 0, cascade, casters);
             }
         }
     }
@@ -229,7 +235,7 @@ pub(super) fn plan_shadows(
             && suns
                 .get(key.light)
                 .is_ok_and(|(_, sun, light, _, config, _)| {
-                    sun.baked_shadows && light.shadow_maps_enabled && (key.cascade as usize) < config.bounds.len()
+                    culling.plans(sun, light) && (key.cascade as usize) < config.bounds.len()
                 })
     });
 }
@@ -243,11 +249,14 @@ struct View {
     rotation: Quat,
     texels: u32,
     now: f32,
+    /// The slice of the view this cascade shades. `None` to keep every caster
+    /// in the box.
+    seen: Option<Seen>,
 }
 
 impl ShadowPlan {
     fn step(&mut self, view: View, baked: bool, cascade: &mut Cascade, casters: &mut Casters) {
-        let View { key, eye, reach, rotation, texels, now } = view;
+        let View { key, eye, reach, rotation, texels, now, seen } = view;
         let index = self.slots.iter().position(|s| s.key == key).unwrap_or_else(|| {
             self.slots.push(Slot {
                 key,
@@ -268,8 +277,8 @@ impl ShadowPlan {
         }
 
         // A bake that no longer covers what is seen, or was made for another
-        // sun, is worse than none.
-        let useless = |c: &mut Cell| !c.fits(rotation, texels) || !c.covers(eye, reach);
+        // sun, is worse than none. So is any once baking is switched off.
+        let useless = |c: &mut Cell| !baked || !c.fits(rotation, texels) || !c.covers(eye, reach);
         let dropped = [slot.current.take_if(useless), slot.next.take_if(useless)];
         for cell in dropped.into_iter().flatten() {
             self.free(cell, casters);
@@ -284,9 +293,13 @@ impl ShadowPlan {
         slot.casters.clear();
         let mut settled = 0;
         for caster in &casters.list {
-            if caster.casts && caster.baked & shown_bit == 0 && shadow_box.touches(caster.center, caster.radius) {
-                slot.casters.push(caster.entity);
+            if caster.casts && caster.baked & shown_bit == 0 && shadow_box.holds(caster) {
+                // Counted seen or not: a bake is for wherever the camera turns
+                // next, and must not wait for it to look.
                 settled += usize::from(caster.settled(now));
+                if seen.as_ref().is_none_or(|s| s.is_shaded_by(caster)) {
+                    slot.casters.push(caster.entity);
+                }
             }
         }
         slot.casters.sort_unstable();
@@ -327,7 +340,7 @@ impl ShadowPlan {
         let mut drawn: Vec<Entity> = casters
             .list
             .iter()
-            .filter(|c| c.settled(view.now) && shadow_box.touches(c.center, c.radius))
+            .filter(|c| c.settled(view.now) && shadow_box.holds(c))
             .map(|c| c.entity)
             .collect();
         drawn.sort_unstable();
@@ -421,6 +434,10 @@ impl ShadowBox {
         }
     }
 
+    fn holds(&self, caster: &Caster) -> bool {
+        caster.everywhere || self.touches(caster.center, caster.radius)
+    }
+
     fn touches(&self, center: Vec3, radius: f32) -> bool {
         // Orthographic, so there is no perspective divide.
         let p = self.clip_from_world.transform_point3(center);
@@ -444,7 +461,7 @@ pub(super) fn show_what_is_being_baked(plan: Res<ShadowPlan>, mut visibility: Qu
     }
 }
 
-/// Let everything go once no sun wants baking. The caster list goes too: it
+/// Let everything go once no sun casts through our lists. The caster list goes too: it
 /// is kept up by watching for changes, and no one is watching now.
 pub(super) fn forget_shadows(mut plan: ResMut<ShadowPlan>, mut casters: ResMut<Casters>) {
     if !plan.slots.is_empty() || !casters.list.is_empty() {
@@ -478,6 +495,7 @@ mod tests {
             rotation: sun(),
             texels: TEXELS,
             now,
+            seen: None,
         }
     }
 

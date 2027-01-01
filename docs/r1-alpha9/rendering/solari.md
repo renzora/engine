@@ -63,6 +63,8 @@ away in the Inspector, and inert on a GPU that cannot ray trace.
 | `restir` | `None` | ReSTIR | Override of the preset's ReSTIR choice. Picking a preset resets it to `None`. Read through `restir_enabled()`. |
 | `glass_reflections` | `true` | Glass Reflections | Ray trace blended materials (see [See-through surfaces](#see-through-surfaces)). |
 | `particle_reflections` | `true` | Particle Reflections | Show particles, liquids, fire and smoke in polished surfaces (see [Particles in reflections](#particles-in-reflections)). |
+| `trace_swaying` | `true` | Trace Swaying Meshes | Trace foliage, flags and other meshes the wind moves (see [Meshes that move](#meshes-that-move)). |
+| `trace_animated` | `true` | Trace Characters | Trace skinned meshes (see [Meshes that move](#meshes-that-move)). |
 | `denoiser` | `Auto` | Denoiser | `Auto` (DLSS if available), `BuiltIn`, `Off`. Read through `denoiser_choice()`. |
 | `dlss_mode` | `Balanced` | DLSS Mode | Shown only while DLSS Ray Reconstruction is running. See [DLSS](/docs/r1-alpha9/rendering/dlss). |
 | `resolution` | `Quality` | Resolution | Lighting scale under the built-in denoiser, see [Resolution](#resolution). Shown only while the built-in denoiser runs. |
@@ -200,6 +202,26 @@ depending on it:
   `TracedGeometry(None)` (leave out) and fills in the full-detail mesh while
   `TracedGeometryWanted` exists; `retrace_changed_geometry` re-traces when it
   arrives or the `Mesh3d` changes.
+
+### Meshes that move
+
+Skinning and wind move vertices in shaders, after the ray tracer has built its
+copy of the mesh, so it has both as they were modelled: a character in its bind
+pose, a tree on a still day. Their shadows and reflections do not follow the
+movement. The *Not traced* view marks both.
+
+The drawn surface also passes inside its own traced copy, where every ray would
+be blocked at once and leave a black patch. Such a copy therefore carries
+`RaytracingAtRest`: a ray leaving a surface that is not where it is traced passes
+through these copies for its first metre (`AT_REST_REACH` in
+`scene/bindings.wesl`). A ray leaving the ground or a wall does not, so a shadow
+still meets the feet. The price is that leaves within a metre of each other cast
+no traced shadow on one another.
+
+`trace_swaying` and `trace_animated` leave either kind out of the traced scene
+(`movers.rs`), with no traced shadows or reflections of it. A
+material that moves its mesh is recognised by `TracedAtRest`, which its plugin
+puts on with a `TracedStandIn`; without the stand-in the mesh is not traced.
 
 ### Procedural materials
 
@@ -539,7 +561,9 @@ survive each Bevy pull (check them after one). The larger additions:
 - the diagnostics (`debug.wesl`, `debug_layout.wesl`, `debug.rs`, ray counters
   in `trace_ray`);
 - the see-through pass (`transparent.wesl`, per-instance ray masks in the
-  binder and TLAS setup, material blend modes).
+  binder and TLAS setup, material blend modes);
+- meshes traced at rest (`RaytracingAtRest`, a ray mask bit and shader table
+  offset of their own, `trace_ray_masked`).
 
 Smaller behavioural fixes:
 

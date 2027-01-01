@@ -64,7 +64,7 @@ mod diagnostics {
 
 // Names the page mentions in prose.
 fn mentioned(solari: SolariGi, request: SolariDiagnosticsRequest, support: DlssSupport, coverage: SolariCoverage) {
-    let _ = (solari.restir_enabled(), solari.restir, solari.dlss_mode, solari.suppress_shadow_maps, solari.light_proxies, solari.glass_reflections, solari.particle_reflections, solari.denoise, solari.dlss);
+    let _ = (solari.restir_enabled(), solari.restir, solari.dlss_mode, solari.suppress_shadow_maps, solari.light_proxies, solari.glass_reflections, solari.particle_reflections, solari.trace_swaying, solari.trace_animated, solari.denoise, solari.dlss);
     let _ = (SolariQuality::ALL, SolariQuality::LABELS, SolariQuality::High.label(), SolariQuality::from_label("Low"));
     let _ = (SolariResolution::Quality.scale(), SolariResolution::ALL, DlssMode::ALL, DlssMode::from_label("DLAA"));
     let _ = (SolariDenoiser::LABELS, SolariDenoiser::Off.label(), SolariDebugMode::WorldCache.legend(), request.is_active());

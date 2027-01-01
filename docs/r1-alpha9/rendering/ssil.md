@@ -85,8 +85,9 @@ nothing is dimmed.
 
 SSIL registers one pass, `ssil`, in `RenderPhase::Gi` through
 `add_render_pass` (see [the render pipeline](/docs/r1-alpha9/rendering/pipeline)).
-`Gi` sits in `Core3dSystems::EarlyPostProcess` and before TAA, so the bounce is
-part of what TAA accumulates. Inside it:
+`Gi` sits in `Core3dSystems::EarlyPostProcess`, before TAA and DLSS, so the
+bounce is part of what they accumulate. Under DLSS the frame is drawn small, into
+a corner of its textures, and every step works at that size. Inside it:
 
 | Step | Resolution | What it does |
 |---|---|---|
@@ -111,7 +112,8 @@ The viewport's Visualization menu has an SSIL group (`VisualizationMode::SsilLig
 `SsilOcclusion`, `SsilHistory`, shown as **Light**, **Occlusion** and
 **History**). The mode is extracted from `ViewportSettings`, not from the
 component, so it only reaches editor viewport cameras, never a game camera, a
-thumbnail or the Play window.
+thumbnail or the Play window. A game that wants one puts a
+[`DebugView`](/docs/r1-alpha9/api/viewport) on its own camera.
 
 | View | Shows |
 |---|---|

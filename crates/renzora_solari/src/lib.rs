@@ -62,7 +62,7 @@ use bevy::render::{Render, RenderApp, RenderSystems};
 use bevy::render::render_resource::TextureUsages;
 use bevy::render::view::Msaa;
 use bevy::solari::realtime::SolariLighting;
-use bevy::solari::scene::RaytracingMesh3d;
+use bevy::solari::scene::{RaytracingAtRest, RaytracingMesh3d};
 use bevy::solari::SolariPlugins;
 use bevy::tasks::{block_on, poll_once, AsyncComputeTaskPool, Task};
 use renzora_scene_api::EffectRouting;
@@ -75,6 +75,7 @@ use renzora_solari_api::{SolariGi, SolariQuality};
 mod diagnostics;
 mod dlss;
 mod glass_ready;
+mod movers;
 
 
 #[derive(Default)]
@@ -197,6 +198,7 @@ impl Plugin for SolariPlugin {
         app.add_systems(
             PostUpdate,
             (
+                movers::leave_out_movers,
                 invalidate_stale_proxies,
                 retrace_changed_geometry,
                 mirror_raytracing_meshes,
@@ -776,8 +778,8 @@ type SceneSet = (
 );
 
 /// Meshes eligible to be mirrored but not mirrored yet: not already in the BVH,
-/// and not known-bad geometry.
-type Unmirrored = (Without<RaytracingMesh3d>, Without<SolariMeshSkip>);
+/// not known-bad geometry, and not left out by a setting.
+type Unmirrored = (Without<RaytracingMesh3d>, Without<SolariMeshSkip>, Without<movers::LeftOut>);
 
 /// The complement of [`Unmirrored`]: meshes we have already made a decision
 /// about, either way.
@@ -809,13 +811,13 @@ fn mirror_raytracing_meshes(
     mut proxies: ResMut<RaytracingProxies>,
     materials: Res<Assets<StandardMaterial>>,
     active: Query<(), With<SolariLighting>>,
-    candidates: Query<(Entity, &Mesh3d, Option<&TracedGeometry>, SceneSet), Unmirrored>,
+    candidates: Query<(Entity, &Mesh3d, Option<&TracedGeometry>, SceneSet, movers::Moves), Unmirrored>,
 ) {
     if active.is_empty() {
         return;
     }
     let budget = PrepareBudget::start();
-    for (entity, mesh3d, geometry, (material, visibility, layers)) in &candidates {
+    for (entity, mesh3d, geometry, (material, visibility, layers), moves) in &candidates {
         // Anything but a definite yes is left alone WITHOUT `SolariMeshSkip`:
         // ineligible is re-checked every frame, and a still-loading material is
         // simply retried, same as a not-yet-loaded mesh below.
@@ -834,7 +836,12 @@ fn mirror_raytracing_meshes(
             // apply (scene reloads / asset streaming churn entities constantly
             // in the editor); a plain insert would panic on the dead entity.
             Traceable::Ready(traced) => {
-                commands.entity(entity).try_insert(RaytracingMesh3d(traced));
+                // In the same insert or before: Solari reads it with the mesh.
+                if movers::moves(moves) {
+                    commands.entity(entity).try_insert((RaytracingAtRest, RaytracingMesh3d(traced)));
+                } else {
+                    commands.entity(entity).try_insert(RaytracingMesh3d(traced));
+                }
             }
             Traceable::Loading => {}
             Traceable::Never => {
@@ -927,6 +934,7 @@ type TwinSource = (
     &'static GlobalTransform,
     &'static InheritedVisibility,
     Option<&'static RenderLayers>,
+    movers::Moves,
 );
 
 /// Put meshes drawn with a material Solari can't read into the ray-traced scene,
@@ -954,7 +962,7 @@ fn sync_traced_twins(
     mut trace: TraceGeometry,
     materials: Res<Assets<StandardMaterial>>,
     active: Query<(), With<SolariLighting>>,
-    sources: Query<TwinSource, Without<MeshMaterial3d<StandardMaterial>>>,
+    sources: Query<TwinSource, (Without<MeshMaterial3d<StandardMaterial>>, Without<movers::LeftOut>)>,
 ) {
     if active.is_empty() {
         for (_, twin) in twins.0.drain() {
@@ -965,7 +973,7 @@ fn sync_traced_twins(
 
     let budget = PrepareBudget::start();
     let mut live: HashSet<Entity> = HashSet::new();
-    for (source, mesh3d, geometry, stand_in, transform, visibility, layers) in &sources {
+    for (source, mesh3d, geometry, stand_in, transform, visibility, layers, moves) in &sources {
         if !in_raytraced_scene(visibility, layers) {
             continue;
         }
@@ -1055,6 +1063,9 @@ fn sync_traced_twins(
                 *transform,
             ))
             .id();
+        if movers::moves(moves) {
+            commands.entity(twin).insert(RaytracingAtRest);
+        }
         twins.0.insert(
             source,
             Twin {

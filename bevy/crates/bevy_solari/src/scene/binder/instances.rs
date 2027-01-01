@@ -2,7 +2,8 @@ use super::{
     allocator::{IndexAllocator, RetainedBindingArray},
     assets::AssetState,
     lights::{GpuLightSource, LightSourceId, LightState},
-    BlasKey, BlasManager, BlasOpacity, RaytracingMaterial3d, RaytracingMesh3d,
+    // RENZORA PATCH: `RaytracingAtRest`.
+    BlasKey, BlasManager, BlasOpacity, RaytracingAtRest,RaytracingMaterial3d, RaytracingMesh3d,
     RaytracingSceneBindings,
 };
 use bevy_asset::AssetId;
@@ -32,8 +33,10 @@ use tracing::{info_span, warn};
 pub const MAX_MESH_SLAB_COUNT: NonZeroU32 = NonZeroU32::new(500).unwrap();
 
 /// RENZORA PATCH: TLAS instance masks. Must match `scene/bindings.wesl`.
-pub const RAY_MASK_OPAQUE: u32 = 0x01;
+pub const RAY_MASK_STILL: u32 = 0x01;
 pub const RAY_MASK_SEE_THROUGH: u32 = 0x02;
+/// RENZORA PATCH: an opaque instance with [`RaytracingAtRest`].
+pub const RAY_MASK_AT_REST: u32 = 0x04;
 
 #[derive(Clone, Copy, Default, PartialEq, Pod, Zeroable)]
 #[repr(C)]
@@ -86,6 +89,8 @@ struct Instance {
     mesh: AssetId<Mesh>,
     material: AssetId<StandardMaterial>,
     opacity: BlasOpacity,
+    /// RENZORA PATCH: it has [`RaytracingAtRest`].
+    at_rest: bool,
     buffers: Option<(BufferId, BufferId)>,
 }
 
@@ -107,8 +112,7 @@ pub struct InstanceState {
     pub geometry_ids: AtomicSparseBufferVec<GpuInstanceGeometryIds>,
     pub material_ids: AtomicSparseBufferVec<u32>,
     pub blas_refs: AtomicSparseBufferVec<GpuBlasRef>,
-    /// RENZORA PATCH: each slot's TLAS ray mask, [`RAY_MASK_OPAQUE`] or
-    /// [`RAY_MASK_SEE_THROUGH`].
+    /// RENZORA PATCH: each slot's TLAS ray mask, one of `RAY_MASK_*`.
     pub masks: AtomicSparseBufferVec<u32>,
     pub slots: IndexAllocator,
     /// Slab buffer references dropped this frame, released next frame since the previous frame's
@@ -175,6 +179,9 @@ pub type InstanceQueryData<'w> = (
     &'w RaytracingMaterial3d,
     &'w GlobalTransform,
     &'w PreviousGlobalTransform,
+    // RENZORA PATCH: decides the instance's ray mask. Not `Has`, whose item is another type
+    // than itself: this alias names both.
+    Option<&'w RaytracingAtRest>,
 );
 
 pub type ChangedInstanceFilter = (
@@ -282,7 +289,8 @@ impl InstanceState {
         inputs: &InstanceInputs,
         lights: &mut LightState,
         entity: Entity,
-        (mesh, material, transform, previous_frame_transform): InstanceQueryData,
+        // RENZORA PATCH: `at_rest`.
+        (mesh, material, transform, previous_frame_transform, at_rest): InstanceQueryData,
     ) {
         let mesh_id = mesh.id();
         let material_id = material.id();
@@ -317,6 +325,8 @@ impl InstanceState {
             mesh: mesh_id,
             material: material_id,
             opacity: BlasOpacity::Opaque,
+            // RENZORA PATCH: see the field.
+            at_rest: at_rest.is_some(),
             buffers: previous.and_then(|instance| instance.buffers),
         };
         let resolved = self.resolve_instance(inputs, lights, entity, &mut instance);
@@ -430,8 +440,15 @@ impl InstanceState {
         // for one (`realtime/transparent.wesl`); every other ray passes through
         // it, as light does through glass.
         let see_through = inputs.assets.see_through_materials.contains(&instance.material);
-        self.masks
-            .grow_and_set(slot, if see_through { RAY_MASK_SEE_THROUGH } else { RAY_MASK_OPAQUE });
+        // RENZORA PATCH: which rays can hit it.
+        let mask = if see_through {
+            RAY_MASK_SEE_THROUGH
+        } else if instance.at_rest {
+            RAY_MASK_AT_REST
+        } else {
+            RAY_MASK_STILL
+        };
+        self.masks.grow_and_set(slot, mask);
         self.set_blas_ref(slot, GpuBlasRef(blas_address));
 
         let is_emissive = inputs

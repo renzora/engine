@@ -1,5 +1,6 @@
-//! Baked sun shadows: draw the shadows of things that stand still once, and
-//! only what moves every frame.
+//! The sun's shadows: draw only what can throw one into the picture, and with
+//! baked shadows on, draw what stands still once and only what moves every
+//! frame.
 //!
 //! # Why
 //!
@@ -38,6 +39,15 @@
 //!   further than its box: shadows are then Bevy's own until a bake is ready.
 //!   A sun in constant motion is therefore never baked, and never wrong.
 //!
+//! # What is left out
+//!
+//! Baked or not, a cascade is handed only the casters whose shadow can land in
+//! the slice of the view it covers ([`seen`]). Bevy tests against the cascade's
+//! own box, which is several times the size of that slice, and does not test
+//! GPU-culled meshes at all until the GPU does. Without baking this is all that
+//! happens here: the cascades themselves stay as Bevy fitted them. A bake takes
+//! everything in its box, since the camera may turn while it is in use.
+//!
 //! One thing is given up: a mesh whose shader moves it (wind sway) holds still
 //! in the baked cascades, since nothing on the CPU says that it moves.
 
@@ -46,6 +56,7 @@ mod cells;
 #[cfg(test)]
 mod gpu_tests;
 mod render;
+mod seen;
 
 use bevy::camera::visibility::VisibilitySystems;
 use bevy::light::SimulationLightSystems;
@@ -55,6 +66,7 @@ use crate::Sun;
 
 pub(crate) fn register(app: &mut App) {
     app.init_resource::<casters::Casters>()
+        .init_resource::<CasterCulling>()
         .init_resource::<cells::ShadowPlan>()
         .init_resource::<cells::FinishedBakes>()
         .add_systems(
@@ -67,12 +79,12 @@ pub(crate) fn register(app: &mut App) {
                     .after(VisibilitySystems::VisibilityPropagate)
                     .after(SimulationLightSystems::UpdateDirectionalLightCascades)
                     .before(SimulationLightSystems::UpdateLightFrusta)
-                    .run_if(any_sun_is_baked),
-                cells::forget_shadows.run_if(not(any_sun_is_baked)),
+                    .run_if(any_sun_is_planned),
+                cells::forget_shadows.run_if(not(any_sun_is_planned)),
                 cells::show_what_is_being_baked
                     .after(SimulationLightSystems::CheckLightVisibility)
                     .before(VisibilitySystems::MarkNewlyHiddenEntitiesInvisible)
-                    .run_if(any_sun_is_baked),
+                    .run_if(any_sun_is_planned),
             ),
         );
 }
@@ -82,6 +94,26 @@ pub(crate) fn finish(app: &mut App) {
     render::finish(app);
 }
 
-fn any_sun_is_baked(suns: Query<(&Sun, &DirectionalLight)>) -> bool {
-    suns.iter().any(|(sun, light)| sun.baked_shadows && light.shadow_maps_enabled)
+/// Whether casters whose shadow the camera cannot see are left out, also for a
+/// sun that is not baked. `RENZORA_SHADOW_CULLING=0` turns it off, to compare
+/// cost or to rule it out when a shadow is missing.
+#[derive(Resource)]
+struct CasterCulling(bool);
+
+impl Default for CasterCulling {
+    fn default() -> Self {
+        Self(std::env::var("RENZORA_SHADOW_CULLING").map_or(true, |v| v != "0"))
+    }
+}
+
+impl CasterCulling {
+    /// Whether this sun's lists of casters are ours to make. On the web they
+    /// are Bevy's: `render` does not run there.
+    fn plans(&self, sun: &Sun, light: &DirectionalLight) -> bool {
+        light.shadow_maps_enabled && (sun.baked_shadows || self.0 && cfg!(not(target_arch = "wasm32")))
+    }
+}
+
+fn any_sun_is_planned(culling: Res<CasterCulling>, suns: Query<(&Sun, &DirectionalLight)>) -> bool {
+    suns.iter().any(|(sun, light)| culling.plans(sun, light))
 }

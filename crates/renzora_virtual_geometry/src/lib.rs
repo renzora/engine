@@ -106,6 +106,7 @@ impl Plugin for VirtualGeometryPlugin {
         bevy::shader::load_shader_library!(app, "shaders/types.wesl");
         bevy::shader::load_shader_library!(app, "shaders/bindings.wesl");
         embedded_asset!(app, "shaders/cull.wesl");
+        embedded_asset!(app, "shaders/pyramid.wesl");
         embedded_asset!(app, "shaders/skin.wesl");
         embedded_asset!(app, "shaders/transparent.wesl");
         embedded_asset!(app, "shaders/raster.wesl");

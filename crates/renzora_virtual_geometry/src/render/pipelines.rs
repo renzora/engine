@@ -5,8 +5,8 @@ use bevy::core_pipeline::core_3d::CORE_3D_DEPTH_FORMAT;
 use bevy::core_pipeline::FullscreenShader;
 use bevy::prelude::*;
 use bevy::render::render_resource::binding_types::{
-    storage_buffer_read_only_sized, storage_buffer_sized, texture_2d, uniform_buffer,
-    uniform_buffer_sized,
+    storage_buffer_read_only_sized, storage_buffer_sized, texture_2d, texture_depth_2d, texture_storage_2d,
+    uniform_buffer, uniform_buffer_sized,
 };
 use bevy::render::render_resource::*;
 use bevy::render::view::ViewUniform;
@@ -17,6 +17,13 @@ use super::tiles::TileParams;
 #[derive(Resource)]
 pub(crate) struct VgPipelines {
     pub cull: CachedComputePipelineId,
+    /// Occlusion culling's second test, and the pyramid it reads.
+    pub cull_late: CachedComputePipelineId,
+    pub pyramid_first: CachedComputePipelineId,
+    pub pyramid_next: CachedComputePipelineId,
+    pub cull_late_layout: BindGroupLayoutDescriptor,
+    pub pyramid_first_layout: BindGroupLayoutDescriptor,
+    pub pyramid_next_layout: BindGroupLayoutDescriptor,
     pub skin: CachedComputePipelineId,
     pub skin_layout: BindGroupLayoutDescriptor,
     pub raster_single: CachedRenderPipelineId,
@@ -53,7 +60,13 @@ pub(crate) struct CullParams {
     pub lod_threshold: f32,
     pub view_layers: [u32; 2],
     pub masked_offset: u32,
-    pub _pad: u32,
+    /// `occlusion::OCCLUSION` and `occlusion::COUNT`.
+    pub flags: u32,
+    pub previous_view_from_world: [[f32; 4]; 4],
+    pub previous_clip_from_view: [[f32; 4]; 4],
+    pub previous_viewport: [f32; 4],
+    pub drawn: [u32; 2],
+    pub _pad: [u32; 2],
 }
 
 /// Where the transparent pass starts the scene's bindings in group 2, past
@@ -83,26 +96,64 @@ pub(crate) fn init(
             std::num::NonZeroU64::new(std::mem::size_of::<CullParams>() as u64),
         )
     };
+    // Read with `textureLoad` only; `R32Float` cannot be filtered everywhere.
+    let pyramid = || texture_2d(TextureSampleType::Float { filterable: false });
     let tile_params = || uniform_buffer_sized(false, std::num::NonZeroU64::new(size_of::<TileParams>() as u64));
+    let written = || storage_buffer_sized(false, None);
     let cull_layout = BindGroupLayoutDescriptor::new(
         "vg_cull_layout",
-        &BindGroupLayoutEntries::sequential(
+        &BindGroupLayoutEntries::with_indices(
             ShaderStages::COMPUTE,
             (
-                uniform_buffer::<ViewUniform>(true),
-                params(),
-                read(),
-                read(),
-                storage_buffer_sized(false, None),
-                storage_buffer_sized(false, None),
-                read(),
-                storage_buffer_sized(false, None),
+                (0, uniform_buffer::<ViewUniform>(true)),
+                (1, params()),
+                (2, read()),
+                (3, read()),
+                (4, written()),
+                (5, written()),
+                (6, read()),
+                (7, written()),
                 // Residency, then the requested and drawn bits.
-                read(),
-                storage_buffer_sized(false, None),
-                storage_buffer_sized(false, None),
+                (8, read()),
+                (9, written()),
+                (10, written()),
+                // Last frame's depth pyramid, what it hides, and the counts.
+                (11, pyramid()),
+                (12, written()),
+                (14, written()),
             ),
         ),
+    );
+    let cull_late_layout = BindGroupLayoutDescriptor::new(
+        "vg_cull_late_layout",
+        &BindGroupLayoutEntries::with_indices(
+            ShaderStages::COMPUTE,
+            (
+                (0, uniform_buffer::<ViewUniform>(true)),
+                (1, params()),
+                (2, read()),
+                (3, read()),
+                (4, written()),
+                (5, written()),
+                (6, read()),
+                (7, written()),
+                (11, pyramid()),
+                (13, read()),
+                (14, written()),
+            ),
+        ),
+    );
+    let level = || texture_storage_2d(TextureFormat::R32Float, StorageTextureAccess::WriteOnly);
+    let pyramid_first_layout = BindGroupLayoutDescriptor::new(
+        "vg_pyramid_first_layout",
+        &BindGroupLayoutEntries::with_indices(
+            ShaderStages::COMPUTE,
+            ((0, params()), (1, texture_depth_2d()), (3, level())),
+        ),
+    );
+    let pyramid_next_layout = BindGroupLayoutDescriptor::new(
+        "vg_pyramid_next_layout",
+        &BindGroupLayoutEntries::with_indices(ShaderStages::COMPUTE, ((2, pyramid()), (3, level()))),
     );
     let skin_layout = BindGroupLayoutDescriptor::new(
         "vg_skin_layout",
@@ -238,10 +289,23 @@ pub(crate) fn init(
     let cull = pipeline_cache.queue_compute_pipeline(ComputePipelineDescriptor {
         label: Some("vg_cull".into()),
         layout: vec![cull_layout.clone()],
-        shader: cull_shader,
+        shader: cull_shader.clone(),
         entry_point: Some("cull".into()),
         ..default()
     });
+    let compute = |label: &'static str, layout: &BindGroupLayoutDescriptor, shader: &Handle<Shader>, entry: &'static str| {
+        pipeline_cache.queue_compute_pipeline(ComputePipelineDescriptor {
+            label: Some(label.into()),
+            layout: vec![layout.clone()],
+            shader: shader.clone(),
+            entry_point: Some(entry.into()),
+            ..default()
+        })
+    };
+    let cull_late = compute("vg_cull_late", &cull_late_layout, &cull_shader, "cull_late");
+    let pyramid_shader = shader("pyramid");
+    let pyramid_first = compute("vg_pyramid_first", &pyramid_first_layout, &pyramid_shader, "from_depth");
+    let pyramid_next = compute("vg_pyramid_next", &pyramid_next_layout, &pyramid_shader, "from_finer");
     let skin = pipeline_cache.queue_compute_pipeline(ComputePipelineDescriptor {
         label: Some("vg_skin".into()),
         layout: vec![skin_layout.clone()],
@@ -329,6 +393,12 @@ pub(crate) fn init(
 
     commands.insert_resource(VgPipelines {
         cull,
+        cull_late,
+        pyramid_first,
+        pyramid_next,
+        cull_late_layout,
+        pyramid_first_layout,
+        pyramid_next_layout,
         skin,
         skin_layout,
         raster_single,

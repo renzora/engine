@@ -162,6 +162,16 @@ fn return_to_mesh_passes(mut world: bevy::ecs::world::DeferredWorld, ctx: bevy::
 #[derive(Resource, Default, Debug)]
 pub struct TracedStandInsWanted;
 
+/// On a mesh whose material moves its vertices (wind in foliage, a waving flag),
+/// beside a [`TracedStandIn`]: what the ray tracer has is the mesh at rest.
+///
+/// The ray tracer cannot run a vertex shader, so it traces the mesh as it was
+/// modelled while the drawn one moves around it. This says so, which lets a
+/// setting leave such meshes out where the difference shows
+/// (`SolariGi::trace_swaying`). Put on by whatever puts the moving material on.
+#[derive(Component, Clone, Copy, Debug, Default)]
+pub struct TracedAtRest;
+
 // ── Full-detail geometry for the ray tracer ────────────────────────────────
 
 /// On a mesh whose `Mesh3d` is only a coarse stand-in for what the camera

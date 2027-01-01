@@ -43,32 +43,7 @@ pub struct VirtualGeometry {
 
 pub use renzora_scene_api::StandardGeometry;
 
-/// Global switch, read every frame. Off reverts every converted mesh to
-/// ordinary geometry; on converts them back.
-#[derive(Resource, Clone, Debug)]
-pub struct VirtualGeometrySettings {
-    pub enabled: bool,
-    /// How far, in pixels, a simplified cluster may deviate from the full
-    /// detail surface before a finer one is drawn. One pixel is visually
-    /// lossless; raising it trades detail for speed.
-    pub lod_error_pixels: f32,
-    /// GPU memory, in megabytes, the streamed cluster data may take. From the
-    /// project's `[rendering] virtual_geometry_budget_mb`.
-    pub budget_mb: u32,
-}
-
-/// The streaming budget when the project does not set one.
-pub const DEFAULT_BUDGET_MB: u32 = 512;
-
-impl Default for VirtualGeometrySettings {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            lod_error_pixels: 1.0,
-            budget_mb: DEFAULT_BUDGET_MB,
-        }
-    }
-}
+pub use renzora_render_api::{VirtualGeometrySettings, DEFAULT_BUDGET_MB};
 
 fn take_from_camera_passes(mut world: DeferredWorld, ctx: HookContext) {
     if let Some(mut class) = world.get_mut::<VisibilityClass>(ctx.entity) {

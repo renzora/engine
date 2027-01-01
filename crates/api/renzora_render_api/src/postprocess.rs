@@ -273,6 +273,13 @@ impl Plugin for PostProcessCorePlugin {
         let gi = RenderPhase::Gi.in_set(EarlyPostProcess);
         #[cfg(feature = "antialiasing")]
         let gi = gi.before(temporal_anti_alias);
+        // DLSS too. Both swap the view target's pair of textures, so unordered,
+        // DLSS could be handed the one nothing had been drawn into: with SSIL
+        // on and DLSS upscaling, the whole picture came out black.
+        #[cfg(feature = "dlss")]
+        let gi = gi
+            .before(bevy::anti_alias::dlss::dlss_super_resolution)
+            .before(bevy::anti_alias::dlss::dlss_ray_reconstruction);
 
         // `PostProcess`, not `EarlyPostProcess`: DLSS (Super Resolution and
         // Ray Reconstruction) runs in `EarlyPostProcess` with no set of its

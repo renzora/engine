@@ -95,8 +95,23 @@ struct VgCullParams {
     /// Where the masked buckets start in the visible list: past the region the
     /// opaque clusters fill.
     masked_offset: u32,
-    _pad: u32,
+    /// `VG_OCCLUSION` and `VG_COUNT`.
+    flags: u32,
+    /// Where the view was when the depth pyramid was drawn, and the offset and
+    /// size of the view in pixels then.
+    previous_view_from_world: mat4x4<f32>,
+    previous_clip_from_view: mat4x4<f32>,
+    previous_viewport: vec4<f32>,
+    /// One past the last pixel the view draws: what the pyramid covers.
+    drawn: vec2<u32>,
+    _pad0: u32,
+    _pad1: u32,
 }
+
+/// In `VgCullParams::flags`: the pyramid holds a depth to test against.
+const VG_OCCLUSION: u32 = 1u;
+/// In `VgCullParams::flags`: count what is drawn.
+const VG_COUNT: u32 = 2u;
 
 /// How the screen is cut up for the material passes: `TileParams` in
 /// `render/tiles.rs`.
