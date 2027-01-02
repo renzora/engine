@@ -1,5 +1,8 @@
 # Renzora Engine `r1-alpha9`
 
+## 2027-01-02 11:50
+- fix(editor): the crash report and export build log Copy buttons keep their text on the clipboard on Linux
+
 ## 2027-01-01 22:16
 - fix(editor): text copied or cut in the script editor stays on the clipboard on Linux
 - fix(editor): each script keeps its own undo history when the code editor panel is hidden and shown again

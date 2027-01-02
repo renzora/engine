@@ -20,14 +20,9 @@ renzora_terrain = { path = "../../renzora_terrain" }
 [lints]
 workspace = true
 
-# Clipboard for the crash-overlay "Copy to Clipboard" button.
-#
-# This used to be an unconditional dependency, on the reasoning that "the editor
-# is desktop-only so a cfg split isn't worth it". That premise no longer holds —
-# the editor is built for wasm too — and `arboard` has no web backend, so it is
-# target-gated like everywhere else. `crash_overlay` no-ops the copy on web.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-arboard = "3"
+# No direct `arboard`: the crash overlay's Copy button uses
+# `renzora_ui::widgets::clipboard`, whose handle lives for the whole process.
+# A handle made per click and dropped at once loses the text on Linux.
 
 # The plugins this crate declares. Read by `cargo renzora sync`, which
 # links the crate into the engine and installs each one from the generated
