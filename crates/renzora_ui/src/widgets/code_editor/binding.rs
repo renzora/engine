@@ -84,9 +84,6 @@ pub fn rewrite_code_lines(world: &mut World, edit: &dyn Fn(&str) -> Option<Strin
             }
         }
         ed.history.rewrite_lines(edit);
-        for view in &mut ed.parked {
-            view.rewrite_lines(edit);
-        }
         if !changed {
             continue;
         }
@@ -97,6 +94,13 @@ pub fn rewrite_code_lines(world: &mut World, edit: &dyn Fn(&str) -> Option<Strin
         ed.cursor_col = ed.cursor_col.min(cursor);
         ed.anchor_col = ed.anchor_col.min(anchor);
         ed.dirty = true;
+    }
+    // Parked documents too, including those of a code panel that is closed
+    // right now: reopening it must not bring back the text the edit replaced.
+    if let Some(mut store) = world.get_resource_mut::<parked::ParkedViews>() {
+        for view in &mut store.0 {
+            view.rewrite_lines(edit);
+        }
     }
 }
 
@@ -161,8 +165,10 @@ pub(crate) fn code_sync(world: &mut World) {
             // Document switched (or first mount): reload the buffer.
             let text = (spec.load)(&Rx::new(&*world));
             let hl = (spec.make_highlighter)(&Rx::new(&*world));
+            // Taken out for the swap so the editor can be borrowed beside it.
+            let mut store = std::mem::take(&mut world.get_resource_or_init::<parked::ParkedViews>().0);
             if let Some(mut ed) = world.get_mut::<CodeEditor>(e) {
-                parked::park(&mut ed);
+                parked::park(&mut ed, &mut store);
                 ed.text = split(&text);
                 ed.crlf = text.contains("\r\n");
                 ed.cursor_line = 0;
@@ -179,8 +185,9 @@ pub(crate) fn code_sync(world: &mut World) {
                 // (fold anchors are line indices into the previous buffer),
                 // unless it was open before and its own were kept.
                 ed.reset_view_state();
-                parked::unpark(&mut ed, key);
+                parked::unpark(&mut ed, key, &mut store);
             }
+            world.resource_mut::<parked::ParkedViews>().0 = store;
         } else if world.get::<CodeEditor>(e).is_some_and(|c| c.content_dirty) {
             // Same document, edited since last sync: push the buffer back.
             let joined = world.get::<CodeEditor>(e).map(join).unwrap_or_default();
@@ -354,6 +361,38 @@ mod tests {
         assert_eq!((ed.cursor_line, ed.cursor_col), (2, 1));
         super::super::edit::undo(&mut ed);
         assert_eq!(ed.text, ["one", "two", "three"]);
+    }
+
+    /// The dock despawns the code panel when another tab in its leaf is picked,
+    /// and builds a fresh widget when it comes back.
+    fn remount(world: &mut World, old: Entity) -> Entity {
+        world.init_resource::<parked::ParkedViews>();
+        world.add_observer(parked::park_on_remove);
+        world.flush();
+        let spec = world.entity_mut(old).take::<CodeBinding>().unwrap();
+        world.despawn(old);
+        let e = world.spawn((super::super::code_editor_for_test(""), spec)).id();
+        code_sync(world);
+        e
+    }
+
+    #[test]
+    fn every_file_keeps_its_undo_when_the_panel_is_rebuilt() {
+        let (mut world, e) = host(&["one", "other"]);
+        paste(&mut world, e, "x");
+        show(&mut world, 1);
+        paste(&mut world, e, "y");
+
+        let e = remount(&mut world, e);
+        let mut ed = world.get_mut::<CodeEditor>(e).unwrap();
+        assert_eq!(ed.text, ["yother"]);
+        super::super::edit::undo(&mut ed);
+        assert_eq!(ed.text, ["other"], "the shown file's undo survives the rebuild");
+
+        show(&mut world, 0);
+        let mut ed = world.get_mut::<CodeEditor>(e).unwrap();
+        super::super::edit::undo(&mut ed);
+        assert_eq!(ed.text, ["one"], "so does the undo of a file that was parked");
     }
 
     #[test]

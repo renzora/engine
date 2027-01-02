@@ -597,7 +597,22 @@ fn show_crash_dialog(report: &CrashReport) {
 
     if result == rfd::MessageDialogResult::Yes {
         if let Ok(mut clipboard) = arboard::Clipboard::new() {
-            let _ = clipboard.set_text(report.format());
+            if clipboard.set_text(report.format()).is_ok() {
+                // On Linux (X11 especially) the copying process serves the text
+                // itself, and this one is about to exit: dropping `clipboard`
+                // here would lose the report unless a clipboard manager grabbed
+                // it in time. Keep the handle alive until the user has pasted.
+                let _ = rfd::MessageDialog::new()
+                    .set_title("Renzora Engine - Crash Report")
+                    .set_description(
+                        "The crash report is on the clipboard.\n\n\
+                         Paste it where you need it, then click OK to close.",
+                    )
+                    .set_level(rfd::MessageLevel::Info)
+                    .set_buttons(rfd::MessageButtons::Ok)
+                    .show();
+            }
+            drop(clipboard);
         }
     }
 }

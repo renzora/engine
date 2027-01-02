@@ -7299,7 +7299,6 @@ dependencies = [
 name = "renzora_engine_editor"
 version = "0.1.0"
 dependencies = [
- "arboard",
  "bevy",
  "renzora_editor_api",
  "renzora_engine",
@@ -7337,7 +7336,6 @@ dependencies = [
 name = "renzora_export"
 version = "0.1.0"
 dependencies = [
- "arboard",
  "bevy",
  "image",
  "p256",

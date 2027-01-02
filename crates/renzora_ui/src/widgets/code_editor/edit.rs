@@ -1296,6 +1296,47 @@ mod tests {
     }
 
     #[test]
+    fn cut_selection_undoes_and_redoes() {
+        let mut ed = mk("hello world");
+        ed.anchor_col = 0;
+        ed.cursor_col = 5; // "hello" selected
+        assert_eq!(cut(&mut ed), "hello");
+        assert_eq!(ed.text[0], " world");
+        undo(&mut ed);
+        assert_eq!(ed.text[0], "hello world");
+        // The selection comes back with the text, so a second Ctrl+X cuts the same thing.
+        assert_eq!(copy_text(&ed), "hello");
+        redo(&mut ed);
+        assert_eq!(ed.text[0], " world");
+    }
+
+    #[test]
+    fn cut_without_selection_takes_the_line_and_undoes() {
+        let mut ed = mk("one\ntwo\nthree");
+        ed.cursor_line = 1;
+        ed.anchor_line = 1;
+        assert_eq!(cut(&mut ed), "two\n");
+        assert_eq!(ed.text, vec!["one", "three"]);
+        undo(&mut ed);
+        assert_eq!(ed.text, vec!["one", "two", "three"]);
+    }
+
+    #[test]
+    fn paste_is_one_undo_step_even_after_typing() {
+        let mut ed = mk("");
+        type_char(&mut ed, 'a');
+        paste(&mut ed, "xyz");
+        type_char(&mut ed, 'b');
+        assert_eq!(ed.text[0], "axyzb");
+        undo(&mut ed);
+        assert_eq!(ed.text[0], "axyz");
+        undo(&mut ed);
+        assert_eq!(ed.text[0], "a");
+        undo(&mut ed);
+        assert_eq!(ed.text[0], "");
+    }
+
+    #[test]
     fn word_motion() {
         let cs: Vec<char> = "foo bar".chars().collect();
         assert_eq!(word_right_col(&cs, 0), 4); // past "foo "
