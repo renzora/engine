@@ -139,6 +139,9 @@ pub(crate) fn track_code_editor_focus(
 impl Plugin for CodeEditorPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<AnyCodeEditorFocused>();
+        // Undo history per file, kept across the panel being rebuilt.
+        app.init_resource::<parked::ParkedViews>();
+        app.add_observer(parked::park_on_remove);
         app.add_systems(
             Update,
             (
@@ -277,9 +280,6 @@ pub(crate) struct CodeEditor {
     content_dirty: bool,
     /// Identity of the currently loaded document; a change triggers a reload.
     last_key: Option<u64>,
-    /// The caret, scroll, folds and undo history of documents shown earlier,
-    /// put back when one of them is shown again (see [`parked`]).
-    parked: Vec<parked::ParkedView>,
     /// The document came in with Windows line endings, so it goes back out with
     /// them. The buffer itself holds bare lines either way.
     crlf: bool,
@@ -683,7 +683,6 @@ pub fn code_editor(commands: &mut Commands, text: &str) -> Entity {
         dirty: true,
         content_dirty: false,
         last_key: None,
-        parked: Vec::new(),
         crlf: false,
         reveal: false,
         highlighter: None,
@@ -750,7 +749,6 @@ pub(crate) fn code_editor_for_test(text: &str) -> CodeEditor {
         dirty: true,
         content_dirty: false,
         last_key: None,
-        parked: Vec::new(),
         crlf: false,
         reveal: false,
         highlighter: None,

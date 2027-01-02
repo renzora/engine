@@ -1,5 +1,9 @@
 # Renzora Engine `r1-alpha9`
 
+## 2027-01-01 22:16
+- fix(editor): text copied or cut in the script editor stays on the clipboard on Linux
+- fix(editor): each script keeps its own undo history when the code editor panel is hidden and shown again
+
 ## 2027-01-01 10:40
 - perf(engine): less processor time is lost between systems and while sending each frame to the graphics card
 - perf(engine): a changed mesh asset no longer makes the engine search every mesh in the scene

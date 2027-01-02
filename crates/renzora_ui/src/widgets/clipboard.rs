@@ -24,18 +24,47 @@ pub use backend::{get_text, set_text};
     not(any(target_arch = "wasm32", target_os = "android", target_os = "ios"))
 ))]
 mod backend {
+    use std::sync::Mutex;
+
+    /// The one clipboard handle, kept for the life of the process.
+    ///
+    /// On Linux (X11 and Wayland) the copied text is served by the app that
+    /// copied it, for as long as it holds an `arboard::Clipboard`. A handle made
+    /// per call and dropped straight after took the text with it: Ctrl+C / Ctrl+X
+    /// looked like they did nothing unless a clipboard manager happened to grab
+    /// the text during the drop. Keeping one open makes the copy stay pasteable,
+    /// inside the editor and in other apps. On Windows and macOS it costs nothing.
+    ///
+    /// `None` until first use, and again after a failed call, so a clipboard
+    /// that was unavailable once (no display yet) is retried next time.
+    static CLIPBOARD: Mutex<Option<arboard::Clipboard>> = Mutex::new(None);
+
+    fn with<R>(f: impl FnOnce(&mut arboard::Clipboard) -> Result<R, arboard::Error>) -> Option<R> {
+        let mut slot = CLIPBOARD.lock().unwrap_or_else(|p| p.into_inner());
+        if slot.is_none() {
+            *slot = arboard::Clipboard::new().ok();
+        }
+        match f(slot.as_mut()?) {
+            Ok(v) => Some(v),
+            // An empty clipboard or non-text content is not a broken handle.
+            Err(arboard::Error::ContentNotAvailable) => None,
+            Err(_) => {
+                *slot = None;
+                None
+            }
+        }
+    }
+
     /// Put `s` on the clipboard. Silently does nothing if the clipboard is
     /// unavailable: there is no useful recovery, and a copy that fails is not
     /// worth interrupting anyone over.
     pub fn set_text(s: &str) {
-        if let Ok(mut cb) = arboard::Clipboard::new() {
-            let _ = cb.set_text(s.to_string());
-        }
+        let _ = with(|cb| cb.set_text(s.to_string()));
     }
 
     /// The clipboard's current text, if there is any and it can be read.
     pub fn get_text() -> Option<String> {
-        arboard::Clipboard::new().ok().and_then(|mut cb| cb.get_text().ok())
+        with(|cb| cb.get_text())
     }
 }
 
